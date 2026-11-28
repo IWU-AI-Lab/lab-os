@@ -229,6 +229,11 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 
 ## Recent ideas (2026-11-12)
 
+### Say before moving
+- **What:** the move tools take a short `plan` sentence. The hub shows it (and the voice says it) before the arm moves.
+- **Why:** people can follow along, and the AI can't skip it. Asked to say each move first, the AI made most moves without a word (`docs/dev/GOTCHAS.md`, 2026-11-12). Today only the tools' instructions ask for the line.
+- **Plugs into:** `lab_os.tools.robot`, `lab_os.tools.mcp_server`, the hub's AI view, voice.
+
 ### Our own recording and training page (instead of LeLab)
 - **What:** a lab-os page for recording demonstrations and starting training runs on the SO-101s: all cameras shown at once, episodes listed, start/stop recording, a training run's progress, through LeRobot (the `so101` extra) without its separate web app.
 - **Why:** LeLab was a quick look (the builder, 2026-11-12): it seems hastily built and shows only one camera. **2026-11-13:** it doesn't pick up the cameras reliably, and its teleoperation page can't show both camera views. The builder wants that fixed, **only when the builder says so** (fix LeLab or build this page). The Training page gained its Stop LeLab button in [quick job 7](../archive/quick-jobs-done-to-2026-11-23.md).

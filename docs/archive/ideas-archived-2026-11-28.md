@@ -25,7 +25,7 @@ Ideas moved out of `docs/plan/ideas.md` on 2026-11-28 because they were supersed
 The stand camera's cm grid is a flat fit (worst 1.3 mm on the sheet, 2026-11-19), with no correction for the lens. Far from the sheet, the error grows. The same printed sheet, photographed at a few angles, gives the lens correction (OpenCV's ChArUco calibration).
 
 ### AI picking: height, sag and camera placement *(2026-11-12)*
-*Items 1 (height zero, `lab-os measure-arm` / `table_z_cm`) and 3 (stand camera cm grid, `table_map.py`) are implemented. Item 2 (elbow sag) is replaced by `docs/plan/ideas.md` → "SO-101 AI/VLA control robustness" (2026-11-28).*
+*Items 1 (height zero, `lab-os measure-arm` / `table_z_cm`) and 3 (stand camera cm grid, `table_map.py`) are implemented. Item 2 (elbow sag) is replaced by `docs/plan/ideas.md` → "SO-101 AI/VLA control robustness" (2026-11-28). Item 4 stays as `docs/plan/ideas.md` → "Say before moving".*
 
 - **What:** fixes suggested by the missed cube pick (`docs/dev/GOTCHAS.md`, 2026-11-12):
   1. **Check the height zero:** put the jaw tips on the table by hand (torque off), read `arm_status`, and correct the gripper-point offset or the model if z isn't ~0.
