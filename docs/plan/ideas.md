@@ -44,6 +44,43 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 
 ---
 
+## Recent ideas (2026-11-28)
+
+### SO-101 AI/VLA control robustness (wrist roll, sag trim, visual servoing, AMP1+, Harness VLA, and ArUco tic-tac-toe)
+*Replaces the 2026-11-25 AMP1 entry, the 2026-11-19 lens correction entry, and the 2026-11-12 AI picking entry (archived in `docs/archive/ideas-archived-2026-11-28.md`).*
+- **What:** staged upgrades to raise SO-101 manipulation reliability (currently ~10 % single-shot on 3.2 cm LEGO/Duplo bricks due to stacked orientation, ~1.5 cm sag, and ~1–1.5 cm parallax errors) while keeping the existing safety layer (STOP, soft limits, floor, green-arm rules):
+  1. **Jaw yaw alignment (`wrist_roll_deg`):** expose `wrist_roll_deg` in `move_to` and `pick_at` (`src/lab_os/tools/robot.py`) and rotate `_fixed_jaw_beside` with `wrist_roll` so the jaws close across flat faces instead of clipping corners (aligning grasps with object axes appeared in 61 % of [AMP1](https://arxiv.org/html/2611.09892v1) episodes). Expected lift: ~10 % → ~25–35 %.
+  2. **1-step gravity sag trim and servo load feedback:** after `HOLD_S` + `SETTLE_S` in `RobotTools._run`, apply one bounded correction step (~60 % of measured error, capped at 4–5°) when `off_by_cm > 0.3` and motor load is normal; expose Feetech STS3215 servo load in `arm_status` and `pick_at` alongside `gripper_open_pct` for real grasp and collision detection. Expected cumulative lift: ~40–55 %.
+  3. **Wrist-camera visual servoing, ChArUco 3D lift, YOLOE `find_object`, and ArUco tic-tac-toe:** upgrade `table_map.py` from a flat 2D homography to full ChArUco camera intrinsics (`calibrateCameraCharuco`) so `table_point(x_px, y_px, z_cm)` removes lens distortion and height parallax; wire the brain's existing `YOLOE` detector (`src/lab_os/object_labels.py`) into `find_object(label)` (replacing blue-only `find_cube`); add a hover-and-center step with `cam-wrist` before `pick_at` descends; add 4 corner ArUco markers to the tic-tac-toe sheet so `tic_tac_toe.py` computes cell positions live if the paper shifts. Expected cumulative lift: ~65–80 %.
+  4. **AMP1+ stateful `run_program`, `preview_move`, error recovery, and persistent memory:** upgrade `src/lab_os/tools/program.py` to keep Python state across turns with camera snapshot/crop access, add a dry-run `preview_move` check, keep assistive `pick_at` for smaller models (`gpt-6-luna`) while letting frontier models command atomic waypoints directly ([AMP1 Sec. 2D.2](https://arxiv.org/html/2611.09892v1)), attach before/after snapshots to `logs/ai-tools/*.jsonl` ([ASPIRE](https://research.nvidia.com/labs/gear/aspire/assets/aspire.pdf?v=20261016)), and store a per-arm Markdown + Python memory folder (`config/local/arm-memory/<arm>/`). Expected cumulative lift with retries: ~85–95 %.
+  5. **Two-speed Harness VLA:** when deploying trained policies (SmolVLA or $\pi_{0.5}$ on Jetson Orin Nanos via ExecuTorch-TensorRT), expose the frozen VLA as a retryable local contact-rich primitive (`vla_act`) orchestrated by the agentic planner ([Harness VLA, CoRL 2026](https://arxiv.org/html/2607.08448v1)), gaining 3–5× speed without sacrificing long-horizon recovery.
+- **Why:** on real SO-101 hardware, [Qiu & Yu (2026)](https://arxiv.org/html/2606.08881v1) found grasp instability (>91 %) and repetition loops (>91 %) limit standalone VLAs (SmolVLA 32.5 %, ACT 33.75 %, Wall-X 51.25 %, $\pi_{0.5}$ 56.25 %; recovery 3.2–30.8 %). In [AMP1](https://arxiv.org/html/2611.09892v1), a frontier model in a stateful code-and-vision loop reached 96.3 % in 108 real-world trials (87.0 % without error recovery) versus 45.4 % for FLUX 3 Action and 27.8 % for $\pi_{0.5}$, and persistent memory raised RGB-only RoboDojo success from 26.4 % to 84.1 % while cutting model calls by ~35 %.
+- **Watch out:** AMP1 loops are slow (~280 s average per task, ~211 s reasoning) and cost ~$1.39/episode on Opus 5.5, so keep them for developer MCP sessions or an opt-in mode, not the $20/month public hub chat. Keep `so101-green` calibration read-only.
+- **Plugs into:** `lab_os.tools.robot`, `lab_os.tools.program`, `lab_os.tools.table_map`, `lab_os.tools.tic_tac_toe`, `lab_os.object_labels`, and `config/local/arm-memory/`.
+- **Related:** "Jetson Orin Nanos as on-device policy nodes (ExecuTorch-TensorRT)", "Faster AI arm control", and "LLMs/VLMs driving the green SO-101s" below.
+
+### AI Raspbot navigation and closed-loop visual servoing
+- **What:** upgrade the Raspbot's AI MCP tools (`src/lab_os/tools/raspbot.py`) to use the hardware and vision features the brain already supports:
+  1. **Active perception and mecanum alignment:** expose `raspbot_look(pan, tilt)` and mecanum strafing (`strafe-left`, `strafe-right`) already supported by `RaspbotDesk` so the AI can scan without spinning blindly and align laterally without losing sight of a target.
+  2. **Pan-vs-ultrasonic alignment guard:** auto-center pan (or require `abs(pan_deg) <= 10°`) before `raspbot_approach` so the chassis does not drive forward while the camera is pointed sideways.
+  3. **HUD visual grounding on `raspbot_camera`:** draw a center reticle, horizontal angle ticks (−30° to +30°), `YOLOE` bounding boxes with labels, pan/tilt angles, and ultrasonic distance on `raspbot_camera` snapshots.
+  4. **Closed-loop 10 Hz visual servoing (`raspbot_approach_object`):** let the VLM select a semantic target from `config/labels.yaml`, then run a local proportional controller on the brain that steers `stick=(fwd, strafe, turn)` to keep the `YOLOE` box centered while stopping at the ultrasonic threshold (or immediately if the target disappears for >0.5 s), inspired by [OWLS (CVPR 2026)](https://openreview.net/attachment?id=sCGgRkBvwc&name=pdf) and [Dear LLaVA, Please Drive](https://arxiv.org/html/2609.22925v1).
+  5. **Floor-tape virtual boundary:** poll the Yahboom board's 4-channel line tracker (`read_data_array(0x0a, 1)`) in `lab_os_raspbot.py`'s watchdog loop so autonomous AI drives cannot cross taped lab boundaries.
+- **Why:** current open-loop timed bursts (`0.5–1.0 s`) drift on tile/carpet and blind `raspbot_approach` stops on any object in the narrow ultrasonic beam (~20–40 % estimated success in clutter). Steps 1–3 lift expected success to ~55–70 % with ~2× fewer VLM calls; closed-loop visual servoing lifts it to ~80–90 % in one VLM call.
+- **Plugs into:** `lab_os.tools.raspbot`, `lab_os.robots.raspbot`, `lab_os.object_labels`, and `robots/raspbot/lab_os_raspbot.py`.
+- **Related:** "The Raspbot's board extras" and "Hybrid 3D lab digital twin and live front-only 3D perception" below.
+
+### Hybrid 3D lab digital twin and live front-only 3D perception
+*Replaces "A 3D scan of the lab in the Command Center" (2026-11-25, archived in `docs/archive/ideas-archived-2026-11-28.md`).*
+- **What:** combine a pre-scanned 3D Gaussian Splatting (3DGS) lab twin with lightweight front-only live 3D perception on the brain desktop (RTX 5070), serving both remote VR visitors and AI spatial awareness:
+  1. **Static 3DGS lab scan + collision boxes:** scan the lab once with a 3–5 minute phone video (reconstructed via Nerfstudio/`gsplat` or Polycam) and store a simple YAML list of static collision boxes for walls, tables, and desks.
+  2. **WebXR / Three.js lab twin ([Spark 2.0](https://worldlabs.ai/blog/spark-2.0)):** render the 3DGS scan inside the existing Three.js and Quest WebXR stack using Spark 2.0 (WebGL2 + Level-of-Detail streaming, replacing the unmaintained `GaussianSplats3D`), with live animated SO-101 URDF models inside the room so remote visitors can explore the lab in VR or a browser.
+  3. **Front-only live 3D frustum (FSD-style chase cam):** run monocular depth (or [MASt3R-SLAM](https://arxiv.org/abs/2412.12392), ~15 FPS dense monocular SLAM) on the Raspbot's camera on the brain's RTX 5070, anchored to the ultrasonic sensor (`distance_mm`) for metric scale, and lift `YOLOE` detections into live 3D bounding boxes projected in front of the bot.
+  4. **AprilTag room localization and `lab_scene_graph()` MCP tool:** place 3–4 printed AprilTags on lab walls/desks to snap the Raspbot's live `(x, y, yaw)` into the lab frame, and expose a compact JSON 3D scene graph (static collision boxes + live 3D object boxes + robot poses) so AI agents know the 3D environment without reading raw splats.
+- **Why:** gives the AI global 3D room awareness and live obstacle geometry (a lightweight single-camera counterpart to [Tesla FSD v15 Reality View](https://www.basenor.com/blogs/news/tesla-update-15-0-1)), adds a live 3D view to the Command Center, and creates a standalone remote VR "Visit the Lab" experience.
+- **Watch out:** shares the RTX 5070 with training (~2–4 GB VRAM; do not run during SmolVLA training). Prune splats or rely on Spark 2.0 LoD so Quest browsers stay smooth. Start with steps 1–2 (static VR lab twin) before adding live depth and localization.
+- **Plugs into:** `lab_os.web` (Three.js / Quest `/xr`, Command Center), `lab_os.object_labels`, `lab_os.tools.mcp_server`, and `config/local/`.
+
 ## Recent ideas (2026-11-26)
 
 ### The Raspbot's board extras (from a Gemini session; after the demo)
@@ -56,17 +93,6 @@ The Yahboom expansion board has more parts that `Raspbot_Lib` controls. The buil
 - **Battery:** the board sounds its own buzzer when the battery is low. Its ROS 2 driver gives no battery voltage, so `vcgencmd get_throttled` in `health.log` stays the main warning, unless `Raspbot_Lib` has an undocumented register.
 
 ## Recent ideas (2026-11-25)
-
-### Agentic AI arm control (AMP1-style upgrades to `run_program`)
-- **What:** upgrade `run_program` (`src/lab_os/tools/program.py`) so a generalist AI model controls an SO-101 arm in a multi-turn code loop, inspired by Apple's [AMP1](https://arxiv.org/abs/2611.09892) ([paper HTML](https://arxiv.org/html/2611.09892v1), [GitHub](https://github.com/apple-aiml-research/ml-amp)). Keep our existing safety layer (STOP, soft limits, floor, green-arm rules) instead of importing `ml-amp` directly. Four small upgrades cover most of the gain:
-  1. **Stateful `run_program` sessions with cameras:** keep variables and helper functions across turns in one task, and let the program take or crop camera snapshots.
-  2. **Dry-run move preview (`preview_move`):** check reachability, floor, and speed limits before the arm moves, and return exact refusal reasons so the model can fix the path.
-  3. **Optional `pick_at` by model strength:** keep `pick_at` for smaller models (such as `gpt-6-luna`), and let frontier models use raw `move_to`, `gripper`, and `camera_snapshot` when they need custom grasps or pushes.
-  4. **Per-arm persistent memory folder (AMP1+):** keep a small local folder per arm (for example `config/local/arm-memory/so101-white/`) with Markdown notes and reusable Python helpers so the AI learns from past runs without GPU training.
-- **Why:** generalist models beat specialist VLAs and WAMs on reliability and generalization without demonstrations. On RoboLab-120, AMP1 reached 85.6 % zero-shot (Gemini 4 Argon) and 82.8 % (Opus 5.5) versus 49.2 % for the best VLA; in 108 real-world trials it reached 96.3 % versus 45.4 % (FLUX 3 Action) and 27.8 % ($\pi_{0.5}$). Persistent memory raised RGB-only bimanual RoboDojo success from 26.4 % to 84.1 % and cut model calls by about 35 %.
-- **Watch out:** AMP1 loops are slow and costly. Real-world tasks averaged 280 s (69 s moving and 211 s reasoning), and RoboLab-120 episodes averaged about $1.39 on Opus 5.5. Use this mode for developer MCP sessions or an opt-in "Agentic Control" mode, not for the $20/month public hub chat. Smaller models drop sharply without depth (Haiku 5.5 fell to 10.7 % on RGB-only).
-- **Plugs into:** `lab_os.tools.program`, `lab_os.tools.robot`, `camera_snapshot`, and local arm config (`config/local/`).
-- **Related:** "Faster AI arm control" and "LLMs/VLMs driving the green SO-101s" below.
 
 ### Jetson Orin Nanos as on-device policy nodes (ExecuTorch-TensorRT)
 - **What:** use the lab's 5 Jetson Orin Nanos (`jetson1` … `jetson5`) as thin network robot and policy nodes running Hugging Face LeRobot policies locally with [ExecuTorch-TensorRT](https://pytorch.org/blog/executorch-tensorrt-pytorch-robot-policies-at-nvidia-tensorrt-speed/) (Torch-TensorRT 2.15 and ExecuTorch 1.6). Each Jetson hosts an SO-101 arm and its two cameras over the lab router and runs compiled `.pte`/`.ptd` policies without loading PyTorch at runtime. One 8 GB Orin Nano can also serve as a portable offline field brain (`lab-os serve`) plus a local SmolVLA demo.
@@ -167,9 +193,6 @@ The classroom's Extron panel sends its Laptop and Wall Plate HDMI inputs to the 
 ### A flat picture of what the Quest sees
 Quest view (quick job 36) shows the headset's own picture, which looks like a fisheye lens. Meta's casting gives a flat picture, but needs Wi-Fi with internet and a Meta account (the travel router could give the Wi-Fi). Correcting scrcpy's picture ourselves is the other way.
 
-### The cm grid with lens correction
-The stand camera's cm grid is a flat fit (worst 1.3 mm on the sheet, 2026-11-19), with no correction for the lens. Far from the sheet, the error grows. The same printed sheet, photographed at a few angles, gives the lens correction (OpenCV's ChArUco calibration).
-
 ### Point and "move there" in the headset
 In the Quest, with the 3D arm lined up on the real one, point at a spot on the table and say or press "move there"; the gripper goes there. No AI. The first piece of "put that there". It was a demo preview from 2026-11-16 to 2026-11-19; the builder moved it here to make room for Tuesday's three previews (`docs/plan/current-focus.md`).
 
@@ -206,16 +229,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 
 ## Recent ideas (2026-11-12)
 
-### AI picking: height, sag and camera placement
-- **What:** fixes suggested by the missed cube pick (`docs/dev/GOTCHAS.md`, 2026-11-12):
-  1. **Check the height zero:** put the jaw tips on the table by hand (torque off), read `arm_status`, and correct the gripper-point offset or the model if z isn't ~0.
-  2. **Allow for the elbow sag:** add the steady ~3° to the elbow command, or have `move_to` send a small second correction after a short stop. (Quick job 77, 2026-11-20, raised the margin for each joint to 4° instead, so poses say "arrived"; `move_to` still warns about the ~1.5 cm the sag costs, so the correction is still open.) Then `stopped_short` only fires for real misses (e.g. above 1° or 0.5 cm), so the warning means something again.
-  3. **Decided 2026-11-16 as the stand camera's cm grid** (`docs/plan/current-focus.md` item 6; a printed calibration sheet instead of an AprilTag). Was: **Place the stand camera:** a printed square marker (AprilTag) at a known spot in front of the arm lets `cam-stand` turn a pixel into table cm, so the AI's first guess is close and the wrist camera only fine-tunes.
-  4. **Say before moving:** move tools take a short `plan` sentence that the hub shows (and the voice says) before the arm moves, so people can follow along and the AI can't skip saying it.
-- **Why:** the 2026-12-03 demo has the AI picking things up while people watch. This time it took 10 small moves to get beside the cube, then closed above it.
-- **Watch out:** 1 needs the white arm's torque off and hands on the arm (ask first). Never on the green arms (their calibration is read-only).
-- **Plugs into:** `tools/robot.py`, the SO-101 model, the cameras, the hub's AI view.
-
 ### Our own recording and training page (instead of LeLab)
 - **What:** a lab-os page for recording demonstrations and starting training runs on the SO-101s: all cameras shown at once, episodes listed, start/stop recording, a training run's progress, through LeRobot (the `so101` extra) without its separate web app.
 - **Why:** LeLab was a quick look (the builder, 2026-11-12): it seems hastily built and shows only one camera. **2026-11-13:** it doesn't pick up the cameras reliably, and its teleoperation page can't show both camera views. The builder wants that fixed, **only when the builder says so** (fix LeLab or build this page). The Training page gained its Stop LeLab button in [quick job 7](../archive/quick-jobs-done-to-2026-11-23.md).
@@ -246,12 +259,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **Plugs into:** places and venues (a venue whose brain is far away), the travel router.
 
 ## Recent ideas (2026-11-10)
-
-### A very light "wow" look for slow screens
-- **What:** a version of the designed hub made for weak screens (the Newline, Pi screens, phones, the portable kit): the same colors, fonts, frame and core, but effects that cost little to draw (few moving dots, no blur, short glows, the startup as a simple line animation instead of 3000 stars), so it stays smooth where `reduced` still lags.
-- **Why:** the Newline lagged even at `reduced` (2026-11-10). Measured 2026-11-13 (focus step 12): its own Chrome manages `/perf` at 44–59 fps but the startup still lags; this is the next step if a lighter startup isn't enough.
-- **Watch out:** it's a design change: settle it in a design session (`DESIGN.md`, the concept, the theme together), probably as a quality level below `minimal`'s look but with its own small animations.
-- **Plugs into:** quality levels (theme), "This device" settings.
 
 ### Teleop with a webcam instead of the Quest
 - **A first version is a preview for the 2026-12-03 demo** (`docs/plan/current-focus.md` → "Until the demo", 2026-11-19). **Built 2026-11-19 with the webcam** (`docs/archive/guides-2026-11-25/webcam-teleop.md`): MediaPipe's hand landmarker in the browser (vendored), the same `xr_input` as the Quest's bare hands, relative only.
@@ -346,10 +353,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **Not found earlier in the docs.** Related: "Quest vision Q&A" (below), and lining the 3D arm up with the real one by hand (built 2026-11-10, `docs/guides/quest-setup.md`), the same idea for one device.
 - **Plugs into:** Quest client + devices (status) + cameras/vision (methods 2–3).
 
-### Brain as an MCP server
-- **Decided 2026-11-09** (`docs/plan/log.md` → "AI-assisted development"; focus steps 2, 6): the brain offers MCP tools (one definition, used by the hub chat and by any developer's Claude Code / Codex / LM Studio); a small fast chat of our own for quick questions; a **"send to harness" toggle** on the chat line + a "send everything" setting; permission tiers read / act / move / admin.
-- **What's left here:** the act and move tiers; per-developer access tokens; reaching the MCP server from laptops (needs the router + remote access); LM Studio as a local harness.
-
 ### LLMs/VLMs driving the green SO-101s
 - **In the focus since 2026-11-12:** the green arms become drivable in lab-os (step 11). What stays here: comparing general AI models that see and reason (LLMs/VLMs, the "look, then reach" route) with the trained VLA (SmolVLA, first round done 2026-11) on the same tasks, through the call logs.
 - **Also to try:** **Physical Intelligence's API** (their π robot models; waitlist opened 2026-11, the builder heard), Gemini Robotics-ER 2, and more VLA training rounds.
@@ -397,26 +400,9 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **Reality:** almost everything here is battery-powered with a physical switch, so smart plugs can't turn it on. Only useful for the SO-101 power supplies (and later Pis/Jetsons on wall power). Low priority.
 - **Watch out:** cut a Pi/Jetson's power only after a proper shutdown (SD card corruption); powering an arm counts as robot motion (safety rules); needs the lab network + professor's OK; plugs must work without a cloud app (offline rule).
 
-### Many devices at once ("who's driving?")
-- **What:** several people/devices use the system at the same time (Quest, phones, touchscreens, desktop).
-- **Recommendation:** **everyone can watch** (all screens show the same live state); **only one device controls a given robot at a time** (it "has control"; others ask for it or it's handed over); **STOP works from every device, always**. Voice/agent commands go through the same rule.
-- **Why now:** the teleop server already accepts several input pages and mixes them (fixed for teleop 2026-10-29, closed teleop focus step 6b). This generalizes it later.
-- **Plugs into:** brain core (control lock per robot) + outputs/clients + safety layer.
-- **Decided (2026-10-28):** control is **handed over** (the current driver releases it), not grabbed.
-
 ---
 
 ## Recent ideas (2026-10-27)
-
-### Touchscreens as clients (small Pi screens + the big Newline)
-- **What:** the lab's 3 small Raspberry Pi touchscreens (~7–9") and the ~75" Newline touchscreen on wheels become lab-os clients. Each shows a page from the brain that is tailored to its size: control, status, or new kinds of interaction (e.g. 3D arm models you can spin with your fingers).
-- **Why:** more ways to use the system without a headset; the big screen suits visitors and groups.
-- **Plugs into:** outputs/clients slot (same message protocol as the Quest page). The Pis just run a browser in kiosk mode (full-screen, no address bar), so they stay thin. Related: "Multi-screen presence", "Lab health dashboard" (below).
-- **Possible roles (to discuss):** a small screen next to each robot as its "face" + status + STOP; the Newline as a group/visitor screen (3D arm view, cast of the Quest view, dashboard).
-- **Rules that still apply:** any robot motion from a touch goes through the same safety layer (limits, dead-man); every screen that can move a robot shows a STOP.
-- **Answers (2026-10-27):** "hologram" = a 3D arm model you spin with touch (the existing three.js arm view already does this with a mouse; touch is a small step). The Newline is a standalone Android computer, so its own browser opens the brain's page (check that browser supports WebGL + WebSockets). Uses: data display, or robot control with sliders.
-- **Note:** slider control is the same page as phone teleop's touch mode (below). Build **one touch-control page** that adapts to phone, small screen and the 75" screen.
-- **Open questions:** which Pi models are behind the small screens? (Reaching the brain: `pi01` does over the lab Wi-Fi, and the Newline through `pi01`, 2026-11-10; the router makes it simple.)
 
 ### Voice beyond push-to-talk
 - **Built (focus step 7, 2026-11-12):** push-to-talk, dictation and the wake word through the speech-to-text → chat → text-to-speech pipeline (`docs/archive/guides-2026-11-25/voice.md`). The routes and prices compared on 2026-11-10 (OpenAI, Gemini, local, realtime): `docs/archive/focus-2026-11-13-hub-voice-ai.md` → "Step 7, concretely".
@@ -432,12 +418,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **Status (2026-10-27):** it boots; built-in voice commands (e.g. take a picture) work. No use picked yet ("I just want to use it for something").
 - **Candidate uses (pick one later):** (1) teleop status HUD (FOLLOWING / FROZEN / gripper %) while driving the arm with a phone or leader arm; (2) "what am I looking at?": a photo from the Glass → the assistant answers on its display; (3) alerts from the troubleshooting suite.
 - **Next check (cheap, when curious):** which firmware is it on, and can a computer install apps on it over USB?
-
-### The phone as a microphone for the hub (2026-11-11)
-- **What:** open a small page on your phone, hold to talk (or dictate), and your words go to the brain; the answer plays on the phone, or on a screen you pick (e.g. ask on the phone, the Newline answers).
-- **Why:** talk to the hub from anywhere without a room microphone; works in noisy places because the microphone is in your hand.
-- **Watch out:** the phone's page must be secure for the microphone: Android Chrome's flag works; an iPhone needs a real `https://` address (the deferred domain, or Tailscale's certificate on a phone running Tailscale).
-- **Plugs into:** voice (step 7, the same per-screen recording), "Teleop from a phone" below, screens.
 
 ### Teleop from a phone
 - **What:** a phone as a teleop input. Either (a) a touch page with sliders/joystick + STOP, or (b) the phone itself as a 3D "controller" (Android Chrome supports WebXR AR, which tracks the phone's position and tilt in space; iPhones' browser doesn't).
@@ -479,7 +459,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 ### Triggers & sign-in
 | Idea | Why | Plugs into |
 |---|---|---|
-| Card-swipe ignition | Part of the walk-in moment; the lab has a card reader. | Triggers |
 | Light-sensor ignition (room lights on → wake) | — | Triggers |
 | Kinect gestures | — | Triggers, inputs |
 | Student ID sign-in (stored hashed) | Know who's using the system. | Sign-in |
@@ -494,7 +473,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 ### Screens, phones, headset
 | Idea | Why | Plugs into |
 |---|---|---|
-| Multi-screen presence (lab PCs/displays) | The system "lives" on the room's screens; lab only. | Outputs/clients |
 | Quest-only mode | — | Quest client |
 | Quest launch → HUD (launch animation into the HUD) | — | Quest client, theme/decorative layer |
 | Quest vision Q&A ("what am I looking at?") | Ask about whatever the headset sees. | Cameras/vision, AI models |
@@ -511,7 +489,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 ### Uses, reach, events
 | Idea | Why | Plugs into |
 |---|---|---|
-| Lab health dashboard | — | GUI + roll call / health checks |
 | Shared lab memory | — | Tools, AI models |
 | Teaching use | Use the system in classes / demos. | — |
 | Recruiting demo (portable) | Visitor routes may not pass the lab. | Portable kit, teleop |
@@ -523,9 +500,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 | Escape room (dropped 2026-10-15, still parked) | — | — |
 
 ## Far future (the builder, 2026-11-25)
-
-### A 3D scan of the lab in the Command Center
-Scan the lab with phone cameras or the Quest, and make a 3D scene with Gaussian splatting. Put the virtual screens and devices where they are in the real lab, with 3D models of the SO-101 arms and the mobile robots (the Raspbot). It adds to the Command Center's 2D workspace (`docs/design/command-center.md`) and does not replace it.
 
 ### Hand gestures for the Command Center
 Control the Command Center with hand gestures through a webcam (MediaPipe hands, as webcam teleop does). If it can be done in time, it may come before the demo. Every control still works without gestures.
