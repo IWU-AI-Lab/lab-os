@@ -44,6 +44,14 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 
 ---
 
+## Recent ideas (2026-11-29)
+
+### The Starforge core in the hub, with the real 3D models (after the demo)
+- **What:** build Claude's core concept (`docs/design/core-redesign-concept-claude-starforge.html`) into the hub: the particle rings, the states, and the "hologram" that builds the thing it talks about. The concept builds the SO-101 and the Raspbot from boxes and cylinders. Use the real models: sample the particles on the triangles of each link's STL (`models/so101/`, `models/raspbot/`), give each particle its link, and move the links with the URDF's joints, as the Monitor's 3D model does. Then the hologram arm moves with the real arm's live joints.
+- **Why it can work:** the concept already gives each particle a "bone" and moves the bones one by one (`sampleShape`, `bones`). A URDF link is a bone. Only the point source changes, not the animation.
+- **Watch out:** the concept is raw WebGL 2 with about 140,000 particles and a ray-marched star; the hub and VR use three.js. Port it to three.js, or run it as its own canvas behind the hub. Give it the hub's quality levels (`theme.quality`), and measure it on the Newline and the Quest first. Decimated STLs (fewer triangles) are enough for points.
+- **Related:** "A black hole behind the core (TARS)" below; the other three concepts in `docs/design/`.
+
 ## Recent ideas (2026-11-28)
 
 ### SO-101 AI/VLA control robustness (wrist roll, sag trim, visual servoing, AMP1+, Harness VLA, and ArUco tic-tac-toe)

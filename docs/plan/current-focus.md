@@ -46,13 +46,13 @@ The Current Project panel reads this list: each step's **bold title** is what th
 
 1. **Plain hub** (done 2026-11-12). `docs/archive/guides-2026-11-25/hub.md`.
 
-2. **Robot tools for AI.** The brain's MCP tools drive an SO-101 through teleop's safety layer (`docs/guides/ai-control.md`). On the real `so101-white` with `pose_view` and both cameras (2026-11-12) the gripper came down beside the cube and closed just past it (`docs/dev/GOTCHAS.md`).
+2. **Robot tools for AI** (done 2026-11-12). The brain's MCP tools drive an SO-101 through teleop's safety layer (`docs/guides/ai-control.md`). On the real `so101-white` with `pose_view` and both cameras (2026-11-12) the gripper came down beside the cube and closed just past it (`docs/dev/GOTCHAS.md`).
    - The cube picked and placed on `so101-white` (2026-11-17, `move_to` by hand rather than `pick_at`, `docs/dev/GOTCHAS.md`).
    - 2026-11-19: the table height is right (z 0.0 with the jaw tips on the table), and the AI found the cube from the stand camera's picture and picked it with `pick_at` ([lab check 3b](https://github.com/IWU-AI-Lab/lab-os/blob/47b2ac9b4455e102402b371bb932a6fb01d1b9d9/docs/guides/lab-checklist.md)). The jaws held it with their tips only (quick job 51).
    - **Left:** the green arm doing the same (step 11).
    - **Done when:** the real arm does the cube task from a Claude Code prompt.
 
-3. **Cameras for the AI.** `pose_view` (2026-11-11) and `camera_snapshot` (2026-11-12) are built and were used in the cube pick. The stand camera's cm grid (2026-11-16) worked on 2026-11-19: 24 of 24 corners, worst 1.3 mm; the AI found the cube to about 1 cm with no position given in words.
+3. **Cameras for the AI** (done 2026-11-19). `pose_view` (2026-11-11) and `camera_snapshot` (2026-11-12) are built and were used in the cube pick. The stand camera's cm grid (2026-11-16) worked on 2026-11-19: 24 of 24 corners, worst 1.3 mm; the AI found the cube to about 1 cm with no position given in words.
    - Each arm's cameras have its names: the white set's by their port on the white arm's USB hub (quick job 115, 2026-11-25).
    - **Done when:** "pick up the red block" works with no positions given in words.
 
@@ -62,28 +62,30 @@ The Current Project panel reads this list: each step's **bold title** is what th
 
 6. **Project helper** (done 2026-11-10). `docs/dev/chat.md` → "What it knows".
 
-7. **Voice.** Push-to-talk, the spoken greeting, dictation and the wake word, built 2026-11-12 (`docs/archive/guides-2026-11-25/voice.md`); the greeting from a recording 2026-11-14; a snappier wake word with a sensitivity slider per device, its timing logged, and the Quest's paused microphone woken by itself 2026-11-14 (not yet in the lab). In the lab (2026-11-13) push-to-talk and the wake word work on the desktop with a USB microphone (sometimes only spoken louder) and on the Quest (the wake word sometimes misses there).
+7. **Voice** (done 2026-11-13). Push-to-talk, the spoken greeting, dictation and the wake word, built 2026-11-12 (`docs/archive/guides-2026-11-25/voice.md`); the greeting from a recording 2026-11-14; a snappier wake word with a sensitivity slider per device, its timing logged, and the Quest's paused microphone woken by itself 2026-11-14 (not yet in the lab). In the lab (2026-11-13) push-to-talk and the wake word work on the desktop with a USB microphone (sometimes only spoken louder) and on the Quest (the wake word sometimes misses there).
    - In the lab 2026-11-19 (`docs/dev/GOTCHAS.md`): the greeting, push-to-talk (about 9 s to the first word), the wake word (about 9 in 10 without the roof fan's noise) and opening pages work; the sensitivity changes little; the Newline's microphone works in its own Chrome.
    - **Left:** the lab check of quick jobs 42, 46, 47 and 73 (all built 2026-11-20; [part V and U.4 after the demo](../guides/lab-checklist-after-demo.md)). After the demo: a better room microphone (a USB extension cable to put it on the table helps now).
    - The professor's OpenAI key is in `.env` on the laptop and the lab desktop (2026-11-18): `main` (OpenAI) answers and speaks, with no daily limit; the free Gemini key is only the fallback.
 
-8. **Devices.** Built 2026-11-14 (`docs/archive/guides-2026-11-25/hub.md` → "Devices"), tried with headless browser pages as devices: each hub page connects under a name (`/?device=desk`), the brain lists the devices with the hub open (each monitor a window) and keeps "This device" settings under the name (`hub-devices.yaml`); "Open on…" next to Back in a module (the free monitor, or it asks), **Back** on the receiving device closes the module; pages reconnect by themselves after a restart; `lab-os icon` ("Start lab-os", `lab-os serve --open desk`) and a "Lab hub" icon from ⚙ → This device. Before: a page on another monitor of the brain's computer (now Open on… → "Another monitor of this computer"); other computers view-only while a real arm is connected (`--drive-from` lets one drive).
+8. **Devices** (done 2026-11-14). Built 2026-11-14 (`docs/archive/guides-2026-11-25/hub.md` → "Devices"), tried with headless browser pages as devices: each hub page connects under a name (`/?device=desk`), the brain lists the devices with the hub open (each monitor a window) and keeps "This device" settings under the name (`hub-devices.yaml`); "Open on…" next to Back in a module (the free monitor, or it asks), **Back** on the receiving device closes the module; pages reconnect by themselves after a restart; `lab-os icon` ("Start lab-os", `lab-os serve --open desk`) and a "Lab hub" icon from ⚙ → This device. Before: a page on another monitor of the brain's computer (now Open on… → "Another monitor of this computer"); other computers view-only while a real arm is connected (`--drive-from` lets one drive).
    - **Left:** the lab check (`docs/guides/lab-checklist.md` part M; part I is in `docs/guides/lab-checklist-after-demo.md`). The brain's address is the desktop's IP address for now (it may change: then the icons again). The Quest's VR hub (`/xr`) isn't a device (its browser at `/?device=quest` is).
    - **Done when:** from another device, Monitor opens on the desk monitor and comes back; after everything was switched off, one tap per device brings the hub back under its name.
    - After the demo: one brain per network (mDNS, `--second-brain`).
 
 9. **Demo check** (done 2026-11-12).
 
-10. **Design polish.** The designed hub (`/`) and the hub in VR (`/xr`) are built; the VR hub worked in the headset on 2026-11-13.
+10. **Design polish** (done 2026-11-13). The designed hub (`/`) and the hub in VR (`/xr`) are built; the VR hub worked in the headset on 2026-11-13.
     - **Left:** the bugs from the 2026-11-12 demo check (the builder to list them); alerts from real events; how a page sent to another device looks (plain is fine if time is short).
 
-11. **Green arms.** Built 2026-11-12, tested without hardware (`docs/guides/ai-control.md` → "The green arm").
+11. **Green arms** (done 2026-11-12). Built 2026-11-12, tested without hardware (`docs/guides/ai-control.md` → "The green arm").
     In the lab 2026-11-16 ([checklist part 8](https://github.com/IWU-AI-Lab/lab-os/blob/2ffa7421a148b11805d2cb96bffed42d0875b4de/docs/guides/lab-checklist.md)): the refusals, `--watch`, jogging, the AI's move to home and LeLab afterwards all worked, and the calibration files were unchanged.
     In the lab 2026-11-17 ([part 8b](https://github.com/IWU-AI-Lab/lab-os/blob/2ffa7421a148b11805d2cb96bffed42d0875b4de/docs/guides/lab-checklist.md)): all passed; the launcher refuses while the brain has the arm. The training calibration (`sheep` / `shepherd`) is the source of truth since 2026-11-17 (`docs/plan/log.md`).
     - **Left:** the AI on the green arm (home worked on the white arm, 2026-11-19). Done 2026-11-17: quick jobs 17 (the launcher refuses while anything but LeLab has a green port), 18 (the calibration file that matches the motors) 20 (home is the folded pose, the working pose is `ready`) and 25 (the green cameras are `-cam-wrist` and `-cam-stand`).
 
-12. **Newline.** The Newline as lab-os's screen is the builder's priority (2026-11-19). The route, after the lab check of 2026-11-19: **HDMI at 1600×900 with the USB touch cable**, from the desktop or a Pi (`docs/dev/GOTCHAS.md`). Measured 2026-11-13 (`docs/dev/GOTCHAS.md`): by HDMI from the desktop, choppy at 1920×1080 though the desktop draws 60 fps, smooth at 1600×900; in its own Chrome `/perf` gives 44–59 fps but the startup lags and there's no mic button.
+12. **Newline** (done 2026-11-19). The Newline as lab-os's screen is the builder's priority (2026-11-19). The route, after the lab check of 2026-11-19: **HDMI at 1600×900 with the USB touch cable**, from the desktop or a Pi (`docs/dev/GOTCHAS.md`). Measured 2026-11-13 (`docs/dev/GOTCHAS.md`): by HDMI from the desktop, choppy at 1920×1080 though the desktop draws 60 fps, smooth at 1600×900; in its own Chrome `/perf` gives 44–59 fps but the startup lags and there's no mic button.
     - **Left:** the lab check of touch with a second monitor (quick job 54 is built; [lab check I.15 after the demo](../guides/lab-checklist-after-demo.md)). Its own Chrome is not smooth at any Drawing Resolution, so it is not the route.
+
+13. **Demo on 2026-12-03.** The plan: `docs/plan/demo-plan.md`. The practice run is on 2026-12-01 (`docs/guides/lab-checklist.md`).
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
