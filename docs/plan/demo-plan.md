@@ -269,8 +269,9 @@ Do not open pages now. Each screen shows only its start screen until the show st
 ### Part 9: two ways an AI drives an arm (back, 15 min)
 1. Press **Start** in LeRobot Control with Rerun. Move the leader arm. Press **Stop**.
    - If it fails: skip it.
-2. Run the SmolVLA command on monitor 3. Try it two times.
-   - If it fails: play the success video.
+2. Press **Run the trained policy** on **Training** (monitor 2). Wait for "Running". Try it two times. Press **Stop** after each try.
+   - If it fails: run the SmolVLA command on monitor 3.
+   - If that fails too: play the success video.
 3. Open **AI Control** on monitor 2.
 4. Tell Claude Code: "Pick up the cube."
    - If it fails: tell it "move to the cube" in steps.

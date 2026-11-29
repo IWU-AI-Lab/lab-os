@@ -7,8 +7,8 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/web/design/kit.css">
   <style>
-    /* the two choices side by side (quick job 91) */
-    main.one { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; max-width: 96rem; width: 100%; margin: 0 auto; padding: 1rem; align-items: start;
+    /* the three choices side by side (quick jobs 91, 172) */
+    main.one { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; max-width: 96rem; width: 100%; margin: 0 auto; padding: 1rem; align-items: start;
       min-height: 0; overflow-y: auto; scrollbar-width: thin; }  /* it scrolls by itself: the cards never overlap (quick job 155) */
     main.one > .card > .in { height: auto; }
     .lines { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
@@ -24,15 +24,17 @@
     .lines li.no { color: var(--hot); }
     .actions { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; margin-top: 1.1rem; }
     .msg { font: var(--w-lines) 0.85rem/1.4 var(--f-lines); color: var(--text-dim); margin: 0.8rem 0 0; }
-    #lr-log { max-height: 9rem; overflow: auto; margin: 0.6rem 0 0; font: var(--w-lines) 0.75rem/1.35 var(--f-lines); color: var(--text-dim); white-space: pre-wrap; }
-    #lr-log:empty { display: none; }
+    #lr-log, #tp-log { max-height: 9rem; overflow: auto; margin: 0.6rem 0 0; font: var(--w-lines) 0.75rem/1.35 var(--f-lines); color: var(--text-dim); white-space: pre-wrap; }
+    #lr-log:empty, #tp-log:empty { display: none; }
+    @media (max-width: 1100px) { main.one { grid-template-columns: 1fr 1fr; } }
     @media (max-width: 700px) { main.one { grid-template-columns: 1fr; } }
     .hint { font: var(--w-lines) 0.82rem/1.45 var(--f-lines); color: var(--text-dim); margin: 0.4rem 0 0; }
   </style>
 </head>
 <!--
-  Two choices for the green set (quick job 91): LeLab, or LeRobot's own teleop with its Rerun view
-  (lab_os.lerobot_teleop: the same checks, the training calibration through a temporary copy).
+  Three choices for the green set (quick jobs 91, 172): LeLab, LeRobot's own teleop with its Rerun
+  view (lab_os.lerobot_teleop: the same checks, the training calibration through a temporary copy),
+  or the trained policy on the follower (lab_os.trained_policy, built the same way).
 
   Training: one press to start the SO-101 training setup (so101-green + LeLab) on the brain's
   computer, after lab_os.green's check: both green arms plugged in, nothing else on a serial port,
@@ -47,6 +49,7 @@
     <div class="chips">
       <span class="chip"><b>LeLab</b><span id="state" class="pill off">—</span></span>
       <span class="chip"><b>LeRobot Control</b><span id="lr-state" class="pill off">—</span></span>
+      <span class="chip"><b>Trained Policy</b><span id="tp-state" class="pill off">—</span></span>
     </div>
     <span class="grow"></span>
     <span class="clock"></span>
@@ -77,6 +80,20 @@
       </div>
       <p id="lr-msg" class="msg" aria-live="polite"></p>
       <pre id="lr-log"></pre>
+    </div></section>
+
+    <section class="card"><div class="in">
+      <h2><svg class="ico"><use href="/web/design/icons.svg#i-chip"/></svg>Run the trained policy</h2>
+      <p class="hint">The trained policy (SmolVLA) drives the green follower by itself, with LeRobot's own command (<code>lerobot-rollout</code>). It records nothing. The model takes about a minute to load. Checked first; nothing is opened until every line is fine.</p>
+      <p class="hint"><b>Warning:</b> the follower moves at its first action. Keep the table clear, except for the cube.</p>
+      <ul id="tp-lines" class="lines"><li><span></span><span>Checking…</span></li></ul>
+      <div class="actions">
+        <button id="tp-start" class="btn primary" type="button" disabled>Run the trained policy</button>
+        <button id="tp-stop" class="btn small" type="button" hidden>Stop</button>
+        <button id="tp-again" class="btn small" type="button">Check again</button>
+      </div>
+      <p id="tp-msg" class="msg" aria-live="polite"></p>
+      <pre id="tp-log"></pre>
     </div></section>
 
   </main>
@@ -157,6 +174,40 @@
   };
   loadLr();
   setInterval(loadLr, 3000);
+
+  // ---- the trained policy (quick job 172): "Loading the model…" until its first action ----
+  function showTp(c) {
+    $("#tp-lines").innerHTML = c.lines.map(line).join("");
+    const st = $("#tp-state");
+    const loading = c.running && c.phase === "loading";
+    st.textContent = loading ? "Loading the model…" : c.running ? "Running" : c.ok ? "Ready" : "Not safe";
+    st.className = `pill ${c.running ? "on" : c.ok ? "off" : "warn"}`;
+    $("#tp-start").disabled = !c.ok || c.running || !c.here;
+    $("#tp-stop").hidden = !c.running || !c.here;
+    $("#tp-log").textContent = (c.log || []).join("\n");
+    $("#tp-msg").textContent = !c.here ? "It starts only on the brain's computer."
+      : loading ? "Loading the model…" : c.running ? "Running" : c.said || "";
+  }
+  async function loadTp() {
+    const r = await fetch("/api/trained-policy").catch(() => null);
+    if (r?.ok) showTp(await r.json());
+    else $("#tp-msg").textContent = "The brain didn't answer.";
+  }
+  async function postTp(path, button) {
+    button.disabled = true;
+    const r = await fetch(path, { method: "POST" }).catch(() => null);
+    button.disabled = false;
+    if (r?.ok) showTp(await r.json());
+    else $("#tp-msg").textContent = r ? await r.text() : "The brain didn't answer.";
+  }
+  $("#tp-again").onclick = loadTp;
+  $("#tp-start").onclick = () => { $("#tp-msg").textContent = "Loading the model…"; postTp("/api/trained-policy/start", $("#tp-start")); };
+  $("#tp-stop").onclick = () => {
+    if (!confirm("Stop the trained policy? The green follower goes limp, as with Ctrl+C. Hold it first if it is lifted.")) return;
+    postTp("/api/trained-policy/stop", $("#tp-stop"));
+  };
+  loadTp();
+  setInterval(loadTp, 2000);
 
   $("#start").onclick = async () => {
     $("#start").disabled = true;

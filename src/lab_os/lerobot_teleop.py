@@ -95,11 +95,14 @@ def check(
     brain_uses: tuple[str, ...] = (),
     is_installed=installed,
     own_group: int | None = None,
+    leader: bool = True,
+    busy: str = "",
 ) -> tuple[Check, Plan]:
     """Is it safe to start LeRobot's teleop on the green set now? Opens nothing. `brain_uses`: the
     devices the brain itself has open (its arms, its open cameras): the brain's own process isn't
     seen by `users_of`. `own_group`: the process group of the teleop the brain started (not
-    "another program")."""
+    "another program"). `leader=False`: the follower only (the trained policy, quick job 172).
+    `busy`: the other LeRobot program the brain runs on the green set (one at a time)."""
     c, plan = Check(), Plan()
     registry = registry or load_registry()
     root = root or calibration_root()
@@ -109,16 +112,23 @@ def check(
         if is_installed()
         else "LeRobot isn't installed here: run uv sync --extra so101",
     )
-    follower, leader = (registry.devices.get(n) for n in GREEN)
-    if not (follower and leader and len(follower.ports) == 1 and len(leader.ports) == 1):
-        c.add(False, f"{' and '.join(GREEN)} aren't in devices.yaml with a port each")
+    names = GREEN if leader else GREEN[:1]
+    devices = [registry.devices.get(n) for n in names]
+    if not all(d and len(d.ports) == 1 for d in devices):
+        c.add(False, f"{' and '.join(names)} aren't in devices.yaml with a port each")
         return c, plan
-    plan.follower_port, plan.leader_port = follower.ports[0], leader.ports[0]
-    for device, port in ((follower, plan.follower_port), (leader, plan.leader_port)):
+    follower = devices[0]
+    plan.follower_port = follower.ports[0]
+    if leader:
+        plan.leader_port = devices[1].ports[0]
+    ports = [(d, p) for d, p in zip(devices, (plan.follower_port, plan.leader_port), strict=False)]
+    if busy:
+        c.add(False, f"{busy} is running on the green arm: stop it first (one at a time)")
+    for device, port in ports:
         there = Path(port).exists()
         c.add(there, f"{device.name} (…{_serial(port)[-4:]}): plugged in" if there else
               f"{device.name} (…{_serial(port)[-4:]}): not plugged in")  # fmt: skip
-    for device, ident in ((follower, FOLLOWER_ID), (leader, LEADER_ID)):
+    for device, ident in zip(devices, (FOLLOWER_ID, LEADER_ID), strict=False):
         path = root / device.training_calibration
         if not device.training_calibration or path.stem != ident:
             c.add(False, f"{device.name}: devices.yaml doesn't name the training file {ident}.json")
@@ -137,16 +147,16 @@ def check(
             c.add(True, f"{name}: not used ({str(e).strip(chr(39))})")
     if _answers(LELAB_PORT):
         c.add(False, "LeLab is running: stop it first (it can open the green arms at any time)")
-    mine = [n for n in (*GREEN, *CAMERAS) if n in brain_uses]
+    mine = [n for n in (*names, *CAMERAS) if n in brain_uses]
     if mine:
         c.add(
             False,
             f"lab-os itself has {', '.join(mine)} open: start lab-os with another arm, or close "
             "the Arm Control page (a camera closes about 5 s later)",
         )
-    for label, path in [
-        (n, p) for n, p in ((GREEN[0], plan.follower_port), (GREEN[1], plan.leader_port))
-    ] + [(f"camera {n}", p) for n, p in plan.cameras.items()]:
+    for label, path in [(d.name, p) for d, p in ports] + [
+        (f"camera {n}", p) for n, p in plan.cameras.items()
+    ]:
         if not Path(path).exists():
             continue
         users = users_of(path, proc)
@@ -203,19 +213,27 @@ def command(plan: Plan, calibration_dir: Path) -> list[str]:
 
 
 def copy_calibration(plan: Plan) -> Path:
-    """A fresh temporary copy of the two training files, under their ids. Only reads the cache."""
+    """A fresh temporary copy of the training files in the plan (the follower's, and the leader's
+    when it has one), under their ids. Only reads the cache."""
     tmp = Path(tempfile.mkdtemp(prefix="lab-os-lerobot-"))
     for sub, src, ident in (
         ("robot", plan.follower_calibration, FOLLOWER_ID),
         ("teleop", plan.leader_calibration, LEADER_ID),
     ):
+        if src == Path():
+            continue
         (tmp / sub).mkdir()
         (tmp / sub / f"{ident}.json").write_bytes(src.read_bytes())
     return tmp
 
 
 class Runner:
-    """The one LeRobot teleop the brain started. `popen` for the tests."""
+    """The one LeRobot teleop the brain started. `popen` for the tests. A subclass runs another
+    LeRobot command on the green set (`lab_os.trained_policy`): `title`, `argv`, `_on_line`."""
+
+    title = "LeRobot Control"
+    starting = "Starting LeRobot Control: the follower follows the leader."
+    stopped = "LeRobot Control stopped. The green follower is limp."
 
     def __init__(self, popen=subprocess.Popen):
         self.popen = popen
@@ -242,12 +260,13 @@ class Runner:
     def start(self, plan: Plan) -> str:
         with self.lock:
             if self.running():
-                return "LeRobot Control is already running."
+                return f"{self.title} is already running."
             self.lines.clear()
             self.said = ""
+            self._reset()
             self.tmp = copy_calibration(plan)
-            argv = command(plan, self.tmp)
-            log.info("LeRobot teleop: %s", " ".join(argv))
+            argv = self.argv(plan, self.tmp)
+            log.info("%s: %s", self.title, " ".join(argv))
             self.proc = self.popen(
                 argv,
                 cwd=REPO_ROOT,
@@ -262,7 +281,16 @@ class Runner:
             reader = threading.Thread(target=self._read, args=(self.proc,), daemon=True)
             reader.start()
             threading.Thread(target=self._wait, args=(self.proc, reader), daemon=True).start()
-            return "Starting LeRobot Control: the follower follows the leader."
+            return self.starting
+
+    def argv(self, plan: Plan, calibration_dir: Path) -> list[str]:
+        return command(plan, calibration_dir)
+
+    def _reset(self) -> None:
+        """A subclass's own state, cleared at each Start."""
+
+    def _on_line(self, line: str) -> None:
+        """A subclass reads each of LeRobot's lines here."""
 
     def _read(self, proc) -> None:
         """LeRobot's lines (and its Rerun window's: the window keeps this pipe open after
@@ -273,19 +301,24 @@ class Runner:
                 continue
             self.lines.append(line)
             if " WARN " in line or " ERROR " in line or "panicked" in line:
-                log.info("LeRobot teleop: %s", line)  # Rerun's warnings, in the brain's log
+                log.info("%s: %s", self.title, line)  # Rerun's warnings, in the brain's log
+            self._on_line(line)
             if any(sign in line for sign in CALIBRATION_SIGNS):
                 self.said = CALIBRATION_REFUSED
-                log.warning("LeRobot teleop: %s (%s)", CALIBRATION_REFUSED, line)
+                log.warning("%s: %s (%s)", self.title, CALIBRATION_REFUSED, line)
                 self._signal(proc, signal.SIGTERM)  # not torqued yet: it was still connecting
 
     def _wait(self, proc, reader: threading.Thread) -> None:
         code = proc.wait()
         reader.join(timeout=1.0)  # its last lines
         if not self.said:
-            last = next((x for x in reversed(self.lines) if "Error" in x), "")
-            self.said = "LeRobot Control stopped." + (f" {last}" if code and last else "")
+            self.said = self._ended(code)
         self._clean_up()
+
+    def _ended(self, code: int) -> str:
+        """What the page says when LeRobot ended by itself."""
+        last = next((x for x in reversed(self.lines) if "Error" in x), "")
+        return f"{self.title} stopped." + (f" {last}" if code and last else "")
 
     @staticmethod
     def _signal(proc, sig) -> None:
@@ -303,7 +336,7 @@ class Runner:
         proc = self.proc
         if proc is None or proc.poll() is not None:
             self._clean_up()
-            return "LeRobot Control isn't running."
+            return f"{self.title} isn't running."
         self._signal(proc, signal.SIGINT)
         try:
             proc.wait(timeout=wait_s)
@@ -314,7 +347,7 @@ class Runner:
             except subprocess.TimeoutExpired:
                 self._signal(proc, signal.SIGKILL)
         self._clean_up()
-        self.said = "LeRobot Control stopped. The green follower is limp."
+        self.said = self.stopped
         return self.said
 
 
