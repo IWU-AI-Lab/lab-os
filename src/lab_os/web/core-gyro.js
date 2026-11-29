@@ -96,7 +96,7 @@ const STATES = {
   idle: { k: 1, turn: 1 },
   listening: { k: 0, turn: 0.3 },   // lined up flat: it focuses on you
   thinking: { k: 1, turn: 4 },      // the gimbals turn fast
-  speaking: { k: 0.75, turn: 1.6 }, // plus the voice's loudness (step)
+  speaking: { k: 0.75, turn: 1.6 }, // a steady turn: the voice moves only the waveform (quick job 171)
   offline: { k: 1, turn: 0 },
   error: { k: 1, turn: 0 },
 };
@@ -110,11 +110,10 @@ export class Gyro {
     this.q = {};
     this._pose();
   }
-  /** Advance by dt seconds. loud: 0..1 while speaking. */
-  step(dt, state, loud = 0) {
+  /** Advance by dt seconds. */
+  step(dt, state) {
     const s = STATES[state] || STATES.idle;
-    const k = s.k + (state === "speaking" ? loud * 0.5 : 0);
-    this.k += (k - this.k) * Math.min(1, dt * (state === "listening" ? 5 : 2.5));
+    this.k += (s.k - this.k) * Math.min(1, dt * (state === "listening" ? 5 : 2.5));
     this.turn += (s.turn - this.turn) * Math.min(1, dt * 2);
     this.t += dt * this.turn;
     for (const r of RINGS) {
