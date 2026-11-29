@@ -1,0 +1,173 @@
+"""The trained policy on the green follower (quick job 172): the checks (the follower only, the
+checkpoint, its cameras, one LeRobot program at a time), the command line (no dataset, no Hub, the
+calibration through a temporary copy), "Loading the model…" until the first action, and the page.
+Fake folders and fake programs; no LeRobot, no real port, no arm moves."""
+
+import json
+import shutil
+import subprocess
+import sys
+
+import pytest
+from test_lerobot_teleop import wait_for, world
+
+from lab_os import lerobot_teleop as lt
+from lab_os import trained_policy as tp
+
+
+@pytest.fixture(autouse=True)
+def lelab_not_running(monkeypatch):
+    monkeypatch.setattr(lt, "_answers", lambda port: False)
+
+
+def checkpoint(tmp_path, cameras=("stand", "wrist")):
+    path = tmp_path / "outputs/train/smolvla_cube/checkpoints/last/pretrained_model"
+    path.mkdir(parents=True)
+    features = {f"observation.images.{c}": {"type": "VISUAL"} for c in cameras}
+    features["observation.state"] = {"type": "STATE"}
+    (path / "config.json").write_text(json.dumps({"type": "smolvla", "input_features": features}))
+    return path
+
+
+def place(path, task="Put the cube in the box."):
+    return {"trained_policy": {"path": str(path), "task": task}}
+
+
+def follower_only(tmp_path):
+    """The green follower, with its two cameras plugged in; the leader is unplugged."""
+    w = world(tmp_path)
+    del w["registry"].devices["so101-green-leader"]
+    return w
+
+
+def check(tmp_path, cams=("stand", "wrist"), **kw):
+    w = follower_only(tmp_path)
+    by_path = tmp_path / "v4l"
+    cameras = {"stand": "usb-0:8", "wrist": "usb-0:7"}
+    for socket in cameras.values():
+        (by_path / f"pci-0000:00:14.0-{socket}:1.0-video-index0").touch()
+    from lab_os.devices import Device
+
+    for name, socket in cameras.items():
+        w["registry"].devices[f"so101-green-cam-{name}"] = Device(
+            name=f"so101-green-cam-{name}", kind="camera", socket=socket, borrowed=True
+        )
+    return tp.check(place=kw.pop("place", None) or place(checkpoint(tmp_path, cams)), **w, **kw)
+
+
+def test_all_fine_without_the_leader(tmp_path):
+    c, plan = check(tmp_path)
+    assert c.ok, c.lines
+    assert plan.leader_port == "" and plan.leader_calibration == lt.Plan().leader_calibration
+    assert sorted(plan.cameras) == ["stand", "wrist"]
+    assert plan.checkpoint.name == "pretrained_model" and plan.task == "Put the cube in the box."
+
+
+def test_refusals(tmp_path):
+    c, _ = check(tmp_path / "a", cams=("front", "wrist"))  # trained with other camera names
+    assert not c.ok and any("front, wrist" in t for ok, t in c.lines if not ok)
+    c, _ = check(tmp_path / "b", place=place(tmp_path / "nothing"))
+    assert not c.ok and any("no config.json" in t for ok, t in c.lines if not ok)
+    c, _ = check(tmp_path / "c", busy="LeRobot Control")  # one LeRobot program at a time
+    assert not c.ok and any("LeRobot Control is running" in t for ok, t in c.lines if not ok)
+
+
+def test_the_newest_checkpoint_is_the_default(tmp_path, monkeypatch):
+    path = checkpoint(tmp_path)
+    monkeypatch.setattr(tp, "TRAIN_OUTPUTS", tmp_path / "outputs/train")
+    assert tp.newest_checkpoint(tmp_path / "outputs/train") == path
+    assert tp.settings({}) == (path, tp.DEFAULT_TASK)
+    assert tp.newest_checkpoint(tmp_path / "none") is None
+
+
+def test_the_command_line(tmp_path):
+    """lerobot-rollout through lab-os's so101 extra: no dataset (nothing in LeRobot's cache, no
+    Hub), the training file's id read from a temporary copy, limp at the end, no spoken events."""
+    _, plan = check(tmp_path)
+    copy = lt.copy_calibration(plan)
+    try:
+        argv = tp.command(plan, copy)
+        assert argv[:5] == ["uv", "run", "--extra", "so101", "lerobot-rollout"]
+        assert "--strategy.type=base" in argv
+        assert f"--policy.path={plan.checkpoint}" in argv
+        assert "--robot.id=sheep" in argv and f"--robot.port={plan.follower_port}" in argv
+        assert f"--robot.calibration_dir={copy / 'robot'}" in argv
+        assert "--task=Put the cube in the box." in argv
+        assert "--return_to_initial_position=false" in argv and "--play_sounds=false" in argv
+        assert not any(a.startswith(("--dataset", "--teleop")) for a in argv)
+        assert not any("miniforge" in a or "conda" in a for a in argv)
+        assert (copy / "robot/sheep.json").read_bytes() == plan.follower_calibration.read_bytes()
+        assert not (copy / "teleop").exists()  # no leader
+    finally:
+        shutil.rmtree(copy)
+
+
+FAKE_ROLLOUT = """
+import sys, time
+print("Loading policy from 'x'...", flush=True)
+if sys.argv[1] == "bad":
+    print("ValueError: unknown policy config", flush=True)
+    sys.exit(1)
+time.sleep(0.3)
+print("INFO Base strategy control loop started", flush=True)
+try:
+    while True:
+        time.sleep(0.05)
+except KeyboardInterrupt:
+    print("disconnected: torque off", flush=True)
+"""
+
+
+def fake_runner(tmp_path, mode):
+    script = tmp_path / "fake_rollout.py"
+    script.write_text(FAKE_ROLLOUT)
+    return tp.Runner(
+        popen=lambda argv, **kw: subprocess.Popen([sys.executable, str(script), mode], **kw)
+    )
+
+
+def test_loading_until_the_first_action_then_running(tmp_path):
+    _, plan = check(tmp_path)
+    runner = fake_runner(tmp_path, "good")
+    assert runner.start(plan) == "Loading the model…"
+    assert runner.state()["phase"] == "loading"
+    assert wait_for(lambda: runner.state()["phase"] == "running")
+    assert "limp" in runner.stop() and not runner.running()
+    assert wait_for(lambda: "disconnected: torque off" in runner.lines)  # it got SIGINT
+    assert runner.tmp is None
+    assert runner.stop() == "The trained policy isn't running."
+
+
+def test_a_checkpoint_it_cannot_load_says_the_version(tmp_path):
+    _, plan = check(tmp_path)
+    runner = fake_runner(tmp_path, "bad")
+    runner.start(plan)
+    assert wait_for(lambda: runner.said and not runner.running())
+    assert "before its first action" in runner.said and "lab-os's LeRobot is" in runner.said
+    assert "Do not change the lerobot env" in runner.said
+
+
+async def test_the_page_and_its_api(aiohttp_client, monkeypatch):
+    from test_hub_server import make_app
+
+    from lab_os.green import Check
+    from lab_os.hub import server as hub_server
+
+    calls = []
+    monkeypatch.setattr(tp, "check", lambda **kw: (Check([(False, "unplugged")]), tp.Plan()))
+    monkeypatch.setattr(tp.RUNNER, "start", lambda plan: calls.append(plan) or "Loading")
+    client = await aiohttp_client(make_app())
+    page = await (await client.get("/training")).text()
+    assert 'id="tp-start"' in page and "Run the trained policy" in page
+    assert "Loading the model…" in page
+    got = await (await client.get("/api/trained-policy")).json()
+    assert got["ok"] is False and got["running"] is False and got["phase"] == ""
+    res = await (await client.post("/api/trained-policy/start")).json()
+    assert not calls and res["said"].startswith("Not started")
+    monkeypatch.setattr(tp, "check", lambda **kw: (Check([(True, "fine")]), tp.Plan()))
+    await client.post("/api/trained-policy/start")
+    assert len(calls) == 1
+    monkeypatch.setattr(hub_server, "is_local", lambda request: False)  # another screen
+    assert (await client.post("/api/trained-policy/start")).status == 403
+    assert (await client.post("/api/trained-policy/stop")).status == 403
+    assert len(calls) == 1

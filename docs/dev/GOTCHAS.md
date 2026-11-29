@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-11-29 — LeRobot 0.6.1 runs a trained policy with `lerobot-rollout`, not `lerobot-record`
+**What:** in LeRobot 0.6.1, `lerobot-rollout --strategy.type=base` runs a checkpoint with no dataset, so it writes nothing to LeRobot's cache. Three defaults surprised: it speaks its events aloud (`play_sounds`), it moves the arm back to its start pose at the end (`return_to_initial_position`), and it loads the model before it connects the arm. LeRobot prints no line at the first action; "Base strategy control loop started" comes just before it.
+**Fix:** the Training page's trained policy (quick job 172) sets `--play_sounds=false` and `--return_to_initial_position=false` (Stop goes limp, as in LeRobot Control). It shows "Running" at the control-loop line.
+
 ### 2026-11-27 — A muted or quiet device's sound played on another device
 **What:** a muted phone's answer and a Pi's greeting played on another device: on the soloed device, or on the first device of Greeting Plays On. The builder wants each device to play its own sounds, and a muted device to stay quiet.
 **Fix:** each device plays its own answers and greeting. Solo makes only the soloed devices play their own. A muted device's sound plays only on a cover device (the Command Center's **C**). Greeting Plays On is gone. This replaces the routing of the entry below and of quick job 166. 2026-11-28: **C** plays the soloed devices' sounds instead, so **M** is a full mute (the builder: a cover made a muted device play somewhere). M + S on a device sends its sounds only to the covers.

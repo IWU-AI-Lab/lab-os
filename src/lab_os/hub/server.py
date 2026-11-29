@@ -89,7 +89,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from lab_os import REPO_ROOT, camera_feed, config, green, lerobot_teleop, settings
+from lab_os import REPO_ROOT, camera_feed, config, green, lerobot_teleop, settings, trained_policy
 from lab_os.activity import ACTIVITY, Activity
 from lab_os.ai.assistant import ASSISTANT_STATES, Assistant  # noqa: F401 (used by tests)
 from lab_os.ai.chat import Conversation
@@ -200,7 +200,11 @@ PAGES = (
     ("/monitor/xarm", "xArm Monitor", "The xArm's joints and 3D view, with STOP; drives nothing."),
     ("/monitor/raspbot", "Raspbot Monitor", "The Raspbot’s camera, 3D view and status, with STOP."),
     ("/ai", "AI Control", "What an AI tool does with the arm, live."),
-    ("/training", "Training", "Start the green arms' LeLab, or LeRobot Control with Rerun."),
+    (
+        "/training",
+        "Training",
+        "Start the green arms' LeLab, LeRobot Control or the trained policy.",
+    ),
     (
         "/webcam",
         "Webcam Control",
@@ -552,7 +556,10 @@ async def _lerobot_state(request: web.Request, said: str = "") -> web.Response:
 async def lerobot_state(app: web.Application, here: bool = True, said: str = "") -> dict:
     runner = lerobot_teleop.RUNNER
     c, _ = await asyncio.to_thread(
-        lerobot_teleop.check, brain_uses=_brain_uses(app), own_group=runner.group()
+        lerobot_teleop.check,
+        brain_uses=_brain_uses(app),
+        own_group=runner.group(),
+        busy=_policy_busy(),
     )
     out = c.as_dict() | runner.state() | {"here": here}
     if said:
@@ -576,7 +583,9 @@ async def lerobot_start(app: web.Application) -> dict:
     runner = lerobot_teleop.RUNNER
     if runner.running():
         return await lerobot_state(app)
-    c, plan = await asyncio.to_thread(lerobot_teleop.check, brain_uses=_brain_uses(app))
+    c, plan = await asyncio.to_thread(
+        lerobot_teleop.check, brain_uses=_brain_uses(app), busy=_policy_busy()
+    )
     if not c.ok:
         return await lerobot_state(app, said="Not started: fix the lines marked with a warning.")
     said = await asyncio.to_thread(runner.start, plan)
@@ -604,6 +613,65 @@ async def _lerobot_teleop_task(app: web.Application):
         log.warning(
             "stopping LeRobot's teleop: %s", await asyncio.to_thread(lerobot_teleop.RUNNER.stop)
         )
+    if trained_policy.RUNNER.running():  # and the trained policy (limp)
+        log.warning(
+            "stopping the trained policy: %s", await asyncio.to_thread(trained_policy.RUNNER.stop)
+        )
+
+
+# ---------- the trained policy on the green follower (quick job 172) ----------
+def _policy_busy() -> str:
+    return "The trained policy" if trained_policy.RUNNER.running() else ""
+
+
+def _teleop_busy() -> str:
+    return "LeRobot Control" if lerobot_teleop.RUNNER.running() else ""
+
+
+async def policy_state(app: web.Application, here: bool = True, said: str = "") -> dict:
+    runner = trained_policy.RUNNER
+    c, _ = await asyncio.to_thread(
+        trained_policy.check,
+        brain_uses=_brain_uses(app),
+        own_group=runner.group(),
+        busy=_teleop_busy(),
+    )
+    out = c.as_dict() | runner.state() | {"here": here}
+    if said:
+        out["said"] = said
+    return out
+
+
+async def api_policy(request: web.Request) -> web.Response:
+    return web.json_response(await policy_state(request.app, is_local(request)))
+
+
+async def api_policy_start(request: web.Request) -> web.Response:
+    """Check again, then run the trained policy on the green follower."""
+    if not is_local(request):
+        raise web.HTTPForbidden(text="The trained policy starts only on the brain's computer.")
+    app, runner = request.app, trained_policy.RUNNER
+    if runner.running():
+        return web.json_response(await policy_state(app))
+    c, plan = await asyncio.to_thread(
+        trained_policy.check, brain_uses=_brain_uses(app), busy=_teleop_busy()
+    )
+    if not c.ok:
+        said = "Not started: fix the lines marked with a warning."
+        return web.json_response(await policy_state(app, said=said))
+    said = await asyncio.to_thread(runner.start, plan)
+    log.info("trained policy: %s", said)
+    return web.json_response(await policy_state(app, said=said))
+
+
+async def api_policy_stop(request: web.Request) -> web.Response:
+    if not is_local(request):
+        raise web.HTTPForbidden(
+            text="The trained policy can be stopped only from the brain's computer."
+        )
+    said = await asyncio.to_thread(trained_policy.RUNNER.stop)
+    log.info("trained policy: %s", said)
+    return web.json_response(await policy_state(request.app, said=said))
 
 
 # ---------- shut down from the hub (quick job 6) ----------
@@ -2134,6 +2202,9 @@ def create_brain_app(
     app.router.add_get("/api/lerobot-teleop", api_lerobot_teleop)
     app.router.add_post("/api/lerobot-teleop/start", api_lerobot_teleop_start)
     app.router.add_post("/api/lerobot-teleop/stop", api_lerobot_teleop_stop)
+    app.router.add_get("/api/trained-policy", api_policy)
+    app.router.add_post("/api/trained-policy/start", api_policy_start)
+    app.router.add_post("/api/trained-policy/stop", api_policy_stop)
     app.router.add_get("/api/shutdown", api_shutdown_get)
     app.router.add_post("/api/shutdown", api_shutdown)
     app.router.add_post("/api/restart", api_restart)
