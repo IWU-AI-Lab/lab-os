@@ -1855,7 +1855,7 @@ let GY = null;
 import("/web/core-gyro.js").then((m) => (GY = new m.Gyro(S.status?.persona?.id || ""))).catch((e) => console.warn(`hub: a flat core (${e.message})`));
 function stepOrb(dt, now) {
   const m = STATE_MULT[S.state];
-  GY?.step(dt, S.state, S.loud);
+  GY?.step(dt, S.state); // the voice does not move the rings (quick job 171)
   S.spinBoost += (1 - S.spinBoost) * Math.min(1, dt * 1.3);
   for (const k in rings) {
     const r = rings[k], target = r.v * m.m * (k === "arcs" && S.state === "thinking" ? 2 : 1) * S.spinBoost;
