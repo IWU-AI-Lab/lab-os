@@ -226,32 +226,30 @@ Do not open pages now. Each screen shows only its start screen until the show st
 2. Press **Ask me to wave**.
    - If it fails: skip the wave.
 3. 🎤 Say "the visitors have left".
-4. Put on the glove. Connect it to the xArm. Move the xArm with the glove for about 1 minute.
-   - If it fails: say one sentence and go on.
-5. Say:
-   - The xArm and the glove are from the same company (Hiwonder). They work together out of the box: connect them by Bluetooth, and it works.
-   - In use, it was clunky and unreliable: big gestures, the arm jumps, you choose a motor by counting bent fingers.
-   - So I looked for other ways to drive an arm by hand. The lessons went into the Quest control: a clutch, relative movement, smooth starts.
-6. Press the Quest's view button in the hub's strip on monitor 2. Move its window to monitor 3.
-7. Put on the Quest.
-8. Select **Enter VR** on the Quest. Show the hub around you.
-9. Open **Arm Control** in VR. Drive the white arm 1:1. Then select **Relative**.
-10. Move the arm down to the table. It stops above the table.
-11. Let go of the grip. The arm freezes.
-12. Select **Hands**. Drive with bare hands for 10 seconds.
-13. Drive both arms: the left hand drives the green arm, the right hand drives the white arm.
+4. Put on the glove. Connect it to the xArm by Bluetooth. Move the xArm with the glove for about 1 minute. If it fails: say one sentence and go on.
+5. Press the Quest's view button in the hub's strip on monitor 2. Move its window to monitor 3.
+6. Put on the Quest.
+7. Select **Enter VR** on the Quest. Show the hub around you.
+8. Open **Arm Control** in VR. Drive the white arm 1:1. Then select **Relative**.
+9. Move the arm down to the table. It stops above the table.
+10. Let go of the grip. The arm freezes.
+11. Select **Hands**. Drive with bare hands for 10 seconds.
+12. Drive both arms: the left hand drives the green arm, the right hand drives the white arm.
     - If it fails: drive one arm.
-14. Open **Monitor** in VR. Show both arms.
-15. Open **Raspbot** in VR. Drive raspbot1 with the left stick. Turn the camera with your head. Press **LABELS**.
+13. Open **Monitor** in VR. Show both arms.
+14. Open **Raspbot** in VR. Drive raspbot1 with the left stick. Turn the camera with your head. Press **LABELS**.
     - If it fails: skip it.
-16. Select **Enter AR**. Show the 3D arm as a ghost over the real arm.
-17. Take off the Quest.
-18. Open **Arm Control** on monitor 2. Press **Desktop control**. Drive with the keyboard. Press **X** (STOP).
-19. Point at the camera pictures under the joint angles.
-20. Open **Monitor** on monitor 2. Point at the SO-101 card and the xArm card ("No xArm is connected").
-21. Open **Webcam Control** on monitor 2. Drive with your hand.
+15. Select **Enter AR**. Show the 3D arm as a ghost over the real arm.
+16. Take off the Quest.
+17. Open **Arm Control** on monitor 2. Press **Desktop control**. Drive with the keyboard. Press **X** (STOP).
+18. Point at the camera pictures under the joint angles.
+19. Open **Monitor** on monitor 2. Point at the SO-101 card and the xArm card ("No xArm is connected").
+20. Open **Webcam Control** on monitor 2. Drive with your hand.
     - If it fails: skip it.
-22. Say:
+21. Say:
+    - The xArm and the glove are from the same company (Hiwonder). They work together out of the box: connect them by Bluetooth, and it works.
+    - In use, it was clunky and unreliable: big gestures, the arm jumps, you choose a motor by counting bent fingers.
+    - So I looked for other ways to drive an arm by hand. The lessons went into the Quest control: a clutch, relative movement, smooth starts.
     - The first feature: Quest → arm on day 7.
     - 1:1: the gripper goes where your hand is. Relative: 10 cm of hand = 10 cm of gripper.
     - Safety: STOP on every page, soft joint limits, a floor above the table, a speed cap, one controller at a time, a freeze when input stops.
@@ -356,9 +354,7 @@ Do not open pages now. Each screen shows only its start screen until the show st
    - If it fails: open a pull request from this week.
 4. 🔘 Say "shut down lab-os". Every screen says "lab-os is off".
    - If it fails: type it. Or press ⏻ on the brain.
-5. Say thank you (short and specific):
-   - The professor: the lab, the equipment, the OpenAI key, the router's approval, and the freedom to try this.
-   - The classmates: the ideas, the help with tests, the patience with robots that moved in the lab.
+5. Say thank you, short and specific. The professor: the lab, the equipment, the OpenAI key, the router's approval, and the freedom to try this. The classmates: the ideas, the help with tests, the patience with robots that moved in the lab.
 6. Say "questions?".
 
 ## After the show
