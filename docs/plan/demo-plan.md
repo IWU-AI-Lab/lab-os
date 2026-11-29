@@ -51,7 +51,8 @@ The order of the day (parts 0 and P, then this run, then a few steps) is in `doc
 2. Find a browser on the laptop that opens the hub with the microphone: the VS Code browser first, then Chrome.
 3. Do the whole run below once. Record it with a screen recording and a phone video. Keep the clips as the backups.
 4. Record a SmolVLA success on the green arm, if you do not have a video yet.
-5. Tag `demo-2026-12-03`, or choose a fallback tag (`docs/plan/log.md`, 2026-11-27).
+5. Record a 20-second clip of the Raspbot's voice commands (the IR remote, a spoken word, the car moving). Put it on the laptop.
+6. Tag `demo-2026-12-03`, or choose a fallback tag (`docs/plan/log.md`, 2026-11-27).
 
 ## Thursday: set up (1:00 – 2:55 pm)
 Do not open pages now. Each screen shows only its start screen until the show starts.
@@ -125,13 +126,17 @@ Do not open pages now. Each screen shows only its start screen until the show st
    - lab-os: one brain that connects the lab's robots and computers.
    - J.A.R.V.I.S. is its assistant.
    - Every screen in this room started from one card swipe. The card number is not kept.
+   - Only if the professor is here: "Thank you, Professor ___, for the lab and its equipment. More at the end."
 
 ### Part 2: why (front, 3 min)
 1. Open **System Map** on the projector. Drag to turn it.
 2. Open the **System Diagram** (the network icon in the Devices panel).
-3. Say:
+3. Play the Raspbot voice clip on the projector.
+4. Say:
    - The lab had islands: the glove xArm, the Raspbot's voice control, the green arms' training.
    - Each worked alone. None could talk to another.
+   - The clip: the Raspbot's voice commands. An IR remote, 3 seconds of recording, then forward, back, left or right. The speaker must be very close to the car.
+   - lab-os does this through the brain: any screen hears you, and the car moves through one safety layer.
    - lab-os: one brain. The robots, the screens, the cameras and the AI connect to it.
    - An AI agent (Claude Code, Codex) can use the brain's tools: read the robots, move them, see through the cameras.
    - Built in 41 days, part-time, mostly by AI agents. More at the end.
@@ -221,26 +226,32 @@ Do not open pages now. Each screen shows only its start screen until the show st
 2. Press **Ask me to wave**.
    - If it fails: skip the wave.
 3. 🎤 Say "the visitors have left".
-4. Press the Quest's view button in the hub's strip on monitor 2. Move its window to monitor 3.
-5. Put on the Quest.
-6. Select **Enter VR** on the Quest. Show the hub around you.
-7. Open **Arm Control** in VR. Drive the white arm 1:1. Then select **Relative**.
-8. Move the arm down to the table. It stops above the table.
-9. Let go of the grip. The arm freezes.
-10. Select **Hands**. Drive with bare hands for 10 seconds.
-11. Drive both arms: the left hand drives the green arm, the right hand drives the white arm.
+4. Put on the glove. Connect it to the xArm. Move the xArm with the glove for about 1 minute.
+   - If it fails: say one sentence and go on.
+5. Say:
+   - The xArm and the glove are from the same company (Hiwonder). They work together out of the box: connect them by Bluetooth, and it works.
+   - In use, it was clunky and unreliable: big gestures, the arm jumps, you choose a motor by counting bent fingers.
+   - So I looked for other ways to drive an arm by hand. The lessons went into the Quest control: a clutch, relative movement, smooth starts.
+6. Press the Quest's view button in the hub's strip on monitor 2. Move its window to monitor 3.
+7. Put on the Quest.
+8. Select **Enter VR** on the Quest. Show the hub around you.
+9. Open **Arm Control** in VR. Drive the white arm 1:1. Then select **Relative**.
+10. Move the arm down to the table. It stops above the table.
+11. Let go of the grip. The arm freezes.
+12. Select **Hands**. Drive with bare hands for 10 seconds.
+13. Drive both arms: the left hand drives the green arm, the right hand drives the white arm.
     - If it fails: drive one arm.
-12. Open **Monitor** in VR. Show both arms.
-13. Open **Raspbot** in VR. Drive raspbot1 with the left stick. Turn the camera with your head. Press **LABELS**.
+14. Open **Monitor** in VR. Show both arms.
+15. Open **Raspbot** in VR. Drive raspbot1 with the left stick. Turn the camera with your head. Press **LABELS**.
     - If it fails: skip it.
-14. Select **Enter AR**. Show the 3D arm as a ghost over the real arm.
-15. Take off the Quest.
-16. Open **Arm Control** on monitor 2. Press **Desktop control**. Drive with the keyboard. Press **X** (STOP).
-17. Point at the camera pictures under the joint angles.
-18. Open **Monitor** on monitor 2. Point at the SO-101 card and the xArm card ("No xArm is connected").
-19. Open **Webcam Control** on monitor 2. Drive with your hand.
+16. Select **Enter AR**. Show the 3D arm as a ghost over the real arm.
+17. Take off the Quest.
+18. Open **Arm Control** on monitor 2. Press **Desktop control**. Drive with the keyboard. Press **X** (STOP).
+19. Point at the camera pictures under the joint angles.
+20. Open **Monitor** on monitor 2. Point at the SO-101 card and the xArm card ("No xArm is connected").
+21. Open **Webcam Control** on monitor 2. Drive with your hand.
     - If it fails: skip it.
-20. Say:
+22. Say:
     - The first feature: Quest → arm on day 7.
     - 1:1: the gripper goes where your hand is. Relative: 10 cm of hand = 10 cm of gripper.
     - Safety: STOP on every page, soft joint limits, a floor above the table, a speed cap, one controller at a time, a freeze when input stops.
@@ -277,6 +288,9 @@ Do not open pages now. Each screen shows only its start screen until the show st
     - The tools: `camera_snapshot`, `pose_view`, `pick_at`, `move_to`, named poses, `stop`.
     - Each call goes through the same safety layer as the Quest.
     - "Hand me the cube" works about 1 time in 10: a preview.
+    - Research agrees: VLAs are behind in zero-shot success. In the AMP1 paper (2026-11), a frontier model in a code-and-vision loop reached 96.3 % in 108 real-world trials. The best VLAs reached 45.4 % (FLUX 3 Action) and 27.8 % (π0.5).
+    - On the SO-101 itself, another study measured SmolVLA at 32.5 %. Our 3 in 10 is the same.
+    - But the AMP1 loop is slow (about 280 s for each task) and costs about $1.39 for each try. A trained policy is fast and cheap. The plan: the general AI plans, a fast policy moves.
 
 ### Part 10: how it was built (back, 8 min, while tic-tac-toe plays)
 1. Tell Claude Code: "Play tic-tac-toe with me." Play your moves.
@@ -342,7 +356,10 @@ Do not open pages now. Each screen shows only its start screen until the show st
    - If it fails: open a pull request from this week.
 4. 🔘 Say "shut down lab-os". Every screen says "lab-os is off".
    - If it fails: type it. Or press ⏻ on the brain.
-5. Say "questions?".
+5. Say thank you (short and specific):
+   - The professor: the lab, the equipment, the OpenAI key, the router's approval, and the freedom to try this.
+   - The classmates: the ideas, the help with tests, the patience with robots that moved in the lab.
+6. Say "questions?".
 
 ## After the show
 1. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3` on the brain.
