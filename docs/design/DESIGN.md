@@ -138,7 +138,7 @@ Things **never just pop in**. Lines trace, rings sweep open, panels unfold from 
 - **idle:** slow breathing, rings turning lazily.
 - **listening:** rings contract and line up, as if focusing; brighter.
 - **thinking:** rings spin fast; network pulses run toward the assistant.
-- **speaking:** the inner ring ripples like a circular sound wave; the outer bar ring jumps with the voice; pulses run outward.
+- **speaking:** the inner ring ripples like a circular sound wave; the outer bar ring jumps with the voice; the other rings keep a steady turn and do not move with the voice (quick job 171); pulses run outward.
 - **offline:** rings stop and dim to gray.
 - **error:** rings stop and turn red, and a message appears under the assistant (what broke, what still works, what happens next).
 

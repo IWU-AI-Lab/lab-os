@@ -201,7 +201,7 @@ export class Core {
       this._paintHeart(); this._paintFlare();
     }
     const m = STATE_MULT[this.state] || STATE_MULT.idle;
-    if (!still) this.gyro.step(dt, this.state, this.loud);
+    if (!still) this.gyro.step(dt, this.state); // the voice does not move the rings (quick job 171)
     const dim = this.state === "offline" ? 0.45 : 1;
     this.spinBoost += (1 - this.spinBoost) * Math.min(1, dt * 1.3);
     this.scaleNow += (m.scale - this.scaleNow) * Math.min(1, dt * 4);
