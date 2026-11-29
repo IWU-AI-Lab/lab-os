@@ -2,9 +2,11 @@
 
 The Training page's third choice, beside LeLab and LeRobot Control: LeRobot's `lerobot-rollout`
 with its `base` strategy runs a trained checkpoint on the green follower and records nothing. Built
-like LeRobot Control (`lab_os.lerobot_teleop`): lab-os's own `so101` extra (never the `lerobot`
-conda env), the same green checks (the follower only), the training calibration through a temporary
-copy, its calibration question never answered, and Stop like Ctrl+C (the follower goes limp).
+like LeRobot Control (`lab_os.lerobot_teleop`): the same green checks (the follower only), the
+training calibration through a temporary copy, its calibration question never answered, and Stop
+like Ctrl+C (the follower goes limp). It runs the training env's own `lerobot-rollout` (the
+`lerobot` conda env, by its full path, never activated or changed; the builder, 2026-11-29): the
+LeRobot that trained the checkpoint reads it.
 
 Nothing goes into LeRobot's cache: the `base` strategy has no dataset, so nothing is written and
 nothing is pushed to the Hub. The checkpoint is read where it is.
@@ -17,7 +19,6 @@ The model loads before LeRobot connects the arm (about a minute for SmolVLA): th
 "Loading the model…" until LeRobot's control loop starts (its first action), then "Running".
 """
 
-import importlib.metadata
 import json
 import os
 from dataclasses import dataclass, field
@@ -28,15 +29,16 @@ from lab_os import lerobot_teleop as lt
 
 TITLE = "The trained policy"
 DEFAULT_TASK = "Pick up the cube."
-FIRST_ACTION = "control loop started"  # lerobot 0.6.1, rollout/strategies/base.py
+FIRST_ACTION = "control loop started"  # lerobot 0.6.1 and 0.6.2, rollout/strategies/base.py
 TRAIN_OUTPUTS = Path.home() / "lerobot" / "outputs" / "train"  # read only
+TRAINING_ENV = Path.home() / "miniforge3" / "envs" / "lerobot"  # run only, never changed
+TRAINING_ROLLOUT = TRAINING_ENV / "bin" / "lerobot-rollout"
 
 
 def lerobot_version() -> str:
-    try:
-        return importlib.metadata.version("lerobot")
-    except importlib.metadata.PackageNotFoundError:
-        return "not installed"
+    """The training env's LeRobot version (its package folder's name), read only."""
+    found = sorted(TRAINING_ENV.glob("lib/python*/site-packages/lerobot-*.dist-info"))
+    return found[-1].name.removeprefix("lerobot-").removesuffix(".dist-info") if found else "?"
 
 
 def settings(place: dict | None = None) -> tuple[Path | None, str]:
@@ -98,6 +100,8 @@ def check(place: dict | None = None, busy: str = "", **kw) -> tuple[lt.Check, Pl
     `lerobot_teleop.check`; `busy`: LeRobot Control, when it runs."""
     c, base = lt.check(leader=False, busy=busy, **kw)
     plan = Plan(**vars(base))
+    if not TRAINING_ROLLOUT.exists():
+        c.add(False, f"No lerobot-rollout in the lerobot conda env ({TRAINING_ROLLOUT})")
     checkpoint, plan.task = settings(place)
     if checkpoint is None:
         c.add(False, "No trained policy found: set trained_policy.path in config/local/place.yaml")
@@ -119,42 +123,9 @@ def check(place: dict | None = None, busy: str = "", **kw) -> tuple[lt.Check, Pl
     return c, plan
 
 
-# HACK: the training env's LeRobot (0.6.2 from git) writes a checkpoint that lab-os's 0.6.1 can't
-# read: config fields it refuses ("The fields `dtype` are not valid for SmolVLAConfig"; null is
-# their default) and the tokenizer as a folder name ("tokenizer"), which 0.6.1 looks for in the
-# current folder or on the Hub. The rollout reads a fixed copy. Remove when lab-os's LeRobot is the
-# training's version or newer.
-NEWER_FIELDS = ("dtype",)
-PREPROCESSOR = "policy_preprocessor.json"
-
-
-def readable_checkpoint(checkpoint: Path, into: Path) -> Path:
-    """`checkpoint` as lab-os's LeRobot reads it: links to every file, a config.json without the
-    newer fields that are null, and the tokenizer by its full path. Only reads the checkpoint."""
-    into.mkdir(parents=True)
-    fixed = ("config.json", PREPROCESSOR)
-    for item in checkpoint.iterdir():
-        if item.name not in fixed or not item.is_file():
-            (into / item.name).symlink_to(item.resolve())
-    raw = json.loads((checkpoint / "config.json").read_text())
-    for key in NEWER_FIELDS:
-        if key in raw and raw[key] is None:
-            del raw[key]
-    (into / "config.json").write_text(json.dumps(raw, indent=2))
-    if (checkpoint / PREPROCESSOR).is_file():
-        pre = json.loads((checkpoint / PREPROCESSOR).read_text())
-        for step in pre.get("steps", []):
-            name = (step.get("config") or {}).get("tokenizer_name")
-            if name and (checkpoint / name).is_dir():
-                step["config"]["tokenizer_name"] = str((checkpoint / name).resolve())
-        (into / PREPROCESSOR).write_text(json.dumps(pre, indent=2))
-    return into
-
-
-def command(plan: Plan, calibration_dir: Path, policy: Path | None = None) -> list[str]:
-    """LeRobot's rollout of the trained policy on the green follower: no dataset, no Hub, no Rerun,
-    no spoken events (the hub speaks), and limp at the end (as LeRobot Control's Stop). `policy`:
-    the checkpoint folder LeRobot reads (`readable_checkpoint`), else the plan's."""
+def command(plan: Plan, calibration_dir: Path) -> list[str]:
+    """The training env's rollout of the trained policy on the green follower: no dataset, no Hub,
+    no Rerun, no spoken events (the hub speaks), and limp at the end (as LeRobot Control's Stop)."""
     cameras = {
         name: {
             "type": "opencv",
@@ -168,9 +139,9 @@ def command(plan: Plan, calibration_dir: Path, policy: Path | None = None) -> li
     }
     rename = {IMAGES + a: IMAGES + b for a, b in plan.rename.items()}
     return [
-        "uv", "run", "--extra", "so101", "lerobot-rollout",
+        str(TRAINING_ROLLOUT),
         "--strategy.type=base",
-        f"--policy.path={policy or plan.checkpoint}",
+        f"--policy.path={plan.checkpoint}",
         "--robot.type=so101_follower",
         f"--robot.port={plan.follower_port}",
         f"--robot.id={lt.FOLLOWER_ID}",
@@ -196,8 +167,7 @@ class Runner(lt.Runner):
         self.phase = "loading"
 
     def argv(self, plan: Plan, calibration_dir: Path) -> list[str]:
-        policy = readable_checkpoint(plan.checkpoint, calibration_dir / "policy")
-        return command(plan, calibration_dir, policy)
+        return command(plan, calibration_dir)
 
     def _on_line(self, line: str) -> None:
         if FIRST_ACTION in line:
@@ -207,8 +177,9 @@ class Runner(lt.Runner):
         said = super()._ended(code)
         if code and getattr(self, "phase", "") == "loading":
             said += (
-                f" It stopped before its first action. lab-os's LeRobot is {lerobot_version()}: "
-                "the checkpoint may need another version. Do not change the lerobot env."
+                f" It stopped before its first action. The lerobot env's LeRobot is "
+                f"{lerobot_version()}: the checkpoint may need another version. "
+                "Do not change the lerobot env."
             )
         return said
 

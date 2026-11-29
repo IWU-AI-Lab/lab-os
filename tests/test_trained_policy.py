@@ -16,8 +16,14 @@ from lab_os import trained_policy as tp
 
 
 @pytest.fixture(autouse=True)
-def lelab_not_running(monkeypatch):
+def lelab_not_running(monkeypatch, tmp_path):
     monkeypatch.setattr(lt, "_answers", lambda port: False)
+    env = tmp_path / "miniforge3/envs/lerobot"  # a fake training env
+    (env / "bin").mkdir(parents=True)
+    (env / "bin/lerobot-rollout").touch()
+    (env / "lib/python3.12/site-packages/lerobot-0.6.2.dist-info").mkdir(parents=True)
+    monkeypatch.setattr(tp, "TRAINING_ENV", env)
+    monkeypatch.setattr(tp, "TRAINING_ROLLOUT", env / "bin/lerobot-rollout")
 
 
 def checkpoint(tmp_path, cameras=("stand", "wrist"), rename_map=None):
@@ -56,29 +62,6 @@ def test_the_training_rename_map_goes_to_the_rollout(tmp_path):
     assert tp.policy_cameras(checkpoint(tmp_path / "nomap", **cams)) == {
         "camera1": "camera1", "camera2": "camera2", "camera3": "camera3"
     }  # fmt: skip
-
-
-def test_a_newer_lerobots_checkpoint_is_read_through_a_copy(tmp_path):
-    """The training's LeRobot writes `"dtype": null`; lab-os's 0.6.1 refuses it. The copy drops it,
-    links the weights, and deleting the copy leaves the checkpoint as it was."""
-    path = checkpoint(tmp_path / "ck", **SMOLVLA_CUBE)
-    raw = json.loads((path / "config.json").read_text()) | {"dtype": None, "chunk_size": 50}
-    (path / "config.json").write_text(json.dumps(raw))
-    (path / "model.safetensors").write_bytes(b"weights")
-    (path / "tokenizer").mkdir()
-    (path / "tokenizer/vocab.json").write_text("{}")
-    steps = [{"registry_name": "tokenizer_processor", "config": {"tokenizer_name": "tokenizer"}}]
-    (path / tp.PREPROCESSOR).write_text(json.dumps({"steps": steps}))
-    before = {p: p.read_bytes() for p in path.rglob("*") if p.is_file()}
-    copy = tp.readable_checkpoint(path, tmp_path / "tmp/policy")
-    got = json.loads((copy / "config.json").read_text())
-    assert "dtype" not in got and got["chunk_size"] == 50
-    assert (copy / "model.safetensors").read_bytes() == b"weights"
-    assert (copy / "tokenizer/vocab.json").exists() and (copy / "train_config.json").exists()
-    pre = json.loads((copy / tp.PREPROCESSOR).read_text())
-    assert pre["steps"][0]["config"]["tokenizer_name"] == str((path / "tokenizer").resolve())
-    shutil.rmtree(tmp_path / "tmp")
-    assert {p: p.read_bytes() for p in path.rglob("*") if p.is_file()} == before
 
 
 def _images(names):
@@ -126,6 +109,9 @@ def test_refusals(tmp_path):
     assert not c.ok and any("no config.json" in t for ok, t in c.lines if not ok)
     c, _ = check(tmp_path / "c", busy="LeRobot Control")  # one LeRobot program at a time
     assert not c.ok and any("LeRobot Control is running" in t for ok, t in c.lines if not ok)
+    tp.TRAINING_ROLLOUT.unlink()  # no training env on this computer
+    c, _ = check(tmp_path / "d")
+    assert not c.ok and any("No lerobot-rollout" in t for ok, t in c.lines if not ok)
 
 
 def test_the_newest_checkpoint_is_the_default(tmp_path, monkeypatch):
@@ -137,13 +123,15 @@ def test_the_newest_checkpoint_is_the_default(tmp_path, monkeypatch):
 
 
 def test_the_command_line(tmp_path):
-    """lerobot-rollout through lab-os's so101 extra: no dataset (nothing in LeRobot's cache, no
-    Hub), the training file's id read from a temporary copy, limp at the end, no spoken events."""
+    """The training env's lerobot-rollout, by its full path (never activated): no dataset (nothing
+    in LeRobot's cache, no Hub), the training file's id read from a temporary copy, limp at the
+    end, no spoken events."""
     _, plan = check(tmp_path)
     copy = lt.copy_calibration(plan)
     try:
         argv = tp.command(plan, copy)
-        assert argv[:5] == ["uv", "run", "--extra", "so101", "lerobot-rollout"]
+        assert argv[0] == str(tp.TRAINING_ROLLOUT)
+        assert argv[0].endswith("envs/lerobot/bin/lerobot-rollout")
         assert "--strategy.type=base" in argv
         assert f"--policy.path={plan.checkpoint}" in argv
         assert "--robot.id=sheep" in argv and f"--robot.port={plan.follower_port}" in argv
@@ -151,7 +139,7 @@ def test_the_command_line(tmp_path):
         assert "--task=Put the cube in the box." in argv
         assert "--return_to_initial_position=false" in argv and "--play_sounds=false" in argv
         assert not any(a.startswith(("--dataset", "--teleop")) for a in argv)
-        assert not any("miniforge" in a or "conda" in a for a in argv)
+        assert not any("activate" in a or a == "conda" for a in argv)
         assert (copy / "robot/sheep.json").read_bytes() == plan.follower_calibration.read_bytes()
         assert not (copy / "teleop").exists()  # no leader
     finally:
@@ -199,7 +187,10 @@ def test_a_checkpoint_it_cannot_load_says_the_version(tmp_path):
     runner = fake_runner(tmp_path, "bad")
     runner.start(plan)
     assert wait_for(lambda: runner.said and not runner.running())
-    assert "before its first action" in runner.said and "lab-os's LeRobot is" in runner.said
+    assert (
+        "before its first action" in runner.said
+        and "The lerobot env's LeRobot is 0.6.2" in runner.said
+    )
     assert "Do not change the lerobot env" in runner.said
 
 
