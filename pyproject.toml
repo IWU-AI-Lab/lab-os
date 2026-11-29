@@ -24,8 +24,10 @@ lab-os-teleop = "lab_os.teleop.cli:run"
 
 [project.optional-dependencies]
 so101 = [
-    # viz: Rerun, for LeRobot's own teleop view on the Training page (quick job 91)
-    "lerobot[feetech,viz]>=0.6.1",
+    # viz: Rerun, for LeRobot's own teleop view on the Training page (quick job 91).
+    # dataset, smolvla: lerobot-rollout imports `datasets`, and SmolVLA needs transformers
+    # ("Run the trained policy", quick job 172).
+    "lerobot[feetech,viz,dataset,smolvla]>=0.6.1",
 ]
 
 [dependency-groups]

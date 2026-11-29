@@ -905,3 +905,7 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-10-24 — Sudo doesn't work inside Claude Code sessions
 **What:** Claude's shell runs with the "no new privileges" flag, so `sudo` fails.
 **Fix:** Run `sudo` commands yourself in a normal terminal; Claude gives the exact command.
+
+### 2026-11-29 — The trained SmolVLA has other camera names and a newer LeRobot
+**What:** `smolvla_cube_v1` expects the cameras `camera1`, `camera2` (and `camera3`, `empty_camera_0`), not `stand` and `wrist`: its training used `--rename_map` (tower → camera1, wrist → camera2; "tower" is the stand camera). It was saved by LeRobot 0.6.2 from git, and lab-os's 0.6.1 refuses its `"dtype": null` and looks for its tokenizer folder in the current folder. `lerobot-rollout` also needs LeRobot's `dataset` extra, and SmolVLA the `smolvla` extra.
+**Fix:** lab-os reads the map from the checkpoint's `train_config.json` and passes `--rename_map` with lab-os's names. The rollout reads a fixed copy of the checkpoint (`readable_checkpoint`). The `so101` extra has `dataset` and `smolvla`.
