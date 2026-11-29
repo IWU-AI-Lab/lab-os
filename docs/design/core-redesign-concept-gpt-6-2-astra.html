@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>J.A.R.V.I.S. · Volumetric study</title><style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#080d15;color:#e9e6dd;font:16px system-ui,sans-serif}main{isolation:isolate;min-height:625px;height:100svh;position:relative;overflow:hidden;background:radial-gradient(ellipse at 55% 46%,#23232a 0%,#141922 35%,#090e17 78%)}main:before{content:"";position:absolute;inset:0;background:linear-gradient(112deg,transparent 14%,#8498bf05 14.2%,transparent 26%),linear-gradient(0deg,transparent 23%,#8691ac07 23.3%,transparent 24%);pointer-events:none}header,.dock,.caption,.hint{position:absolute;z-index:1}header,.dock{left:5%;right:5%;display:flex;justify-content:space-between;align-items:center}header{top:4.3%;border-bottom:1px solid #bed3ed24;padding-bottom:16px}b{font-size:21px;letter-spacing:-.07em}small,.hint,.status{font:12px ui-monospace,monospace;letter-spacing:.105em;text-transform:uppercase;color:#b6bdca}.stage{position:absolute;inset:10% 8% 13% 12%;display:grid;place-items:center}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}.caption{left:5%;bottom:18%;pointer-events:none}.status{color:#f3c578}.caption h1{font:400 clamp(28px,3.2vw,52px)/1.1 system-ui;letter-spacing:.01em;margin:7px 0}.hint{right:5%;bottom:18%}.dock{bottom:4%;border-top:1px solid #bed3ed24;padding-top:14px;gap:8px}nav{display:flex;gap:4px}button{font:14px system-ui;background:transparent;color:#b6bdca;border:1px solid transparent;padding:9px 12px;border-radius:3px;cursor:pointer}button[aria-pressed=true]{color:#ffdb9d;background:#b9975d22}button:hover,button:focus-visible{color:white;border-color:#8e795e}#seq{border-color:#786b54;color:#fbd7a0}#still{position:absolute;max-width:95%;max-height:95%;mix-blend-mode:screen;pointer-events:none}
+@media(max-width:720px){main{min-height:600px}.stage{inset:13% 0 27%}.caption,.hint{bottom:22%}.hint{font-size:10px}.dock{flex-wrap:wrap}nav{width:100%;justify-content:space-between;gap:0}button{font-size:13px;padding:8px 5px}#seq{padding-inline:13px}header small{font-size:10px}}
+</style></head><body><main><header><b>lab-os</b><small>Volumetric core study</small></header><div class="stage"><canvas aria-label="Holographic sphere. Drag or use the arrow keys to orbit the sphere." tabindex="0"></canvas></div><div class="caption"><span class="status" aria-live="polite">Idle</span><h1>J.A.R.V.I.S.</h1></div><span class="hint">Drag to orbit</span><div class="dock"><nav aria-label="Assistant state"></nav><button id="seq">Play sequence</button></div></main>
+<script>
+const cv=document.querySelector('canvas'),seq=document.querySelector('#seq');
+const states=['Idle','Listening','Thinking','Speaking','Offline','Error'],weights=[1,0,0,0,0,0];
+let state=0,timer=null,ax=0,ay=0,tx=-.24,ty=.10,drag=null;
+let speechClock=0;
+function select(i){if(i===3&&state!==3)speechClock=0;state=i;document.querySelector('.status').textContent=states[i];document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
+function stop(){clearInterval(timer);timer=null;seq.textContent='Play sequence'}
+states.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s;b.onclick=()=>{stop();select(i)};document.querySelector('nav').append(b)});select(3);
+seq.onclick=()=>{if(timer)return stop();select(1);seq.textContent='Pause sequence';timer=setInterval(()=>{select((state+1)%6);if(!state)stop()},3000)};
+const TAU=2*Math.PI,S=Math.sin,C=Math.cos;
+cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+function orbit(dx,dy){tx+=dx;ty=Math.max(-Math.PI/2,Math.min(Math.PI/2,ty+dy))}
+cv.onpointermove=e=>{if(!drag)return;orbit((e.clientX-drag[0])*.009,(e.clientY-drag[1])*.009);drag=[e.clientX,e.clientY]};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+cv.onkeydown=e=>{if(e.key.startsWith('Arrow')){e.preventDefault();orbit(e.key==='ArrowRight'?.22:e.key==='ArrowLeft'?-.22:0,e.key==='ArrowDown'?.18:e.key==='ArrowUp'?-.18:0)}};
+window.addEventListener('keydown',e=>{if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&/^[1-6]$/.test(e.key)){stop();select(+e.key-1)}});
+let seed=17872;function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+const meshes=[],dust=[];
+function plane(r,u,v,tilt,roll){const x=r*C(u),y=v*C(tilt)-r*S(u)*S(tilt),z=v*S(tilt)+r*S(u)*C(tilt);return [x*C(roll)-y*S(roll),x*S(roll)+y*C(roll),z]}
+function ribbon(curve,start,end,width,group,style,power,detail){
+ const count=Math.max(2,Math.ceil((end-start)*53));let old,previousCenter,distance=0;
+ for(let i=0;i<=count;i++){
+ const a=start+(end-start)*i/count;
+ const center=curve(a,0);
+ if(previousCenter)distance+=Math.hypot(...center.map((v,k)=>v-previousCenter[k]));
+ previousCenter=center;
+ const edge=[-1,1].map(side=>[...curve(a,side*width*.5),group,style>=3?distance:a*detail,side,style,power]);
+ if(old)for(const v of [old[0],old[1],edge[0],edge[0],old[1],edge[1]])meshes.push(...v);old=edge;
+ }}
+function family(r,tilt,roll,group,width,pieces,power,open=.17){
+ const curve=(a,v)=>plane(r,a,v,tilt,roll);let angle=random()*TAU;
+ for(let i=0;i<pieces;i++){const len=TAU/pieces*(1-open*(.5+random()));ribbon(curve,angle,angle+len,width,group,1,power*(.7+random()*.4),19+Math.floor(r*13));angle+=TAU/pieces}
+}
+// Broken latitude bands and two inclined meridians define the shell.
+for(const [r,h,w] of [[.50,.83,.038],[.76,.59,.075],[.924,.31,.043],[.995,.02,.066],[.96,-.24,.030],[.79,-.57,.079],[.53,-.81,.034]]){
+ const curve=(a,v)=>plane(r,a,h+v,.22,-.13);
+ for(let i=0;i<12;i++){const a=i*TAU/12+.11*random();if(random()<.22)continue;
+ ribbon(curve,a,a+.17+.23*random(),w,0,1,.64+random()*.48,37)}
+}
+family(1.014,1.42,-.76,1,.071,11,1.05,.28);family(.989,1.13,.49,1,.026,8,.57,.43);
+family(.91,.66,1.16,2,.046,9,.85,.43);family(.718,1.08,-.43,2,.064,7,.95,.30);
+family(.52,.61,.73,3,.029,7,.92);family(.39,1.36,-.58,3,.061,6,1.22);
+// Thin, open rails bow around the nucleus. Their radius and height vary along each path.
+for(let j=0;j<18;j++){
+ const k=j%6,r=.34+(j%3)*.16,phase=k*.91,offset=Math.floor(j/6)*.013;
+ const curve=(a,v)=>plane(r+.14*S(2*a+phase)+offset,a,.13*S(a*3+phase)+v,.45+k*.16,k*.49);
+ const start=phase*.74;ribbon(curve,start,start+2.7+random()*2,.010+random()*.009,3,3+k,.65+random()*.64,9)
+}
+for(let j=0;j<7;j++){
+ const curve=(a,v)=>plane(.164+j*.005+.024*S(a+.5),a,v+.022*S(2*a+j*.14),.94+j*.044,-.42);
+ ribbon(curve,-.35+j*.10,5.45+j*.09,.012,4,0,1.8,7);
+}
+for(let j=0;j<16;j++){
+ const curve=(a,v)=>plane(.121+.027*S(3*a+j*.26),a,.037*S(2*a+j*.26)+v,(j%4)*.41,j*.51);
+ ribbon(curve,0,TAU,.0055,4,0,1.17,5)
+}
+// Each spark belongs to a spatial cluster. This leaves clear windows into the volume.
+for(let i=0;i<160;i++){
+ const lon=random()*TAU,lat=Math.asin(random()*2-1),r=i<110?.94+random()*.085:.15+random()*.62;
+ for(let j=0;j<55;j++){const a=lon+(random()-.5)*.19,b=lat+(random()-.5)*.083,h=r+(random()-.5)*.026;
+ dust.push(h*C(b)*C(a),h*S(b),h*C(b)*S(a),i<110?0:3,random()*TAU,random(),2,.25+random()*.9)}
+}
+const gl=cv.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true});
+const vertex=`precision highp float;attribute vec3 point;attribute float group;attribute vec4 ink;
+uniform vec2 aspect,view;uniform float time,listen,speak,density;uniform vec3 packets[4];varying float crest;varying vec4 v;varying float depth;
+mat2 rot(float a){return mat2(cos(a),-sin(a),sin(a),cos(a));}
+void main(){vec3 p=point;
+ float g=group;crest=0.;
+ if(ink.z>=3.){
+   float lane=ink.z-3.,tilt=.45+lane*.16,roll=lane*.49;
+   vec3 normal=vec3(-sin(roll)*cos(tilt),cos(roll)*cos(tilt),sin(tilt));
+   for(int i=0;i<4;i++){
+     vec3 pulse=packets[i];
+     float along=ink.x-pulse.x*1.43;
+     float laneDistance=abs(pulse.y-lane);
+     float matchLane=1.-smoothstep(.05,1.5,min(laneDistance,6.-laneDistance));
+     float envelope=exp(-along*along/0.095)*pulse.z*matchLane*speak;
+     float wave=cos(along*12.8)*envelope;
+     p+=normal*(.18*wave);crest+=max(0.,wave);
+   }
+ }
+ p.xz=rot(time*(g<.5?.045:g<1.5?-.11:g<2.5?.18:g<3.5?-.24:.52))*p.xz;
+ if(g>.5)p.yz=rot(sin(time*.32+g)*.16*g+listen*(g-2.)*.29)*p.yz;
+ 
+ p.xz=rot(view.x)*p.xz;p.yz=rot(view.y)*p.yz;
+ float perspective=3.8/(3.8-p.z);gl_Position=vec4(p.xy*perspective*aspect,0.,1.);
+ gl_PointSize=density*mix(.75,2.9,pow(ink.y,4.))*perspective;v=ink;depth=p.z;
+}`;
+const fragment=`precision highp float;varying vec4 v;varying float depth;varying float crest;uniform float time,off,err,listen,speak;
+void main(){float intensity;float edge=abs(v.y);float white=.0;
+ if(v.z>=3.){
+   float profile=exp(-3.7*edge*edge);
+   intensity=v.w*(.08+.92*profile)*(1.-.34*speak)+crest*(.55+2.8*profile);
+   white=.36+.64*crest;
+ }else if(v.z>1.5){float d=length(gl_PointCoord-.5)*2.;intensity=exp(-3.4*d*d)*v.w*(.64+.30*sin(v.x+time));white=.32;}
+ else if(v.z>.5){
+ // Two crisp rails frame a band of segmented, etched scale marks.
+ float u=v.x, cell=floor(u*4.);float hash=fract(sin(cell*78.37)*4375.3);
+ float rim=exp(-pow((edge-.84)*6.,2.));float ticks=step(fract(u*4.),.23)*step(edge,.71)*step(.52-hash*.98,v.y);
+ float plate=step(.22,fract(u*.8))*step(.1,v.y)*step(v.y,.46)*step(.7,hash);
+ intensity=v.w*(.073+1.16*rim+.92*ticks+.83*plate);
+ white=.20*rim+.29*ticks;
+ }else{intensity=v.w*(.08+.92*exp(-3.7*edge*edge));white=.38;}
+ float hot=pow(.5+.5*cos(v.x*.12-time*(.78+listen*.55)),8.);
+ intensity*= (.84+.40*depth)*(.78+.94*hot);
+ vec3 amber=mix(vec3(1.,.49,.09),vec3(1.,.88,.53),clamp(white+hot*.37,0.,1.));
+ amber=mix(amber,vec3(1.,.12,.055),err);amber=mix(amber,vec3(.42,.53,.60)*.48,off);
+ gl_FragColor=vec4(amber*intensity,1.);}
+`;
+function launch(){
+ if(!gl){document.querySelector('.hint').textContent='WebGL is required';document.querySelectorAll('button').forEach(b=>b.disabled=true);return}
+ const pg=gl.createProgram();for(const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(pg,sh)}gl.linkProgram(pg);if(!gl.getProgramParameter(pg,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pg));gl.useProgram(pg);
+ const data=[...meshes,...dust];gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+ for(const [name,n,offset] of [['point',3,0],['group',1,12],['ink',4,16]]){const loc=gl.getAttribLocation(pg,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,n,gl.FLOAT,false,32,offset)}
+ const u=Object.fromEntries(['aspect','view','time','listen','speak','packets[0]','density','off','err'].map(n=>[n,gl.getUniformLocation(pg,n)]));
+ const bloom=document.createElement('canvas');bloom.setAttribute('aria-hidden','true');bloom.style.cssText='pointer-events:none;filter:blur(3px);opacity:.39;mix-blend-mode:screen';cv.after(bloom);const ctx=bloom.getContext('2d');
+ function resize(){let d=Math.min(devicePixelRatio,2.5);cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;gl.viewport(0,0,cv.width,cv.height);gl.uniform1f(u.density,d*Math.min(1.2,cv.clientHeight/550));bloom.width=Math.round(cv.width/3);bloom.height=Math.round(cv.height/3)}
+ resize();new ResizeObserver(resize).observe(cv);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.clearColor(0,0,0,0);cv.style.mixBlendMode='screen';
+ // Each accent launches one packet. The gaps give the last crest time to leave the rail.
+ const accents=[[0,0,1],[.53,1,.66],[1.32,3,.92],[2.48,4,1],[3.12,2,.68],[3.88,5,.87]];
+ const packets=new Float32Array(12),period=6.5;
+ function updatePackets(dt){
+   if(!reduced.matches)speechClock+=dt;
+   const phase=reduced.matches?.62:speechClock%period;packets.fill(0);let n=0;
+   for(const [onset,lane,strength] of accents){
+     const age=phase-onset;
+     if(age<0||age>2.42)continue;
+     packets[n++]=age-.14;packets[n++]=lane;
+     packets[n++]=strength*Math.min(1,age/.09,(2.42-age)/.22);
+   }
+   gl.uniform3fv(u['packets[0]'],packets);
+ }
+ let last=0,t=0;const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ function frame(now){requestAnimationFrame(frame);if(document.hidden||now-last<16)return;let dt=Math.min((now-last)/1000,.075);last=now;let f=reduced.matches?1:1-Math.exp(-dt*6);
+ weights.forEach((v,i)=>weights[i]+=(Number(i===state)-v)*f);ax+=(tx-ax)*f;ay+=(ty-ay)*f;
+ if(!reduced.matches)t+=dt*(1+weights[2]*1.95-.58*weights[3])*(1-weights[4]);
+ const s=Math.min(cv.width*.90,cv.height*.91);
+ gl.uniform2f(u.aspect,s/cv.width,s/cv.height);gl.uniform2f(u.view,ax,ay);gl.uniform1f(u.time,t);
+ gl.uniform1f(u.listen,weights[1]);gl.uniform1f(u.speak,weights[3]);updatePackets(dt);gl.uniform1f(u.off,weights[4]);gl.uniform1f(u.err,weights[5]);
+ gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,meshes.length/8);gl.drawArrays(gl.POINTS,meshes.length/8,dust.length/8);
+ ctx.clearRect(0,0,bloom.width,bloom.height);ctx.drawImage(cv,0,0,bloom.width,bloom.height);
+ }requestAnimationFrame(frame)}
+launch();
+</script></body></html>
