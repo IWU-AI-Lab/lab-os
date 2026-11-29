@@ -20,13 +20,69 @@ def lelab_not_running(monkeypatch):
     monkeypatch.setattr(lt, "_answers", lambda port: False)
 
 
-def checkpoint(tmp_path, cameras=("stand", "wrist")):
+def checkpoint(tmp_path, cameras=("stand", "wrist"), rename_map=None):
     path = tmp_path / "outputs/train/smolvla_cube/checkpoints/last/pretrained_model"
     path.mkdir(parents=True)
     features = {f"observation.images.{c}": {"type": "VISUAL"} for c in cameras}
     features["observation.state"] = {"type": "STATE"}
     (path / "config.json").write_text(json.dumps({"type": "smolvla", "input_features": features}))
+    if rename_map is not None:
+        (path / "train_config.json").write_text(json.dumps({"rename_map": rename_map}))
     return path
+
+
+# The lab's SmolVLA (smolvla_cube_v1, 2026-11-05): smolvla_base's three cameras and one empty
+# camera; the training renamed the recorded tower (the stand camera) and wrist cameras.
+SMOLVLA_CUBE = {
+    "cameras": ("camera1", "camera2", "camera3", "empty_camera_0"),
+    "rename_map": {
+        "observation.images.tower": "observation.images.camera1",
+        "observation.images.wrist": "observation.images.camera2",
+    },
+}
+
+
+def test_the_training_rename_map_goes_to_the_rollout(tmp_path):
+    c, plan = check(tmp_path, place=place(checkpoint(tmp_path / "ck", **SMOLVLA_CUBE)))
+    assert c.ok, c.lines
+    assert plan.rename == {"stand": "camera1", "wrist": "camera2"}
+    argv = tp.command(plan, tmp_path / "calib")
+    assert f"--rename_map={json.dumps(_images(plan.rename))}" in argv
+    _, plain = check(tmp_path / "plain")  # trained with lab-os's own names: no map
+    assert not plain.rename and not any(
+        a.startswith("--rename_map") for a in tp.command(plain, tmp_path)
+    )
+    cams = dict(SMOLVLA_CUBE, rename_map={})  # no map: the policy's names, without the padding
+    assert tp.policy_cameras(checkpoint(tmp_path / "nomap", **cams)) == {
+        "camera1": "camera1", "camera2": "camera2", "camera3": "camera3"
+    }  # fmt: skip
+
+
+def test_a_newer_lerobots_checkpoint_is_read_through_a_copy(tmp_path):
+    """The training's LeRobot writes `"dtype": null`; lab-os's 0.6.1 refuses it. The copy drops it,
+    links the weights, and deleting the copy leaves the checkpoint as it was."""
+    path = checkpoint(tmp_path / "ck", **SMOLVLA_CUBE)
+    raw = json.loads((path / "config.json").read_text()) | {"dtype": None, "chunk_size": 50}
+    (path / "config.json").write_text(json.dumps(raw))
+    (path / "model.safetensors").write_bytes(b"weights")
+    (path / "tokenizer").mkdir()
+    (path / "tokenizer/vocab.json").write_text("{}")
+    steps = [{"registry_name": "tokenizer_processor", "config": {"tokenizer_name": "tokenizer"}}]
+    (path / tp.PREPROCESSOR).write_text(json.dumps({"steps": steps}))
+    before = {p: p.read_bytes() for p in path.rglob("*") if p.is_file()}
+    copy = tp.readable_checkpoint(path, tmp_path / "tmp/policy")
+    got = json.loads((copy / "config.json").read_text())
+    assert "dtype" not in got and got["chunk_size"] == 50
+    assert (copy / "model.safetensors").read_bytes() == b"weights"
+    assert (copy / "tokenizer/vocab.json").exists() and (copy / "train_config.json").exists()
+    pre = json.loads((copy / tp.PREPROCESSOR).read_text())
+    assert pre["steps"][0]["config"]["tokenizer_name"] == str((path / "tokenizer").resolve())
+    shutil.rmtree(tmp_path / "tmp")
+    assert {p: p.read_bytes() for p in path.rglob("*") if p.is_file()} == before
+
+
+def _images(names):
+    return {f"observation.images.{a}": f"observation.images.{b}" for a, b in names.items()}
 
 
 def place(path, task="Put the cube in the box."):

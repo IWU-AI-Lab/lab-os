@@ -20,7 +20,7 @@ The model loads before LeRobot connects the arm (about a minute for SmolVLA): th
 import importlib.metadata
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from lab_os import config
@@ -55,14 +55,33 @@ def newest_checkpoint(outputs: Path) -> Path | None:
     return max(found, key=lambda p: p.stat().st_mtime) if found else None
 
 
-def policy_cameras(checkpoint: Path) -> list[str] | None:
-    """The camera names the policy was trained with (config.json → input_features), else None."""
+IMAGES = "observation.images."
+# The builder's recordings call the green stand camera "tower" (cube-to-box-v1, 2026-11-05).
+RECORDED_AS = {"tower": "stand"}
+
+
+def policy_cameras(checkpoint: Path) -> dict[str, str] | None:
+    """lab-os's camera name → the policy's camera name, else None (no config.json).
+
+    A training with `--rename_map` (SmolVLA: tower → camera1, wrist → camera2) keeps it in
+    train_config.json: the rollout needs the same map. Without one, the policy's own names
+    (config.json → input_features); `empty_camera_*` are the policy's padding, never plugged in."""
     try:
         raw = json.loads((checkpoint / "config.json").read_text())
     except (OSError, ValueError):
         return None
-    prefix = "observation.images."
-    return sorted(k[len(prefix) :] for k in raw.get("input_features", {}) if k.startswith(prefix))
+    try:
+        renames = json.loads((checkpoint / "train_config.json").read_text()).get("rename_map")
+    except (OSError, ValueError):
+        renames = None
+    if renames:
+        pairs = [
+            (a, b) for a, b in renames.items() if a.startswith(IMAGES) and b.startswith(IMAGES)
+        ]
+    else:
+        pairs = [(k, k) for k in raw.get("input_features", {}) if k.startswith(IMAGES)]
+    names = {a[len(IMAGES) :]: b[len(IMAGES) :] for a, b in pairs}
+    return {RECORDED_AS.get(a, a): b for a, b in names.items() if not b.startswith("empty_camera")}
 
 
 @dataclass
@@ -71,6 +90,7 @@ class Plan(lt.Plan):
 
     checkpoint: Path = Path()
     task: str = DEFAULT_TASK
+    rename: dict[str, str] = field(default_factory=dict)  # lab-os's camera → the policy's
 
 
 def check(place: dict | None = None, busy: str = "", **kw) -> tuple[lt.Check, Plan]:
@@ -88,19 +108,53 @@ def check(place: dict | None = None, busy: str = "", **kw) -> tuple[lt.Check, Pl
         return c, plan
     plan.checkpoint = checkpoint
     c.add(True, f"Trained policy: {checkpoint.parent.parent.parent.name} (in {checkpoint})")
-    ours = sorted(plan.cameras)
-    if cameras != ours:
+    ours, theirs = sorted(plan.cameras), sorted(cameras)
+    if theirs != ours:
         c.add(
             False,
-            f"The policy was trained with the cameras {', '.join(cameras) or 'none'}, but "
+            f"The policy was trained with the cameras {', '.join(theirs) or 'none'}, but "
             f"{', '.join(ours) or 'none'} are plugged in",
         )
+    plan.rename = {a: b for a, b in cameras.items() if a != b}
     return c, plan
 
 
-def command(plan: Plan, calibration_dir: Path) -> list[str]:
+# HACK: the training env's LeRobot (0.6.2 from git) writes a checkpoint that lab-os's 0.6.1 can't
+# read: config fields it refuses ("The fields `dtype` are not valid for SmolVLAConfig"; null is
+# their default) and the tokenizer as a folder name ("tokenizer"), which 0.6.1 looks for in the
+# current folder or on the Hub. The rollout reads a fixed copy. Remove when lab-os's LeRobot is the
+# training's version or newer.
+NEWER_FIELDS = ("dtype",)
+PREPROCESSOR = "policy_preprocessor.json"
+
+
+def readable_checkpoint(checkpoint: Path, into: Path) -> Path:
+    """`checkpoint` as lab-os's LeRobot reads it: links to every file, a config.json without the
+    newer fields that are null, and the tokenizer by its full path. Only reads the checkpoint."""
+    into.mkdir(parents=True)
+    fixed = ("config.json", PREPROCESSOR)
+    for item in checkpoint.iterdir():
+        if item.name not in fixed or not item.is_file():
+            (into / item.name).symlink_to(item.resolve())
+    raw = json.loads((checkpoint / "config.json").read_text())
+    for key in NEWER_FIELDS:
+        if key in raw and raw[key] is None:
+            del raw[key]
+    (into / "config.json").write_text(json.dumps(raw, indent=2))
+    if (checkpoint / PREPROCESSOR).is_file():
+        pre = json.loads((checkpoint / PREPROCESSOR).read_text())
+        for step in pre.get("steps", []):
+            name = (step.get("config") or {}).get("tokenizer_name")
+            if name and (checkpoint / name).is_dir():
+                step["config"]["tokenizer_name"] = str((checkpoint / name).resolve())
+        (into / PREPROCESSOR).write_text(json.dumps(pre, indent=2))
+    return into
+
+
+def command(plan: Plan, calibration_dir: Path, policy: Path | None = None) -> list[str]:
     """LeRobot's rollout of the trained policy on the green follower: no dataset, no Hub, no Rerun,
-    no spoken events (the hub speaks), and limp at the end (as LeRobot Control's Stop)."""
+    no spoken events (the hub speaks), and limp at the end (as LeRobot Control's Stop). `policy`:
+    the checkpoint folder LeRobot reads (`readable_checkpoint`), else the plan's."""
     cameras = {
         name: {
             "type": "opencv",
@@ -112,15 +166,17 @@ def command(plan: Plan, calibration_dir: Path) -> list[str]:
         }  # fmt: skip
         for name, path in plan.cameras.items()
     }
+    rename = {IMAGES + a: IMAGES + b for a, b in plan.rename.items()}
     return [
         "uv", "run", "--extra", "so101", "lerobot-rollout",
         "--strategy.type=base",
-        f"--policy.path={plan.checkpoint}",
+        f"--policy.path={policy or plan.checkpoint}",
         "--robot.type=so101_follower",
         f"--robot.port={plan.follower_port}",
         f"--robot.id={lt.FOLLOWER_ID}",
         f"--robot.calibration_dir={calibration_dir / 'robot'}",
         f"--robot.cameras={json.dumps(cameras)}",
+        *([f"--rename_map={json.dumps(rename)}"] if rename else []),
         f"--task={plan.task}",
         "--duration=0",
         "--return_to_initial_position=false",
@@ -140,7 +196,8 @@ class Runner(lt.Runner):
         self.phase = "loading"
 
     def argv(self, plan: Plan, calibration_dir: Path) -> list[str]:
-        return command(plan, calibration_dir)
+        policy = readable_checkpoint(plan.checkpoint, calibration_dir / "policy")
+        return command(plan, calibration_dir, policy)
 
     def _on_line(self, line: str) -> None:
         if FIRST_ACTION in line:
