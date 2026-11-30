@@ -231,6 +231,7 @@ PLACE_FIELDS = {
     "assistant_full_access",
     "wake_words",
     "drive_from",
+    "trained_policy",  # read by lab_os.trained_policy (quick job 172)
 }
 
 
