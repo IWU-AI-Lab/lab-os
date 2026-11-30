@@ -561,3 +561,43 @@ def test_the_wake_word_setting_is_written_to_place_yaml(tmp_path):
             settings.write("place:wake_words.jarvis", "computer")  # not a model we have
     finally:
         config.use(None)
+
+
+async def test_a_microphone_off_in_the_command_center_hears_nothing(
+    aiohttp_client, aiohttp_server, key, tmp_path, monkeypatch
+):
+    """Quick job 174: the Command Center's microphone button. Off: no wake word, and TALK there
+    says why. On again: the wake word works. Turned off while it listens: it stops at once."""
+    from lab_os.hub import voice as voice_mod
+    from lab_os.hub.voice import MIC_OFF
+
+    monkeypatch.setattr(voice_mod, "WORD_CHECK_S", 0.0)  # read the setting with each piece
+    app, conv, _ = await voice_app(aiohttp_server, tmp_path)
+    client = await aiohttp_client(app)
+
+    async def mic(on):
+        r = await client.post("/api/hub-devices/desk/settings", json={"mic": "" if on else False})
+        assert r.status == 200, await r.text()
+
+    await mic(False)
+    ws = await client.ws_connect("/ws/voice?device=desk")
+    await ws.send_json({"type": "wake", "on": True})
+    evs = await events_until(ws, {"wake_on", "wake_off"}, timeout=20)
+    assert evs[-1] == {"type": "wake_off", "why": MIC_OFF}
+    await ws.send_json({"type": "listen", "mode": "ask"})  # TALK
+    evs = await events_until(ws, {"error", "listening"})
+    assert evs[-1] == {"type": "error", "message": MIC_OFF}
+    await stream(ws, pcm("hey_jarvis"))  # nothing listens
+    await mic(True)
+    await ws.send_json({"type": "wake", "on": True})
+    evs = await events_until(ws, {"wake_on", "wake_off"}, timeout=20)
+    assert evs[-1]["type"] == "wake_on"
+    await stream(ws, pcm("not_jarvis"))
+    await mic(False)
+    await stream(ws, pcm("hey_jarvis"))
+    evs = await events_until(ws, {"wake_off", "wake"})
+    assert evs[-1] == {"type": "wake_off", "why": MIC_OFF}
+    await stream(ws, pcm("hey_jarvis"))
+    await asyncio.sleep(0.2)
+    assert len(conv.messages) == 0 or conv.messages[-1]["role"] != "user"
+    await ws.close()

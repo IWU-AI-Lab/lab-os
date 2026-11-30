@@ -256,3 +256,23 @@ def test_changes_at_the_same_time_are_all_kept(tmp_path):
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda n: store.update(n, {"sound": False}), names))
     assert all(store.get(n).get("sound") is False for n in names)
+
+
+async def test_the_command_center_sees_the_microphone(aiohttp_client, aiohttp_server, tmp_path):
+    """Quick job 174: each device's microphone, on unless the Command Center turned it off; a
+    page with no name keeps it under its address key."""
+    app, _, _ = await voice_app(aiohttp_server, tmp_path)
+    client = await aiohttp_client(app)
+    await settings(client, "newline", {"mic": False})
+    hub = await client.ws_connect("/ws/hub-device?device=newline")
+    await hub.receive_json()  # welcome
+    desk1 = await client.ws_connect("/ws/hub-device?device=desk")
+    await desk1.receive_json()
+    unnamed = await client.ws_connect("/ws/hub-device")
+    addr = (await unnamed.receive_json())["key"]
+    await settings(client, addr, {"mic": False})
+    by = {d["name"]: d for d in (await (await client.get("/api/hub-devices")).json())["devices"]}
+    assert by["newline"]["mic"] is False and by["desk"]["mic"] is True
+    assert by[addr]["mic"] is False
+    for ws in (hub, desk1, unnamed):
+        await ws.close()

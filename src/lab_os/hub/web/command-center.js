@@ -159,20 +159,33 @@ const mayDrive = (d) => d.here || (d.address && S.drive.has(d.address));
 // greetings play here too. M + S: the device's sounds play only on the covers. Kept in each device's settings. The Quest keeps its own sound: no buttons.
 // a page with no name too, under its address key (quick job 169)
 const hasSound = (d) => d.kind === "hub" && !d.gone && !d.hub?.own_sound;
+// the microphone (quick job 174), beside M, S and C: on (filled), this device listens for the wake word and takes a
+// spoken question; off (struck through), it hears nothing, and TALK there says so. Every page of the hub, the Quest too.
+const hasMic = (d) => d.kind === "hub" && !d.gone;
+function micButton(d) {
+  const off = d.hub.mic === false;
+  const title = off ? "Microphone off: this device hears nothing. Press to turn it on." : "Microphone on: this device listens for the wake word. Press to turn it off.";
+  return `<button class="snd mic${off ? " off" : ""}" type="button" data-snd="mic" title="${title}" aria-label="Microphone" aria-pressed="${!off}"><svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#${off ? "i-mic-off" : "i-mic"}"/></svg></button>`;
+}
 const soloed = () => S.hub.filter((h) => h.solo && !h.own_sound).map((h) => h.name);  // M + S counts: its sounds go to the covers
 function soundButtons(d) {
-  if (!hasSound(d)) return "";
+  if (!hasMic(d)) return "";
+  if (!hasSound(d)) return `<span class="sndg">${micButton(d)}</span>`;
   const h = d.hub, solo = soloed(), muted = h.sound === false, quiet = !muted && solo.length && !h.solo && !h.cover;
   const mTitle = muted ? "Muted: nothing plays here. Press to unmute." : quiet ? "Quiet: another device is soloed. Press to mute." : "Mute: nothing plays here";
   const sTitle = h.solo ? "Soloed: only the soloed devices play their sounds. Press to let go." : "Solo: only this device (and the other soloed devices) plays its sounds";
   const cTitle = h.cover ? "Cover: the soloed devices' answers and greetings play here too. Press to stop." : "Cover: the soloed devices' answers and greetings play here too";
-  return `<span class="sndg"><svg class="ico spk${muted || quiet ? " off" : ""}" aria-hidden="true"><use href="/web/design/icons.svg#i-speaker"/></svg>`
+  return `<span class="sndg">${micButton(d)}<svg class="ico spk${muted || quiet ? " off" : ""}" aria-hidden="true"><use href="/web/design/icons.svg#i-speaker"/></svg>`
     + `<button class="snd m${muted ? " on" : quiet ? " quiet" : ""}" type="button" data-snd="m" title="${mTitle}" aria-label="Mute" aria-pressed="${muted}">M</button>`
     + `<button class="snd s${h.solo ? " on" : ""}" type="button" data-snd="s" title="${sTitle}" aria-label="Solo" aria-pressed="${!!h.solo}">S</button>`
     + `<button class="snd c${h.cover ? " on" : ""}" type="button" data-snd="c" title="${cTitle}" aria-label="Cover" aria-pressed="${!!h.cover}">C</button></span>`;
 }
 // the inspector and the focus window: M, S and C, and what they mean now in words (quick job 167)
 function soundWords(d) {
+  const mic = d.hub.mic === false ? " Microphone off: it hears nothing." : "";
+  return (hasSound(d) ? playWords(d) : "Keeps its own sound.") + mic;
+}
+function playWords(d) {
   const h = d.hub;
   if (h.sound === false) return h.solo ? "Muted and soloed: its sounds play only on the cover devices." : "Muted: nothing plays here.";
   if (h.solo) return "Soloed: only the soloed devices play their sounds.";
@@ -210,14 +223,16 @@ function renderListTools() {
 }
 async function toggleSound(key, which) {
   const d = devices().find((x) => x.key === key);
-  if (!d || !hasSound(d)) return;
-  const h = d.hub, body = which === "m" ? { sound: h.sound === false ? "" : false }
+  if (!d || !(which === "mic" ? hasMic(d) : hasSound(d))) return;
+  const h = d.hub, body = which === "mic" ? { mic: h.mic === false ? "" : false } : which === "m" ? { sound: h.sound === false ? "" : false }
     : which === "s" ? { solo: h.solo ? "" : true } : { cover: h.cover ? "" : true };
   const r = await postJSON(`/api/hub-devices/${encodeURIComponent(h.name)}/settings`, body);
   if (!r.ok) return say(r.message, true);
   h.sound = r.settings.sound; h.solo = r.settings.solo === true; h.cover = r.settings.cover === true;  // at once; the next poll says the same
+  h.mic = r.settings.mic !== false;
   const name = d.title;
-  say(which === "m" ? (h.sound === false ? `${name} is muted.` : `${name} is not muted.`)
+  say(which === "mic" ? (h.mic ? `${name}'s microphone is on.` : `${name}'s microphone is off: it hears nothing.`)
+    : which === "m" ? (h.sound === false ? `${name} is muted.` : `${name} is not muted.`)
     : which === "s" ? (h.solo ? `${name} is soloed: only the soloed devices play their sounds.` : `${name} is not soloed.`)
     : h.cover ? `${name} is a cover: the soloed devices' answers and greetings play there too.` : `${name} is not a cover.`);
   render(true);
@@ -929,7 +944,8 @@ function renderInspector(force = false) {
     actButtons(el.querySelector(".acts"), screenActs, devs);
   }
   const sd = d || (s && devs.find((x) => x.key === `d:${s.device.name}`));
-  if (sd && hasSound(sd)) part(s ? `Sound (${esc(sd.title)})` : "Sound", soundBlock(sd));
+  const sw = sd && hasMic(sd) ? (hasSound(sd) ? "Microphone and Sound" : "Microphone") : "";  // quick job 174
+  if (sw) part(s ? `${sw} (${esc(sd.title)})` : sw, soundBlock(sd));
   const ab = part("Actions", `<div class="acts"></div>`).querySelector(".acts");
   actButtons(ab, acts.filter((a) => a.part !== "screen"), devs);
   const clear = document.createElement("button");
@@ -1016,7 +1032,7 @@ async function focus(key, keep = false) {
       <div><h3>Modules</h3>${mods.length ? `<div class="mods" id="f-mods"></div>` : `<p class="hint">No module for this device.</p>`}</div>
       <div><h3>Facts</h3>${factsHTML(deviceFacts(d))}${driveLine(d)}</div>
       <div id="f-actions"><h3>Actions</h3><div class="mods"></div>
-        ${hasSound(d) ? `<h3>Sound</h3>${soundBlock(d)}` : ""}
+        ${hasMic(d) ? `<h3>${hasSound(d) ? "Microphone and Sound" : "Microphone"}</h3>${soundBlock(d)}` : ""}
         ${settings ? `<div id="f-settings"><h3>Settings</h3><p class="hint">Reading…</p></div>` : ""}</div>
     </div></div></div>`;
   veil.addEventListener("pointerdown", (e) => { if (e.target === veil) closeFocus(); });
