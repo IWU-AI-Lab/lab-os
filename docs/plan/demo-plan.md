@@ -1,6 +1,6 @@
 # The demo: Thursday 2026-12-03
 
-This page has the setup, the run and the points to say. Many steps are not yet tried in the lab. When a step fails, do the step in **If it fails**, or skip it. The reasons for the choices are in `docs/plan/demo-plan-reasons.md`. The features alone, as a list, are in `docs/plan/demo-features.md`.
+This page has the setup, the run and the points to say. Many steps are not yet tried in the lab. When a step fails, do the step in **If it fails**, or skip it. The reasons for the choices are in `docs/plan/demo-plan-reasons.md`. The features to choose from, grouped and with no order, are in `docs/plan/demo-features.md`.
 
 **The room** (north is at the top of the plan; the entrance door is in the south wall):
 - **The back:** the north strip, behind the central wall. It has the two Ubuntu desktops, the SO-101 table, the xArm and the routers. The east Ubuntu desktop is the brain (the lab desktop). The west Ubuntu desktop is "the other Ubuntu desktop": its screen is the one nearest to it. The brain's monitor 3 is the screen on the SO-101 table. The three 32" screens on the east wall get three ThinkStations from the cart (`ts-5` to `ts-7`).
