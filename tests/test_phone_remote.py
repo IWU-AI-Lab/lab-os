@@ -157,3 +157,51 @@ async def test_the_assistant_opens_a_page_on_the_screen_named(aiohttp_client):
     assert "isn't a page" in await call(page="nope", screens=["newline"])
     await desk.close()
     await newline.close()
+
+
+# ---------- the redesigned page (quick job 173) ----------
+
+
+def test_addresses_leave_the_public_activity_lines():
+    from lab_os.activity import public_text
+
+    assert public_text("192.168.8.50 opened the hub") == "Unnamed device opened the hub"
+    assert public_text("quest:10.0.0.5 connected") == "Unnamed device connected"
+    assert public_text("fe80::1c2a:3bff:fe4d opened Arm Control") == (
+        "Unnamed device opened Arm Control"
+    )
+    # names, times and words with colons stay
+    for keep in ("so101-white connected", "pi7 opened Arm Control (from desk)", "STOP at 14:05"):
+        assert public_text(keep) == keep
+
+
+async def test_any_computer_reads_the_recent_actions(aiohttp_client, monkeypatch):
+    from lab_os.activity import ACTIVITY
+    from lab_os.hub import command_center
+
+    app = make_app()
+    client = await aiohttp_client(app)
+    monkeypatch.setattr(command_center, "on_this_computer", lambda request: False)  # a phone
+    for i in range(25):
+        app[ACTIVITY].add(f"pi{i} connected")
+    app[ACTIVITY].add("192.168.8.50 opened the hub", "page")
+    got = (await (await client.get("/api/activity")).json())["events"]
+    assert len(got) == 20  # the newest 20
+    assert got[0]["text"] == "Unnamed device opened the hub" and got[0]["kind"] == "page"
+    assert got[1]["text"] == "pi24 connected"
+    assert app[ACTIVITY].recent()[0]["text"] == "192.168.8.50 opened the hub"  # kept as it was
+    assert (await client.get("/api/command-center/activity")).status == 403  # the full list stays
+
+
+async def test_the_remote_page_has_its_parts(aiohttp_client):
+    client = await aiohttp_client(make_app())
+    html = await (await client.get("/remote")).text()
+    assert 'data-hub-link="off"' in html  # no ← Hub: a phone has no hub
+    assert "interactive-widget=resizes-content" in html and "viewport-fit=cover" in html
+    for part in ('id="core"', 'id="acts"', 'id="conv"', 'id="stop"', 'id="talk"', 'id="secure"'):
+        assert part in html
+    js = await (await client.get("/hub/remote.js")).text()
+    assert "/api/activity" in js and "/ws?role=monitor" in js and "visualViewport" in js
+    assert (await client.get("/hub/remote-core.js")).status == 200
+    kit = await (await client.get("/web/design/kit.js")).text()
+    assert 'dataset.hubLink !== "off"' in kit

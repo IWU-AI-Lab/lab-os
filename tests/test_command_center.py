@@ -144,8 +144,8 @@ def test_a_page_opens_at_once_and_follows_other_devices():
     assert f"const KEEP_OPEN = new Set({keep});" in js
     assert 'id="all-idle"' in html and "All to the Start Screen" in html  # quick job 168
     assert '"/api/hub-devices/idle"' in js
-    assert 'part(s ? `Sound (${esc(sd.title)})` : "Sound", soundBlock(sd))' in js
-    assert "${hasSound(d) ? `<h3>Sound</h3>${soundBlock(d)}`" in js
+    assert "part(s ? `${sw} (${esc(sd.title)})` : sw, soundBlock(sd))" in js  # job 174: + mic
+    assert '<h3>${hasSound(d) ? "Microphone and Sound" : "Microphone"}</h3>${soundBlock(d)}' in js
     assert ".fgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));" in html
     assert 'class="fscreens"' in js and "<h3>Modules</h3>" in js
 
@@ -258,3 +258,16 @@ def test_the_cards_and_the_panels():
     assert html.count('<span class="sizer" aria-hidden="true">Selecting multiple</span>') == 2
     hub = (SRC / "hub" / "web" / "design.html").read_text()
     assert 'id="f-muted"' in hub and '$("#f-muted").hidden = mine.sound !== false;' in hub
+
+
+def test_each_device_has_a_microphone_button():
+    """Quick job 174: a microphone on each card and each row, beside M, S and C (the Quest too);
+    the hub's top strip says "Mic off"; the hub page closes its microphone while it is off."""
+    js = (SRC / "hub" / "web" / "command-center.js").read_text()
+    hub = (SRC / "hub" / "web" / "design.html").read_text()
+    icons = (SRC / "web" / "design" / "icons.svg").read_text()
+    assert 'data-snd="mic"' in js and '{ mic: h.mic === false ? "" : false }' in js
+    assert 'const hasMic = (d) => d.kind === "hub" && !d.gone;' in js
+    assert 'id="i-mic"' in icons and 'id="i-mic-off"' in icons
+    assert "<span>Mic off</span>" in hub and '$("#f-mic-off").hidden = mine.mic !== false;' in hub
+    assert "screenPrefs().mic !== false && S.booted" in hub

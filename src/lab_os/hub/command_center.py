@@ -14,7 +14,8 @@ hub, each device's settings). Two things are its own:
   connects.
 
 Both endpoints answer only to the brain's own computer: another screen can't give itself the right
-to drive an arm.
+to drive an arm. `GET /api/activity` (the Phone Remote's recent actions, quick job 173) is the one
+read-only list for any computer.
 """
 
 import asyncio
@@ -28,7 +29,7 @@ import yaml
 from aiohttp import web
 
 from lab_os import config, settings
-from lab_os.activity import ACTIVITY
+from lab_os.activity import ACTIVITY, public_text
 from lab_os.hub.hub_devices import on_this_computer
 from lab_os.teleop.server import DRIVE_FROM
 
@@ -199,9 +200,20 @@ async def api_activity(request: web.Request) -> web.Response:
     return web.json_response({"events": events})
 
 
+PUBLIC_EVENTS = 20
+
+
+async def api_activity_public(request: web.Request) -> web.Response:
+    """The activity list for a screen of any computer (the Phone Remote, quick job 173): the
+    newest 20 events, read only, with no addresses."""
+    events = request.app[ACTIVITY].recent(PUBLIC_EVENTS) if ACTIVITY in request.app else []
+    return web.json_response({"events": [e | {"text": public_text(e["text"])} for e in events]})
+
+
 def add_routes(app: web.Application, store: LayoutStore | None = None) -> None:
     app[STORE] = store or LayoutStore()
     app.router.add_get("/api/command-center", api_state)
     app.router.add_get("/api/command-center/activity", api_activity)
+    app.router.add_get("/api/activity", api_activity_public)
     app.router.add_post("/api/command-center/layout", api_layout)
     app.router.add_post("/api/command-center/drive", api_drive)

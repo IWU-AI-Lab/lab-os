@@ -33,6 +33,9 @@ cover (`cover: true`) in its settings (the Command Center's M, S and C). Muted: 
 and its sound plays nowhere. Soloed: while a device is soloed, only the soloed devices play their
 own sounds, and the cover devices play them too (2026-11-28); the other devices are quiet. Muted
 and soloed (M + S): its sounds play only on the cover devices.
+Each device's microphone may be off (`mic: false`, the Command Center's microphone button, quick job
+174): it does not listen for the wake word, and TALK there says "Microphone off in the Command
+Center." The nearest-microphone choice stays for the microphones that are on.
 One greeting for every start: the screen where the person started greets. The Quest's own page
 keeps its own sound (`?own=1`): none of this changes it.
 """
@@ -131,6 +134,7 @@ NEAR_MISS = 0.05
 MISS_LOUD_DB = 10.0
 MISS_EVERY_S = 1.0
 AUDIO_GAP_S = 2.0  # a screen listening for the phrase sent no audio this long: logged
+MIC_OFF = "Microphone off in the Command Center."  # the Command Center's microphone (job 174)
 WORD_CHECK_S = 2.0  # how often a listening screen checks that the persona's wake word is the same
 TIMINGS_KEPT = 20
 HINTS = {  # how to talk to it, said after the greeting (by this screen's way in)
@@ -445,6 +449,10 @@ class VoiceDesk:
     def muted(self, link: "VoiceLink", sounds: dict | None = None) -> bool:
         sounds = self._sounds() if sounds is None else sounds
         return bool(link.key) and sounds.get(link.key, {}).get("sound") is False
+
+    def mic_off(self, link: "VoiceLink") -> bool:
+        """The device's microphone is off in the Command Center (quick job 174)."""
+        return bool(link.key) and self._sounds().get(link.key, {}).get("mic") is False
 
     @staticmethod
     def one_per_device(links) -> list["VoiceLink"]:
@@ -851,6 +859,8 @@ class VoiceLink:
         self._next_warm = 0.0
         self._second: list = [0.0, 0.0, 0.0, False]  # this second: start, best score, loudest, woke
         self._word_checked = 0.0
+        self._mic_checked = 0.0  # when the Command Center's microphone setting was read
+        self._mic_off = False  # that setting: off (quick job 174)
         self._rewaking: asyncio.Task | None = None
         self._turn_watch: TurnWatch | None = None  # the question after the wake word: finished yet?
         self.timing: TurnTiming | None = None  # this turn's steps
@@ -988,6 +998,13 @@ class VoiceLink:
 
     def on_audio(self, pcm: bytes) -> None:
         now = time.monotonic()
+        if now - self._mic_checked > WORD_CHECK_S:  # the Command Center's microphone (job 174)
+            self._mic_checked = now
+            was, self._mic_off = self._mic_off, self.desk.mic_off(self)
+            if self._mic_off and not was:
+                self._mic_turned_off()
+        if self._mic_off:
+            return  # it hears nothing
         if self.hearing is not None:
             self.hearing.feed(pcm)
             if self._turn_watch is not None and self.from_wake and self._turn_watch.feed(pcm):
@@ -1035,6 +1052,23 @@ class VoiceLink:
                     self.detector.threshold,
                 )
             self.desk.wake_heard(self, score, self._snr_db())
+
+    def _mic_turned_off(self) -> None:
+        """The Command Center turned this device's microphone off: stop listening here."""
+        log.info("voice: %s: microphone off in the Command Center", self.device or "a screen")
+        if self.wake_on:
+            self.wake_on, self.detector = False, None
+            self.send({"type": "wake_off", "why": MIC_OFF})
+            self.desk.warm()
+
+        async def stop() -> None:
+            await self.converse_off(MIC_OFF)
+            if self.hearing is not None:
+                await self.cancel()
+                self.send({"type": "error", "message": MIC_OFF})
+
+        if self.converse or self.hearing is not None:
+            asyncio.get_running_loop().create_task(stop())
 
     def _log_second(self, now: float, score: float, rms: float, fired: bool) -> None:
         """Each second: if it didn't wake, its best score in the log (quick job 99: how close a
@@ -1084,7 +1118,7 @@ class VoiceLink:
             self.desk.warm()  # lets the warm hearing go when no screen listens
             return
         self.sensitivity = sensitivity_level(sensitivity)
-        why = self.desk.wake_why_not()
+        why = MIC_OFF if self.desk.mic_off(self) else self.desk.wake_why_not()
         if why:
             self.wake_on = False
             self.send({"type": "wake_off", "why": why})
@@ -1100,7 +1134,7 @@ class VoiceLink:
                 self.device or "a screen",
                 self.sensitivity,
             )
-        self.wake_on = True
+        self.wake_on, self._mic_checked = True, 0.0
         self.send({"type": "wake_on", "phrase": self.desk.wake_phrase()})
         self.desk.warm()
 
@@ -1150,7 +1184,7 @@ class VoiceLink:
 
     async def converse_on(self, how: str) -> None:
         """Keep listening and answering, no wake word, until it's ended."""
-        why = self.desk.why_not()
+        why = MIC_OFF if self.desk.mic_off(self) else self.desk.why_not()
         if why:
             self.send({"type": "converse", "on": False, "why": why})
             return
@@ -1247,6 +1281,10 @@ class VoiceLink:
             self.end()
 
     async def listen(self, mode: str, stop_others: bool = True) -> None:
+        if self.desk.mic_off(self):  # TALK on a device whose microphone is off (quick job 174)
+            self.send({"type": "error", "message": MIC_OFF})
+            return
+        self._mic_checked = 0.0  # its audio: read the setting again
         if mode != "dictate" and stop_others:  # a new question stops a spoken answer (job 57)
             await self.desk.stop_answers("a new question")
         if self.hearing is not None or (self.task and not self.task.done()):

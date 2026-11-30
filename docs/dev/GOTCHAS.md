@@ -46,6 +46,14 @@ The reset also cleared both lists before the settings arrived. The page now read
 **What:** A new `git worktree` with a plain `uv sync` has no `cv2` (it comes with the `so101` extra). The Cameras page then showed "500 Internal Server Error" in each picture. No camera was opened.
 **Fix:** None needed for a test of the page layout. Run `uv sync --extra so101` in the worktree to see the pictures.
 
+### 2026-11-29 — A list item with the class "stop" looks like the STOP button
+**What:** `kit.css` styles every `.stop` as the red STOP button. The Phone Remote's activity row for a STOP press had the class `stop`, so the row became a red button.
+**Fix:** The row's class is `was-stop`. Do not give the class `stop` to anything that is not a STOP button.
+
+### 2026-11-29 — Headless Chrome turns its "screen" when a test makes the view shorter than it is wide
+**What:** A phone test made the view 375 × 367 to act as the open keyboard. With `is_mobile`, Chrome then also turned the emulated screen to landscape and sent `orientationchange`. The Phone Remote measures the tallest view for each way the phone is held, so it did not see a keyboard there.
+**Fix:** None needed on a real phone (the keyboard does not turn the screen). The page also has a CSS rule for any view under 520 px high, so it is compact also when it cannot tell.
+
 ### 2026-11-26 — Phone Remote could submit before its script loaded
 Chrome could show the question field before the page installed its submit handler. An early submit reloaded the page and cleared the question.
 The form now accepts input after the handler is ready. A failed answer keeps the question for another try.

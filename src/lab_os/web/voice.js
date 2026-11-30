@@ -354,7 +354,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
   }
   // the wake word: the microphone stays open while it's on (the browser shows its recording sign)
   async function wake(on) {
-    const sens = wakeSensitivity(), pk = JSON.stringify([pages(), assistantLanguage()]);
+    const sens = wakeSensitivity(), pk = JSON.stringify([pages(), assistantLanguage(), prefs().mic]);  // mic: the Command Center turned it on again (quick job 174)
     if (on === st.wakeWanted && (!on || (sens === st.wakeSens && pk === st.pagesKey))) return true;
     st.pagesKey = pk;
     if (on && st.wakeWanted) { // only the sensitivity or the languages (This device) or the pages changed

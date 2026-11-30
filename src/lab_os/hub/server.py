@@ -9,6 +9,7 @@ GET /remote              the phone's remote (quick job 124): talk or type to the
                          phone opening / gets it (`?hub=1`: the whole hub)
 GET /lab-os-ca.crt       the place's certificate authority, for a phone to trust the https hub
 GET /api/remote          {"https_port"}: where the hub is over https (0 = not)
+GET /api/activity        the newest 20 activity events, for any computer, no addresses (job 173)
 GET /training            the training launcher's page (so101-green + LeLab,
                          docs/archive/guides-2026-11-25/green-launcher.md)
 GET /api/green           the training launcher's port check (port names only, nothing opened)
