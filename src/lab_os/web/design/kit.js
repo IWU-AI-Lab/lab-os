@@ -6,7 +6,8 @@
 //     sent to another screen from the hub (`?screen=…`) goes full screen by itself unless Window was
 //     chosen: on the brain's computer the brain does it, elsewhere it asks for one press (quick job 74).
 //     Where full screen isn't possible, the button says why (/web/fullscreen.js);
-//   - on its own screen: ← Hub at the left of the bar, the way back to the hub (quick job 153);
+//   - on its own screen: ← Hub at the left of the bar, the way back to the hub (quick job 153); a page
+//     with <body data-hub-link="off"> has none (the Phone Remote, quick job 173: a phone has no hub);
 //   - the device's look (⚙ → Level of Detail) as a class on <html>: q-maximal | q-full | q-reduced |
 //     q-minimal. kit.css drops glow and motion in minimal (quick job 153: before, a page read only this
 //     browser's storage, so it showed the theme's default).
@@ -66,7 +67,7 @@ toHub.hidden = true;
 toHub.href = deviceName() ? `/?device=${encodeURIComponent(deviceName())}` : "/";
 toHub.title = "Back to the hub";
 toHub.innerHTML = `<span aria-hidden="true">←</span>Hub`;
-if (!embedded) document.querySelector(".bar")?.prepend(toHub);
+if (!embedded && document.body.dataset.hubLink !== "off") document.querySelector(".bar")?.prepend(toHub);
 
 // the bar: the place's name and the brain's clock (pages under lab-os-teleop have neither endpoint)
 const place = document.querySelector(".bar .place");
