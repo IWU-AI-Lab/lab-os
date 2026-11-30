@@ -6,6 +6,7 @@ in plain words ("Pi 3 opened Arm Control", "so101-white connected", "STOP presse
 device's name stays as it is, also at the start of a line.
 """
 
+import re
 import time
 from collections import deque
 from collections.abc import Callable
@@ -33,6 +34,18 @@ class Activity:
 
 
 ACTIVITY = web.AppKey("activity", Activity)
+
+# an IP address in a line (a page with no device name is shown by its address; `quest:10.0.0.5`)
+_ADDRESS = re.compile(
+    r"\b(?:[a-z]+:)?(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7})(?![\w:.])",
+    re.IGNORECASE,
+)
+
+
+def public_text(text: str) -> str:
+    """A line for a screen of any computer (the Phone Remote, quick job 173): an address becomes
+    "Unnamed device" (DESIGN.md: a device's address is only in its own card)."""
+    return _ADDRESS.sub("Unnamed device", text)
 
 
 def note(app: web.Application, text: str, kind: str = "device") -> None:
