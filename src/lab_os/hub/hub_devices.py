@@ -60,7 +60,7 @@ STAGES = ("start", "hub")
 FILE_NAME = "hub-devices.yaml"
 ADDRESS_PREFIX = "addr-"  # the key of a page with no name, from its address (`address_key`)
 # a page with no name keeps only its sound, under its address key (quick job 169)
-UNNAMED_SETTINGS = ("sound", "solo", "cover")
+UNNAMED_SETTINGS = ("sound", "solo", "cover", "mic")
 UNNAMED = "Unnamed device"  # a page with no device name, as people see it (quick jobs 153, 167)
 
 # "This device" settings: key → allowed values (None = a bool, list = a list of camera names). ""
@@ -71,6 +71,7 @@ SETTINGS = {
     "sound": None,  # false = muted: nothing plays there, answers too (quick job 166)
     "solo": None,  # true: only the soloed devices play their sounds (quick job 166)
     "cover": None,  # true: the soloed devices' answers and greetings play here too
+    "mic": None,  # false = microphone off: no wake word, no spoken question (quick job 174)
     "full": None,
     "startup_video": None,  # the designed hub's startup as a recording (quick job 34); off
     "voice": ("", "push-to-talk", "dictation", "wake word"),
@@ -377,6 +378,7 @@ class HubDevices:
                     "sound": sounds.get(name, {}).get("sound"),
                     "solo": sounds.get(name, {}).get("solo") is True,
                     "cover": sounds.get(name, {}).get("cover") is True,
+                    "mic": sounds.get(name, {}).get("mic") is not False,  # quick job 174
                     "windows": [
                         {
                             "id": w.id,

@@ -74,8 +74,8 @@ export async function renameDevice(to) {
   return { ok: true, message: `Opening the hub as ${want}…` };
 }
 
-// a page with no name keeps its sound on the brain under its address key (quick job 169); the welcome says it
-const UNNAMED_SOUND = ["sound", "solo", "cover"];
+// a page with no name keeps its sound and its microphone on the brain under its address key (quick job 169); the welcome says it
+const UNNAMED_SOUND = ["sound", "solo", "cover", "mic"];  // and its microphone (quick job 174)
 let addressKey = "";
 /** This page's key for mute and solo: its device name, else the brain's key for its address ("" before the welcome). */
 export const deviceKey = () => deviceName() || addressKey;

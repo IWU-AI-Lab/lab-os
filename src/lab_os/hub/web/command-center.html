@@ -82,6 +82,11 @@
     .snd.m.quiet { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent); opacity: 0.75; }
     .snd.s.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
     .snd.c.on { background: var(--ok); border-color: var(--ok); color: var(--bg); }
+    /* the microphone (quick job 174): filled while on, struck through and dim red while off */
+    .snd.mic { margin-right: 2px; border-color: var(--c); color: var(--c); }
+    .snd.mic .ico { width: 0.85rem; height: 0.85rem; pointer-events: none; }
+    .snd.mic:not(.off) .ico rect { fill: currentColor; }
+    .snd.mic.off { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent); }
     .list-tools { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: start; padding: 0.1rem 0 0.4rem; }
     .empty { font: var(--w-lines) 0.85rem/1.4 var(--f-lines); color: var(--text-dim); padding: 0.4rem; }
 
