@@ -49,10 +49,12 @@ The order of the day (parts 0 and P, then this run, then a few steps) is in `doc
      pi-touch: raspbot
    ```
 2. Find a browser on the laptop that opens the hub with the microphone: the VS Code browser first, then Chrome.
-3. Do the whole run below once. Record it with a screen recording and a phone video. Keep the clips as the backups.
+3. Do the whole run below once. Record it with a screen recording and the iPad's video. Keep the clips as the backups.
 4. Record a SmolVLA success on the green arm, if you do not have a video yet.
-5. Record a 20-second clip of the Raspbot's voice commands (the IR remote, a spoken word, the car moving). Put it on the laptop.
-6. Tag `demo-2026-12-03`, or choose a fallback tag (`docs/plan/log.md`, 2026-11-27).
+5. Write down raspbot1's address on the router. Check that the laptop reaches it: `ssh pi@<address>` and the notebook's page.
+6. Do Part 5, steps 1 to 6 (the voice commands through the router). Record a 20-second clip of it as the backup. Put the clip on the laptop.
+7. Put the iPad on a stand where it films the front. Use it to record the run, so that your phone stays free.
+8. Tag `demo-2026-12-03`, or choose a fallback tag (`docs/plan/log.md`, 2026-11-27).
 
 ## Thursday: set up (1:00 – 2:55 pm)
 Do not open pages now. Each screen shows only its start screen until the show starts.
@@ -91,7 +93,8 @@ Do not open pages now. Each screen shows only its start screen until the show st
 8. Open `?device=pi-touch` on the Pi touchscreen.
 9. Open `?device=quest` in the Quest's browser.
 10. Open `/monitor/so101` on your phone.
-11. Click once on the hub's page on `win-1`, so that the card reader types into it. Do not touch `win-1` after that.
+11. Put the iPad on its stand. Start its video recording at 3:29.
+12. Click once on the hub's page on `win-1`, so that the card reader types into it. Do not touch `win-1` after that.
 
 **Set the sound** (on monitor 1, in the Command Center; each device's card has **M**, **S** and **C**):
 1. Press **S** and **C** on the `projector` card. The laptop plays its own sounds, and it plays the sounds of the other soloed devices (the ceiling speakers).
@@ -131,12 +134,10 @@ Do not open pages now. Each screen shows only its start screen until the show st
 ### Part 2: why (front, 3 min)
 1. Open **System Map** on the projector. Drag to turn it.
 2. Open the **System Diagram** (the network icon in the Devices panel).
-3. Play the Raspbot voice clip on the projector.
-4. Say:
+3. Say:
    - The lab had islands: the glove xArm, the Raspbot's voice control, the green arms' training.
    - Each worked alone. None could talk to another.
-   - The clip: the Raspbot's voice commands. An IR remote, 3 seconds of recording, then forward, back, left or right. The speaker must be very close to the car.
-   - lab-os does this through the brain: any screen hears you, and the car moves through one safety layer.
+   - You see the Raspbot's voice commands live in Part 5.
    - lab-os: one brain. The robots, the screens, the cameras and the AI connect to it.
    - An AI agent (Claude Code, Codex) can use the brain's tools: read the robots, move them, see through the cameras.
    - Built in 41 days, part-time, mostly by AI agents. More at the end.
@@ -151,10 +152,11 @@ Do not open pages now. Each screen shows only its start screen until the show st
 6. 🔘 Ask "give me a status report".
 7. 🔘 Ask a long question. Stop the answer with Space.
 8. ⌨ Ask "open AI Spend on the Newline".
-9. Open **History**.
-10. Open ⚙ → Assistant → Persona. Select the Lab Assistant on the round table. Then select J.A.R.V.I.S.
+9. On your phone, open `https://192.168.8.130:8443/?device=phone`. Hold **TALK**. Ask "open the System Diagram on the Newline". Then open `/monitor/so101` again (for its STOP). If it fails: skip it.
+10. Open **History**.
+11. Open ⚙ → Assistant → Persona. Select the Lab Assistant on the round table. Then select J.A.R.V.I.S.
     - If it fails: use the plain persona buttons.
-11. Say:
+12. Say:
     - It knows the project: it reads the docs, the git history and the device list.
     - It computes with Python. It does not guess numbers.
     - Hard questions go to a stronger model ("Let me think about that").
@@ -166,7 +168,7 @@ Do not open pages now. Each screen shows only its start screen until the show st
     - OpenAI first. Gemini or a local Ollama if OpenAI fails.
     - A monthly budget pauses the chat. The AI Spend page shows the estimated cost.
     - It keeps the conversation for 30 minutes.
-    - A phone can be the remote: TALK, or the ask line.
+    - A phone is a remote: TALK, or the ask line. Name a screen, and the page opens there.
 
 ### Part 4: the screens (front, 6 min)
 1. 🎤 Say "set up the room". Each screen opens its page.
@@ -189,21 +191,30 @@ Do not open pages now. Each screen shows only its start screen until the show st
    - Other computers watch. Only the brain's computer drives an arm, unless allowed.
    - Everything except the AI works with no internet.
 
-### Part 5: the Raspbot (front, 5 min)
-1. Drive raspbot1 from the Pi touchscreen: forward, sideways, on the diagonal, a turn.
-2. Turn its camera with Pan and Tilt.
-3. Open **Raspbot Monitor** on the projector.
-4. Press **Labels off** on Raspbot Monitor. Point at a label and its distance.
-   - If it fails: skip it.
-5. Press **Picture** on the Raspbot page.
-6. ⌨ Ask "look through the Raspbot's camera and drive to the box".
-   - If it fails: skip it.
-7. Say:
-   - The page was made for this touchscreen.
-   - Mecanum wheels: it drives sideways.
-   - The 3D model follows the real car.
-   - The labels: a detector on the brain, offline, about 6 pictures a second.
-   - STOP on every page. The car stops when input stops.
+### Part 5: the Raspbot (front, 9 min)
+1. On the laptop, run `ssh pi@<raspbot1's address> systemctl --user stop lab-os-raspbot`. The lab-os program lets go of the car.
+2. Open the voice notebook on the projector: `http://<raspbot1's address>:<the notebook's port>`. Run all cells.
+3. Press the start button on the IR remote. Say "forward" very close to the car's microphone.
+4. Do it again with "left". If it fails: play the clip.
+5. In the notebook, select Kernel → Shut Down.
+6. On the laptop, run `ssh pi@<raspbot1's address> systemctl --user start lab-os-raspbot`. The Raspbot pages connect again.
+7. Drive raspbot1 from the Pi touchscreen: forward, sideways, on the diagonal, a turn.
+8. Turn its camera with Pan and Tilt.
+9. Open **Raspbot Monitor** on the projector.
+10. Press **Labels off** on Raspbot Monitor. Point at a label and its distance.
+    - If it fails: skip it.
+11. Press **Picture** on the Raspbot page.
+12. ⌨ Ask "look through the Raspbot's camera and drive to the box".
+    - If it fails: skip it.
+13. Say:
+    - This is the Raspbot's voice project, from before lab-os.
+    - An IR remote, 3 seconds of recording, four words. You must be very close to the car.
+    - Now the same car through lab-os: any screen hears you, and the car moves through one safety layer.
+    - The page was made for this touchscreen.
+    - Mecanum wheels: it drives sideways.
+    - The 3D model follows the real car.
+    - The labels: a detector on the brain, offline, about 6 pictures a second.
+    - STOP on every page. The car stops when input stops.
 
 ### Part 6: the brain (back, 5 min)
 1. Walk to the back with the audience.
@@ -296,28 +307,28 @@ Do not open pages now. Each screen shows only its start screen until the show st
    - If it is slow: stop after 2 robot moves.
 2. Open GitHub's pull requests, `AGENTS.md` and `docs/plan/quick-jobs.md` on monitor 3.
 3. Say:
-    - 41 days: the repository on 2026-10-23, the first demo on day 7.
-    - 388 pull requests, about 166 quick jobs, about 1,000 tests. The tests need no hardware.
-    - I wrote rules and checked results more than I wrote code.
-    - Planning sessions: Claude Code by Remote Control on the lab desktop. They edit the plan only.
-    - Coding sessions: one quick job each, from a queue. One lane, then two, then three at once.
-    - Each session tests, opens a pull request and merges it when the tests pass.
-    - `AGENTS.md`: one rules file for every agent.
-    - Short reports in Simplified Technical English, so that I read them fast.
-    - Codex for quick jobs, to keep the Claude usage low. Gemini for research and review.
-    - Three UI/UX reviews by separate agents, merged into one list.
-    - The fake arm first, then a lab day, then the fixes as quick jobs.
-    - `GOTCHAS.md`: every surprise, so no agent finds it twice.
-    - A hook stops Claude Code from changing the green arms' training files.
-    - Frozen fallback versions for the demo.
-    - One command sets up a new brain computer (`install.sh`).
-    - It goes home with me in May 2027: a "place" is one config folder.
+   - 41 days: the repository on 2026-10-23, the first demo on day 7.
+   - 388 pull requests, about 166 quick jobs, about 1,000 tests. The tests need no hardware.
+   - I wrote rules and checked results more than I wrote code.
+   - Planning sessions: Claude Code by Remote Control on the lab desktop. They edit the plan only.
+   - Coding sessions: one quick job each, from a queue. One lane, then two, then three at once.
+   - Each session tests, opens a pull request and merges it when the tests pass.
+   - `AGENTS.md`: one rules file for every agent.
+   - Short reports in Simplified Technical English, so that I read them fast.
+   - Codex for quick jobs, to keep the Claude usage low. Gemini for research and review.
+   - Three UI/UX reviews by separate agents, merged into one list.
+   - The fake arm first, then a lab day, then the fixes as quick jobs.
+   - `GOTCHAS.md`: every surprise, so no agent finds it twice.
+   - A hook stops Claude Code from changing the green arms' training files.
+   - Frozen fallback versions for the demo.
+   - One command sets up a new brain computer (`install.sh`).
+   - It goes home with me in May 2027: a "place" is one config folder.
 4. Before you walk: on the brain, check that ⚙ → Assistant → Full Access is on.
 
 ### Part 11: the end (front, 5 min)
 1. Walk to the front with the audience.
 2. Say:
-    - **Practical now:**
+   - **Practical now:**
       - The robot tools for AI agents. The agents test their code on the real arm.
       - The safety layer.
       - The fake arm: development with no hardware.
@@ -326,28 +337,28 @@ Do not open pages now. Each screen shows only its start screen until the show st
       - The AI budget.
       - The green arms' rules in the code.
       - The room's layout for a class.
-    - **For show:**
+   - **For show:**
       - The startup, the 3D core, Maximal.
       - The round table.
       - The card swipe.
       - The Command Center's drag.
       - The number of screens.
-    - **Experiments:**
+   - **Experiments:**
       - "Hand me the cube".
       - Tic-tac-toe.
       - Webcam control.
       - The Raspbot's labels and its AI driving.
       - Two arms.
       - SmolVLA compared with a general AI.
-    - **Next:**
+   - **Next:**
       - Make the features and the pages better.
       - Projects and workspaces.
       - The development workflow in lab-os: the AI opens a browser, and more.
-    - **The lab's equipment:**
+   - **The lab's equipment:**
       - I used as much of the lab's equipment as I could.
       - Not used yet: the Kinect, the Google Glass, the TonyBot, the Jetsons (no specific purpose yet) and the Mac minis.
       - I have plans for each of them.
-    - **A successor:**
+   - **A successor:**
       - I graduate in May 2027.
       - The lab needs a student to keep lab-os.
       - The docs, the rules and the tests are ready for that student.
