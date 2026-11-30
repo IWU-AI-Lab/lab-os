@@ -49,7 +49,7 @@ The order of the day (parts 0 and P, then this run, then a few steps) is in `doc
      pi-touch: raspbot
    ```
 2. Find a browser on the laptop that opens the hub with the microphone: the VS Code browser first, then Chrome.
-3. Do the whole run below once. Record it with a screen recording and a phone video. Keep the clips as the backups.
+3. Do the whole run below once. Record it with a screen recording and the iPad's video. Keep the clips as the backups.
 4. Record a SmolVLA success on the green arm, if you do not have a video yet.
 5. Write down raspbot1's address on the router. Check that the laptop reaches it: `ssh pi@<address>` and the notebook's page.
 6. Do Part 5, steps 1 to 6 (the voice commands through the router). Record a 20-second clip of it as the backup. Put the clip on the laptop.
