@@ -15,9 +15,7 @@ This page lists each feature that the demo shows, with its details and quirks. I
 - **System Map:** a 3D map of the brain and its devices. Drag to turn it.
 - **System Diagram:** the network icon in the Devices panel.
 - **The story:** the lab had islands (the glove xArm, the Raspbot's voice control, the green arms' training). lab-os connects them through one brain.
-- **The Raspbot voice clip:** the old voice control.
-  - An IR remote, 3 seconds of recording, then forward, back, left or right.
-  - The speaker must be very close to the car.
+- **The Raspbot's old voice control:** shown live in part 5.
 - **The AI agents:** Claude Code or Codex use the brain's tools to read the robots, move them and see through the cameras.
 - **The build:** 41 days, part-time, mostly by AI agents.
 
@@ -42,7 +40,9 @@ This page lists each feature that the demo shows, with its details and quirks. I
   - Fallback: the plain persona buttons.
 - **The AI providers:** OpenAI first. Gemini or a local Ollama if OpenAI fails.
 - **AI Spend:** the estimated cost. A monthly budget pauses the chat.
-- **The phone remote:** TALK, or the ask line.
+- **The phone remote** (`?device=phone`, on port 8443): TALK, or the ask line.
+  - Name a screen, and the page opens there ("open the System Diagram on the Newline").
+  - Then open `/monitor/so101` on the phone again, for its STOP.
 
 ## The screens (part 4)
 - **Any screen is a window into the brain:** a browser, no install.
@@ -65,6 +65,12 @@ This page lists each feature that the demo shows, with its details and quirks. I
 - **Offline:** everything except the AI works with no internet.
 
 ## The Raspbot (part 5)
+- **The old voice project (from before lab-os):** a notebook on raspbot1, opened on the projector.
+  - Stop the lab-os program on the car first (`systemctl --user stop lab-os-raspbot`). Start it again after (Kernel → Shut Down, then `start`).
+  - An IR remote, 3 seconds of recording, four words (forward, back, left, right).
+  - You must be very close to the car's microphone.
+  - Fallback: the 20-second clip on the laptop.
+- **The same car through lab-os:** any screen hears you, and the car moves through one safety layer.
 - **Raspbot Control on the Pi touchscreen:** the page was made for this touchscreen.
   - Mecanum wheels: forward, sideways, on the diagonal, a turn.
   - Pan and Tilt turn the camera.
@@ -180,6 +186,9 @@ This page lists each feature that the demo shows, with its details and quirks. I
 - **The live agent:** a Claude Code job started at 3:25. Its pull request shows on the projector: "an AI built this while I talked".
 - **"Shut down lab-os":** every screen says "lab-os is off". Fallback: type it, or press ⏻ on the brain.
 - **The thank-you:** the professor (the lab, the equipment, the OpenAI key, the router's approval, the freedom to try this) and the classmates.
+
+## Recording
+- **The iPad** films the front from a stand. Start it at 3:29. The phone stays free.
 
 ## After the show
 - **Hands-on:** the Quest (one arm, you at STOP), the Raspbot touchscreen, J.A.R.V.I.S. at the Windows desktops, the glove xArm.
