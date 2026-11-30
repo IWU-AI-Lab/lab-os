@@ -52,7 +52,7 @@ The order of the day (parts 0 and P, then this run, then a few steps) is in `doc
 3. Do the whole run below once. Record it with a screen recording and a phone video. Keep the clips as the backups.
 4. Record a SmolVLA success on the green arm, if you do not have a video yet.
 5. Write down raspbot1's address on the router. Check that the laptop reaches it: `ssh pi@<address>` and the notebook's page.
-6. Do Part 5, steps 1 to 7 (the voice commands through the router). Record a 20-second clip of it as the backup. Put the clip on the laptop.
+6. Do Part 5, steps 1 to 6 (the voice commands through the router). Record a 20-second clip of it as the backup. Put the clip on the laptop.
 7. Put the iPad on a stand where it films the front. Use it to record the run, so that your phone stays free.
 8. Tag `demo-2026-12-03`, or choose a fallback tag (`docs/plan/log.md`, 2026-11-27).
 
@@ -152,8 +152,7 @@ Do not open pages now. Each screen shows only its start screen until the show st
 6. 🔘 Ask "give me a status report".
 7. 🔘 Ask a long question. Stop the answer with Space.
 8. ⌨ Ask "open AI Spend on the Newline".
-9. On your phone, open `https://192.168.8.130:8443/?device=phone`. Hold **TALK**. Ask "open the System Diagram on the Newline". Then open `/monitor/so101` again (for its STOP).
-   - If it fails: skip it.
+9. On your phone, open `https://192.168.8.130:8443/?device=phone`. Hold **TALK**. Ask "open the System Diagram on the Newline". Then open `/monitor/so101` again (for its STOP). If it fails: skip it.
 10. Open **History**.
 11. Open ⚙ → Assistant → Persona. Select the Lab Assistant on the round table. Then select J.A.R.V.I.S.
     - If it fails: use the plain persona buttons.
@@ -196,23 +195,21 @@ Do not open pages now. Each screen shows only its start screen until the show st
 1. On the laptop, run `ssh pi@<raspbot1's address> systemctl --user stop lab-os-raspbot`. The lab-os program lets go of the car.
 2. Open the voice notebook on the projector: `http://<raspbot1's address>:<the notebook's port>`. Run all cells.
 3. Press the start button on the IR remote. Say "forward" very close to the car's microphone.
-4. Do it again with "left".
-   - If it fails: play the clip.
+4. Do it again with "left". If it fails: play the clip.
 5. In the notebook, select Kernel → Shut Down.
 6. On the laptop, run `ssh pi@<raspbot1's address> systemctl --user start lab-os-raspbot`. The Raspbot pages connect again.
-7. Say:
-   - This is the Raspbot's voice project, from before lab-os.
-   - An IR remote, 3 seconds of recording, four words. You must be very close to the car.
-   - Now the same car through lab-os: any screen hears you, and the car moves through one safety layer.
-8. Drive raspbot1 from the Pi touchscreen: forward, sideways, on the diagonal, a turn.
-9. Turn its camera with Pan and Tilt.
-10. Open **Raspbot Monitor** on the projector.
-11. Press **Labels off** on Raspbot Monitor. Point at a label and its distance.
+7. Drive raspbot1 from the Pi touchscreen: forward, sideways, on the diagonal, a turn.
+8. Turn its camera with Pan and Tilt.
+9. Open **Raspbot Monitor** on the projector.
+10. Press **Labels off** on Raspbot Monitor. Point at a label and its distance.
     - If it fails: skip it.
-12. Press **Picture** on the Raspbot page.
-13. ⌨ Ask "look through the Raspbot's camera and drive to the box".
+11. Press **Picture** on the Raspbot page.
+12. ⌨ Ask "look through the Raspbot's camera and drive to the box".
     - If it fails: skip it.
-14. Say:
+13. Say:
+    - This is the Raspbot's voice project, from before lab-os.
+    - An IR remote, 3 seconds of recording, four words. You must be very close to the car.
+    - Now the same car through lab-os: any screen hears you, and the car moves through one safety layer.
     - The page was made for this touchscreen.
     - Mecanum wheels: it drives sideways.
     - The 3D model follows the real car.
