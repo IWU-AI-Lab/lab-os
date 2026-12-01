@@ -102,4 +102,6 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - The lab desktop's Node.js (2026-11-26): Node v22.12.0 is in the builder's home folder (`~/.local/opt/node-v22.12.0-linux-x64/`, linked as `~/.local/bin/node`), from the nodejs.org download, not from apt. The builder could not type the `sudo` password from the laptop. Without Node, about 70 page-script tests skip on the lab desktop. Replace it with `sudo apt install -y nodejs`, then delete the folder and the link.
 
 ## Up next (after this focus)
+First, the new way to run coding sessions: jobs as GitHub issues and one lead session (`docs/plan/ideas.md` → "On hold" → "Jobs as GitHub issues, and one lead session").
+
 Milestone 1, "Connected lab", once the router is here: roll call, robots reporting in (arms on other computers, since the brain desktop's USB is full), the Devices panel, `xarm1` as another robot through the core (`docs/plan/ideas.md` → "On hold" → "Core plumbing"). Isaac Teleop as an input to the brain (`docs/plan/ideas.md` → "On hold"). Then AI-assisted development (`docs/plan/log.md` → "AI-assisted development"). Other paused work: `docs/plan/ideas.md` → "On hold".
