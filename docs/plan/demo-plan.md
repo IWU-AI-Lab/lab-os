@@ -128,7 +128,7 @@ The brain runs, and every screen shows its start screen. These two demos do not 
 2. Say:
    - The xArm and the glove are from the same company (Hiwonder). They work together out of the box: connect them by Bluetooth, and it works.
    - In use, it is clunky and unreliable: big gestures, the arm jumps, you choose a motor by counting bent fingers.
-3. Open the voice notebook in Chrome on the projector's Windows desktop: `http://<raspbot1's address>:<the notebook's port>`. Run all cells.
+3. Open the voice notebook in Chrome on the projector's Windows desktop: `http://192.168.8.175:8888` (JupyterLab on raspbot1; it asks for the Raspbot's Jupyter password). Run all cells.
 4. Press the start button on the IR remote. Say "forward" very close to the car's microphone.
 5. Do it again with "left". If it fails: play the clip.
 6. In the notebook, select Kernel → Shut Down.
