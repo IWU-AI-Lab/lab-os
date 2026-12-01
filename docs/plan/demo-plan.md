@@ -112,7 +112,7 @@ Do not open pages now. Each screen shows only its start screen until the show st
 
 **Prepare the props:**
 1. Put the blue cube on the SO-101 table.
-2. Put the tic-tac-toe grid and the LEGO pieces beside the white arm.
+2. Put the tic-tac-toe grid and the Duplo pieces near the SO-101 table, off the table. On the table, the green arm's stand camera and wrist camera see them, and the trained policy can fail (the builder, 2026-12-01).
 3. Put a box about 1 m in front of raspbot1.
 4. Open the SmolVLA success video and the practice clips on the projector's Windows desktop.
 5. At 3:25, give Claude Code a small job from the backlog (the live agent).
@@ -309,7 +309,7 @@ The brain runs, and every screen shows its start screen. These two demos do not 
     - But the AMP1 loop is slow (about 280 s for each task) and costs about $1.39 for each try. A trained policy is fast and cheap. The plan: the general AI plans, a fast policy moves.
 
 ### Part 10: how it was built (back, 8 min, while tic-tac-toe plays)
-1. Tell Claude Code: "Play tic-tac-toe with me." Play your moves.
+1. Put the tic-tac-toe grid and the Duplo pieces beside the white arm. Then tell Claude Code: "Play tic-tac-toe with me." Play your moves.
    - If it is slow: stop after 2 robot moves.
 2. Open GitHub's pull requests, `AGENTS.md` and `docs/plan/quick-jobs.md` on monitor 3.
 3. Say:
