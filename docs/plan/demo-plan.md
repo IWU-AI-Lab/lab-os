@@ -3,10 +3,10 @@
 This page has the setup, the run and the points to say. Many steps are not yet tried in the lab. When a step fails, do the step in **If it fails**, or skip it. The reasons for the choices are in `docs/plan/demo-plan-reasons.md`. The features to choose from, grouped and with no order, are in `docs/plan/demo-features.md`.
 
 **The room** (north is at the top of the plan; the entrance door is in the south wall):
-- **The back:** the north strip, behind the central wall. It has the two Ubuntu desktops, the SO-101 table, the xArm and the routers. The east Ubuntu desktop is the brain (the lab desktop). The west Ubuntu desktop is "the other Ubuntu desktop": its screen is the one nearest to it. The brain's monitor 3 is the screen on the SO-101 table. The three 32" screens on the east wall get three Pis (`east-1` to `east-3`).
+- **The back:** the north strip, behind the central wall. It has the two Ubuntu desktops, the SO-101 table and the routers. The east Ubuntu desktop is the brain (the lab desktop). The west Ubuntu desktop is "the other Ubuntu desktop": its screen is the one nearest to it. The brain's monitor 3 is the screen on the SO-101 table. The three 32" screens on the east wall get three Pis (`rp-06`, `rp-09`, `rp-10`).
 - **The front:** the room south of the central wall. It has the projector on the central wall, the Newline, the four Windows desktops, the four ThinkStations and the seats. One Windows desktop drives the projector (`projector`). The four ThinkStations have no Wi-Fi: they use cables to a switch on the bottom-right table, and that switch connects to the router's LAN port. A cart next to the Newline holds the Newline's Pi. One extra 24" screen comes out for the demo, with a Pi (`pi-24`). You choose where it stands.
 
-**No laptop in the demo** (the builder, 2026-12-01): the laptop stays free for this plan and the docs. The Windows desktop on the projector does what the laptop did: the microphone, push-to-talk, the ceiling speakers, the Raspbot's `ssh` commands, the voice notebook and the backup clips. Use the Windows desktop whose cable reaches the projector's HDMI.
+**No laptop in the demo** (the builder, 2026-12-01): the laptop stays free for this plan and the docs. The Windows desktop on the projector does what the laptop did: the microphone, push-to-talk, the ceiling speakers, the voice notebook and the backup clips. Use the Windows desktop whose cable reaches the projector's HDMI.
 
 **Names of the Windows desktops and the ThinkStations** (the builder, 2026-12-01): `win-<asset number>` and `ts-<asset number>`, with the asset number from the computer's sticker (for example `win-12345`). In this plan, `<number>` is that asset number.
 
@@ -21,9 +21,9 @@ The hub's address is `http://192.168.8.130:8080/?device=<name>`. For a microphon
 | The other Ubuntu desktop (`ubuntu-2`, west) | Back | Cameras |
 | The Windows desktop on the projector (`projector`) | Front | The hub (you control it) |
 | The Newline, through its Pi (`newline`) | Front | The hub |
-| The other three Windows desktops (`win-<number>`) | Front | The hub |
+| The other three Windows desktops (`win-<number>`) | Front | The hub (no line in the layout) |
 | The four ThinkStations (`ts-<number>`) | Front | Commits, Current Project, AI Spend, Devices |
-| The east-wall 32" screens, with Pis (`east-1` to `east-3`) | Back | SO-101 Monitor, AI Control, System Map |
+| The east-wall 32" screens, with Pis (`rp-06`, `rp-09`, `rp-10`) | Back | SO-101 Monitor, AI Control, System Map |
 | The 24" screen, with a Pi (`pi-24`) | Your choice | Raspbot Monitor |
 | The Pi touchscreen (`pi-touch`) | Beside raspbot1 | Raspbot Control |
 | The Quest (`quest`) | Back | The VR hub |
@@ -32,29 +32,26 @@ The hub's address is `http://192.168.8.130:8080/?device=<name>`. For a microphon
 ## Tuesday 2026-12-01: prepare
 The order of the day (parts 0 and P, then this run, then a few steps) is in `docs/guides/lab-checklist.md` → "Order on Tuesday".
 
-1. Write the layout above into `config/local/room.yaml` on the lab desktop. Replace each `<number>` with the computer's asset number:
+1. Open the hub on each ThinkStation first (`?device=ts-<number>`). Then ask a Claude Code session to write `config/local/room.yaml` on the lab desktop: it reads the ThinkStations' names from the brain (`config/local/hub-devices.yaml`), so you copy no numbers. Any ThinkStation may show any of the four pages. The layout:
    ```yaml
    layout:
      ubuntu-2: cameras
      newline: core
-     win-<number>: core   # one line for each of the other three Windows desktops
-     win-<number>: core
-     win-<number>: core
      ts-<number>: commits
      ts-<number>: project
      ts-<number>: spend
      ts-<number>: devices
-     east-1: monitor-so101
-     east-2: ai
-     east-3: system-map
+     rp-06: monitor-so101
+     rp-09: ai
+     rp-10: system-map
      pi-24: monitor-raspbot
      pi-touch: raspbot
    ```
 2. On the projector's Windows desktop, open `https://192.168.8.130:8443/?device=projector` in Chrome. Accept the warning once. Make sure that the microphone works.
 3. Do the whole run below once. Record it with a screen recording and the iPad's video. Keep the clips as the backups.
 4. Record a SmolVLA success on the green arm, if you do not have a video yet.
-5. Write down raspbot1's address on the router. Check that the projector's Windows desktop reaches it: `ssh pi@<address>` in PowerShell, and the notebook's page in Chrome.
-6. Do Part 0, steps 4 to 9 (the voice commands through the router). Record a 20-second clip of it as the backup. Put the clip on the projector's Windows desktop.
+5. Write down raspbot1's address on the router. Check that the brain reaches it (`ssh raspbot1`) and that the projector's Windows desktop opens the notebook's page in Chrome.
+6. Do the voice demo once: on the brain, run `ssh raspbot1 systemctl --user stop lab-os-raspbot`, do Part 0, steps 3 to 6, then run `ssh raspbot1 systemctl --user start lab-os-raspbot`. Record a 20-second clip of it as the backup. Put the clip on the projector's Windows desktop.
 7. Put the iPad on a stand where it films the front. Use it to record the run, so that your phone stays free.
 8. Tag `demo-2026-12-03`, or choose a fallback tag (`docs/plan/log.md`, 2026-11-27).
 
@@ -69,20 +66,21 @@ Do not open pages now. Each screen shows only its start screen until the show st
 5. Turn on the Newline and its Pi.
 6. Turn on the other three Windows desktops and their screens.
 7. Turn on the switch on the bottom-right table. Turn on the four ThinkStations at the front and their screens.
-8. Connect three Pis to the east-wall 32" screens. Turn them on.
+8. Connect `rp-06`, `rp-09` and `rp-10` to the east-wall 32" screens. Turn them on.
 9. Set up the 24" screen with a Pi. Turn it on.
 10. Turn on the Pi touchscreen. Put it beside the place where raspbot1 drives.
 11. Turn on raspbot1.
 12. Turn on the Quest. Connect it to the router's Wi-Fi.
-13. Turn on the glove xArm station.
+13. Put the glove xArm station and raspbot1 at the front. Turn on the glove xArm station.
 14. Plug in the arms, the cameras and the microphone (`docs/guides/plug-in.md`). Turn on the arms' power supplies.
 15. Plug the card reader into one of the other three Windows desktops (the card-reader desktop). Put the reader in the centre of the room.
 
 **Start the brain** (the lab desktop):
 1. Run `git switch --detach demo-2026-12-03` in `~/lab-os`.
 2. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3`.
-3. Run `uv run lab-os raspbot deploy`.
+3. Open a second terminal. Run `uv run lab-os raspbot deploy`.
 4. Open Claude Code on monitor 3. Check that it has the brain's tools (`arm_status`).
+5. In the second terminal, run `ssh raspbot1 systemctl --user stop lab-os-raspbot`. The voice notebook needs the car. Then type `ssh raspbot1 systemctl --user start lab-os-raspbot` and do not press Enter. You press Enter after the voice demo (Part 0, step 7).
 
 **Open the start screen on each screen** (enter the address, then full screen):
 1. Open `?device=desk` on monitor 2. Open `/command-center` on monitor 1.
@@ -91,7 +89,7 @@ Do not open pages now. Each screen shows only its start screen until the show st
 4. Open `?device=newline` on the Newline's Pi.
 5. Open `?device=win-<number>` on each of the other three Windows desktops.
 6. Open `?device=ts-<number>` on each ThinkStation.
-7. Open `?device=east-1` to `east-3` on the east-wall Pis. Open `?device=pi-24` on the Pi of the 24" screen.
+7. Open `?device=rp-06`, `rp-09` and `rp-10` on the east-wall Pis. Open `?device=pi-24` on the Pi of the 24" screen.
 8. Open `?device=pi-touch` on the Pi touchscreen.
 9. Open `?device=quest` in the Quest's browser.
 10. Open `/monitor/so101` on your phone.
@@ -123,21 +121,19 @@ Do not open pages now. Each screen shows only its start screen until the show st
 ## The run (3:30 pm)
 **How to ask:** 🎤 = say "hey Jarvis" and the question. ⌨ = type it in the ask line. 🔘 = hold Space on the projector's Windows desktop (push-to-talk). Ask most questions by typing. That is faster, and it does not need a quiet room.
 
-### Part 0: before lab-os (back, then front, 6 min)
-The brain runs, and every screen shows its start screen. These two demos do not use lab-os (the builder, 2026-12-01).
-1. At the back, put on the glove. Connect it to the xArm by Bluetooth. Move the xArm with the glove for about 1 minute.
+### Part 0: before lab-os (front, 6 min)
+The brain runs, and every screen shows its start screen. These two demos do not use lab-os (the builder, 2026-12-01). The glove xArm and raspbot1 are at the front.
+1. Put on the glove. Connect it to the xArm by Bluetooth. Move the xArm with the glove for about 1 minute.
    - If it fails: say one sentence and go on.
 2. Say:
    - The xArm and the glove are from the same company (Hiwonder). They work together out of the box: connect them by Bluetooth, and it works.
    - In use, it is clunky and unreliable: big gestures, the arm jumps, you choose a motor by counting bent fingers.
-3. Walk to the front with the audience.
-4. On the projector's Windows desktop, open PowerShell. Run `ssh pi@<raspbot1's address> systemctl --user stop lab-os-raspbot`. The lab-os program lets go of the car.
-5. Open the voice notebook in Chrome on the projector's desktop: `http://<raspbot1's address>:<the notebook's port>`. Run all cells.
-6. Press the start button on the IR remote. Say "forward" very close to the car's microphone.
-7. Do it again with "left". If it fails: play the clip.
-8. In the notebook, select Kernel → Shut Down.
-9. In PowerShell, run `ssh pi@<raspbot1's address> systemctl --user start lab-os-raspbot`. The Raspbot pages connect again.
-10. Say:
+3. Open the voice notebook in Chrome on the projector's Windows desktop: `http://<raspbot1's address>:<the notebook's port>`. Run all cells.
+4. Press the start button on the IR remote. Say "forward" very close to the car's microphone.
+5. Do it again with "left". If it fails: play the clip.
+6. In the notebook, select Kernel → Shut Down.
+7. Walk to the brain. Press Enter in its second terminal (the start command is ready there). The Raspbot pages connect again. Walk back.
+8. Say:
     - This is the Raspbot's voice project, from before lab-os.
     - An IR remote, 3 seconds of recording, four words. You must be very close to the car.
 
