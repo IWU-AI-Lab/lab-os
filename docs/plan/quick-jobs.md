@@ -10,6 +10,13 @@ Three coding sessions may run at the same time, one for each lane (the builder, 
 ### Lane 1: the hub (since 2026-11-26; the Raspbot before, all done)
 
 ### Lane 2: the robot pages, VR and AR
+- 175. **The real xArm 1S model** (the builder, 2026-11-30: when lab-os began, no xArm model was found). A URDF with STL meshes exists: [daira-ai/xArm_Lewansoul_ROS](https://github.com/daira-ai/xArm_Lewansoul_ROS), `xarm_description/` (the URDF and 6 STLs; GPL-2.0; the meshes come from a GrabCAD model of the LewanSoul xArm). Its joint distances match the custom model's (from Hiwonder's drawing): the shoulder axis about 68 mm above the table (custom 65), shoulder to elbow 98 mm (101), elbow to wrist 98 mm (95). Do this:
+  - Copy the URDF and its STLs, unchanged, into `models/xarm/`, with its `LICENSE` and a `README.md` like `models/so101/README.md` (source, commit, date, license). Decimate the STLs into a separate copy if they are too large for the Quest (the job of the Raspbot's STLs did the same).
+  - Draw the xArm from this model in `web/arm/arm-model.js` (`loadArmModel("xarm1s")`), with lab-os's joint names and the same directions as now (+pan to the arm's right; +lift, +elbow and +wrist_flex forward and down). Check each joint against the custom model at the same angles, and fix the signs and zero offsets in the mapping, not in the files. A review says forward kinematics fails with some xArm URDFs: if this one does not match, say so in the pull request.
+  - If the URDF has no gripper fingers, keep the custom model's fingers on the new wrist.
+  - Archive the custom model: move its code to `docs/archive/xarm-primitive-model-2026-11-30/` with a README that says how to bring it back.
+  - Every place that shows the xArm uses the new model: Monitor, Teleop, the Command Center's previews, VR, the System Map. Look for the others.
+  Lab: add one step to part A of `docs/guides/lab-checklist-after-demo.md`: move each joint of `xarm1` and compare the real arm with the model on the xArm Monitor.
 
 ### Lane 3: the shared parts and the other pages
 
