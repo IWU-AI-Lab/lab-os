@@ -53,6 +53,27 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 
 ---
 
+## Recent ideas (2026-12-01)
+
+### Drive the Raspbot across campus from the brain (phone hotspot and Tailscale; after the demo)
+- **What:** the builder sits at the brain (in the lab, or wherever it runs) and drives raspbot1 from the Raspbot page on the desktop or the Quest. A phone rides on the car and gives it internet from its hotspot. **Tailscale** links the brain and raspbot1, so the car can be anywhere the phone has signal. The brain's own devices stay on the router as now. Only the link from the brain to raspbot1 goes through Tailscale. The pages do not change, because they get the picture and the commands through the brain.
+- **How, likely:** Tailscale on the brain desktop and on raspbot1 (installing it needs `sudo`). In `config/devices.yaml`, `raspbot1.host` becomes raspbot1's Tailscale name. The Wi-Fi service on raspbot1 (`docs/guides/raspbot.md` → "The Raspbot's Wi-Fi at start") tries the router first, then the phone's hotspot, then its own "Raspbot" hotspot. Later, a cellular modem on the Pi replaces the phone ("Cellular robots" in the table at the end).
+- **From anywhere:** a laptop or phone on the same Tailscale network can open the brain's pages from anywhere with internet, so the car can be driven from far away too. That device's Tailscale address must then be in `drive_from` (`config/place.yaml`). Delay grows with the distance.
+- **Not campus Wi-Fi** (the builder, 2026-12-01): it needs a login for each user or a registered device (IWU-AI-LAB already refused raspbot1, GOTCHAS 2026-11-10), it has little signal between buildings, and the car loses the connection for 1–3 s at each change of access point.
+- **Stop at drops with the line sensors:** the 4 infrared line sensors under the front of the car (`read_data_array(0x0a, 1)`, see "The Raspbot's board extras") get almost no light back over a drop, like a robot vacuum's stair sensors. The program on the car checks them on each loop and stops every move with a forward part, like the 20 cm front stop (quick job 127). The brain is too far away to react in time. The status strip shows "Drop ahead". Limits: dark ground (asphalt, dark carpet, black tape) reads as a drop; sunlight can give wrong readings; the sensors cover only the front; they are only a few centimeters ahead of the front wheels, so a lower top speed for remote driving helps; a ramp or a low curb may not trigger them. Test at a table edge with a box under it to catch the car first.
+- **Watch out:**
+  - **The freeze:** the brain stops the car when input stops for 0.3 s. Delay over the phone's internet often goes over 0.3 s, so remote driving needs a longer time that is still safe.
+  - **Delay:** Tailscale on a phone hotspot often goes through a relay server, about 50–150 ms more.
+  - **Phone data:** the video uses about 0.5–1 GB each hour (an estimate).
+  - **The phone:** it stays on the car with the hotspot on. iPhones turn the hotspot off after some minutes with no device on it.
+  - **Doors and elevators:** the car cannot open a door or press a button, and it is too low for most automatic door sensors. Drive outdoors on paths, or someone opens the doors.
+  - **Safety:** out of sight, people, steps and curbs are a risk. The log already says "remote mode = no motion by default; dead-man stop". At first, someone walks with the car.
+  - **Battery:** check how long raspbot1 runs on its own battery. Today it runs on wall power.
+  - **Permission:** a Tailscale tunnel out of the campus network needs a yes from the professor or IT first (like the router).
+- **Plugs into:** "Demo away from the lab with the brain still in the lab (Tailscale)", "Cellular robots", "The Raspbot's board extras", "AI Raspbot navigation and closed-loop visual servoing".
+
+---
+
 ## Recent ideas (2026-11-30)
 
 ### The assistant works in the engineers' programs: scan, model, print (after the demo)
@@ -530,7 +551,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 | Full lab in a bag | — | Portability |
 | Live link to the lab (from a venue) | Show lab-only devices while traveling. | Remote access, network |
 | Remote GUI from home (via a private overlay network; ask IT first) | Use the system's GUI off-site. | Remote access, GUI |
-| Cellular robots | Robots across campus without the lab network. | Network/connection |
+| Cellular robots (a phone hotspot first: "Drive the Raspbot across campus", 2026-12-01) | Robots across campus without the lab network. | Network/connection |
 | Escape room (dropped 2026-10-15, still parked) | — | — |
 
 ## Far future (the builder, 2026-11-25)
