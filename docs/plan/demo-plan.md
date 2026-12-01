@@ -27,7 +27,7 @@ The hub's address is `http://192.168.8.130:8080/?device=<name>`. For a microphon
 | The 24" screen, with a Pi (`pi-24`) | Your choice | Raspbot Monitor |
 | The Pi touchscreen (`pi-touch`) | Beside raspbot1 | Raspbot Control |
 | The Quest (`quest`) | Back | The VR hub |
-| Your phone | With you | SO-101 Monitor (for its STOP) |
+| Your phone | In your hand | SO-101 Monitor (for its STOP). No recording during the demo (the builder, 2026-12-01). |
 
 ## Tuesday 2026-12-01: prepare
 The order of the day (parts 0 and P, then this run, then a few steps) is in `docs/guides/lab-checklist.md` → "Order on Tuesday".
@@ -48,12 +48,11 @@ The order of the day (parts 0 and P, then this run, then a few steps) is in `doc
      pi-touch: raspbot
    ```
 2. On the projector's Windows desktop, open `https://192.168.8.130:8443/?device=projector` in Chrome. Accept the warning once. Make sure that the microphone works.
-3. Do the whole run below once. Record it with a screen recording and the iPad's video. Keep the clips as the backups.
+3. Do the whole run below once. Record it with a screen recording and your phone's video (hold the phone). While you film, use STOP on the pages. Keep the clips as the backups.
 4. Record a SmolVLA success on the green arm, if you do not have a video yet.
 5. Write down raspbot1's address on the router. Check that the brain reaches it (`ssh raspbot1`) and that the projector's Windows desktop opens the notebook's page in Chrome.
 6. Do the voice demo once: on the brain, run `ssh raspbot1 systemctl --user stop lab-os-raspbot`, do Part 0, steps 3 to 6, then run `ssh raspbot1 systemctl --user start lab-os-raspbot`. Record a 20-second clip of it as the backup. Put the clip on the projector's Windows desktop.
-7. Put the iPad on a stand where it films the front. Use it to record the run, so that your phone stays free.
-8. Tag `demo-2026-12-03`, or choose a fallback tag (`docs/plan/log.md`, 2026-11-27).
+7. Tag `demo-2026-12-03`, or choose a fallback tag (`docs/plan/log.md`, 2026-11-27).
 
 ## Thursday: set up (1:00 – 2:55 pm)
 Do not open pages now. Each screen shows only its start screen until the show starts.
@@ -93,8 +92,7 @@ Do not open pages now. Each screen shows only its start screen until the show st
 8. Open `?device=pi-touch` on the Pi touchscreen.
 9. Open `?device=quest` in the Quest's browser.
 10. Open `/monitor/so101` on your phone.
-11. Put the iPad on its stand. Start its video recording at 3:29.
-12. Click once on the hub's page on the card-reader desktop, so that the card reader types into it. Do not touch that desktop after that.
+11. Click once on the hub's page on the card-reader desktop, so that the card reader types into it. Do not touch that desktop after that.
 
 **Set the sound** (on monitor 1, in the Command Center; each device's card has **M**, **S** and **C**):
 1. Press **S** and **C** on the `projector` card. The projector's desktop plays its own sounds, and it plays the sounds of the other soloed devices (the ceiling speakers).
@@ -168,11 +166,10 @@ The brain runs, and every screen shows its start screen. These two demos do not 
 6. 🔘 Ask "give me a status report".
 7. 🔘 Ask a long question. Stop the answer with Space.
 8. ⌨ Ask "open AI Spend on the Newline".
-9. On your phone, open `https://192.168.8.130:8443/?device=phone`. Hold **TALK**. Ask "open the System Diagram on the Newline". Then open `/monitor/so101` again (for its STOP). If it fails: skip it.
-10. Open **History**.
-11. Open ⚙ → Assistant → Persona. Select the Lab Assistant on the round table. Then select J.A.R.V.I.S.
+9. Open **History**.
+10. Open ⚙ → Assistant → Persona. Select the Lab Assistant on the round table. Then select J.A.R.V.I.S.
     - If it fails: use the plain persona buttons.
-12. Say:
+11. Say:
     - It knows the project: it reads the docs, the git history and the device list.
     - It computes with Python. It does not guess numbers.
     - Hard questions go to a stronger model ("Let me think about that").
@@ -184,7 +181,6 @@ The brain runs, and every screen shows its start screen. These two demos do not 
     - OpenAI first. Gemini or a local Ollama if OpenAI fails.
     - A monthly budget pauses the chat. The AI Spend page shows the estimated cost.
     - It keeps the conversation for 30 minutes.
-    - A phone is a remote: TALK, or the ask line. Name a screen, and the page opens there.
 
 ### Part 4: the screens (front, 6 min)
 1. 🎤 Say "set up the room". Each screen opens its page.
