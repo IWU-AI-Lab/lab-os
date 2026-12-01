@@ -3,7 +3,7 @@
 This guide tells you what to plug in where on the lab desktop (the brain), and when. Then one command starts lab-os with every arm that is plugged in. Quick job 115.
 
 ## The plan
-- **The white set** (`so101-white` and its two cameras) is on its own USB hub. The arm is in port 1 of the hub, the wrist camera in port 2, and the stand camera in port 3. The hub goes in any back socket of the desktop. lab-os finds the cameras by their port on the arm's hub, so the names stay correct in every socket.
+- **The white set** (`so101-white` and its two cameras) is on its own USB hub. The arm is in the hub's USB 3.0 port, the wrist camera in port 1, and the stand camera in port 3. The hub goes in any back socket of the desktop. lab-os finds the cameras by their port on the arm's hub, so the names stay correct in every socket.
 - **The green set** (the follower, the leader, and their two cameras) stays as the training uses it: the wrist camera in back socket 7, the stand camera in back socket 8, and the two arms in other back sockets.
 - **The USB microphone** is in the front port.
 - **The Quest** is in the front USB-C port, for adb. Usually it uses the Wi-Fi.
