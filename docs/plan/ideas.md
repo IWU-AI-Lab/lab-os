@@ -44,6 +44,17 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 
 ---
 
+## Recent ideas (2026-11-30)
+
+### The assistant works in the engineers' programs: scan, model, print (after the demo)
+- **What:** lab-os connects to the programs engineers already use, as it connects to LeRobot for the VLA, and does not replace them. Three levels, the first one first:
+  1. **Files:** lab-os exports and imports the programs' files (STL, STEP, URDF, a KiCad project, a print's G-code), so a 3D model goes from lab-os to CAD, to the slicer and back.
+  2. **The programs' own APIs:** the assistant gets MCP tools that call the programs directly: Onshape (a web API), Fusion 360 and FreeCAD (Python scripts), KiCad (Python), Blender (Python), and a printer's status (OctoPrint, Bambu). This is the safe and exact way.
+  3. **Computer use:** where a program has no API, a small lab-os client on that computer lets the AI see the screen and click (as Claude's computer use does). It is slower and makes more mistakes, so use it only where levels 1 and 2 cannot work.
+- **The first use, "scan it into a model":** scan a real thing (for example the xArm) and get a 3D model in lab-os, then in CAD. Ways to scan, best first: photos or a phone video turned into a mesh (photogrammetry: COLMAP, Meshroom, or Polycam on a phone); the Quest 3's cameras (the passthrough camera API) used the same way; the Kinect (model 1414, 640×480 depth) with a depth fusion tool (for example Open3D), which gives a rough mesh of about 1 cm.
+- **Watch out:** a scan gives a mesh, not a CAD part with exact sizes: it is a good reference, a shape to show, or a model to print, but a part that must fit needs measured sizes. For a robot with a maker's model (the xArm's URDF from UFactory, the SO-101's), use that model, and keep the scan for things that have none.
+- **Related:** "Hybrid 3D lab digital twin" below (the room scan); "The Starforge core … with the real 3D models" (the core builds any model).
+
 ## Recent ideas (2026-11-29)
 
 ### The Starforge core in the hub, with the real 3D models (after the demo)
