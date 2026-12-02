@@ -84,7 +84,7 @@ def _wake_word_fields() -> tuple[Field, ...]:
     out = []
     for path in sorted((config.DEFAULT_DIR / "personas").glob("*.yaml")):
         try:
-            raw = yaml.safe_load(path.read_text()) or {}
+            raw = config.parse_yaml(path.read_text()) or {}
         except (OSError, yaml.YAMLError):
             continue
         name = str(raw.get("display_name") or path.stem)

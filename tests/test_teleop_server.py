@@ -3,7 +3,7 @@ import asyncio
 from lab_os import REPO_ROOT
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.teleop.server import NAMES, WATCH_HZ, PageQueue, create_app
+from lab_os.teleop.server import NAMES, OUTBOX, PAGES, WATCH_HZ, PageQueue, create_app
 
 FRAME = {
     "type": "xr_input",
@@ -443,3 +443,36 @@ def test_every_arm_urdf_has_its_meshes():
     assert '"so101-leader": "so101-leader"' in (web / "hub/web/system-map-scene.js").read_text()
     # the xArm Monitor in VR draws an xArm, not an SO-101, while no xArm is connected
     assert "KINDS[this.feed.kind].models[0]" in (web / "hub/web/xr/modules.js").read_text()
+
+
+async def _drain(ws, seconds: float = 0.3) -> list[str]:
+    """The types of the messages this page gets in the next `seconds`."""
+    kinds, end = [], asyncio.get_running_loop().time() + seconds
+    while (left := end - asyncio.get_running_loop().time()) > 0:
+        try:
+            kinds.append((await ws.receive_json(timeout=left))["type"])
+        except TimeoutError:
+            break
+    return kinds
+
+
+async def test_a_page_gets_only_what_it_watches(aiohttp_client):
+    """Issue #454: a page that shows no arm (the Command Center, the VR hub) says so with `watch`
+    and gets no status and no arm_* messages; brain_off and errors still come."""
+    app, loop = make_app()
+    client = await aiohttp_client(app)
+    quiet = await client.ws_connect("/ws?role=monitor")
+    await quiet.send_json({"type": "watch", "status": False, "arm": False})
+    status_only = await client.ws_connect("/ws?role=monitor")
+    await status_only.send_json({"type": "watch", "status": True, "arm": False})
+    assert await wait_for(lambda: all(not o.wants["arm"] for o in app[PAGES].values()))
+    await _drain(quiet)  # a status that was on its way before the watch
+    await _drain(status_only)
+    loop._emit({"type": "arm_command", "joints": {"gripper": 1.0}, "speed_scale": 0.5})
+    loop._emit({"type": "arm_stop"})
+    await asyncio.sleep(0.25)  # two statuses
+    app[OUTBOX].put_nowait({"type": "brain_off", "from": "", "time_ms": 1})
+    assert await _drain(quiet) == ["brain_off"]
+    kinds = await _drain(status_only)
+    assert "status" in kinds and "brain_off" in kinds
+    assert not set(kinds) & {"arm_command", "arm_stop"}

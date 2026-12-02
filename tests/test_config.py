@@ -353,3 +353,15 @@ def test_devices_that_may_drive_come_from_place_yaml(home, no_run, monkeypatch, 
     cli.main(["serve", "--config", str(home), "--drive-from", "10.0.0.9"])
     assert seen == [frozenset({"192.168.8.180", "10.0.0.9"})]
     assert "quest-off.lan is not found now" in capsys.readouterr().out
+
+
+def test_a_changed_yaml_file_is_read_again_and_each_caller_gets_its_own_copy(tmp_path):
+    """Issue #454: the parsed YAML is remembered by its text (/api/status read the same files for
+    every screen). A change to the file shows at once; a caller's change stays its own."""
+    f = tmp_path / "x.yaml"
+    f.write_text("a: 1\nb: [1, 2]\n")
+    first = config.read_yaml(f)
+    first["b"].append(3)
+    assert config.read_yaml(f) == {"a": 1, "b": [1, 2]}
+    f.write_text("a: 2\nb: [1, 2]\n")  # same size, same moment: still read again
+    assert config.read_yaml(f)["a"] == 2

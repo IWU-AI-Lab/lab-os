@@ -367,7 +367,10 @@ let sock = null, stopAsked = 0;
 function connectStop() {
   const ws = new WebSocket(WS_URL);
   sock = ws;
-  ws.onopen = () => ws.send(JSON.stringify({ type: "hello", agent: "Phone Remote", device: deviceName() }));
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: "hello", agent: "Phone Remote", device: deviceName() }));
+    ws.send(JSON.stringify({ type: "watch", status: true, arm: false })); // the status only (issue #454)
+  };
   ws.onclose = () => { if (sock === ws) sock = null; setTimeout(connectStop, 1500); };
   ws.onmessage = (e) => {
     let m;
