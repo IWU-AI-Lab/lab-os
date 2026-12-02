@@ -51,7 +51,8 @@ POST /api/chat/start     start a fresh conversation with the greeting (the start
                          the start that runs when another screen shows the hub (issue #443)
 GET /api/chat            the conversation so far and the chat's status
 POST /api/chat           {"text": "..."} → one turn, streamed as JSON lines (docs/dev/protocol.md)
-POST /api/chat/clear     put the conversation aside (the hub's reset; kept chat_keep_minutes)
+POST /api/chat/clear     put the conversation aside (the hub's reset; kept chat_keep_minutes);
+                         {"window": id}: not while another screen shows the hub (issue #498)
 POST /api/chat/restore   bring back the conversation put aside
 GET /ws/voice            voice: the page's microphone in, spoken answers out (hub/voice.py)
 GET /api/voice/timings   the last voice turns' timing: where the time went, step by step
@@ -1779,8 +1780,18 @@ async def api_chat_post(request: web.Request) -> web.StreamResponse:
 
 
 async def api_chat_clear(request: web.Request) -> web.Response:
+    """Back to the start screen: the conversation is put aside, but only when no other screen
+    shows the hub (issue #498; before, Back on one screen put it aside for the whole room)."""
+    try:
+        body = await request.json() if request.can_read_body else {}
+        window = str(body.get("window") or "") if isinstance(body, dict) else ""
+    except ValueError:
+        window = ""
+    if request.app[HUB_DEVICES].on_hub(besides=window):
+        log.info("chat: back to the start screen; another screen shows the hub: the chat stays")
+        return web.json_response({"ok": True, "kept": True})
     request.app[BRAIN].chat.clear()
-    return web.json_response({"ok": True})
+    return web.json_response({"ok": True, "kept": False})
 
 
 async def api_chat_restore(request: web.Request) -> web.Response:

@@ -332,7 +332,7 @@ A connected arm also has `model`: its kind in `devices.yaml` (`so101`, `so101-le
   **Screens by name** (quick job 124): every asker's model also gets the tool `show_on_screens` (`{"page": "<a view of Open on…, or hub>", "screens": ["newline", "brain"]}`; no screens = `brain`, the brain's own computer). It opens the page on each screen like Open on… (`open` with `from: "assistant"`; `hub` sends `close`). The phone's remote (`/remote`) sends `"pages": null`, so it has no `open_page` tool, and a page with no screen named opens on the brain's computer.
   **Visitor mode** (quick job 35): asked on the brain's computer, the model also gets the tools `start_visitor_mode` (visitor mode off) or `exit_visitor_mode` and `wave` (visitor mode on). Like any tool, each shows as `{"type": "tool", "name": …}`; then `{"type": "venue", "venue": "visit-day", "visitors": true}` (the venue changed: read `/api/status` again; on a typed turn that started visitor mode, the page sends voice `say` after `done` to have the welcome spoken) or `{"type": "wave"}` (the wave started). The model then answers as usual.
   or `{"type": "error", "message": "<a full sentence for the screen>"}` (no key, budget used up, the service refused or didn't answer, "I'm still answering the last question."). One turn at a time.
-- `POST /api/chat/clear` → `{"ok": true}`: start over; the conversation is put aside (if it has a question).
+- `POST /api/chat/clear` (optional `{"window": "w-…"}`, the asking hub window) → `{"ok": true, "kept": false}`: start over; the conversation is put aside (if it has a question). `kept: true` (issue #498): another window shows the hub, so the conversation stays.
 - `POST /api/chat/restore` → `{"ok": true | false, "messages": […], "previous": … | null}`: bring back the conversation put aside; the current one is put aside in its place (if it has a question), so a second call swaps back. `ok: false` when there's none (or a turn is running).
 
 ### `/api/spend`
@@ -391,7 +391,7 @@ Focus step 8 (`docs/archive/guides-2026-11-25/hub.md` → "Devices"). Every hub 
 
 **Page → brain**
 - `{"type": "hello", "stage": "start" | "hub", "showing": "monitor" | null, "from": "newline", "from_window": "w-…", "screen": {"label": "DELL U2720Q", "left": 1920, "top": 0, "width": 1920, "height": 1080, "ratio": 1.25}}`: after the welcome. `showing`: the module page open there (null: none, or a chat or details page); `from`: who sent it (`""`: opened there). `screen`: which monitor (position in the desktop; `label` only where the browser already allowed "window management"; `ratio`: the browser's pixel ratio, so `width × ratio` is the monitor's resolution, quick job 134).
-- `{"type": "state", ...}`: the same fields when they change (a module opened or closed, the start screen, the reset).
+- `{"type": "state", ...}`: the same fields when they change (a module opened or closed, the start screen, the reset). `stage` is `hub` from the start on (the unlock and the startup too, issue #498). A page that cannot follow a `start`, `card` or `idle` sends `state` with what it really shows.
 - `{"type": "start", "how": "tap" | "card"}` (quick job 139): a person started this window's start screen (a tap, a click, a key or a card swipe). The brain sends `start` to every other window on its start screen and marks them `"stage": "hub"`. A page started by `start` or `card` does not send it.
 
 **HTTP**

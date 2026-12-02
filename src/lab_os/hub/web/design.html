@@ -1226,6 +1226,7 @@ const S = {
   voiceLoud: 0, micLevel: 0,  // voice (step 7): the answer's real loudness while it plays, the mic's level
   sleepAfterMs: 900_000, resetAfterMs: 1_800_000, startGuardUntil: 0, resetting: false,
   run: 0,  // which start this is: each start press and each Back adds one, so an older start's timers stop (issue #443)
+  started: false,  // from the start (a press, or a start from elsewhere) to Back: the brain's list says "hub" (issue #498)
 };
 body.dataset.alert = "none"; body.dataset.mood = "room"; body.dataset.layout = S.layout;
 const portrait = () => innerHeight > innerWidth;
@@ -3401,7 +3402,7 @@ function flyToPlace(instant) {
 }
 function finishBoot() {
   if (S.booted) return;
-  skip = true;
+  skip = true; remember(true);
   const run = S.run, same = () => run === S.run;  // its timers do nothing after Back to the start screen
   endVideo();
   const instant = !$("#boot-title").classList.contains("on");
@@ -3515,10 +3516,37 @@ const CARD_MS = 1800;    // a card swipe's unlock (quick job 79; slower in quick
 // has them. It had no press, so the browser allows full screen only at its next tap or key (sound: GOTCHAS).
 // In lab-os's own browser window on the brain's computer, the brain puts it in full screen at once (issue 441).
 // tell = false: the brain already started the others (its own card reader, quick job 113): no press either.
+// A press after a reload of this tab on the hub (issue #498) joins the conversation the brain still has: no new
+// conversation and no greeting, also when this is the only screen. The brain's own join (another screen has shown
+// the hub for a while) can't see this: the reloaded screen was the hub. sessionStorage keeps it through a reload.
+const STARTED_KEY = "lab-os.started";
+function remember(started) {
+  S.started = started;
+  try { if (started) sessionStorage.setItem(STARTED_KEY, "1"); else sessionStorage.removeItem(STARTED_KEY); } catch { /* none */ }
+}
+function reloadedOnHub() {
+  try { return sessionStorage.getItem(STARTED_KEY) === "1"; } catch { return false; }
+}
+async function pressChat() {
+  if (reloadedOnHub()) {
+    await loadChat();
+    if (S.chat.length) {
+      console.info("hub: this screen was on the hub before the reload: it joins the conversation (no greeting)");
+      S.greet = null;
+      return null;
+    }
+  }
+  return startChat();
+}
+// the start screen waits for a start (not in the middle of its unlock)
+const atStart = () => { const ig = $("#ignite"); return !!ig && !ig.classList.contains("unlock"); };
 function ignite(how = "tap", from = null, tell = true) {
-  const ig = $("#ignite");
-  if (!ig || ig.classList.contains("unlock") || performance.now() < S.startGuardUntil) return;
-  const card = how === "card", UNLOCK_MS = card ? CARD_MS : UNLOCK_MS_TAP, remote = from !== null;
+  const ig = $("#ignite"), remote = from !== null;
+  if (!atStart()) return;
+  // the 0.6 s guard after Back keeps the press that went back from starting again; a start from elsewhere (the
+  // Command Center, another screen, the brain's card reader) always starts this screen (issue #498)
+  if (!remote && tell && performance.now() < S.startGuardUntil) return;
+  const card = how === "card", UNLOCK_MS = card ? CARD_MS : UNLOCK_MS_TAP;
   if (remote || !tell) fullWithoutPress(); else goFull();
   audio(); (card ? SFX.card : SFX.unlock)(); V?.unlock();
   if (card) { ig.classList.add("card"); $("#ign-what").textContent = "Card read"; }
@@ -3530,11 +3558,12 @@ function ignite(how = "tap", from = null, tell = true) {
     S.greet = null;
     S.greetP = wait(800).then(() => same() && loadChat()).then(() => null);
   } else {
-    S.greetP = startChat();
+    S.greetP = pressChat();
     S.greetP.then(() => same() && spokenGreeting());
     if (tell) D?.started(how);
   }
   ig.classList.add("unlock");
+  remember(true); D?.update();  // the brain's list: this screen shows the hub from the start on (issue #498)
   // minimal: no unlock to watch, the start screen fades at once (quick job 154)
   const flat = S.quality === "minimal", wait0 = flat ? 0 : UNLOCK_MS;
   setTimeout(() => ig.classList.add("gone"), wait0 + 100);
@@ -4205,16 +4234,18 @@ import("/web/device.js").then((m) => {
   DM = m;
   D = m.connectDevice({
     state: () => ({
-      stage: S.booted ? "hub" : "start",
+      stage: S.started ? "hub" : "start",  // what this screen really shows: the unlock and the startup count as the hub
       showing: S.moduleOpen && !S.closing ? S.showing : null,  // a page, a details page or the conversation
       from: S.sentFrom?.from || "", from_window: S.sentFrom?.from_window || "",
     }),
     onOpen: (id, from, fromWindow) => openHere(id, { from, from_window: fromWindow }),
     onClose: () => { if (S.moduleOpen) closeModule(); },
     onLive: (list) => setLive(list),
-    onCard: () => { if ($("#ignite")) ignite("card", null, false); },  // the brain read the swipe (quick job 113)
-    onStart: (how, from) => { if ($("#ignite")) ignite(how, from); },  // started on another device (quick job 139)
-    onIdle: (from) => { if (!$("#ignite") || $("#ignite").classList.contains("unlock")) toStart(from || "the Command Center"); },  // quick job 168
+    // a start or Back that this screen can't follow now still tells the brain what the screen shows, so the
+    // Command Center's list stays right (issue #498; before, the brain changed the list anyway)
+    onCard: () => { if (atStart()) ignite("card", null, false); else D?.update(); },  // the brain read the swipe (quick job 113)
+    onStart: (how, from) => { if (atStart()) ignite(how, from); else D?.update(); },  // started on another device (quick job 139)
+    onIdle: (from) => { if (S.started) toStart(from || "the Command Center"); else D?.update(); },  // quick job 168
     onDevices: () => { if (DM.shouldRefill($("#open-on .in")) && S.moduleId) fillMenu(); if (S.showing === "system") drawSystem(); },
     onSettings: () => reapply(),
     onOff: () => V?.off(),
@@ -4237,7 +4268,9 @@ function toStart(why) {
   if (S.moduleOpen) closeModule();
   hideDevice();
   if (V) { dictateCancel(); VW?.cancel(); VW = null; V.cancel(); V.stopSpeaking(); V.dropHeld(); endVoice(); VS.greeting = false; V.wake(false); renderWakeDot(); }
-  fetch("/api/chat/clear", { method: "POST" }).catch(() => {});
+  // the brain puts the conversation aside only when no other screen shows the hub (issue #498)
+  fetch("/api/chat/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ window: D?.window?.() || "" }) }).catch(() => {});
+  remember(false);
   S.chat = []; renderChat();
   $("#reply").classList.remove("on");
   S.booted = false; S.booting = false; S.sleeping = false; body.classList.remove("sleep");
