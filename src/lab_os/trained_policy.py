@@ -11,7 +11,8 @@ nothing is pushed to the Hub. The checkpoint is read where it is.
 
 Which checkpoint: `trained_policy.path` in the place's `place.yaml` (`config/local/place.yaml` on
 the lab desktop), else the newest `~/lerobot/outputs/train/*/checkpoints/last/pretrained_model`
-(read only). The task sentence: `trained_policy.task`.
+(read only). The task sentence: `trained_policy.task`. How long it runs: `trained_policy.duration`
+in seconds (0: until Stop), also on the Training page's card (issue #452).
 
 The model loads before LeRobot connects the arm (about a minute for SmolVLA): the page shows
 "Loading the model…" until LeRobot's control loop starts (its first action), then "Running".
@@ -28,6 +29,7 @@ from lab_os import lerobot_teleop as lt
 
 TITLE = "The trained policy"
 DEFAULT_TASK = "Pick up the cube."
+DEFAULT_DURATION_S = 60  # issue #452: it stops by itself (0: until Stop; lab-os sent 0 before)
 FIRST_ACTION = "control loop started"  # lerobot 0.6.1, rollout/strategies/base.py
 TRAIN_OUTPUTS = Path.home() / "lerobot" / "outputs" / "train"  # read only
 
@@ -47,6 +49,17 @@ def settings(place: dict | None = None) -> tuple[Path | None, str]:
     if raw.get("path"):
         return Path(os.path.expanduser(str(raw["path"]))), task
     return newest_checkpoint(TRAIN_OUTPUTS), task
+
+
+def duration(place: dict | None = None) -> int:
+    """How long the policy runs, in whole seconds (`place.yaml` → `trained_policy.duration`);
+    0 runs it until Stop."""
+    place = config.load_yaml("place.yaml") if place is None else place
+    raw = (place.get("trained_policy") or {}).get("duration", DEFAULT_DURATION_S)
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return DEFAULT_DURATION_S
 
 
 def newest_checkpoint(outputs: Path) -> Path | None:
@@ -91,6 +104,7 @@ class Plan(lt.Plan):
     checkpoint: Path = Path()
     task: str = DEFAULT_TASK
     rename: dict[str, str] = field(default_factory=dict)  # lab-os's camera → the policy's
+    duration_s: int = DEFAULT_DURATION_S  # 0: until Stop
 
 
 def check(place: dict | None = None, busy: str = "", **kw) -> tuple[lt.Check, Plan]:
@@ -99,6 +113,7 @@ def check(place: dict | None = None, busy: str = "", **kw) -> tuple[lt.Check, Pl
     c, base = lt.check(leader=False, busy=busy, **kw)
     plan = Plan(**vars(base))
     checkpoint, plan.task = settings(place)
+    plan.duration_s = duration(place)
     if checkpoint is None:
         c.add(False, "No trained policy found: set trained_policy.path in config/local/place.yaml")
         return c, plan
@@ -178,7 +193,7 @@ def command(plan: Plan, calibration_dir: Path, policy: Path | None = None) -> li
         f"--robot.cameras={json.dumps(cameras)}",
         *([f"--rename_map={json.dumps(rename)}"] if rename else []),
         f"--task={plan.task}",
-        "--duration=0",
+        f"--duration={plan.duration_s}",
         "--return_to_initial_position=false",
         "--play_sounds=false",
     ]  # fmt: skip

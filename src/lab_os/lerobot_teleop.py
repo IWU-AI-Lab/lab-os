@@ -57,6 +57,10 @@ CALIBRATION_REFUSED = (
     "the training file). Nothing was answered and nothing was written. Ask the builder."
 )
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# a line for the brain's log: Rerun's " WARN " and " ERROR ", Python's "WARNING" (LeRobot's
+# logging) and warnings ("UserWarning: …"), and a panic (issue #452: only Rerun's form was logged)
+WARNS = re.compile(r"\bWARN(?:ING)?\b|\w+Warning:|\bERROR\b|panicked")
+NUMBERS = re.compile(r"\d+(?:\.\d+)?")  # a repeated warning differs only in its time and numbers
 
 
 def child_env() -> dict[str, str]:
@@ -240,6 +244,8 @@ class Runner:
         self.proc = None
         self.tmp: Path | None = None
         self.lines: deque[str] = deque(maxlen=30)
+        # each warning once in the brain's log: its first line, its count
+        self.warned: dict[str, list] = {}
         self.said = ""
         self.lock = threading.Lock()
 
@@ -262,6 +268,7 @@ class Runner:
             if self.running():
                 return f"{self.title} is already running."
             self.lines.clear()
+            self.warned = {}
             self.said = ""
             self._reset()
             self.tmp = copy_calibration(plan)
@@ -300,17 +307,27 @@ class Runner:
             if not line:
                 continue
             self.lines.append(line)
-            if " WARN " in line or " ERROR " in line or "panicked" in line:
-                log.info("%s: %s", self.title, line)  # Rerun's warnings, in the brain's log
+            if WARNS.search(line):
+                self._warn(line)
             self._on_line(line)
             if any(sign in line for sign in CALIBRATION_SIGNS):
                 self.said = CALIBRATION_REFUSED
                 log.warning("%s: %s (%s)", self.title, CALIBRATION_REFUSED, line)
                 self._signal(proc, signal.SIGTERM)  # not torqued yet: it was still connecting
 
+    def _warn(self, line: str) -> None:
+        """A warning or an error in the brain's log: the first time only; the count at the end."""
+        seen = self.warned.setdefault(NUMBERS.sub("#", line), [line, 0])
+        seen[1] += 1
+        if seen[1] == 1:
+            log.info("%s: %s", self.title, line)
+
     def _wait(self, proc, reader: threading.Thread) -> None:
         code = proc.wait()
         reader.join(timeout=1.0)  # its last lines
+        for first, count in self.warned.values():
+            if count > 1:
+                log.info("%s: %d times in all: %s", self.title, count, first)
         if not self.said:
             self.said = self._ended(code)
         self._clean_up()
