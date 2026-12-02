@@ -121,7 +121,7 @@ class DeviceSettings:
     def _raw(self) -> dict:
         p = self._path()
         try:
-            raw = yaml.safe_load(p.read_text()) if p.is_file() else None
+            raw = config.parse_yaml(p.read_text()) if p.is_file() else None
         except (OSError, yaml.YAMLError) as e:
             log.warning("%s: %s; starting from empty settings", p, e)
             raw = None

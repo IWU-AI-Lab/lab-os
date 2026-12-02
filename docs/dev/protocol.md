@@ -6,7 +6,7 @@ Every message has a `type`. Unknown or malformed messages are ignored (logged), 
 
 ## Connection
 - `ws://<host>:8080/ws`: input clients (the XR page).
-- `ws://<host>:8080/ws?role=monitor`: watchers. They receive `status`; the only message they may send is `stop`, so a monitor can never drive the arm.
+- `ws://<host>:8080/ws?role=monitor`: watchers. They receive `status`; they may send `stop`, `hello` and `watch` but no input, so a monitor can never drive the arm.
 - **A real arm served to the network** (`lab-os serve --host 0.0.0.0 --arm so101-white`): an input page from another computer is treated as a watcher (it's told once, `error` "view only: …"); only pages on the brain's computer (and the Quest through `adb reverse`, which arrives as that computer) can drive. Its `stop` still works.
 
 **One driver at a time.** Several input pages may be connected (desktop tab, Quest, emulator), but only the page that **has control** moves the arm. A page takes control by sending `xr_input` while control is free. Other pages' `xr_input` is ignored (they get one `error` "another page has control"), and their `session_end` changes nothing. Control is **handed over, not grabbed**: it's freed only when the driving page sends `session_end` or disconnects (both freeze the arm, dead-man). `stop` works from every page.
@@ -19,6 +19,13 @@ Sent once on connect.
 {"type": "hello", "agent": "<browser user agent>", "device": "desk"}
 ```
 `device`: the page's device name (empty when it has none). The other pages show it as the one with control (quick job 76).
+
+### `watch`
+What the page uses (issue #454). `link.js` sends it when the link opens, and again when a module starts to listen for more.
+```json
+{"type": "watch", "status": true, "arm": false}
+```
+`status`: the 10 Hz `status`; `arm`: `arm_command`, `arm_stop` and `arm_resume`. A page that never sends it gets everything (older pages). `brain_off` and `error` always come. The Command Center and the VR hub without an arm module get neither; the Phone Remote gets only `status`. Watchers may send it too.
 
 ### `xr_input`
 Sent every XR frame (72–120 Hz on a Quest).

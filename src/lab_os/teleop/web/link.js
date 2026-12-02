@@ -3,9 +3,19 @@
 // Message format: docs/dev/protocol.md. Events "open" / "close" fire on (re)connect / disconnect.
 // "brain_off" (the hub's "Shut down lab-os") covers the page with "lab-os is off" (/web/off.js); the page
 // reloads once the brain answers again.
+// The link tells the brain what the page uses (issue #454: the `watch` message): the 10 Hz `status` only when
+// something listens for it, the arm_* messages only when something listens for one of them. A page that shows
+// no arm (the Command Center, the VR hub without an arm) then gets neither.
 import { backOn, showOff } from "/web/off.js";
 
 const links = {};
+const ARM_TYPES = ["arm_command", "arm_stop", "arm_resume"];
+
+/** The `watch` message for these listeners (docs/dev/protocol.md). */
+export function watchMessage(listeners) {
+  const has = (t) => (listeners[t] || []).length > 0;
+  return { type: "watch", status: has("status"), arm: ARM_TYPES.some(has) };
+}
 
 export function getLink(role = "input") {
   if (links[role]) return links[role];
@@ -13,11 +23,21 @@ export function getLink(role = "input") {
   const url = `${scheme}://${location.host}/ws${role === "input" ? "" : `?role=${role}`}`;
   const listeners = {};
   const emit = (type, msg) => (listeners[type] || []).forEach((fn) => fn(msg));
-  let ws = null;
+  let ws = null, told = "";
+
+  // tell the brain what this page uses, again when it changes (a module that shows the arm opens later)
+  function tellWatch() {
+    const text = JSON.stringify(watchMessage(listeners));
+    if (text === told || !ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(text);
+    told = text;
+  }
 
   function open() {
     ws = new WebSocket(url);
     ws.onopen = () => {
+      told = "";
+      tellWatch();
       backOn();
       emit("open");
     };
@@ -39,6 +59,7 @@ export function getLink(role = "input") {
     },
     on(type, fn) {
       (listeners[type] ||= []).push(fn);
+      tellWatch();
     },
   };
   return links[role];
