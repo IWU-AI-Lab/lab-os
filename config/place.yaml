@@ -20,7 +20,9 @@ calendar:             # dates the hub's greeting mentions in the two weeks befor
   - {date: 2026-12-15, what: "The semester ends"}
 trained_policy:       # the Training page's "Run the trained policy" (quick job 172), set in local/place.yaml:
                       # path: the checkpoint folder (…/checkpoints/last/pretrained_model; else the newest
-                      # under ~/lerobot/outputs/train, read only), task: the sentence the policy gets
+                      # under ~/lerobot/outputs/train, read only), task: the sentence the policy gets,
+                      # duration: how long it runs in seconds, 0 = until Stop (issue #452; also on the card)
   task: "Pick up the cube."
+  duration: 60
 domain: hub.indwesailab.com   # not used yet: the secure address is deferred (docs/archive/guides-2026-11-25/voice.md → "Secure pages");
                               # later only this place updates the name (step 8)

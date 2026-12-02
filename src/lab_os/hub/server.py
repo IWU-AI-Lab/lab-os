@@ -562,7 +562,7 @@ async def lerobot_state(app: web.Application, here: bool = True, said: str = "")
         own_group=runner.group(),
         busy=_policy_busy(),
     )
-    out = c.as_dict() | runner.state() | {"here": here}
+    out = c.as_dict() | runner.state() | {"here": here, "duration_s": trained_policy.duration()}
     if said:
         out["said"] = said
     return out
