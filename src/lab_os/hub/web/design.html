@@ -1215,6 +1215,9 @@ const S = {
   chat: [], asking: false, greet: null, greetP: null, readyP: null, errorUntil: 0, noteUntil: 0,
   voiceLoud: 0, micLevel: 0,  // voice (step 7): the answer's real loudness while it plays, the mic's level
   sleepAfterMs: 900_000, resetAfterMs: 1_800_000, startGuardUntil: 0, resetting: false,
+  // issue #443: each start and each Back to the start screen is a new run; a timer or a step of the startup
+  // from an earlier run stops (before, a fast Start, Back, Start played two startups over each other)
+  run: 0, started: false,
 };
 body.dataset.alert = "none"; body.dataset.mood = "room"; body.dataset.layout = S.layout;
 const portrait = () => innerHeight > innerWidth;
@@ -3150,7 +3153,9 @@ let skip = false;
 const pause = (ms) => (skip ? Promise.resolve() : wait(ms));
 function greeting() { const h = new Date().getHours(); return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }
 async function typeInto(node, text, perChar = 16) {
+  const run = S.run;
   for (let i = 1; i <= text.length; i++) {
+    if (run !== S.run) return;  // back to the start screen meanwhile: it stops typing
     if (skip) { node.textContent = text; return; }
     node.textContent = text.slice(0, i);
     if (i % 3 === 0) SFX.tick();
@@ -3158,9 +3163,10 @@ async function typeInto(node, text, perChar = 16) {
   }
 }
 async function decodeTitle() {
-  const t = $("#boot-title"), target = S.title, glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>/#";
+  const t = $("#boot-title"), target = S.title, glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>/#", run = S.run;
   t.classList.add("on");
   for (let f = 0; f <= 24; f++) {
+    if (run !== S.run) return;
     if (skip) break;
     const done = Math.floor((f / 24) * target.length);
     t.textContent = target.split("").map((ch, i) => (i < done || ch === " " ? ch : glyphs[Math.floor(Math.random() * glyphs.length)])).join("");
@@ -3204,26 +3210,31 @@ function checkRow([k, v, ok]) {
   row.querySelector(".k span").textContent = k; row.querySelector(".v").textContent = v;
   return row;
 }
-async function bootMinimal() {
+async function bootMinimal(run) {
   const bl = $("#bootlines");
   bl.replaceChildren(...bootChecks().map((c) => { const r = checkRow(c); r.classList.add("led"); return r; }));
   const bt = $("#boot-title"); bt.textContent = S.title; bt.style.transition = "opacity 0.3s"; bt.classList.add("on");
   ringsOn(true); S.igniteAt = performance.now();
   await Promise.race([S.greetP, wait(400)]);
+  if (run !== S.run) return;
   $("#boot-greet").textContent = GREET_LINE();
   if (V?.playHeld() || VS.greeting) setState("speaking");
   await pause(700);
-  finishBoot();
+  finishBoot(run);
 }
-async function boot() {
+async function boot(run) {
+  // run: the start that began it (issue #443); cut(): skipped, or back to the start screen meanwhile
+  const cut = () => skip || run !== S.run;
+  if (run !== S.run || S.booted) return;  // back to the start screen, or a page sent here showed the hub
   if (S.readyP) await Promise.race([S.readyP, wait(1500)]);
+  if (run !== S.run || S.booted) return;
   if (S.quality === "minimal") {
     S.booting = true; S.booted = false; skip = false; S.reveal = 1e9; S.hyper = null; S.morph = null;
     setAlert("none"); setState("idle"); drawFrame();
     $("#bootlines").innerHTML = ""; $("#bootlines").style.opacity = 1; $("#bootlines").style.transform = "translateX(-50%)";
     $("#boot-title-wrap").style.display = ""; $(".brand").style.opacity = 0; $("#boot-greet").className = "";
     document.querySelectorAll(".panel").forEach((p) => { p.style.transitionDelay = ""; p.classList.add("hold"); });
-    return bootMinimal();
+    return bootMinimal(run);
   }
   S.booting = true; S.booted = false; skip = false;
   S.igniteAt = 0; S.reveal = 0; S.spinBoost = 12; S.hyper = null; S.morph = null;
@@ -3244,7 +3255,7 @@ async function boot() {
     SFX.hyper();
     S.hyper = { phase: "jump", t0: performance.now() };
     await pause(HYPER.total);
-    if (skip) return finishBoot();
+    if (cut()) return finishBoot(run);
     if (S.impact) {
       // impact frame: the last streaks, frozen and inverted for a few frames, right before the flash
       flashFx("impact"); await pause(80);
@@ -3265,18 +3276,18 @@ async function boot() {
     $("#flash").classList.remove("crt"); void $("#flash").offsetWidth; $("#flash").classList.add("crt");
     SFX.ignition();
     await pause(380);
-    if (skip) return finishBoot();
+    if (cut()) return finishBoot(run);
     drawFrame();
     await pause(300);
   }
-  if (skip) return finishBoot();
+  if (cut()) return finishBoot(run);
   // rings lock on one by one: each flies in from its own side and turn, flashes as it locks and sends out a ring of light
   lockOn();
   for (let i = 0; i < RING_ORDER.length; i++) {
     lockRing(RING_ORDER[i]);
     SFX.lock(i);
     await pause(hyper ? 60 : 100);
-    if (skip) return finishBoot();
+    if (cut()) return finishBoot(run);
   }
   // the core ignites with a lens flare
   S.igniteAt = performance.now(); SFX.sweep();
@@ -3284,7 +3295,7 @@ async function boot() {
   fl.addEventListener("animationend", () => fl.classList.remove("go"), { once: true });  // or it replays whenever the core moves
   if (!hyper) {
     await pause(350);
-    if (skip) return finishBoot();
+    if (cut()) return finishBoot(run);
     // a shockwave from the core reveals the network
     $("#shock").classList.remove("go"); void $("#shock").offsetWidth; $("#shock").classList.add("go");
     SFX.shock();
@@ -3304,31 +3315,32 @@ async function boot() {
       await typeInto(row.querySelector(".k span"), k, hyper ? 8 : 12);
       row.classList.add("led"); await pause(50);
       await typeInto(row.querySelector(".v"), v, hyper ? 8 : 12);
-      if (skip) return;
+      if (cut()) return;
       row.querySelector(".v").classList.add("pop");
       SFX.line();
       await pause(20);
     }
   })();
   await pause(hyper ? 450 : 700);
-  if (skip) return finishBoot();
+  if (cut()) return finishBoot(run);
   await decodeTitle();
-  if (skip) return finishBoot();
+  if (cut()) return finishBoot(run);
   // then the greeting (the persona's line), typed under the title while the last checks finish
   const gr = $("#boot-greet");
   await Promise.race([S.greetP, wait(1500)]);
+  if (cut()) return finishBoot(run);
   gr.classList.add("typing");
   if (V?.playHeld() || VS.greeting) setState("speaking");  // the greeting is spoken while it's typed
   await typeInto(gr, GREET_LINE(), 16);
   gr.classList.remove("typing");
   await typeChecks;
-  if (skip) return finishBoot();
+  if (cut()) return finishBoot(run);
   await pause(450);
   finishBoot();
 }
 function flyToPlace(instant) {
   // the startup's pieces travel to their places on the hub
-  const bt = $("#boot-title"), brand = $(".brand"), bl = $("#bootlines"), orb = $("#orb");
+  const bt = $("#boot-title"), brand = $(".brand"), bl = $("#bootlines"), orb = $("#orb"), run = S.run;
   const dur = 1000;
   orb.style.transition = instant ? "none" : `transform ${dur}ms cubic-bezier(0.16,1,0.3,1)`;
   orb.style.transform = "";
@@ -3339,15 +3351,15 @@ function flyToPlace(instant) {
     bt.getBoundingClientRect();
     bt.style.transition = `transform ${dur}ms cubic-bezier(0.16,1,0.3,1)`;
     bt.style.transform = `translate(${b.left - t.left}px, ${b.top - t.top}px) scale(${s})`;
-    setTimeout(() => { brand.style.opacity = ""; $("#boot-title-wrap").style.display = "none"; }, dur);
+    setTimeout(() => { if (run === S.run) { brand.style.opacity = ""; $("#boot-title-wrap").style.display = "none"; } }, dur);
     const sr = $(".strip").getBoundingClientRect(), br = bl.getBoundingClientRect();
     bl.style.transform = `translate(calc(-50% + ${sr.right - 220 - (br.left + br.width / 2)}px), ${sr.top - br.top}px) scale(0.4)`;
     bl.style.opacity = 0;
   } else { brand.style.opacity = ""; $("#boot-title-wrap").style.display = "none"; bl.style.opacity = 0; }
 }
-function finishBoot() {
-  if (S.booted) return;
-  skip = true;
+function finishBoot(run = S.run) {
+  if (S.booted || run !== S.run) return;  // an earlier start's: back to the start screen since (issue #443)
+  skip = true; remember(true);
   endVideo();
   const instant = !$("#boot-title").classList.contains("on");
   S.booting = false; S.booted = true;
@@ -3363,6 +3375,7 @@ function finishBoot() {
   if (!instant) SFX.land();
   // panels unfold one after another, spreading out from the assistant; circuits grow toward them
   setTimeout(() => {
+    if (run !== S.run) return;
     layoutTraces(); drawTraces();
     const oc = S.orbC;
     document.querySelectorAll(".panel").forEach((p) => {
@@ -3373,15 +3386,16 @@ function finishBoot() {
     setTimeout(() => document.querySelectorAll(".panel").forEach((p) => (p.style.transitionDelay = "")), 1700);
   }, instant || flat ? 0 : 450);
   setTimeout(async () => {
+    if (run !== S.run) return;
     $("#bootlines").innerHTML = "";
     typeLogLine(); renderDevices();  // the names at their real size, now the panel has one
     // the greeting waits in the conversation as its first message (the brain put it there); the core glows once
     await Promise.race([S.greetP, wait(2000)]);
-    if (S.asking) return;
+    if (S.asking || run !== S.run) return;
     if (S.greet && !S.chat.some((m) => m.role === "user")) S.chat = [{ role: "assistant", content: S.greet.text }];
     renderChat(); showRestore(S.greet?.previous);
     V?.playHeld();  // a skipped startup: the spoken greeting now
-    setState("speaking"); await wait(1200); if (S.state === "speaking" && !S.asking && !VS.greeting) setState("idle");
+    setState("speaking"); await wait(1200); if (run === S.run && S.state === "speaking" && !S.asking && !VS.greeting) setState("idle");
   }, 1500);
   S.lastInput = performance.now();
   D?.update();
@@ -3457,10 +3471,31 @@ const CARD_MS = 1800;    // a card swipe's unlock (quick job 79; slower in quick
 // has them. It had no press, so the browser allows full screen only at its next tap or key (sound: GOTCHAS).
 // In lab-os's own browser window on the brain's computer, the brain puts it in full screen at once (issue 441).
 // tell = false: the brain already started the others (its own card reader, quick job 113): no press either.
+// One greeting for each start of the room (issue #443): a press here while another screen shows the hub, or after
+// this page was reloaded on the hub, joins that conversation, like a start from elsewhere: no new conversation and
+// no greeting. Before, a reloaded screen greeted again at its next press and began a new conversation.
+const STARTED_KEY = "lab-os.started";  // this tab has started (sessionStorage: a reload keeps it)
+function remember(started) {
+  S.started = started;
+  try { if (started) sessionStorage.setItem(STARTED_KEY, "1"); else sessionStorage.removeItem(STARTED_KEY); } catch { /* none */ }
+}
+function roomRunning() {
+  const mine = D?.window?.() || "";
+  const other = (D?.devices?.() || []).some((d) => d.windows.some((w) => w.id !== mine && w.stage === "hub"));
+  let reloaded = false;
+  try { reloaded = sessionStorage.getItem(STARTED_KEY) === "1"; } catch { /* none */ }
+  return other || (reloaded && S.chat.length > 0);
+}
+// the start screen waits for a start (not mid-unlock)
+const atStart = () => { const ig = $("#ignite"); return !!ig && !ig.classList.contains("unlock"); };
 function ignite(how = "tap", from = null, tell = true) {
-  const ig = $("#ignite");
-  if (!ig || ig.classList.contains("unlock") || performance.now() < S.startGuardUntil) return;
-  const card = how === "card", UNLOCK_MS = card ? CARD_MS : UNLOCK_MS_TAP, remote = from !== null;
+  const ig = $("#ignite"), remote = from !== null;
+  if (!atStart()) return;
+  // the guard keeps the press that went back from starting again; a start from elsewhere always starts here
+  if (!remote && tell && performance.now() < S.startGuardUntil) return;
+  const run = ++S.run, live = (f) => () => run === S.run && f();  // a timer of this start, while it runs
+  const card = how === "card", UNLOCK_MS = card ? CARD_MS : UNLOCK_MS_TAP, join = !remote && roomRunning();
+  remember(true);
   if (remote || !tell) fullWithoutPress(); else goFull();
   audio(); (card ? SFX.card : SFX.unlock)(); V?.unlock();
   if (card) { ig.classList.add("card"); $("#ign-what").textContent = "Card read"; }
@@ -3470,20 +3505,26 @@ function ignite(how = "tap", from = null, tell = true) {
     V?.hold();  // its greeting may play here (a cover, the Command Center's C): at the jump, as on the screen that started
     S.greet = null;
     S.greetP = wait(800).then(loadChat).then(() => null);
+  } else if (join) {
+    console.info("hub: the room has started already: this screen joins its conversation (no greeting)");
+    S.greet = null;
+    S.greetP = loadChat().then(() => null);
+    if (tell) D?.started(how);
   } else {
     S.greetP = startChat();
-    S.greetP.then(spokenGreeting);
+    S.greetP.then(live(spokenGreeting));
     if (tell) D?.started(how);
   }
   ig.classList.add("unlock");
+  D?.update();
   // minimal: no unlock to watch, the start screen fades at once (quick job 154)
   const flat = S.quality === "minimal", wait0 = flat ? 0 : UNLOCK_MS;
   setTimeout(() => ig.classList.add("gone"), wait0 + 100);
   setTimeout(() => ig.remove(), wait0 + 700);
-  setTimeout(() => body.classList.remove("waiting"), flat ? 100 : UNLOCK_MS + (S.startup === "hyperspace" ? 700 : 360));
+  setTimeout(live(() => body.classList.remove("waiting")), flat ? 100 : UNLOCK_MS + (S.startup === "hyperspace" ? 700 : 360));
   resize();
   PAD = padChar(); setMoney();
-  setTimeout(boot, S.quality === "minimal" ? 0 : UNLOCK_MS);
+  setTimeout(() => boot(run), S.quality === "minimal" ? 0 : UNLOCK_MS);
 }
 $("#ignite").addEventListener("click", () => ignite());
 // A card swipe (quick job 79): the lab's USB card reader types the card's data like a keyboard, a few ms per
@@ -4118,7 +4159,7 @@ function openHere(id, sentFrom) {
   }
   if (!(S.page[id] && MODULES[id]) && !DETAILS[id] && id !== "chat") return D?.update();
   if (!S.booted) {
-    $("#ignite")?.remove(); body.classList.remove("waiting"); S.igniteAt = S.igniteAt || 1; S.reveal = 1e9;
+    document.querySelectorAll("#ignite").forEach((n) => n.remove()); body.classList.remove("waiting"); S.igniteAt = S.igniteAt || 1; S.reveal = 1e9;
     document.querySelectorAll(".panel").forEach((p) => p.classList.add("hold"));
     S.greetP = Promise.resolve(null); S.greet = null;
     finishBoot();
@@ -4137,16 +4178,19 @@ import("/web/device.js").then((m) => {
   DM = m;
   D = m.connectDevice({
     state: () => ({
-      stage: S.booted ? "hub" : "start",
+      stage: S.started ? "hub" : "start",  // from the start press on (issue #443: the startup counts as the hub)
       showing: S.moduleOpen && !S.closing ? S.showing : null,  // a page, a details page or the conversation
       from: S.sentFrom?.from || "", from_window: S.sentFrom?.from_window || "",
     }),
     onOpen: (id, from, fromWindow) => openHere(id, { from, from_window: fromWindow }),
     onClose: () => { if (S.moduleOpen) closeModule(); },
     onLive: (list) => setLive(list),
-    onCard: () => { if ($("#ignite")) ignite("card", null, false); },  // the brain read the swipe (quick job 113)
-    onStart: (how, from) => { if ($("#ignite")) ignite(how, from); },  // started on another device (quick job 139)
-    onIdle: (from) => { if (!$("#ignite")) toStart(from || "the Command Center"); },  // quick job 168
+    // issue #443: a start or Back that this screen can't follow now still tells the brain what it shows, so the
+    // brain's list stays right (before, the brain counted it as started while it stayed on the start screen)
+    onCard: () => { if (atStart()) ignite("card", null, false); else D?.update(); },  // the brain read the swipe (quick job 113)
+    onStart: (how, from) => { if (atStart()) ignite(how, from); else D?.update(); },  // started on another device (quick job 139)
+    // quick job 168; also in the middle of a start (before, Back was lost during the unlock)
+    onIdle: (from) => { if (S.started) toStart(from || "the Command Center"); else D?.update(); },
     onDevices: () => { if (DM.shouldRefill($("#open-on .in")) && S.moduleId) fillMenu(); if (S.showing === "system") drawSystem(); },
     onSettings: () => reapply(),
     onOff: () => V?.off(),
@@ -4174,6 +4218,18 @@ function toStart(why) {
   S.booted = false; S.booting = false; S.sleeping = false; body.classList.remove("sleep");
   S.errorUntil = 0;
   setState("idle");
+  // issue #443: a startup still running stops here, and what it left on the screen goes: the start screen shows
+  // the stars again, not the network, and no title, checks or greeting from the last start
+  S.run++; remember(false); skip = true;
+  endVideo(); S.hyper = null; S.morph = null; stars = []; S.fx = null; fxx.clearRect(0, 0, W, H);
+  const bt = $("#boot-title"); bt.classList.remove("on"); bt.style.transition = "none"; bt.style.transform = ""; bt.textContent = S.title;
+  $("#boot-title-wrap").style.display = ""; $(".brand").style.opacity = 0;
+  const bl = $("#bootlines"); bl.innerHTML = ""; bl.style.transition = "none"; bl.style.opacity = 1; bl.style.transform = "translateX(-50%)";
+  $("#boot-greet").textContent = ""; $("#boot-greet").className = "";
+  for (const [id, c] of [["#flash", "crt"], ["#flash", "white"], ["#flare", "go"], ["#shock", "go"]]) $(id).classList.remove(c);
+  const orb = $("#orb"); orb.style.transition = "none"; orb.style.transform = "";
+  document.querySelectorAll(".panel").forEach((p) => { p.style.transitionDelay = ""; p.classList.add("hold"); });
+  document.querySelectorAll("#ignite").forEach((n) => n.remove());  // the last start's, mid-unlock
   body.insertAdjacentHTML("beforeend", IGNITE_HTML);
   body.classList.add("waiting");
   $("#ignite").addEventListener("click", () => ignite());
