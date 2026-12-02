@@ -43,6 +43,7 @@ About 90% cyan and dark, under 10% amber, red only when something is wrong.
 - **Corners are cut, not rounded.** 45° chamfers, corner brackets, small dots at the ends of lines.
 - **The shape vocabulary:** segmented rings, tick marks, reticles, hexagons, chevrons, dashed lines ending in a dot, diagonal hatching, `+` marks at grid crossings.
 - **Icons instead of words** where the meaning is obvious: warning triangle, pause (held), globe (internet), chip (AI), pin (venue), person (persona), hand (Arm Control), screen (monitor), speech box (chat). Line icons drawn like everything else (same stroke, no fills).
+- **Full screen and window size are icons, with no word** (the builder, 2026-12-01). The four corners icon (as on the hub) makes a page fill the screen. The outward diagonal arrows make a window or panel larger; the inward diagonal arrows make it smaller again.
 - **Callouts:** a thin line with an elbow, from a thing to its label (arm joints → their names and angles), Hydra-style.
 - **Connecting traces** run from the core **only to things you can press** (module buttons; the status strip and log above and below), with 45° bends, ending exactly on the edge with a dot at each end. Fact panels float free: lines to everything turn into clutter around the buttons.
 - **Panels are callouts** (decided). The **title sits on a thin line**: plain words, Title Case, as few as possible ("Current Project", "AI Spend", "Commits", "Devices"), with a small node at the end facing the core, like a film-HUD callout. **Everything else sits under the line** on a see-through fill with a cut corner, for readability: counts, units, dates, "this month", "1 of 8 connected", the time range.
@@ -202,6 +203,7 @@ Generated in the browser for now (WebAudio). Soft, airy, synthetic; mid-pitch so
 - **Give content a readable surface;** put decoration on lines and edges, and let it scale with the quality level.
 - **Only connect what you can act on.** Lines lead to buttons, not to every panel.
 - **Anything that will grow is a table or a hive whose columns come from config,** so new information is a setting, not a redesign.
+- **Buttons and containers keep one size in every state** (the builder, 2026-12-01). Pressed, loading, on and off, a longer label, a new count: nothing moves or changes size. Keep the space for the longest state. Change a size only when the change is the point (a panel that opens, a window made larger).
 - **Animate with one curve per effect.** Speed, brightness, shake and sound follow the same curve, so the motion reads as one intention.
 
 ## Don't
