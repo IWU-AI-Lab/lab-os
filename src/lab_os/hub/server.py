@@ -47,7 +47,8 @@ GET /api/greeting        "Good evening." + one line of real news, else the perso
 GET /api/personas        the persona chooser (quick job 151): every persona, its picture, its
                          greeting, and which one is active
 GET /api/personas/{id}/preview  that persona's greeting in its own voice (a WAV; kept once spoken)
-POST /api/chat/start     start a fresh conversation with the greeting (the start press)
+POST /api/chat/start     start a fresh conversation with the greeting (the start press); joins
+                         the start that runs when another screen shows the hub (issue #443)
 GET /api/chat            the conversation so far and the chat's status
 POST /api/chat           {"text": "..."} → one turn, streamed as JSON lines (docs/dev/protocol.md)
 POST /api/chat/clear     put the conversation aside (the hub's reset; kept chat_keep_minutes)
@@ -1729,11 +1730,16 @@ async def api_persona_preview(request: web.Request) -> web.Response:
 
 
 async def api_chat_start(request: web.Request) -> web.Response:
-    """The start press: a fresh conversation whose first message is the greeting."""
+    """The start press: a fresh conversation whose first message is the greeting. When another
+    screen has shown the hub for a while (a reloaded page, a screen started later), the press joins
+    that start instead (issue #443): the same conversation, `joined` true, no spoken greeting."""
     brain = request.app[BRAIN]
     hello = await asyncio.to_thread(_greeting, brain)
+    if request.app[HUB_DEVICES].running():
+        log.info("chat: a start press joined the start that runs (no new greeting)")
+        return web.json_response(hello | {"joined": True, "previous": None})
     brain.chat.clear(opening=hello["text"])
-    return web.json_response(hello | {"previous": brain.chat.previous()})
+    return web.json_response(hello | {"joined": False, "previous": brain.chat.previous()})
 
 
 async def api_chat_get(request: web.Request) -> web.Response:
