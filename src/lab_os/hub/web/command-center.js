@@ -26,6 +26,12 @@
 
 import { PAGE_GROUPS, VIEW_ICON } from "./page-groups.js";
 import { screenPreview, screenTitle as shows } from "/hub/screen-preview.js";
+import { getLink } from "/static/link.js";
+
+// "lab-os is off" (issue 441): on its own (not inside the hub, which says it for the page in it), the page
+// watches the brain's link, as Arm Control and AI Control do. Shut down and Ctrl+C then cover it, and it
+// reloads once the brain answers again.
+if (window.self === window.top) getLink("monitor");
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
