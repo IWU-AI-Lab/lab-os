@@ -971,6 +971,8 @@ Then unplug and re-plug the xArm's USB.
 **What:** The trained policy showed one warning many times on the Training page (practice run, 2026-12-01), but the brain's log did not have it. `lerobot_teleop._read` logged only Rerun's form (" WARN ", " ERROR "), not Python's `WARNING` (LeRobot's logging) or `UserWarning:`. Also, lab-os sent `--duration=0`, so the policy never stopped by itself.
 **Fix:** Both forms go to the brain's log, each warning once, with "N times in all" when the program ends (issue #452). `trained_policy.duration` sets `--duration` (60 s by default). A likely warning is LeRobot's "Record loop is running slower … than the target FPS": with synchronous inference, SmolVLA's slow steps at each new action chunk make the loop late. The lab step A.7 checks which warning it is.
 
+**Update (2026-12-02, the builder):** the warning is that one: "Record loop is running slower (25.9) than the target FPS (30.0 Hz)" (2026-12-01 19:06:31). Lab step A.7 is removed.
+
 ### 2026-12-02 — The xArm URDF faces +y and names its meshes by a ROS package
 **What:** `models/xarm/xarm.urdf` (issue #473) bends in its y-z plane and faces +y; the boxes model faced +x. Its meshes are `package://xarm_description/meshes/stls/…`, a ROS package path that a browser cannot read. It has no gripper (servo 1). Its `<transmission>` blocks have `<joint name=…>` elements too, so a parser that reads every `joint` element by name loses the real joints.
 **Fix:** `arm-model.js` turns the model -90° about z, maps lab-os's joints with signs (pan, lift, elbow and wrist_flex -1, wrist_roll +1, no zero offsets), and passes `packages: {xarm_description: "/models/xarm"}` to the URDF loader. The gripper is from boxes. `tests/test_xarm_model.py` reads only joints with a `type`.
