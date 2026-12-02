@@ -1,16 +1,21 @@
-// The Phone Remote's core (quick job 173): the hub's core (design.html → "The 3D core") with fewer rings, so it is
-// light on a phone and small enough to leave room for the lists. The rings turn on the persona's gimbals
-// (/web/core-gyro.js), drawn with perspective. The state shows as on the hub: listening lines the rings up and
-// draws them in, thinking turns them fast, speaking ripples the inner ring with the voice. At the minimal look
-// (or the phone's reduced motion) the rings stay still and each state has a still look (quick job 154), drawn
-// once per state.
+// The Phone Remote's core (quick job 173; the hub's states since issue #486): the hub's core (design.html → "The
+// 3D core") with fewer rings, so it is light on a phone and small enough to leave room for the lists. The rings
+// turn on the persona's gimbals (/web/core-gyro.js), drawn with perspective. The states are the hub's: listening
+// lines the rings up flat (the 2D form) and the waveform follows the voice it hears; thinking turns them fast
+// in 3D; speaking keeps a steady 3D turn, and only the waveform and the outer bar ring move with the voice
+// (quick job 171). At the minimal look (or the phone's reduced motion) nothing moves by itself: the rings go
+// flat to listen and back to their 3D pose for the other states in a short change, then stay still, with the
+// still look of each state (quick job 154). If the phone draws fewer than 20 frames a second for 2 s, the core
+// drops its glow and the far halves of its rings (level 1), then the next time it goes still (level 2).
 
 import { Gyro } from "/web/core-gyro.js";
 
 const TAU = Math.PI * 2;
-const D = 420; // the eye's distance (the core is 240 across): the perspective, as on the hub
+const D = 420; // the eye's distance (the core is 264 across): the perspective, as on the hub
 const NS = "http://www.w3.org/2000/svg";
 const FLAT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const SLOW = 20; // frames a second: fewer for 2 s in a row, and the core takes the next lower level
+const BARS = 72; // the outer bar ring's bars (the hub has 96)
 // the state's spin, the scale of the inner rings, the breath (seconds; 0: none): the hub's STATE_MULT
 const MULT = {
   idle: { m: 1, scale: 1, breathe: 5 },
@@ -20,7 +25,7 @@ const MULT = {
   offline: { m: 0, scale: 1, breathe: 0 },
 };
 // each ring: its own spin in its plane (degrees a second), and whether the state's scale draws it in
-const SPIN = { ticks: 360 / 70, merid: 0, seg: -360 / 40, arcs: 360 / 25, thin: -360 / 55 };
+const SPIN = { bars: 0, ticks: 360 / 70, merid: 0, seg: -360 / 40, arcs: 360 / 25, thin: -360 / 55 };
 const SCALED = new Set(["seg", "arcs"]);
 
 function el(tag, attrs, parent) {
@@ -35,9 +40,9 @@ function arcPts(r, a0, a1) {
   return pts;
 }
 
-/** Build the core in an empty <svg> (viewBox -120 -120 240 240). */
+/** Build the core in an empty <svg> (viewBox -132 -132 264 264, as on the hub). */
 export function createCore(svg) {
-  svg.setAttribute("viewBox", "-120 -120 240 240");
+  svg.setAttribute("viewBox", "-132 -132 264 264");
   const defs = el("defs", {}, svg);
   const g = el("radialGradient", { id: "rc-core" }, defs);
   for (const [o, c, op] of [[0, "var(--hot)", 1], [0.35, "var(--hot)", 0.9], [0.6, "var(--c)", 0.55], [1, "var(--c)", 0]]) {
@@ -60,6 +65,10 @@ export function createCore(svg) {
   const line = (id, gr, a, r1, r2, w) => parts[id].push({ kind: "line", a, r1, r2, el: el("line", { stroke: "currentColor", "stroke-width": w }, gr) });
   const dot = (id, gr, r, a, size) => parts[id].push({ kind: "dot", x: Math.cos(a) * r, y: Math.sin(a) * r, r: size, el: el("circle", { r: size, fill: "currentColor" }, gr) });
 
+  // the outer bar ring: the voice's waveform while it speaks (the hub's r-bars)
+  const bars = group("bars");
+  bars.style.opacity = 0.55;
+  for (let i = 0; i < BARS; i++) line("bars", bars, (i / BARS) * TAU, 118, 121, 1.4);
   const ticks = group("ticks");
   for (let i = 0; i < 48; i++) { const long = i % 4 === 0; line("ticks", ticks, (i / 48) * TAU, long ? 92 : 96, 101, long ? 1.6 : 0.8); }
   const merid = group("merid");
@@ -113,29 +122,60 @@ export function createCore(svg) {
   }
   const circle = (r) => `M${r},0 A${r},${r} 0 1 1 ${-r},0 A${r},${r} 0 1 1 ${r},0Z`;
 
-  const st = { state: "idle", mic: 0, voice: 0, loud: 0, target: 0, nextSyl: 0, scale: 1, spin: { ...SPIN }, ang: {}, still: "", raf: 0, last: 0 };
+  const st = {
+    state: "idle", mic: 0, voice: 0, loud: 0, target: 0, nextSyl: 0, scale: 1, spin: { ...SPIN }, ang: {}, raf: 0, last: 0,
+    settled: "", level: 0, frames: 0, since: 0, slow: 0,
+  };
   for (const k in SPIN) st.ang[k] = 0;
   const gyro = new Gyro("");
-  const still = () => document.documentElement.classList.contains("q-minimal") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const still = () => st.level >= 2 || document.documentElement.classList.contains("q-minimal") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  function drawStill() {
-    if (st.still === st.state) return;
-    st.still = st.state;
-    for (const k in SPIN) project(k, FLAT);
-    ripple.setAttribute("d", circle(46));
+  function drawRings() {
+    for (const k in SPIN) project(k, gyro.mat(k, -st.ang[k]) || FLAT, SCALED.has(k) ? st.scale : 1);
+  }
+  // still: the 2D form to listen, the 3D pose for the other states; frames only for the change between them
+  function stillFrame(dt) {
+    const m = MULT[st.state] || MULT.idle, listening = st.state === "listening";
+    gyro.turn = 0; // the gimbals do not turn: only the form changes (flat ↔ 3D)
+    gyro.step(dt, listening ? "listening" : "offline"); // offline: the 3D pose with no turn
+    st.scale += (m.scale - st.scale) * Math.min(1, dt * 4);
+    for (const p of parts.bars) p.r2 = 121;
     dotG.style.transform = "";
     dotG.style.opacity = st.state === "offline" ? 0.45 : 1;
+    ripple.setAttribute("d", circle(46));
+    drawRings();
+    if (Math.abs(gyro.k - (listening ? 0 : 1)) < 0.004 && Math.abs(st.scale - m.scale) < 0.002) st.settled = st.state;
+  }
+  // the frame rate: fewer than SLOW frames a second for 2 s in a row, and the core takes the next lower level
+  function count(now) {
+    if (!st.since) { st.since = now; st.frames = 0; return; }
+    st.frames++;
+    if (now - st.since < 1000) return;
+    const fps = (st.frames * 1000) / (now - st.since);
+    st.since = now; st.frames = 0;
+    st.slow = fps < SLOW ? st.slow + 1 : 0;
+    if (st.slow >= 2 && st.level < 2) {
+      st.level++; st.slow = 0;
+      svg.classList.add("lite");
+      svg.dataset.level = st.level;
+    }
   }
   function frame(now) {
     st.raf = 0;
     if (document.hidden) return;
-    if (still()) return drawStill();
-    st.still = "";
     const dt = Math.min(0.1, (now - (st.last || now)) / 1000);
     if (st.last && now - st.last < 30) return schedule();  // at most about 30 frames a second
     st.last = now;
+    if (still()) {
+      st.since = 0;
+      stillFrame(dt);
+      if (st.settled !== st.state) schedule();
+      return;
+    }
+    st.settled = "";
+    count(now);
     const m = MULT[st.state] || MULT.idle;
-    gyro.step(dt, st.state);
+    gyro.step(dt, st.state); // the voice does not move the rings (quick job 171)
     for (const k in SPIN) {
       const target = SPIN[k] * m.m * (k === "arcs" && st.state === "thinking" ? 2 : 1);
       st.spin[k] += (target - st.spin[k]) * Math.min(1, dt * 1.5);
@@ -159,19 +199,25 @@ export function createCore(svg) {
     }
     dotG.style.transform = `scale(${s.toFixed(3)})`;
     dotG.style.opacity = op;
+    // the waveform: a circle that ripples with the voice
     const pts = [], t = now / 1000;
     for (let i = 0; i <= 90; i++) {
       const a = (i / 90) * TAU, r = 46 + st.loud * 7 * (0.6 * Math.sin(a * 6 + t * 9) + 0.4 * Math.sin(a * 11 - t * 6));
       pts.push(`${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`);
     }
     ripple.setAttribute("d", "M" + pts.join("L") + "Z");
-    for (const k in SPIN) project(k, gyro.mat(k, -st.ang[k]) || FLAT, SCALED.has(k) ? st.scale : 1);
+    // the outer bar ring: the answer's voice, else a gentle drift (the hub's bars)
+    parts.bars.forEach((b, i) => {
+      const base = st.state === "speaking" ? st.loud * (0.5 + 0.5 * Math.sin(b.a * 5 + t * 7 + i)) * 10 : 1.5 + 1.5 * Math.sin(b.a * 3 + t * 0.8);
+      b.r2 = 118 + (st.state === "offline" ? 1 : Math.max(0.5, base));
+    });
+    drawRings();
     schedule();
   }
   function schedule() { if (!st.raf) st.raf = requestAnimationFrame(frame); }
-  document.addEventListener("visibilitychange", () => { st.last = 0; schedule(); });
-  new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-  for (const k in SPIN) project(k, FLAT);
+  document.addEventListener("visibilitychange", () => { st.last = 0; st.since = 0; schedule(); });
+  new MutationObserver(() => { st.settled = ""; schedule(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  drawRings();
   ripple.setAttribute("d", circle(46));
   schedule();
 
@@ -181,6 +227,7 @@ export function createCore(svg) {
       if (!MULT[state]) state = "idle";
       if (state === st.state) return;
       st.state = state;
+      st.settled = "";
       svg.dataset.state = state;
       schedule();
     },
@@ -189,6 +236,8 @@ export function createCore(svg) {
     mic(level) { st.mic = level || 0; },
     /** The spoken answer's loudness (0..1). */
     voice(level) { st.voice = level || 0; },
-    persona(id) { gyro.setPersona(id || ""); },
+    persona(id) { gyro.setPersona(id || ""); st.settled = ""; schedule(); },
+    /** The frame-rate level: 0 everything, 1 no glow and no far halves, 2 still. */
+    get level() { return st.level; },
   };
 }
