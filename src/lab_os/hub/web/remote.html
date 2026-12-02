@@ -44,11 +44,15 @@
     #core[data-state="listening"] { color: color-mix(in srgb, var(--c) 55%, var(--hot)); }
     #core[data-state="offline"] { --c: var(--offline); }
     #core[data-state="offline"] .glow { filter: none; }
-    /* minimal: still rings, a still look for each state (the hub's minimal core, quick job 154) */
+    /* a slow phone (remote-core.js → level): 1 drops the glow and the far halves of the rings, 2 is still */
+    #core.lite .glow { filter: none; }
+    #core.lite .ring.back { display: none; }
+    /* minimal (or a still core): the rings flat to listen, 3D for the rest, and a still look for each state
+       (the hub's minimal core, quick job 154) */
     .q-minimal #core .glow { filter: none; }
-    .q-minimal #core[data-state="thinking"] .ripple { stroke-dasharray: 6 6; stroke-width: 2.5; }
-    .q-minimal #core[data-state="thinking"] [data-ring="seg"] .ring { stroke-dasharray: 3 9; }
-    .q-minimal #core[data-state="speaking"] { --c: var(--hot); }
+    :is(.q-minimal #core, #core[data-level="2"])[data-state="thinking"] .ripple { stroke-dasharray: 6 6; stroke-width: 2.5; }
+    :is(.q-minimal #core, #core[data-level="2"])[data-state="thinking"] [data-ring="seg"] .ring { stroke-dasharray: 3 9; }
+    :is(.q-minimal #core, #core[data-level="2"])[data-state="speaking"] { --c: var(--hot); }
     @media (prefers-reduced-motion: reduce) {
       #core[data-state="thinking"] .ripple { stroke-dasharray: 6 6; stroke-width: 2.5; }
       #core[data-state="speaking"] { --c: var(--hot); }

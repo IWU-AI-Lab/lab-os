@@ -269,6 +269,7 @@ Quick job 153. Use the 4K screen, a Pi touchscreen and the lab desktop.
 ## X5. After the demo: the hub, the start screen and the power menu (15 min)
 Quick job 154. Use the 4K screen, a Pi touchscreen, a phone and the lab desktop.
 - **X5.1** Open `docs/plan/ux-review.md`, part 2. Check each line on the hub, on Full and on Minimal. Tick the lines that are right. → Which lines are not right? (the line's first words and a sentence)
+- **X5.2** Issue #443. Open the hub on the lab desktop and on a Pi touchscreen. On the lab desktop, press the start screen, then press ⏻ → **Back to the start screen** at once. Do this 5 times fast. → does each start screen show the stars, with no core, title or text over them? (yes / no: what you saw) Press the start screen once more. → did the startup play one time, with no animation over another? (yes / no)
 
 ## X2. After the demo: the robot pages of the UX review (20 min)
 Quick job 155. Use the 4K screen, a Pi touchscreen, a phone, the Quest and the lab desktop.

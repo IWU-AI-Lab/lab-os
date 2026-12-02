@@ -16,6 +16,7 @@
 //                               something was held
 //   v.hold()                    a startup sent from another screen: keep the sound the brain sends (the
 //                               greeting may play here on a cover, quick job 166) until v.playHeld(), at most 15 s
+//   v.dropHeld()                back on the start screen: the kept greeting is dropped (issue #443)
 //   v.say()                     speak the brain's waiting line: a typed visitors' welcome (quick job 35)
 //   v.stopSpeaking()            cut the answer short
 //   v.wake(on)                  stream the microphone for the wake word (the brain listens for it, at
@@ -141,6 +142,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     playEnd: 0,
     awaitingEnd: false, // audio of this turn may still come (until audio_end)
     holding: false, // the greeting: keep its audio until playHeld()
+    dropping: false, // dropHeld(): the rest of that greeting's audio is not played (until its audio_end)
     held: [],
     wakeWanted: false, // the page wants the wake word on (the brain may say no: wake_off)
     converse: false, // conversation mode is on (the brain says so: "converse")
@@ -221,7 +223,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
       } catch {
         return;
       }
-      if (ev.type === "audio") play(ev);
+      if (ev.type === "audio") { if (!st.dropping) play(ev); }
       else if (ev.type === "audio_begin") st.awaitingEnd = true; // another screen's answer plays here
       else if (ev.type === "wake_on") st.wakeOn = true;
       else if (ev.type === "wake_off") st.wakeOn = false;
@@ -242,6 +244,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
       }
       else if (ev.type === "audio_end") {
         st.awaitingEnd = false;
+        st.dropping = false;
         st.decoding.then(checkPlayed);
       }
       onEvent(ev);
@@ -586,6 +589,13 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     st.decoding.then(checkPlayed);
     return any;
   }
+  // back on the start screen (issue #443): a greeting kept for the startup is dropped, not played later
+  function dropHeld() {
+    clearTimeout(st.holdTimer);
+    if (st.holding && st.awaitingEnd) st.dropping = true; // its pieces still on the way: not played either
+    st.holding = false;
+    st.held = [];
+  }
   function hold() {
     if (st.holding) return;
     st.holding = true;
@@ -617,6 +627,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     say,
     playHeld,
     hold,
+    dropHeld,
     stopSpeaking,
     speaking,
     wake,
