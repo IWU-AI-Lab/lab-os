@@ -839,6 +839,15 @@ body.menu-open #verses { opacity: 0.25; }
 body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body[data-mod="chat"] #module .send { display: flex; }
 #module .send:hover, #module .send:focus-visible { border-color: var(--c); color: var(--hot); outline: none; }
 #module .send[aria-expanded="true"] { border-color: var(--c); color: var(--hot); }
+/* the page's STOP in this strip, beside "Open on…" (issue #448): a page marks its bar's STOP with
+   data-hub-stop; the page then hides its own bar, so its controls and status gain that row */
+#module .mod-stop { flex: none; height: max(2.6rem, 44px); padding: 0 1.4rem; font: 700 1rem/1 var(--f-title); letter-spacing: 0.2em; color: #fff; cursor: pointer; border: 0;
+  background: color-mix(in srgb, var(--danger) 78%, transparent); box-shadow: inset 0 0 0 1px var(--danger), 0 0 18px color-mix(in srgb, var(--danger) 45%, transparent);
+  --cut: 0.55rem; clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
+#module .mod-stop[hidden] { display: none; }
+#module .mod-stop:hover, #module .mod-stop:focus-visible { background: var(--danger); outline: none; }
+#module .mod-stop:active { transform: translateY(1px); }
+.q-minimal #module .mod-stop { box-shadow: inset 0 0 0 1px var(--danger); }
 /* "open on…" (step 8): the other devices with the hub open. On the left: the module pages keep STOP at the
    right of their bar, and nothing may cover it */
 /* "Open on…" is a drop-down under its button at the left of the bar, so the page's STOP (at the right of
@@ -955,7 +964,6 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   /* "Open on…" as its icon only, so the page's title keeps its room */
   #module .send { width: max(2.6rem, 44px); padding: 0; justify-content: center; font-size: 0; }
   #module .send .ico { font-size: 1.1rem; }
->>>>
 
   #dock-say { left: 1rem; width: auto; }
 }
@@ -1151,6 +1159,7 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
     <div class="mod-head">
       <div class="tab"><svg class="ico" id="mod-ico"><use href="#i-hand"/></svg><span id="mod-title"></span></div>
       <button class="send" id="mod-send" type="button" aria-haspopup="true" aria-expanded="false" title="Open this page on another device (or another monitor of this computer)"><svg class="ico"><use href="#i-cast"/></svg>Open on…</button>
+      <button class="mod-stop" id="mod-stop" type="button" title="Stop the robot on this page (Space on the keyboard)" hidden>STOP</button>
     </div>
     <button class="back" id="mod-back" type="button" aria-label="Back to the hub" title="Back to the hub"><svg class="ico"><use href="#i-close"/></svg></button>
     <div class="mod-from" id="mod-from" hidden></div>
@@ -2889,6 +2898,7 @@ function closeModule() {
   m.classList.add("closing");
   // removing the page closes its connection at once: the arm freezes (dead-man) and control is free
   $("#mod-slot iframe")?.remove();
+  $("#mod-stop").hidden = true; pageStop = null;
   closeOpenOn();
   const flat = S.quality === "minimal", ms = flat ? 160 : 700;
   S.sentFrom = null; S.closing = true; S.closingUntil = performance.now() + ms + 20;
@@ -3845,7 +3855,10 @@ for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, (e) => {
   if (refull && e.key !== "Escape") { refull = false; goFull(); }
 }, true);
 // module pages (teleop, monitor) open inside the hub: no page load, so full screen stays
+let pageStop = null;  // the open page's STOP button, when the hub shows it in its strip
+$("#mod-stop").addEventListener("click", (e) => { e.stopPropagation(); pageStop?.click(); });
 function openPage(id) {
+  $("#mod-stop").hidden = true; pageStop = null;
   const frame = document.createElement("iframe");
   const arg = S.pageArg; S.pageArg = "";  // Diagnostics for one device: ?show=
   frame.src = S.page[id] + (arg ? `?show=${encodeURIComponent(arg)}` : ""); frame.title = MODULES[id][0]; frame.allow = "xr-spatial-tracking; fullscreen";
@@ -3859,6 +3872,10 @@ function watchFrame(frame) {
     const w = frame.contentWindow, note = () => (S.lastInput = performance.now());
     for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) w.addEventListener(ev, note, { passive: true, capture: true });
     w.addEventListener("pointerdown", closeOpenOn, { capture: true });  // a tap on the page closes "Open on…"
+    // the page's STOP goes up into this strip (issue #448): the hub's STOP presses the page's own button
+    pageStop = w.document.querySelector("[data-hub-stop]");
+    if (pageStop) w.document.body.classList.add("stop-in-hub");
+    $("#mod-stop").hidden = !pageStop;
     w.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (w.document.pointerLockElement) { w.document.exitPointerLock(); return; }

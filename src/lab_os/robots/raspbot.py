@@ -34,7 +34,9 @@ WATCHDOG_S = 0.5  # the Raspbot stops its motors when no command came for this l
 RECONNECT_S = 3.0
 DIAGNOSTICS_S = 0.1
 LEGACY_DIAGNOSTICS_S = 1.0
-DISTANCE_MAX_AGE_S = 0.3
+DISTANCE_MAX_AGE_S = 0.3  # the AI's drive checks: an older reading counts as no reading
+# the page shows the last reading for this long (issue #448: 0.3 s showed "Unavailable" often)
+DISTANCE_SHOW_AGE_S = 1.5
 OBSTACLE_STOP_MM = 200
 AI_SPEED_LIMIT = 0.25  # a fraction of the onboard speed cap, independent of the page slider
 LOOK_MAX = 90.0  # a look command may ask for at most 90 degrees from the centre
@@ -72,6 +74,10 @@ class FakeRaspbot:
     @property
     def fresh_distance_mm(self) -> int | None:
         return self.distance_mm if self.connected else None
+
+    @property
+    def shown_distance_mm(self) -> int | None:
+        return self.fresh_distance_mm
 
     async def drive(self, wheels: tuple[float, ...], *, require_clear: bool = False) -> None:
         self.sent.append(("drive", *(round(speed, 3) for speed in wheels)))
@@ -189,6 +195,13 @@ class TcpRaspbot:
             return self.distance_mm
         return None
 
+    @property
+    def shown_distance_mm(self) -> int | None:
+        """The distance the page shows: the last reading, for up to DISTANCE_SHOW_AGE_S."""
+        if self.connected and time.monotonic() - self._distance_at <= DISTANCE_SHOW_AGE_S:
+            return self.distance_mm
+        return None
+
     async def drive(self, wheels: tuple[float, ...], *, require_clear: bool = False) -> None:
         msg = {"drive": wheels if self.mecanum else wheels[::2]}
         if require_clear:
@@ -280,7 +293,7 @@ class RaspbotDesk:
             "distance_mm": (
                 self.bot.distance_mm
                 if self.bot.connected and not self.bot.obstacle_stop_mm
-                else self.bot.fresh_distance_mm
+                else self.bot.shown_distance_mm
             ),
             "obstacle_stop_mm": self.bot.obstacle_stop_mm if self.bot.connected else None,
         }

@@ -917,3 +917,11 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-11-29 — The trained SmolVLA has other camera names and a newer LeRobot
 **What:** `smolvla_cube_v1` expects the cameras `camera1`, `camera2` (and `camera3`, `empty_camera_0`), not `stand` and `wrist`: its training used `--rename_map` (tower → camera1, wrist → camera2; "tower" is the stand camera). It was saved by LeRobot 0.6.2 from git, and lab-os's 0.6.1 refuses its `"dtype": null` and looks for its tokenizer folder in the current folder. `lerobot-rollout` also needs LeRobot's `dataset` extra, and SmolVLA the `smolvla` extra.
 **Fix:** lab-os reads the map from the checkpoint's `train_config.json` and passes `--rename_map` with lab-os's names. The rollout reads a fixed copy of the checkpoint (`readable_checkpoint`). The `so101` extra has `dataset` and `smolvla`.
+
+### 2026-12-02 — A hold button on the Pi touchscreen missed its release
+**What:** On `pi-touch`, a Raspbot drive button stayed pressed after the finger lifted (practice run, 2026-12-01). The page repeats the drive command every 100 ms, so the brain's freeze never started. The button listened only to its own `pointerup`, `pointercancel` and `lostpointercapture`. A touchscreen that loses those events (a long press opens a menu, or the touch driver ends the touch elsewhere) left the button held.
+**Fix:** `web/hold-pad.js` also lets go on `pointerup`, `pointercancel`, `touchend`, `touchcancel` and `contextmenu` anywhere on the page, with any pointer id (issue #448). Lab step R.21 checks it on the Pi.
+
+### 2026-12-02 — A stray `>>>>` line in the hub's CSS
+**What:** A line with only `>>>>` was left in `hub/web/design.html`, in the upright-phone rule. The browser joined it with the next selector, so it dropped the `#dock-say` rule on a narrow phone. No test looked for leftover merge markers in the page.
+**Fix:** The line is gone. `tests/test_raspbot.py` checks that the hub has no such line.
