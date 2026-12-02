@@ -108,7 +108,7 @@ function render() {
   const grid = $("#grid");
   const one = want ? pick(devices, want) : null;
   $("#msg").textContent = want && !one && devices.length ? `No device matches "${want}". Here are all the devices.` : "";
-  $("#all").hidden = !one;
+  $("#back").hidden = !one;  // Back: one device → all the devices (issue #446)
   const shown = one ? [one] : devices;
   grid.classList.toggle("one", !!one);
   // keep a camera's picture element (it loads on its own timer); redraw the rest
@@ -149,7 +149,7 @@ $("#grid").addEventListener("click", (e) => {
   history.replaceState(null, "", `?${params}`);
   render();
 });
-$("#all").addEventListener("click", () => {
+$("#back").addEventListener("click", () => {
   want = "";
   params.delete("show");
   history.replaceState(null, "", location.pathname + (params.size ? `?${params}` : ""));

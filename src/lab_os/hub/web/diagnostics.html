@@ -13,6 +13,10 @@
     .sum .msg { margin: 0; }
     #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); gap: 1rem; min-height: 0; overflow: auto; align-content: start; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
     #grid.one { grid-template-columns: minmax(0, 1fr); }
+    /* issue #446: a card is as tall as its content, up to a height that grows with the screen; only past it
+       does the card scroll. (kit.css's min-height: 0 let the grid's rows shrink every card to fit the page.) */
+    #grid > .dev { min-height: auto; max-height: clamp(18rem, 62vh, 52rem); }
+    #grid.one > .dev { max-height: none; }
     .dev > .in { display: grid; gap: 0.7rem; align-content: start; }
     .dev.off { opacity: 0.45; }
     .dev .head { display: flex; align-items: center; gap: 0.6rem; }
@@ -41,11 +45,13 @@
     .wins span:nth-child(2) { font-family: var(--f-mono); font-size: 0.78rem; color: var(--text-dim); }
     #grid.one .dev .stats { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
     #grid.one table.motors { font-size: 1rem; }
+    /* inside the hub or the Command Center, their Back beside × presses this one (issue #446) */
+    body.back-in-hub #back { display: none !important; }
   </style>
 </head>
 <!--
   Diagnostics (quick job 135): every device's health from GET /api/diagnostics (src/lab_os/hub/diagnostics.py),
-  read every second. ?show=<name> shows one device (a name, a display name or words like "the Raspbot").
+  read every second. ?show=<name> shows one device (Back shows all the devices again) (a name, a display name or words like "the Raspbot").
   Opens from All Pages, a device's modules in the Command Center, and by voice. Only reads. Script below.
 -->
 <body class="settings">
@@ -54,10 +60,11 @@
     <div class="title"><svg class="ico"><use href="/web/design/icons.svg#i-test"/></svg><span>Diagnostics</span></div>
     <span class="place"></span>
     <span class="grow"></span>
+    <button class="btn small" id="back" type="button" data-hub-back title="Show all the devices" hidden><svg class="ico"><use href="/web/design/icons.svg#i-back"/></svg>Back</button>
     <span class="clock"></span>
   </header>
   <main class="dx">
-    <div class="sum"><span class="chips" id="sum"></span><button class="btn small" id="all" type="button" hidden>All devices</button><p class="msg" id="msg"></p></div>
+    <div class="sum"><span class="chips" id="sum"></span><p class="msg" id="msg"></p></div>
     <div id="grid" aria-live="polite"></div>
   </main>
 </div>

@@ -1116,8 +1116,17 @@ function openModule(v) {
   $("#module").hidden = false;
   $("#module-own").onclick = () => { window.open(v.page, `lab-os-page-${v.page}`); closeModule(); };
 }
-function closeModule() { $("#module").hidden = true; $("#module-frame").src = "about:blank"; }
+function closeModule() { $("#module").hidden = true; $("#module-frame").src = "about:blank"; $("#module-pback").hidden = true; }
 $("#module-back").addEventListener("click", closeModule);
+// the page's Back beside × (issue #446): a page marks its own Back with data-hub-back (Diagnostics: one
+// device → all the devices); while that is hidden, Back closes the page as × does
+const pageBack = () => { try { return $("#module-frame").contentDocument?.querySelector("[data-hub-back]"); } catch { return null; } };
+$("#module-frame").addEventListener("load", () => {
+  const b = pageBack();
+  if (b) b.ownerDocument.body.classList.add("back-in-hub");
+  $("#module-pback").hidden = !b;
+});
+$("#module-pback").addEventListener("click", () => { const b = pageBack(); if (b && !b.hidden) b.click(); else closeModule(); });
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   // the hub around this page closes the whole module unless this page closed something (quick job 154)
