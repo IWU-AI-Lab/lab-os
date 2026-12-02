@@ -111,7 +111,6 @@ Each step checks one more moment of the demo, once. Plug in `so101-white` (its U
 - **A.8** Issue #455. Keep a hand at STOP. Open the hub on the Pi touchscreen and on the other screens of the demo. Say "(wake word), it's demo time" on the lab desktop. Tap **Ask me to wave**. → does each swing start and end gently, with no hard stop or jerk? (yes / no) → is the wave as big as before? (yes / no) Say "(wake word), the visitors have left".
 - **A.5** Quick job 172. Stop LeRobot Control. Plug in `so101-green` and its two cameras. Put the cube on the table. Open **Training**. Press **Run the trained policy**. → did the card say "Loading the model…", then "Running"? (yes / no; if no, copy the lines with a warning) Did the arm try to pick up the cube? (yes / no) Hold the arm, then press **Stop**. → did it go limp? (yes / no)
 - **A.6** Issue #449. Plug in `so101-green-leader`. Open **System Map**. → does the leader have a handle, not the follower's jaws? (yes / no)
-- **A.7** Issue #452. Put the cube on the table. Open **Training**. Set **Run for** to 30 s. Press **Run the trained policy**. → did it stop by itself, about 30 s after "Running"? (yes / no) → did a warning show again? (no / yes: copy it, or tell the time and run `uv run lab-os logs --at` with that time)
 - **A.4** Quick job 109. Open **All Pages** → **Cameras**. Plug in the webcam. → did it show within a few seconds? (yes / no) → does each camera show under the right arm's name? (yes / no: which is wrong)
 
 ## M. Every screen in the room (15 min)
