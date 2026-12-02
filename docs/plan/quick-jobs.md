@@ -14,8 +14,22 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 - Lab steps: a demo moment goes to `docs/guides/lab-checklist.md`, everything else to `docs/guides/lab-checklist-after-demo.md` (at most 3 questions in one step).
 - **Lane 2 and the label `lab-desktop`** need the lab desktop (the arms, the cameras, `ssh raspbot1`, the brain's log). On another computer, skip those issues. When a device is off, use the fake device and leave the real test to the lab step.
 
+## How the lead session works
+- **A round:** for each lane in the prompt, start one new background agent in its own worktree for the lane's lowest open issue. Skip an issue labelled `backlog` or `in-progress`, or one with an open pull request. Add `in-progress` before you start the agent.
+- **Give the agent only this:** "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Do issue #N (lane N)." Do not add your own words about the job. The issue is the job: the planning session settled every choice with the builder before it wrote the issue (2026-12-02: each layer that retold a job changed it).
+- **The model:** use Opus 5.5 at medium effort by default. Change it when a job needs it, and say why in the report.
+- **Questions:** an agent sends its questions to the lead. The lead asks the builder, word for word, and gives the answer back.
+- **The end of a round:** when every agent of the round has merged or stopped, report and stop. "Continue" runs the next round in the same lanes.
+- **Until stop:** start the next issue in a lane as soon as that lane's agent merges. When the builder says stop, start no new agent: let each running agent finish and merge its job, then report.
+- **The report:** for each issue, one sentence on what it did. Then each problem not solved, one line each.
+
 ## The prompts
-- **Lead session, on the lab desktop:** "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Run lanes 1, 2 and 3. For each issue, start a new background agent in its own worktree: one agent at a time in each lane, lowest number first, and skip an issue labelled `in-progress`. Add that label before you start the agent. When an agent has merged its issue, start a new agent for the next issue in that lane. Give each agent only the issue number and the lane. Pass each agent's questions from its check at the start of a job to me. At the end, report for each issue one sentence on what it did, then each problem not solved, one line each." Name fewer lanes to run fewer. A new agent for each issue starts with an empty context, so a long run does not fill the context or repeat the earlier jobs' tokens; the lead keeps only the short reports.
-- **One lane:** "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Do every open issue in Lane 1, lowest number first. Skip an issue labelled `in-progress`, and add that label before you start one. Merge each one before you start the next. At the end, report for each issue one sentence on what it did, then each problem not solved, one line each." A long lane fills the context: prefer one job per session, then `/clear`: "Do the lowest open issue in Lane 1, then stop."
+Each prompt starts with "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Be the lead session." Then one of these:
+1. "Do one round in lane 1." (one agent; name the lane)
+2. "Do one round in lanes 1 and 2." (two agents)
+3. "Do one round in lanes 1, 2 and 3." (three agents)
+4. "Run lanes 1, 2 and 3 until I say stop." (or fewer lanes)
+
+After a round, say "Continue" for the next round, or "Run until I say stop".
 
 The pull comes first: an old folder has old rules (2026-12-02: a lead session read the old file and ran only lane 2). This report replaces the report form in `AGENTS.md` for lane jobs. The details go in the pull request.
