@@ -56,7 +56,8 @@ export function wakeSensitivity() {
 }
 
 // The assistant's languages, per device (Settings → This device → "Assistant language", quick job 33):
-// what speech-to-text expects and what it answers in; "" = any. Sent with every question.
+// what speech-to-text expects ("" = the lab's setting, which the brain keeps; "any" = no hint; quick job 453)
+// and what it answers in ("" = any). Sent with every question.
 export function assistantLanguage() {
   const p = prefs();
   return { hear: p.hear_in || "", answer: p.answer_in || "" };

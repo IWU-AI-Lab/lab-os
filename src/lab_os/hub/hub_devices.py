@@ -76,7 +76,9 @@ SETTINGS = {
     "startup_video": None,  # the designed hub's startup as a recording (quick job 34); off
     "voice": ("", "push-to-talk", "dictation", "wake word"),
     "wake_sensitivity": ("", *range(1, 10)),  # 1–9 (lab_os.ai.wake.SENSITIVITY); "" = 5
-    "hear_in": ("", "en"),  # the assistant's languages (lab_os.ai.languages); "" = any
+    # the assistant's languages (lab_os.ai.languages). hear_in: "" = the lab's setting (quick job
+    # 453), "any" = no hint; answer_in: "" = any
+    "hear_in": ("", "en", "any"),
     "answer_in": ("", "en"),
     "cameras_hidden": list,  # the Cameras page: the cameras this device doesn't show (quick job 93)
     "display_name": str,  # the name that is easy to read (quick job 132); "" = the device name

@@ -115,6 +115,7 @@ The plan for the demo: `docs/plan/current-focus.md` → item 10. Each computer m
 - **M.3** Quick job 109. On the desktop's hub, open the Devices panel's details. Unplug the white arm's USB cable. → did "Connected" change to "No" within 5 s? (yes / no) Plug it in again. → did it change to "Yes", with the motor power "On"? (yes / no) Close the hub on one computer. → did that screen change to "No"? (yes / no)
 - **M.9** Quick job 138. On the lab desktop, connect the second monitor. Open the hub with the "Start lab-os" icon. Open **Monitor**. Press **Open on…** → **Another monitor of this computer**. If the browser asks to manage windows, select Allow, then press it again. → did Monitor open on the other monitor by itself? (yes / no) Is it full screen there? (yes / no)
 - **M.12** Quick job 147. Plug in `so101-white`. On the Pi's touchscreen, open **Monitor**. → does the SO-101 card say "1 connected", and the xArm card "None connected"? (yes / no) Tap the SO-101 card. → did **SO-101 Monitor** open with the 3D arm and STOP? (yes / no) Does the gripper face you at a three-quarter angle? (yes / no) Say "(wake word), set up the room". → did pi-2 show **SO-101 Monitor**? (yes / no)
+- **M.13** Issue #453. Stand at the projector's Windows desktop. Say "(wake word), what time is it?" 3 times, in a normal voice. → how many times did it answer correctly? (0 to 3)
 
 ## C. The Command Center (10 min)
 Quick jobs 134, 148, 149, 140 and 135. Open the hub on two or more other computers first (part M). The Command Center opens only on the lab desktop.
