@@ -1,10 +1,11 @@
 // The hub in VR after the startup, laid out like the designed hub's launcher (design.html), on a gentle
 // curve around you so everything faces you: the core in the middle; the callouts on the far sides
 // (Current Project and AI Spend left, Commits and Devices right); the place's name top left, the status
-// strip top right with ⚙ (Settings: xr/settings.js) and ⏻ (back to the start screen: the jump plays again); the typed log
+// strip top right with ⚙ (Settings: xr/settings.js); ⏻ is under the core (xr/modules.js → WayOut); the typed log
 // bottom left; the screen frame (cut corners, tabs, notches) around it all; thin traces from the core
 // up to the strip and down to the log. Module buttons (xr/modules.js) between the core and the
-// callouts, alternating left and right in the theme's order (hub.modules), traces running to them:
+// callouts, alternating left and right in the theme's order (hub.modules), with no traces to them
+// (issue #450: in VR the traces crossed the buttons):
 // Arm Control opens the arm scene without leaving VR or AR (quick job 97); Monitor and AI Control their
 // holograms; Back (or B) closes them and the hub comes back.
 // Pointing and pressing (xr/pointer.js): a callout opens its details page (it unfolds from the callout,
@@ -32,7 +33,10 @@ const aiText = (ai) => {
 export const venueName = (v) => { const t = String(v || "").replace(/[-_]+/g, " ").trim(); return t && t[0].toUpperCase() + t.slice(1); };
 
 const R = 2.4; // the curve's radius = the core's distance
-const AZ_COL = 39; // degrees: the callout columns' centres (all of the hub fits the Quest's view)
+// degrees: the callout columns' centres, and the module buttons' (issue #450: wider, the buttons were squeezed
+// between the core and the callouts)
+const AZ_COL = 46;
+const AZ_BUTTONS = 24;
 const DEG = Math.PI / 180;
 const CALLOUT_GAP = 1.9 * REM_M;
 // The whole hub ~15 % larger (quick job 60): easier to read and to point at. Scaled about your head and
@@ -75,7 +79,7 @@ export class HubView {
     this.card = new DeviceCard();
     onCurve(this.card.mesh, AZ_COL - 18, -0.05, R - 0.08);
     this.group.add(this.card.mesh);
-    // the place's name (top left) and the strip (top right), ⏻ at its end
+    // the place's name (top left) and the strip (top right), ⚙ at its end (one ⏻: under the core, issue #450)
     // (lined up with the callout columns' outer edges, like the screen's top row)
     const edge = (13.6 * REM_M) / 2;
     this.brand = new CanvasPlane(1.4, 0.12, 1100);
@@ -83,14 +87,11 @@ export class HubView {
     this.brand.mesh.position.x = -edge + 0.7;
     this.group.add(brandHolder);
     this.strip = new CanvasPlane(1.75, 0.12, 1100);
-    this.power = new CanvasPlane(0.11, 0.11, 1100);
-    this.power.mesh.userData.hit = { hit: () => ({ kind: "power" }) };
     this.gear = new CanvasPlane(0.11, 0.11, 1100); // ⚙ Settings, like the screens' (quick job 60)
     this.gear.mesh.userData.hit = { hit: () => ({ kind: "settings" }) };
-    const stripHolder = new THREE.Group(); onCurve(stripHolder, AZ_COL, 0.9); stripHolder.add(this.strip.mesh, this.gear.mesh, this.power.mesh);
-    this.power.mesh.position.x = edge - 0.055;
-    this.gear.mesh.position.x = edge - 0.055 - 0.13;
-    this.strip.mesh.position.x = edge - 0.26 - 1.75 / 2;
+    const stripHolder = new THREE.Group(); onCurve(stripHolder, AZ_COL, 0.9); stripHolder.add(this.strip.mesh, this.gear.mesh);
+    this.gear.mesh.position.x = edge - 0.055;
+    this.strip.mesh.position.x = edge - 0.13 - 1.75 / 2;
     this.group.add(stripHolder);
     // the typed log, bottom left
     this.log = new CanvasPlane(1.9, 0.28, 1000);
@@ -142,20 +143,14 @@ export class HubView {
     this.buttons = ids2.map((id) => new ModuleButton(id));
     const cols = { left: [], right: [] };
     this.buttons.forEach((b, i) => { b.side = i % 2 ? "right" : "left"; cols[b.side].push(b); });
-    const paths = [];
     for (const [side, list] of Object.entries(cols)) {
-      const s = side === "left" ? -1 : 1, gap = 0.07, total = list.length * 0.2 + (list.length - 1) * gap;
+      const s = side === "left" ? -1 : 1, gap = 0.1, total = list.length * 0.2 + (list.length - 1) * gap;
       list.forEach((b, i) => {
         const y = total / 2 - 0.1 - i * (0.2 + gap);
-        onCurve(b.mesh, s * 20.5, y, R - 0.02);
+        onCurve(b.mesh, s * AZ_BUTTONS, y, R - 0.02);
         this.group.add(b.mesh);
-        // a trace from the core's ring: out, a 45° bend, then into the button's inner edge
-        const edge = b.mesh.position.clone().add(new THREE.Vector3(-s * (b.w / 2 + 0.005), 0, 0).applyEuler(b.mesh.rotation));
-        const x0 = s * 0.56, x1 = s * 0.62, x2 = x1 + s * Math.abs(y) * 0.9;
-        paths.push([new THREE.Vector3(x0, 0, -this.D), new THREE.Vector3(x1, 0, -this.D), new THREE.Vector3(x2, y, (edge.z - this.D) / 2), edge]);
       });
     }
-    this.traces.setModules(paths);
   }
 
   get callout() { return this.callouts; }
@@ -179,11 +174,11 @@ export class HubView {
   /** What the pointer can land on. */
   targets() {
     if (this.menu.mesh.visible) return [this.menu.mesh]; // ⏻'s menu: choose, or press beside it
-    if (this.mode === "details") return [this.page.mesh, this.power.mesh];
-    if (this.mode === "settings") return [this.settings.mesh, this.power.mesh];
+    if (this.mode === "details") return [this.page.mesh];
+    if (this.mode === "settings") return [this.settings.mesh];
     // Arm Control has its own Back and Exit beside its status box (quick job 102), so no tab
     if (this.mode === "module") return [...(this.module?.id === "teleop" ? [] : [this.tab.mesh]), ...(this.module?.view.targets?.() || [])];
-    return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.power.mesh, this.gear.mesh, this.card.mesh, this.ask.mesh];
+    return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.gear.mesh, this.card.mesh, this.ask.mesh];
   }
 
   /** The startup is over: everything flies to its place and the panels unfold out from the core. */
@@ -218,7 +213,7 @@ export class HubView {
     }
   }
 
-  /** ⏻'s menu, opened beside the ⏻ that was pressed (the strip's, or a module tab's), facing you. */
+  /** ⏻'s menu, opened beside the ⏻ that was pressed (under the core, or a module tab's), facing you. */
   openMenu(from) {
     const p = new THREE.Vector3(), stage = this.group.parent;
     from.getWorldPosition(p); stage.worldToLocal(p);
@@ -374,7 +369,7 @@ export class HubView {
     this.settings.hover = null;
     this.menu.hover = null;
     for (const b of this.buttons) b.hover = false;
-    let powerHover = false, askHover = false, gearHover = false;
+    let askHover = false, gearHover = false;
     for (const h of hits) {
       const o = h.obj.userData.hit;
       if (o instanceof Callout) o.hover = h.what;
@@ -384,7 +379,6 @@ export class HubView {
       else if (h.what.kind === "settings") gearHover = true;
       else if (o === this.tab) this.tab.hover = h.what;
       else if (h.what.kind === "module") o.hover = true;
-      else if (h.what.kind === "power") powerHover = true;
       else if (h.what.kind === "ask") askHover = true;
     }
     // a module: the hub steps back (hidden), the module's view and its tab come forward
@@ -424,7 +418,6 @@ export class HubView {
     });
     this.paintBrand(); this.brand.opacity = clamp((t - 900) / 300, 0, 1) * this._dim;
     this.paintStrip(now); this.strip.opacity = early;
-    this.paintPower(powerHover); this.power.opacity = clamp((t - 300) / 600, 0, 1); // never dimmed: ⏻'s menu is on every page
     this.paintGear(gearHover); this.gear.opacity = early;
     this.stepLog(now); this.log.opacity = early;
     this.ask.step(now, askHover);
@@ -498,14 +491,6 @@ export class HubView {
       if (hover) { g.fillStyle = rgba(C.primary, 0.16); g.fill(); }
       g.strokeStyle = hover ? C.primary : rgba(C.primary, 0.4); g.lineWidth = 3; g.stroke();
       icon(g, "i-gear", w / 2, h / 2, w * 0.5, hover ? C.hot : C.text, 1.8); // the text colour (quick job 154)
-    }, hover);
-  }
-  paintPower(hover) {
-    this.power.paint((g, w, h) => {
-      cutRect(g, 1.5, 1.5, w - 3, h - 3, h * 0.22); // cut corners (quick job 157)
-      if (hover) { g.fillStyle = rgba(C.primary, 0.16); g.fill(); }
-      g.strokeStyle = hover ? C.primary : rgba(C.primary, 0.4); g.lineWidth = 3; g.stroke();
-      icon(g, "i-power", w / 2, h / 2, w * 0.5, hover ? C.hot : C.text, 1.8); // the text colour (quick job 154)
     }, hover);
   }
   /** The typed log: real lines (the latest commits, the current step), one every ~9 s. */
@@ -584,8 +569,6 @@ export class Traces {
     this.base = [[new THREE.Vector3(0, 0.56, -D), new THREE.Vector3(0, 0.98, -D)], [new THREE.Vector3(0, -0.56, -D), new THREE.Vector3(0, -0.61, -D)]];
     this.set(this.base);
   }
-  /** The traces to the module buttons (plus the vertical ones). */
-  setModules(paths) { this.set(this.base, paths); }
   /** Replace the traces with these polylines (stage space). */
   set(paths, extra = []) {
     for (const o of [...this.group.children]) this.group.remove(o);
