@@ -115,6 +115,17 @@ async def test_screens_carry_their_size(aiohttp_client):
     await ws.close()
 
 
+async def test_the_listing_carries_each_devices_settings(aiohttp_client):
+    """Issue #445: the Command Center's Settings show at once, from the list it polls."""
+    client = await aiohttp_client(make_app())
+    ws, _ = await page(client, "newline")
+    assert (await client.post("/api/hub-devices/newline/settings", json={"quality": "minimal"})).ok
+    got = (await (await client.get("/api/hub-devices")).json())["devices"]
+    newline = next(d for d in got if d["name"] == "newline")
+    assert newline["settings"]["quality"] == "minimal"
+    await ws.close()
+
+
 def test_the_page_keeps_its_rules():
     """Highlight never opens the focus modal; real and workspace-only actions look different."""
     js = (SRC / "hub" / "web" / "command-center.js").read_text()
@@ -127,6 +138,9 @@ def test_the_page_keeps_its_rules():
     # quick job 148: one drag carrier for every kind of pointer; a drop opens the page there
     assert "const carry = {" in js and "start(view, x, y)" in js and "drop(x, y)" in js
     assert "function openPageOn(view, key)" in js and "function renderInspector(" in js
+    # issue #445: one May drive switch that keeps one size; the settings come with the list
+    assert 'kind: "drive"' in js and "DRIVE_WORDS" in js and "Allow driving" not in js
+    assert "/settings`)).settings" not in js  # no request of its own for each device's settings
 
 
 def test_a_page_opens_at_once_and_follows_other_devices():

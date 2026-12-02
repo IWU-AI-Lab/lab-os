@@ -1805,8 +1805,15 @@ async def api_hub_devices(request: web.Request) -> web.Response:
     devices = request.app[HUB_DEVICES]
     listing = devices.listing()
     own = {lk.device for lk in request.app[BRAIN].voice.links if lk.own}
+    try:
+        kept = await asyncio.to_thread(devices.settings.all)
+    except OSError:
+        kept = {}
     for d in listing:  # the Quest's page keeps its own sound: no mute or solo (quick job 166)
         d["own_sound"] = d["name"] in own
+        # each named device's own settings, so the Command Center shows them with no wait
+        # (issue #445: a second request for each device was late when many devices changed)
+        d["settings"] = kept.get(d["name"], {}) if d["named"] else {}
     return web.json_response({"devices": listing, "sent": devices.sent()})
 
 
