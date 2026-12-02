@@ -57,6 +57,7 @@ NAME_IN_LIST = re.compile(
 )  # a devices.yaml name (cameras_hidden)
 WINDOW_ID = re.compile(r"^[A-Za-z0-9_-]{4,40}$")
 STAGES = ("start", "hub")
+SAME_START_S = 10.0  # screens that leave their start screen this close together: one start
 FILE_NAME = "hub-devices.yaml"
 ADDRESS_PREFIX = "addr-"  # the key of a page with no name, from its address (`address_key`)
 # a page with no name keeps only its sound, under its address key (quick job 169)
@@ -280,6 +281,12 @@ class Window:
     here: bool = False  # open on the brain's own computer (the card reader there starts it)
     reported: str | None = None  # what the page itself said it shows, for the activity list
     back_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
+    hub_since: float = 0.0  # when it last left its start screen (time.monotonic(); issue #443)
+
+    def set_stage(self, stage: str) -> None:
+        if stage == "hub" and self.stage != "hub":
+            self.hub_since = time.monotonic()
+        self.stage = stage
 
     @property
     def key(self) -> str:
@@ -463,11 +470,20 @@ class HubDevices:
         sent = await asyncio.gather(*(self._send(w, msg) for w in targets))
         for w, ok in zip(targets, sent, strict=True):
             if ok:  # the page confirms when its startup ends; set here too, so the list is right
-                w.stage = "hub"
+                w.set_stage("hub")
         if targets:
             log.info("start: %d screen(s) from %s (%s)", sum(sent), sender or "the brain", how)
             await self.broadcast()
         return sum(sent)
+
+    def running(self) -> bool:
+        """A start is already running (issue #443): a hub page left its start screen more than
+        SAME_START_S ago and still shows the hub. A start press now joins it: the same
+        conversation, no second greeting. The screens of one start leave within that time."""
+        now = time.monotonic()
+        return any(
+            w.stage == "hub" and now - w.hub_since >= SAME_START_S for w in self.windows.values()
+        )
 
     async def to_start(self, windows: list[str], sender: str = "the Command Center") -> int:
         """Put these windows back on their start screen (quick job 168): a window that has
@@ -477,7 +493,8 @@ class HubDevices:
         sent = await asyncio.gather(*(self._send(w, msg) for w in targets))
         for w, ok in zip(targets, sent, strict=True):
             if ok:  # the page reports it too; set here, so the list is right at once
-                w.stage, w.showing, w.sent_from, w.sent_from_window = "start", None, "", ""
+                w.set_stage("start")
+                w.showing, w.sent_from, w.sent_from_window = None, "", ""
         if targets:
             log.info("to the start screen: %d screen(s) from %s", sum(sent), sender)
             await self.broadcast()
@@ -548,7 +565,7 @@ class HubDevices:
         # what it shows now (the page confirms with a state message; set here too, so the list
         # is right at once)
         target.showing, target.sent_from, target.sent_from_window = module, sender, sender_window
-        target.stage = "hub"
+        target.set_stage("hub")
         await self.broadcast()
         label = self.labels(device).get(target.id, "")
         shown = self.shown(device) if target.device else f"the {UNNAMED.lower()}"
@@ -576,7 +593,7 @@ class HubDevices:
     # ---------- the page's connection ----------
     def apply_state(self, w: Window, msg: dict) -> None:
         if msg.get("stage") in STAGES:
-            w.stage = msg["stage"]
+            w.set_stage(msg["stage"])
         if "showing" in msg:
             showing = msg.get("showing")
             w.showing = str(showing)[:40] if showing else None
