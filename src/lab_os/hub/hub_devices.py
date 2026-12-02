@@ -485,16 +485,23 @@ class HubDevices:
             w.stage == "hub" and now - w.hub_since >= SAME_START_S for w in self.windows.values()
         )
 
+    def on_hub(self, besides: str = "") -> bool:
+        """Another window (not `besides`) shows the hub (issue #498): Back on one screen then
+        keeps the room's conversation."""
+        return any(w.stage == "hub" and w.id != besides for w in self.windows.values())
+
     async def to_start(self, windows: list[str], sender: str = "the Command Center") -> int:
         """Put these windows back on their start screen (quick job 168): a window that has
         started gets `idle`; one on its start screen already does not change. Returns how many."""
         targets = [w for w in self.windows.values() if w.id in windows and w.stage != "start"]
         msg = {"type": "idle", "from": sender}
+        # set before the message goes (issue #498): each page asks to clear the conversation at
+        # once, and the others of this Back must not count as showing the hub. A page that can't
+        # follow sends what it shows.
+        for w in targets:
+            w.set_stage("start")
+            w.showing, w.sent_from, w.sent_from_window = None, "", ""
         sent = await asyncio.gather(*(self._send(w, msg) for w in targets))
-        for w, ok in zip(targets, sent, strict=True):
-            if ok:  # the page reports it too; set here, so the list is right at once
-                w.set_stage("start")
-                w.showing, w.sent_from, w.sent_from_window = None, "", ""
         if targets:
             log.info("to the start screen: %d screen(s) from %s", sum(sent), sender)
             await self.broadcast()

@@ -6,6 +6,7 @@ correct start screen. Skipped where Playwright or its browser is missing (GitHub
 import asyncio
 import random
 
+import aiohttp
 import pytest
 from test_voice import key, voice_app  # noqa: F401 (key: the fixture, used below)
 
@@ -155,5 +156,137 @@ async def test_start_and_back_fast_on_several_screens(aiohttp_server, tmp_path, 
             assert await page.evaluate("S.booted && !document.querySelector('#ignite')"), name
             assert await page.evaluate("!document.body.classList.contains('waiting')"), name
     finally:
+        await browser.close()
+        await p.stop()
+
+
+def stage(app, window):
+    """What the brain's list (the Command Center's) says this window shows."""
+    from lab_os.hub.server import HUB_DEVICES
+
+    return app[HUB_DEVICES].windows[window].stage
+
+
+@pytest.mark.usefixtures("key")
+async def test_a_reload_of_the_only_screen_joins_with_no_greeting(aiohttp_server, tmp_path, spoken):
+    """Issue #498: only one hub screen is open. It is reloaded on the hub, then pressed again: no
+    second greeting and the same conversation (no other screen shows the hub to join)."""
+    app, conv, _ = await voice_app(aiohttp_server, tmp_path)
+    server = await aiohttp_server(app)
+    p, browser, pages = await browser_with(server, ("pi01",))
+    page = pages["pi01"]
+    try:
+        await page.click("#ignite")
+        await on_hub(page)
+        await asyncio.sleep(2.5)  # longer than GREET_EVERY_S and SAME_START_S
+        assert greetings(spoken) == ["pi01"]
+        opening = list(conv.messages)
+        await page.reload()
+        await page.wait_for_function("S.ready && !!D", timeout=20_000)
+        await page.click("#ignite")
+        await on_hub(page)
+        await asyncio.sleep(2.5)
+        assert greetings(spoken) == ["pi01"]
+        assert list(conv.messages) == opening
+        # Back, then a press: a new start, with its greeting
+        await page.evaluate("toStart('the test')")
+        await asyncio.sleep(1)
+        await page.click("#ignite")
+        await on_hub(page)
+        await asyncio.sleep(1)
+        assert greetings(spoken) == ["pi01", "pi01"]
+    finally:
+        await browser.close()
+        await p.stop()
+
+
+@pytest.mark.usefixtures("key")
+async def test_a_command_center_start_right_after_back_starts(aiohttp_server, tmp_path, spoken):
+    """Issue #498: Start all in the Command Center in the 0.6 s after Back starts the screen; the
+    guard stays for a press on the screen itself."""
+    app, _, _ = await voice_app(aiohttp_server, tmp_path)
+    server = await aiohttp_server(app)
+    p, browser, pages = await browser_with(server, ("pi01",))
+    page = pages["pi01"]
+    client = aiohttp.ClientSession(f"http://127.0.0.1:{server.port}")
+    try:
+        await page.click("#ignite")
+        await on_hub(page)
+        await page.evaluate("toStart('the test'); ignite()")  # a press at once: the guard holds it
+        assert await page.evaluate("!!document.querySelector('#ignite:not(.unlock)')")
+        await asyncio.sleep(0.15)  # the page has told the brain; still in the 0.6 s
+        r = await client.post("/api/hub-devices/start", json={})
+        assert (await r.json())["started"] == 1
+        await on_hub(page)
+        assert stage(app, await page.evaluate("D.window()")) == "hub"
+    finally:
+        await client.close()
+        await browser.close()
+        await p.stop()
+
+
+@pytest.mark.usefixtures("key")
+async def test_the_command_center_list_follows_the_screen(aiohttp_server, tmp_path, spoken):
+    """Issue #498: the brain's list says what the screen really shows: "hub" from the press on, so
+    a Back from the Command Center during the startup reaches the screen."""
+    app, _, _ = await voice_app(aiohttp_server, tmp_path)
+    server = await aiohttp_server(app)
+    p, browser, pages = await browser_with(server, ("pi01",))
+    page = pages["pi01"]
+    wid = await page.evaluate("D.window()")
+    client = aiohttp.ClientSession(f"http://127.0.0.1:{server.port}")
+    try:
+        assert stage(app, wid) == "start"
+        await page.click("#ignite")
+        await asyncio.sleep(0.3)  # in the unlock
+        assert stage(app, wid) == "hub"
+        r = await client.post("/api/hub-devices/idle", json={"windows": [wid]})
+        assert (await r.json())["idle"] == 1
+        await at_start(page)
+        await asyncio.sleep(3)  # longer than the startup that was stopped
+        await at_start(page)
+        assert stage(app, wid) == "start"
+    finally:
+        await client.close()
+        await browser.close()
+        await p.stop()
+
+
+@pytest.mark.usefixtures("key")
+async def test_back_keeps_the_conversation_while_another_screen_shows_the_hub(
+    aiohttp_server, tmp_path, spoken
+):
+    """Issue #498: Back on one screen puts the conversation aside only when no other screen shows
+    the hub. A Back from the Command Center for every screen puts it aside."""
+    app, conv, _ = await voice_app(aiohttp_server, tmp_path)
+    server = await aiohttp_server(app)
+    p, browser, pages = await browser_with(server, ("pi01", "pi02"))
+    client = aiohttp.ClientSession(f"http://127.0.0.1:{server.port}")
+    try:
+        await pages["pi01"].click("#ignite")
+        for page in pages.values():
+            await on_hub(page)
+        opening = list(conv.messages)
+        assert opening
+        await pages["pi01"].evaluate("toStart('the test')")
+        await asyncio.sleep(0.5)
+        assert list(conv.messages) == opening  # pi02 still shows the hub
+        await pages["pi02"].evaluate("toStart('the test')")
+        await asyncio.sleep(0.5)
+        assert conv.messages == []  # the last screen went back: put aside
+
+        await asyncio.sleep(0.7)  # past the guard after Back
+        await pages["pi02"].click("#ignite")
+        for page in pages.values():
+            await on_hub(page)
+        assert conv.messages
+        wins = [await pg.evaluate("D.window()") for pg in pages.values()]
+        await client.post("/api/hub-devices/idle", json={"windows": wins})
+        for page in pages.values():
+            await at_start(page)
+        await asyncio.sleep(0.5)
+        assert conv.messages == []
+    finally:
+        await client.close()
         await browser.close()
         await p.stop()
