@@ -24,6 +24,7 @@ words:
   - whiteboard
   - computer monitor
   - VR headset
+  - headphones  # issue #451: a person's headphones were "VR headset"
   - game controller
   - trash can
   - door
@@ -102,7 +103,7 @@ words:
   - toaster
   - sink
   - refrigerator
-  - book
+  # "book" is out (issue #451: it named a thing that was not a book)
   - clock
   - vase
   - scissors

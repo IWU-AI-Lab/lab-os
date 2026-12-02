@@ -499,6 +499,23 @@ def test_pages_choose_full_screen_or_a_window():
     assert "wasFull" in design and 'brainWindow("fullscreen")' in design
 
 
+def test_a_start_without_a_press_goes_full_screen_where_it_can():
+    """Issue 441: a start from another device or from the brain's card reader has no press here,
+    so the browser refuses full screen. The brain's own window goes full screen through the
+    DevTools; elsewhere the next tap does, and the "Lab Hub" icon opens the browser full screen."""
+    design = (SRC / "hub" / "web" / "design.html").read_text()
+    assert "if (remote || !tell) fullWithoutPress(); else goFull();" in design
+    no_press = design.split("async function fullWithoutPress()")[1].split("\n}\n")[0]
+    assert 'brainWindow("fullscreen")' in no_press and "refull = true" in no_press
+    assert "isFull()" in no_press  # a screen full screen already (its icon) stays as it is
+    icons = (SRC / "hub" / "web" / "settings.js").read_text()
+    flags = icons.split("function iconFlags")[1].split("\n}\n")[0]
+    assert "--start-fullscreen" in flags and "--unsafely-treat-insecure-origin-as-secure" in flags
+    # a browser of its own: one that runs already would ignore the start flags
+    assert icons.count("--user-data-dir=") == 2
+    assert '"brave-browser"' in icons and "msedge" in icons and "chrome.exe" in icons
+
+
 async def test_set_up_the_room(aiohttp_client, monkeypatch, tmp_path):
     """Quick job 71: room.yaml says which device shows which page; one call opens each on its
     device, as "Open on…" does, and skips and names a device that isn't connected."""

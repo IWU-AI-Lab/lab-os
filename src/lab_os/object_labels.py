@@ -133,13 +133,14 @@ def decode(
     py: int,
     w: int,
     h: int,
-    min_score: float = 0.3,
+    min_score: float = 0.45,
     iou: float = 0.5,
-    most: int = 8,
+    most: int = 5,
 ) -> list[dict]:
     """The model's output (4 + one score per word, for each of its places: centre x, y,
     width, height in input pixels) → the objects, with boxes as fractions of the `w` × `h`
-    picture. An object found as two words keeps only the surer one."""
+    picture. An object found as two words keeps only the surer one. Issue #451 (too many labels):
+    only a score of 45 % or more (30 % before), and the 5 surest objects (8 before)."""
     out = out.reshape(4 + len(names), -1).T
     cls = out[:, 4:].argmax(1)
     score = out[np.arange(len(out)), 4 + cls]
@@ -169,7 +170,7 @@ def decode(
 class Detector:
     """The YOLOE model, run with onnxruntime on the processor."""
 
-    def __init__(self, path: Path = MODEL, threads: int = 6, min_score: float = 0.3) -> None:
+    def __init__(self, path: Path = MODEL, threads: int = 6, min_score: float = 0.45) -> None:
         import onnxruntime as ort
 
         if not path.is_file():

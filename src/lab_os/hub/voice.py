@@ -32,7 +32,9 @@ greetings on its own speakers. A device may be muted (`sound: false`), soloed (`
 cover (`cover: true`) in its settings (the Command Center's M, S and C). Muted: nothing plays there,
 and its sound plays nowhere. Soloed: while a device is soloed, only the soloed devices play their
 own sounds, and the cover devices play them too (2026-11-28); the other devices are quiet. Muted
-and soloed (M + S): its sounds play only on the cover devices.
+and soloed (M + S): its sounds play only on the cover devices. Two pages on one computer under two
+device names share its speakers: a sound plays on one of them. When several screens hear the wake
+word, a screen whose answer can play answers (issue #442).
 Each device's microphone may be off (`mic: false`, the Command Center's microphone button, quick job
 174): it does not listen for the wake word, and TALK there says "Microphone off in the Command
 Center." The nearest-microphone choice stays for the microphones that are on.
@@ -498,7 +500,21 @@ class VoiceDesk:
             and sounds.get(lk.key, {}).get("cover") is True
             and not self.muted(lk, sounds)
         ]
-        return ([] if muted else [link]) + self.one_per_device(cover)
+        return self.one_per_computer(([] if muted else [link]) + self.one_per_device(cover))
+
+    @staticmethod
+    def one_per_computer(links: list["VoiceLink"]) -> list["VoiceLink"]:
+        """The first page of each computer: two pages on one computer under two device names
+        (issue #442: `win-76357` and `projector` on the projector's desktop) share its speakers,
+        so both would play the same words, a moment apart."""
+        seen, out = set(), []
+        for lk in links:
+            computer = getattr(lk, "address", "")
+            if computer and computer in seen:
+                continue
+            seen.add(computer)
+            out.append(lk)
+        return out
 
     # ---------- the wake word: several screens may hear it, one answers ----------
 
@@ -574,6 +590,9 @@ class VoiceDesk:
         heard = {lk: s for lk, s in heard.items() if lk in self.links and lk.wake_on}
         if not heard:
             return
+        # a screen whose answer can play wins over a muted or quiet one (issue #442: the muted
+        # page beside the soloed one on the same computer answered, and nothing played)
+        heard = {lk: s for lk, s in heard.items() if self.outputs(lk)} or heard
         winner = pick_nearest(heard)
         if len(heard) > 1:
             log.info(
@@ -836,6 +855,7 @@ class VoiceLink:
     ):
         self.desk, self.ws, self.device = desk, ws, device
         self.key = device  # mute and solo: its device name, else its address key (quick job 169)
+        self.address = ""  # its computer's address: one page of each plays a sound (issue #442)
         self.local = local  # the page runs on the brain's computer (visitor mode's tools)
         self.own = own  # the Quest's page: its own sound, never muted, soloed or sent to
         self.since = time.monotonic()
@@ -993,6 +1013,11 @@ class VoiceLink:
             if src.timing and msg.get("seq") == 0:
                 src.timing.mark("playing")
                 src._timing_done()
+        elif kind == "sound_blocked":  # the browser keeps the page's sound off (issue #442)
+            log.info(
+                "voice: %s can't play sound: its browser blocks it until a click on that page",
+                self.device or "a screen",
+            )
         elif kind == "wake_mic":  # the page's microphone stopped or came back (the Quest)
             why = msg.get("why") or "ok"
             log.info("voice: %s's microphone: %s", self.device or "a screen", why)
@@ -1454,7 +1479,10 @@ class VoiceLink:
                         self._played_on(speaker.outs),
                     )
                 elif not speaker.outs:
-                    log.info("voice: answer on %s not spoken: muted", self.device or "a screen")
+                    log.info(
+                        "voice: answer on %s not spoken: muted, or another device is soloed",
+                        self.device or "a screen",
+                    )
                 if speaker.sent:
                     self.desk.assistant.set("speaking", 0.5)
                 else:
@@ -1646,6 +1674,7 @@ async def voice_ws(request: web.Request, desk: VoiceDesk) -> web.WebSocketRespon
     own = request.query.get("own") == "1"  # the Quest's page: its own sound (quick job 166)
     link = VoiceLink(desk, ws, device, local=is_local(request), own=own)
     link.key = device or address_key(request.remote or "")  # its sound's key (quick job 169)
+    link.address = request.remote or ""
     desk.links.add(link)
     try:
         async for msg in ws:

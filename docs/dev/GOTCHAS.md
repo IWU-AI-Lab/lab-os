@@ -6,6 +6,14 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-02 — Solo and cover seemed not to work (issue #442)
+**What:** the practice run on 2026-12-01. Three causes were in the brain's log. (1) A browser plays a page's sound only after a click on that page. The projector's page was a cover, reloaded and started from another device. It got the greeting, but its sound stayed off: the pieces never ended, and the page said "speaking" for 97 s. (2) The projector's desktop had two hub pages, `win-76357` and `projector`. Both were covers, so the greeting played twice from the same speakers. (3) The muted `win-76357` page took the questions, so no answer played, while `projector` beside it was soloed.
+**Fix:** a page whose browser blocks its sound drops the piece, shows **Click for sound** and tells the brain (`voice: … can't play sound` in the log). A click or a key on the page lets the sound play. The brain plays a sound on one page of each computer (by its address). When several screens hear the wake word, a screen whose answer can play answers. M, S and C still belong to a device name: two names on one computer are two devices.
+
+### 2026-12-02 — A start from another device left the screens out of full screen, and the Command Center stayed on (issue 441)
+**What:** the practice run on 2026-12-01. **Start All** in the Command Center, the card reader and the Phone Remote started the screens, but no screen went full screen. A browser allows a page to go full screen only after a press on that page, and a remote start has none. A page's own full screen also ends at a reload, so after a brain restart the screens were windows again. The "Lab Hub" icon had `--start-fullscreen`, but a browser that runs already ignores the start flags: the icon then opened a normal window. The Command Center on its own tab had no link to the brain (it only reads the brain every 1.5 s), so it never got "lab-os is off".
+**Fix:** a start with no press asks the brain to put lab-os's own window in full screen through the DevTools (the brain's computer only). The "Lab Hub" icon (⚙ → This Device) now starts a browser of its own (its own profile folder), so `--start-fullscreen` always applies. This is the browser's full screen (as F11): it stays through a remote start, a reload and a brain restart. The icon also treats the hub's address as secure, because a new profile has no `chrome://flags` setting. Make the icon again on each screen. The Command Center on its own now watches the brain's link, as Arm Control does. On Linux with GNOME and two monitors, Brave with `--start-fullscreen` kept its title bar (the entry of 2026-11-20); lab step C.11 tells if this happens with the icon.
+
 ### 2026-11-29 — LeRobot 0.6.1 runs a trained policy with `lerobot-rollout`, not `lerobot-record`
 **What:** in LeRobot 0.6.1, `lerobot-rollout --strategy.type=base` runs a checkpoint with no dataset, so it writes nothing to LeRobot's cache. Three defaults surprised: it speaks its events aloud (`play_sounds`), it moves the arm back to its start pose at the end (`return_to_initial_position`), and it loads the model before it connects the arm. LeRobot prints no line at the first action; "Base strategy control loop started" comes just before it.
 **Fix:** the Training page's trained policy (quick job 172) sets `--play_sounds=false` and `--return_to_initial_position=false` (Stop goes limp, as in LeRobot Control). It shows "Running" at the control-loop line.
@@ -115,6 +123,7 @@ It happened again the same day with the reference pictures of quick job 160. A r
 ### 2026-11-26 — A screen started from another device has had no press (quick job 139)
 **What:** a browser allows full screen and sound only after a press on the page. A start screen that another device starts (a message from the brain) has had no press. Full screen fails, and Chrome keeps the page's sound off.
 **Fix:** that screen goes full screen at its next tap or key. lab-os's own browser (`lab-os serve --open`, the "Start lab-os" icon) and the "Lab Hub" icon from ⚙ → This Device start Chrome with `--autoplay-policy=no-user-gesture-required`, so the startup's sound plays. A "Lab Hub" icon made before 2026-11-26 does not have it: make it again. The flag works only when Chrome was not already open with the same profile. Lab step C.5 tells.
+Issue 441 (2026-12-02) replaced part of this fix: the "Lab Hub" icon starts a browser of its own, and the brain's own window goes full screen through the DevTools. See the entry of 2026-12-02.
 ### 2026-11-26 — All Pages could open before the hub knew its address
 **What:** With `#skip`, a press on **All Pages** during startup could open `/undefined`.
 **Fix:** Wait for the hub to load its page addresses before opening **All Pages**.
@@ -941,3 +950,15 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-12-02 — The VR core turned white while it spoke
 **What:** In VR the core started white (practice run, 2026-12-01). The greeting speaks at the start, and the VR core took the speaking colour from `theme.yaml` (`assistant.speaking.color: hot`, white). The screen's hub ignores that colour: its core turns hot only in minimal (`design.html`, `q-minimal [data-state="speaking"]`).
 **Fix:** `xr/core.js` keeps the main colour while it speaks, and turns hot only in minimal, like the screen (issue #450).
+
+### 2026-12-02 — The open-vocabulary labels pick the nearest word
+**What:** In the practice run (2026-12-01), a person's headphones got "VR headset", and a thing that was not a book got "book". YOLOE gives each box the word with the best score, also when no word fits well. With 30 % as the lowest score and up to 8 objects, the picture had many labels, and they covered each other.
+**Fix:** The words have "headphones" (a better word for the headphones) and no "book" (issue #451). Only the 5 surest objects of 45 % or more show, and `drawLabels` puts each label where no other label is. After a change of `config/labels.yaml`, run `uv run lab-os labels build`.
+
+### 2026-12-02 — LeRobot's own warnings were not in the brain's log
+**What:** The trained policy showed one warning many times on the Training page (practice run, 2026-12-01), but the brain's log did not have it. `lerobot_teleop._read` logged only Rerun's form (" WARN ", " ERROR "), not Python's `WARNING` (LeRobot's logging) or `UserWarning:`. Also, lab-os sent `--duration=0`, so the policy never stopped by itself.
+**Fix:** Both forms go to the brain's log, each warning once, with "N times in all" when the program ends (issue #452). `trained_policy.duration` sets `--duration` (60 s by default). A likely warning is LeRobot's "Record loop is running slower … than the target FPS": with synchronous inference, SmolVLA's slow steps at each new action chunk make the loop late. The lab step A.7 checks which warning it is.
+
+### 2026-12-02 — The xArm URDF faces +y and names its meshes by a ROS package
+**What:** `models/xarm/xarm.urdf` (issue #473) bends in its y-z plane and faces +y; the boxes model faced +x. Its meshes are `package://xarm_description/meshes/stls/…`, a ROS package path that a browser cannot read. It has no gripper (servo 1). Its `<transmission>` blocks have `<joint name=…>` elements too, so a parser that reads every `joint` element by name loses the real joints.
+**Fix:** `arm-model.js` turns the model -90° about z, maps lab-os's joints with signs (pan, lift, elbow and wrist_flex -1, wrist_roll +1, no zero offsets), and passes `packages: {xarm_description: "/models/xarm"}` to the URDF loader. The gripper is from boxes. `tests/test_xarm_model.py` reads only joints with a `type`.

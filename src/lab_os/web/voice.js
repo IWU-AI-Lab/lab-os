@@ -31,7 +31,8 @@
 // onEvent gets everything the brain sends (heard, state, text, tool, done, error, audio_end,
 // voice_error, stopped: a new question stopped this screen's answer, quick job 57), plus {type: "playing", seq, text, duration} as each spoken piece starts (so the page
 // can show the text as it's said: revealPacer), {type: "played"} once the last word has played and
-// {type: "mic_error", message} when the browser won't give the microphone, {type: "mic_stalled", on} when
+// {type: "mic_error", message} when the browser won't give the microphone, {type: "sound_blocked"} when
+// the browser keeps this page's sound off until a press on it (the piece is dropped; issue #442), {type: "mic_stalled", on} when
 // the microphone stops giving audio while the wake word is on (and when it's back). onLoud(0..1): the answer's loudness while
 // it plays (the core follows it). onLevel(0..1): the microphone's level while listening.
 // onChange(): the mic button should be shown or hidden (plugging, unplugging, the brain's status).
@@ -153,6 +154,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     analyser: null,
     loudTimer: 0,
     lastReport: 0,
+    blockedSaid: false, // the brain was told that the browser blocks this page's sound
   };
 
   // ---------- can this screen talk? ----------
@@ -276,7 +278,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
   }
   function unlock() {
     try {
-      context().resume();
+      context().resume().then(() => { st.blockedSaid = false; }, () => {});
     } catch {
       // no WebAudio: no voice on this screen
     }
@@ -479,6 +481,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     st.decoding = st.decoding.then(async () => {
       try {
         const ctx = context();
+        if (!(await soundRuns(ctx))) return blocked();
         const buf = await ctx.decodeAudioData(bytes.buffer);
         const src = ctx.createBufferSource();
         src.buffer = buf;
@@ -501,6 +504,19 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
         console.warn(`voice: can't play a piece (${e.message})`);
       }
     });
+  }
+  // The browser keeps a page's sound off until a press on that page (issue #442: a cover started from another
+  // screen). Its pieces never ended then, so the page said "speaking" for ever and played nothing. Now it drops
+  // them, says so (the page shows "Click for sound", the brain's log too) and tells the brain it is done.
+  async function soundRuns(ctx) {
+    if (ctx.state === "running") return true;
+    try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]); } catch { /* still off */ }
+    return ctx.state === "running";
+  }
+  function blocked() {
+    if (!st.blockedSaid) send({ type: "sound_blocked" });
+    st.blockedSaid = true;
+    onEvent({ type: "sound_blocked" });
   }
   function loudLoop() {
     if (st.loudTimer) return;

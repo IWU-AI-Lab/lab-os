@@ -4,7 +4,7 @@
 //   loadArmModel("so101", { style: "mesh" | "stick" })   real SO-101 URDF (models/so101/)
 //   loadArmModel("so101-leader", { style: "mesh" | "stick" })   the SO-101 leader: a handle and a trigger
 //                                                         in place of the jaw (models/so101/, issue #449)
-//   loadArmModel("xarm1s", { style: "boxes" | "stick" }) xArm 1S from simple boxes/cylinders
+//   loadArmModel("xarm1s", { style: "mesh" | "stick" })  xArm 1S URDF (models/xarm/; issue #473)
 //
 // Joint names are shared across arms (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex,
 // wrist_roll, gripper), angles in degrees, exactly as the Python `Arm` driver receives them.
@@ -174,30 +174,33 @@ function addSkeleton(robot) {
     const tipInJaw = jaw.worldToLocal(tip.getWorldPosition(new THREE.Vector3()));
     jaw.add(stick([0, 0, 0], tipInJaw.toArray(), 0.005, COLORS.jaw));
   }
-  robot.links.base_link.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 32), material(COLORS.stick)).rotateX(Math.PI / 2));
+  (robot.links.base_link || robot.links.xarm_base_link).add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 32), material(COLORS.stick)).rotateX(Math.PI / 2));
 }
 
-// ---- xArm 1S from primitives --------------------------------------------------------------
-// Dimensions from Hiwonder's xArm 1S drawing (mm): shoulder axis 65 above the table, shoulder→elbow
-// 101, elbow→wrist 95, wrist→fingertips 168 (364 − 101 − 95), base plate 154 × 140, gripper 96 wide
-// when open, both fingers move. Z-up, arm faces +x, upright at all-zero (like the drawing).
-// Same joint conventions as the SO-101 (so the teleop signs carry over): +pan swings the arm to its
-// right, +lift / +elbow / +wrist_flex tilt forward-down. Limits are placeholders (servos ±120°)
-// until the xarm1 driver is measured; gripper 0 = closed, 90 = open.
-const XARM_COLORS = Object.fromEntries(
-  ["metal", "servo", "plate", "cup", "board"].map((part) => [part, color(`arm3d.xarm.${part}`)]),
-);
-const XARM = {
-  pan: { z: 0.039, limits: [-120, 120] },
-  lift: { z: 0.065, limits: [-120, 120] }, // absolute height of the shoulder axis
-  upper: 0.101,
-  fore: 0.095,
-  wristToRoll: 0.045,
-  rollToPivot: 0.05,
-  finger: 0.07,
-  pivotY: 0.012,
-  maxOpenDeg: 35, // each finger's swing at gripper = 90
+// ---- xArm 1S from its URDF ------------------------------------------------------------------
+// models/xarm/xarm.urdf (daira-ai/xArm_Lewansoul_ROS, GPL-2.0; issue #473): the base and servos 6 to 2,
+// upright at all-zero, the meshes from a GrabCAD model. The URDF's arm bends in its y-z plane and faces
+// +y (the base's long side), so the model turns -90° about z and faces +x, like the SO-101's views.
+// lab-os's joints, with the same directions as before (+pan to the arm's right; +lift, +elbow and
+// +wrist_flex forward and down): [the URDF's joint, sign, zero offset in degrees]. Checked against the
+// boxes model (docs/archive/xarm-primitive-model-2026-11-30/) by tests/test_xarm_model.py.
+// The URDF has no gripper (servo 1): the gripper and its fingers are boxes on the wrist's servo horn,
+// as in the boxes model. Limits: the URDF's; gripper 0 = closed, 90 = open.
+const XARM_URDF = "/models/xarm/xarm.urdf";
+const XARM_PACKAGES = { xarm_description: "/models/xarm" };
+const XARM_JOINTS = {
+  shoulder_pan: ["xarm_6_joint", -1, 0],
+  shoulder_lift: ["xarm_5_joint", -1, 0],
+  elbow_flex: ["xarm_4_joint", -1, 0],
+  wrist_flex: ["xarm_3_joint", -1, 0],
+  wrist_roll: ["xarm_2_joint", 1, 0],
 };
+const XARM_COLORS = Object.fromEntries(["metal", "servo", "plate"].map((part) => [part, color(`arm3d.xarm.${part}`)]));
+// each link's colour: the base plate, the servo parts dark, the arm's brackets light (all from theme.yaml)
+const XARM_LINK_COLORS = {
+  xarm_base_link: "plate", xarm_6_link: "servo", xarm_5_link: "metal", xarm_4_link: "metal", xarm_3_link: "metal", xarm_2_link: "servo",
+};
+const GRIP = { rollToPivot: 0.05, finger: 0.07, pivotY: 0.012, maxOpenDeg: 35 }; // the boxes model's gripper
 
 /** A box from point a to point b (like stick(), but square-ish in section). */
 function beam(a, b, w, d, color) {
@@ -222,69 +225,27 @@ function zCylinder(r, h, color, pos) {
   return m;
 }
 
-function buildXarm(style) {
+/** The gripper on the roll joint's frame (z along the arm, +x the arm's front, fingers in ±y), from the
+ * boxes model. Returns the two finger frames (they turn about x). */
+function addGripper(roll, stickMode) {
   const C = XARM_COLORS;
-  const stickMode = style === "stick";
-  const root = new THREE.Group();
-  const frame = (parent, pos, axis) => {
+  const fingers = [1, -1].map((side) => {
     const g = new THREE.Group();
-    g.position.set(...pos);
-    g.userData.axis = new THREE.Vector3(...axis);
-    parent.add(g);
+    g.position.set(0, side * GRIP.pivotY, GRIP.rollToPivot);
+    roll.add(g);
     return g;
-  };
-  const pan = frame(root, [0, 0, XARM.pan.z], [0, 0, -1]);
-  const lift = frame(pan, [0, 0, XARM.lift.z - XARM.pan.z], [0, 1, 0]);
-  const elbow = frame(lift, [0, 0, XARM.upper], [0, 1, 0]);
-  const wrist = frame(elbow, [0, 0, XARM.fore], [0, 1, 0]);
-  const roll = frame(wrist, [0, 0, XARM.wristToRoll], [0, 0, 1]);
-  const fingers = [1, -1].map((side) => frame(roll, [0, side * XARM.pivotY, XARM.rollToPivot], [1, 0, 0]));
-
-  // Finger outline (in its own frame): out-and-up, then the tip curls back in, like the claw.
-  const fingerPts = (side) => [
-    [0, 0, 0],
-    [0, side * 0.014, 0.045],
-    [0, side * -0.01, XARM.finger], // tips meet near the middle when closed
-  ];
-
+  });
+  // the finger's outline: out and up, then the tip curls back in, like the claw
+  const fingerPts = (side) => [[0, 0, 0], [0, side * 0.014, 0.045], [0, side * -0.01, GRIP.finger]];
   if (stickMode) {
-    const r = 0.006;
-    root.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 32), material(COLORS.stick)).rotateX(Math.PI / 2));
-    root.add(stick([0, 0, 0], [0, 0, XARM.pan.z], r, COLORS.stick));
-    pan.add(stick([0, 0, 0], lift.position.toArray(), r, COLORS.stick));
-    lift.add(stick([0, 0, 0], elbow.position.toArray(), r, COLORS.stick));
-    elbow.add(stick([0, 0, 0], wrist.position.toArray(), r, COLORS.stick));
-    wrist.add(stick([0, 0, 0], roll.position.toArray(), r, COLORS.stick));
-    roll.add(stick([0, -XARM.pivotY, XARM.rollToPivot], [0, XARM.pivotY, XARM.rollToPivot], 0.004, COLORS.stick));
-    roll.add(stick([0, 0, 0], [0, 0, XARM.rollToPivot], r, COLORS.stick));
+    roll.add(stick([0, -GRIP.pivotY, GRIP.rollToPivot], [0, GRIP.pivotY, GRIP.rollToPivot], 0.004, COLORS.stick));
+    roll.add(stick([0, 0, 0], [0, 0, GRIP.rollToPivot], 0.006, COLORS.stick));
     for (const [i, side] of [1, -1].entries()) {
       const [a, b, c] = fingerPts(side);
       fingers[i].add(stick(a, b, 0.004, COLORS.jaw), stick(b, c, 0.004, COLORS.jaw));
     }
-    for (const f of [pan, lift, elbow, wrist, roll]) f.add(ball(0.011, COLORS.joint));
   } else {
-    // Base: suction cups, two acrylic plates with standoffs, controller board, pan servo.
-    for (const [x, y] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      root.add(zCylinder(0.013, 0.012, C.cup, [x * 0.0715, y * 0.0635, 0.006]));
-      root.add(zCylinder(0.003, 0.014, C.metal, [x * 0.06, y * 0.055, 0.029]));
-    }
-    root.add(box([0.154, 0.14, 0.003], C.plate, [0, 0, 0.0215]));
-    root.add(box([0.154, 0.14, 0.003], C.plate, [0, 0, 0.0365]));
-    root.add(box([0.05, 0.045, 0.004], C.board, [0.045, 0, 0.026]));
-    root.add(box([0.04, 0.02, 0.012], C.servo, [0, 0, 0.029]));
-    // Turntable + U-bracket up to the shoulder servo.
-    pan.add(zCylinder(0.032, 0.006, C.servo, [0, 0, 0.003]));
-    for (const y of [0.025, -0.025]) pan.add(box([0.03, 0.003, 0.03], C.metal, [0, y, 0.02]));
-    pan.add(box([0.022, 0.042, 0.04], C.servo, [0, 0, XARM.lift.z - XARM.pan.z]));
-    // Upper arm and forearm: paired side brackets, servo at the far end.
-    for (const [link, len] of [[lift, XARM.upper], [elbow, XARM.fore]]) {
-      for (const y of [0.025, -0.025]) link.add(box([0.026, 0.003, len], C.metal, [0, y, len / 2]));
-      link.add(box([0.022, 0.042, 0.04], C.servo, [0, 0, len]));
-    }
-    // Wrist: short bracket + roll servo (shaft along the arm).
-    for (const y of [0.022, -0.022]) wrist.add(box([0.026, 0.003, 0.03], C.metal, [0, y, 0.015]));
-    wrist.add(box([0.04, 0.02, 0.03], C.servo, [0, 0, 0.028]));
-    // Gripper base: palm, gear plate, gripper servo sticking out the back.
+    // palm, gear plate, and the gripper servo (servo 1) sticking out the back
     roll.add(box([0.022, 0.056, 0.012], C.metal, [0, 0, 0.012]));
     roll.add(box([0.006, 0.044, 0.04], C.metal, [0.01, 0, 0.034]));
     roll.add(box([0.03, 0.02, 0.04], C.servo, [-0.022, 0, 0.032]));
@@ -294,42 +255,63 @@ function buildXarm(style) {
       fingers[i].add(zCylinder(0.006, 0.004, C.servo, [0, 0, 0]).rotateY(Math.PI / 2));
     }
   }
+  return fingers;
+}
 
-  const rotate = (g, deg) => g.quaternion.setFromAxisAngle(g.userData.axis, deg * DEG);
-  const revolute = (g, limits) => ({ set: (deg) => rotate(g, deg), lower: limits[0], upper: limits[1] });
-  const servo = [-120, 120];
-  const joints = {
-    shoulder_pan: revolute(pan, XARM.pan.limits),
-    shoulder_lift: revolute(lift, XARM.lift.limits),
-    elbow_flex: revolute(elbow, servo),
-    wrist_flex: revolute(wrist, servo),
-    wrist_roll: revolute(roll, servo),
-    gripper: {
-      // both fingers swing out symmetrically: 0 = closed, 90 = fully open
-      set: (deg) => {
-        const a = (deg / 90) * XARM.maxOpenDeg;
-        rotate(fingers[0], -a); // +y finger opens toward +y
-        rotate(fingers[1], a);
-      },
-      lower: 0,
-      upper: 90,
+async function loadXarm(style) {
+  const stickMode = style === "stick";
+  const robot = await loadRobotUrdf(XARM_URDF, { parseVisual: !stickMode, packages: XARM_PACKAGES });
+  if (stickMode) addSkeleton(robot);
+  else {
+    for (const [name, part] of Object.entries(XARM_LINK_COLORS)) {
+      const look = new THREE.MeshStandardMaterial({ color: XARM_COLORS[part], roughness: 0.6 });
+      for (const visual of robot.links[name]?.children || []) { // the link's own meshes, not the next links
+        if (!visual.isURDFJoint) visual.traverse((o) => { if (o.isMesh) o.material = look; });
+      }
+    }
+  }
+  // the gripper on the wrist's horn: the roll joint's frame, turned so its front is the arm's (+y here)
+  const roll = new THREE.Group();
+  roll.rotation.z = Math.PI / 2;
+  robot.links.xarm_2_link.add(roll);
+  const fingers = addGripper(roll, stickMode);
+
+  const joints = {};
+  for (const [name, [urdfName, sign, zero]] of Object.entries(XARM_JOINTS)) {
+    const j = robot.joints[urdfName];
+    j.ignoreLimits = true; // draw exactly what was commanded, even outside the limits
+    const [a, b] = [j.limit.lower / DEG, j.limit.upper / DEG].map((v) => sign * (v - zero));
+    joints[name] = { set: (deg) => robot.setJointValue(urdfName, (sign * deg + zero) * DEG), lower: Math.min(a, b), upper: Math.max(a, b) };
+  }
+  joints.gripper = {
+    // both fingers swing out symmetrically: 0 = closed, 90 = fully open
+    set: (deg) => {
+      const a = (deg / 90) * GRIP.maxOpenDeg * DEG;
+      fingers[0].quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -a); // the +y finger opens toward +y
+      fingers[1].quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), a);
     },
+    lower: 0,
+    upper: 90,
   };
-  return new ArmModel("xarm1s", style, zUp(root), joints);
+  // face +x like the other arms (the URDF faces +y)
+  const facing = new THREE.Group();
+  facing.rotation.z = -Math.PI / 2;
+  facing.add(robot);
+  return new ArmModel("xarm1s", style, zUp(facing), joints);
 }
 
 // ---- Entry point ----------------------------------------------------------------------------
 export const MODEL_CHOICES = [
   { kind: "so101", style: "mesh", label: "SO-101 (URDF meshes)" },
   { kind: "so101", style: "stick", label: "SO-101 (stick figure)" },
-  { kind: "xarm1s", style: "boxes", label: "xArm 1S (boxes)" },
+  { kind: "xarm1s", style: "mesh", label: "xArm 1S (URDF meshes)" },
   { kind: "xarm1s", style: "stick", label: "xArm 1S (stick figure)" },
 ];
 
 export function loadArmModel(kind, { style } = {}) {
   return queueModelLoad(() => {
     if (kind === "so101" || kind === "so101-leader") return loadSo101(style || "mesh", kind);
-    if (kind === "xarm1s") return buildXarm(style || "boxes");
+    if (kind === "xarm1s") return loadXarm(style === "stick" ? "stick" : "mesh");
     throw new Error(`no 3D model for arm kind "${kind}"`);
   });
 }
