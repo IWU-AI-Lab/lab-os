@@ -1,17 +1,15 @@
 """Issue #499: every lab-os page says "lab-os is off" when the brain stops, in a real browser
 (headless Chromium). A page in full screen stays in full screen, and one button below the
-message exits it. Skipped where Playwright or its browser is missing (GitHub's tests):
-`uv run --with playwright pytest tests/test_off_every_page.py`."""
+message exits it. The browser: `headless.py`."""
 
 import asyncio
 
 import aiohttp
-import pytest
+from headless import launch
+from playwright import async_api as pw
 from test_hub_server import make_app
 
 from lab_os.hub.server import PAGES
-
-pw = pytest.importorskip("playwright.async_api")
 
 OFF = """() => document.querySelector('#lab-os-off h1')?.textContent === 'lab-os is off'"""
 
@@ -33,16 +31,6 @@ def address(path: str) -> str:
     return "/?device=test&full=0" if path == "/" else path
 
 
-async def start_browser():
-    p = await pw.async_playwright().start()
-    try:
-        browser = await p.chromium.launch()
-    except pw.Error as e:  # Playwright is there, its browser isn't
-        await p.stop()
-        pytest.skip(f"no headless browser: {e.message.splitlines()[0]}")
-    return p, browser
-
-
 async def linked(page) -> None:
     """Wait until the page has a link to the brain."""
     await page.wait_for_function("() => window.__brainLinks > 0", timeout=15_000)
@@ -57,7 +45,7 @@ async def shut_down(server) -> None:
 
 async def test_every_page_says_lab_os_is_off(aiohttp_server):
     server = await aiohttp_server(make_app())
-    p, browser = await start_browser()
+    p, browser = await launch()
     try:
         ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
         await ctx.add_init_script(COUNT_SOCKETS)
@@ -88,7 +76,7 @@ async def test_every_page_says_lab_os_is_off(aiohttp_server):
 
 async def test_full_screen_stays_and_the_button_exits_it(aiohttp_server):
     server = await aiohttp_server(make_app())
-    p, browser = await start_browser()
+    p, browser = await launch()
     try:
         # a screen larger than the window: else the page counts as full screen already (F11)
         screen = {"width": 1920, "height": 1080}
