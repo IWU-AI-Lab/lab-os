@@ -412,6 +412,29 @@ function languageRow() {
 }
 
 /* ---------- the "Lab hub" icon for this device: one tap opens the hub under its name ---------- */
+// The browser opens full screen (its own full screen, as F11), so a start from another device and a brain
+// restart keep it: a page may go full screen only from a press (issue 441). The icon starts a browser of its
+// own (its own profile folder), as "Start lab-os" does: a browser that runs already ignores the start flags.
+// The hub's address counts as secure in it, so the microphone works over plain http.
+const BROWSERS_LINUX = ["google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"];
+function iconFlags(url) {
+  return `--app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required --no-first-run ` +
+    `--no-default-browser-check --unsafely-treat-insecure-origin-as-secure=${location.origin}`;
+}
+// Linux: the first browser it finds (the lab desktops have Brave, the Pis Chromium). "\\$" is the
+// desktop file's way to write "$" inside quotes.
+function linuxIcon(url) {
+  const flags = `--user-data-dir=\\\\$HOME/.cache/lab-os/hub-browser ${iconFlags(url)}`;
+  const run = BROWSERS_LINUX.map((b) => `command -v ${b} >/dev/null && exec ${b} ${flags}`).join("; ");
+  return `[Desktop Entry]\nType=Application\nName=Lab hub (${NAME})\nComment=The lab's hub on this device, full screen\nExec=sh -c "${run}"\nIcon=applications-science\nCategories=Science;\n`;
+}
+// Windows: Chrome, else Edge
+function windowsIcon(url) {
+  const chrome = (pf) => `if exist "${pf}\\Google\\Chrome\\Application\\chrome.exe" (start "" "${pf}\\Google\\Chrome\\Application\\chrome.exe" %FLAGS% & exit /b)\r\n`;
+  return `@echo off\r\nrem The lab's hub on this device, full screen (lab-os: Settings, This Device)\r\n` +
+    `set FLAGS=--user-data-dir="%LOCALAPPDATA%\\lab-os\\hub-browser" ${iconFlags(url)}\r\n` +
+    chrome("%ProgramFiles%") + chrome("%ProgramFiles(x86)%") + `start "" msedge %FLAGS%\r\n`;
+}
 function iconRow() {
   const url = `${location.origin}/?device=${NAME || "<name>"}`;
   const two = document.createElement("div");
@@ -419,7 +442,7 @@ function iconRow() {
   const linux = btn("Linux"), windows = btn("Windows");
   linux.disabled = windows.disabled = !NAME;
   two.append(linux, windows);
-  const r = row('"Lab Hub" Icon', "One tap opens the hub on this device, full screen. Make it again if the brain's address changes.", two);
+  const r = row('"Lab Hub" Icon', "One tap opens the hub on this device, full screen. It stays full screen when another device starts it. Make it again if the brain's address changes.", two);
   const save = (name, text, type) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -427,12 +450,8 @@ function iconRow() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  linux.addEventListener("click", () => save(`lab-hub-${NAME}.desktop`,
-    `[Desktop Entry]\nType=Application\nName=Lab hub (${NAME})\nComment=The lab's hub on this device\nExec=sh -c "google-chrome --app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required || chromium --app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required || chromium-browser --app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required"\nIcon=applications-science\nCategories=Science;\n`,
-    "application/x-desktop"));
-  windows.addEventListener("click", () => save(`lab-hub-${NAME}.bat`,
-    `@echo off\r\nrem The lab's hub on this device (lab-os, docs/archive/guides-2026-11-25/hub.md -> Devices)\r\nstart "" chrome --app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required\r\n`,
-    "application/octet-stream"));
+  linux.addEventListener("click", () => save(`lab-hub-${NAME}.desktop`, linuxIcon(url), "application/x-desktop"));
+  windows.addEventListener("click", () => save(`lab-hub-${NAME}.bat`, windowsIcon(url), "application/octet-stream"));
   return r;
 }
 

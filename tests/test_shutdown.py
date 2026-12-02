@@ -248,6 +248,14 @@ def test_pages_hear_it():
     assert "offMessage()" in (SRC / "teleop/web/xr-scene.js").read_text()
 
 
+def test_the_command_center_hears_it():
+    """Issue 441: the Command Center on its own (not inside the hub) watches the brain's link, so
+    Shut down and Ctrl+C cover it with "lab-os is off" too (link.js shows it)."""
+    cc = (SRC / "hub/web/command-center.js").read_text()
+    assert 'import { getLink } from "/static/link.js"' in cc
+    assert 'if (window.self === window.top) getLink("monitor")' in cc
+
+
 # ---------- restart (quick job 38): Settings' "Restart Now" ----------
 
 
