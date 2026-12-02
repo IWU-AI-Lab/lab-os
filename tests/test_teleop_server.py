@@ -3,7 +3,7 @@ import asyncio
 from lab_os import REPO_ROOT
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.teleop.server import NAMES, create_app
+from lab_os.teleop.server import NAMES, WATCH_HZ, PageQueue, create_app
 
 FRAME = {
     "type": "xr_input",
@@ -123,6 +123,63 @@ async def test_commands_broadcast_to_monitors(aiohttp_client):
             assert m["joints"] == {"gripper": 12.5} and m["device"] == "fake-arm"
             return
     raise AssertionError("no arm_command received")
+
+
+def _texts(queue, drives=True, now=0.0):
+    out = []
+    while True:
+        text, _ = queue.next(drives, now)
+        if text is None:
+            return out
+        out.append(text)
+
+
+async def test_a_slow_page_gets_the_newest_state_not_a_backlog():
+    """Quick job 454: queued status and arm_command are replaced by newer ones of the same arm;
+    arm_stop and arm_resume keep their place and order."""
+    q = PageQueue()
+    for i in range(50):
+        q.put({"type": "arm_command", "device": "a"}, f"cmd{i}")
+        q.put({"type": "status"}, f"status{i}")
+    q.put({"type": "arm_command", "device": "b"}, "b0")  # another arm: its own newest
+    assert _texts(q) == ["cmd49", "status49", "b0"]
+    q.put({"type": "arm_command", "device": "a"}, "cmd-before")
+    q.put({"type": "arm_stop", "device": "a"}, "stop")
+    q.put({"type": "arm_command", "device": "a"}, "cmd-after1")
+    q.put({"type": "arm_command", "device": "a"}, "cmd-after2")
+    assert _texts(q) == ["cmd-before", "stop", "cmd-after2"]
+
+
+async def test_a_watching_page_gets_fewer_arm_commands_and_always_the_last():
+    q = PageQueue()
+    q.put({"type": "arm_command", "device": "a"}, "c1")
+    assert q.next(False, 10.0) == ("c1", 0.0)
+    q.put({"type": "arm_command", "device": "a"}, "c2")
+    q.put({"type": "status"}, "s")
+    text, wait = q.next(False, 10.0 + 0.01)  # too soon for a page that watches
+    assert text is None and 0 < wait <= 1 / WATCH_HZ
+    q.put({"type": "arm_command", "device": "a"}, "c3")  # replaces c2: the newest arrives
+    assert _texts(q, drives=False, now=10.0 + 1 / WATCH_HZ) == ["s", "c3"]
+    q.put({"type": "arm_command", "device": "a"}, "c4")  # the driving page: every one at once
+    assert q.next(True, 10.0 + 1 / WATCH_HZ + 0.001) == ("c4", 0.0)
+    assert q.next(True, 0.0) == (None, float("inf"))
+
+
+async def test_a_page_that_reads_nothing_holds_up_no_other_page(aiohttp_client):
+    app, loop = make_app()
+    client = await aiohttp_client(app)
+    stuck = await client.ws_connect("/ws?role=monitor")  # never reads
+    ws = await client.ws_connect("/ws?role=monitor")
+    for i in range(3000):  # ~3 MB: more than the sockets hold
+        loop._emit({"type": "arm_command", "joints": {"gripper": float(i)}, "x": "." * 1000})
+        if i % 100 == 0:
+            await asyncio.sleep(0)
+    last = None
+    while last != 2999.0:
+        m = await ws.receive_json(timeout=2)
+        if m["type"] == "arm_command":
+            last = m["joints"]["gripper"]
+    await stuck.close()
 
 
 async def test_theme_served_fresh(aiohttp_client):

@@ -98,6 +98,14 @@ async def test_the_wave_plays_its_poses_and_ends_at_ready(rig):
         deltas = [s.get(j, 0) for s in steps] + [0]
         assert max(got) == pytest.approx(ready[j] + max(deltas), abs=3), j  # within a tick (3°)
         assert min(got) == pytest.approx(ready[j] + min(deltas), abs=3), j
+    # each swing turns back gently, like a pendulum (issue #455): the elbow slows to a crawl at
+    # each turn, though it moves fast between them
+    elbow = [c["elbow_flex"] for c in seen if "elbow_flex" in c]
+    moves = [b - a for a, b in zip(elbow, elbow[1:], strict=False)]
+    turns = [i for i, (a, b) in enumerate(zip(moves, moves[1:], strict=False)) if a * b < 0]
+    assert len(turns) >= 4
+    assert all(abs(moves[i]) < 1.5 and abs(moves[i + 1]) < 1.5 for i in turns)
+    assert max(abs(d) for d in moves) > 2
     end = rig.arm.read_joints()
     assert all(abs(end[j] - ready[j]) < 1 for j in ready)
     assert rig.calls.entries[-1]["tool"] == "wave"  # on the AI Control page like a tool call

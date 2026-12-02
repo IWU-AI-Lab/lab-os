@@ -506,16 +506,27 @@ class RobotTools:
         notes: list[str],
         aim: tuple[tuple, float] | None = None,
         smooth: bool = False,
+        pendulum: bool = False,
     ) -> dict:
         """Follow `path`, then report where the arm really ended up. `aim` (move_to only) is
         the gripper point (cm) and tool angle the move was aiming for. `smooth`: start slowly,
-        speed up and slow down at the end (moves to a named pose, quick job 118)."""
-        motion = Motion(path=path, deg_per_s=self.limits.deg_per_s, hold_s=HOLD_S, smooth=smooth)
+        speed up and slow down at the end (moves to a named pose, quick job 118). `pendulum`: each
+        step between two waypoints starts and ends gently (the wave, issue #455)."""
+        motion = Motion(
+            path=path,
+            deg_per_s=self.limits.deg_per_s,
+            hold_s=HOLD_S,
+            smooth=smooth,
+            pendulum=pendulum,
+        )
         speed = self.limits.deg_per_s * max(self.loop.speed_scale, 0.01)
         self.loop.start_motion(motion)
         ramps = RAMP_S if smooth else 0.0  # a smooth move takes RAMP_S longer
+        swing = math.pi / 2 if pendulum else 1.0  # a pendulum move takes π/2 times as long
         try:
-            await asyncio.wait_for(motion.done.wait(), motion.travel_deg / speed + ramps + 5.0)
+            await asyncio.wait_for(
+                motion.done.wait(), swing * motion.travel_deg / speed + ramps + 5.0
+            )
         except TimeoutError:
             self.loop.stop()
             notes.append("took far longer than expected, so it was stopped")
@@ -900,11 +911,12 @@ class RobotTools:
 
     async def wave(self, arm: str | None = None) -> dict:
         """The wave (quick job 35): gestures.yaml's fixed poses around `ready`, at the venue's
-        speed. Logged like a tool call. The hub's assistant may start it in visitor mode; it never
-        chooses the motion, and it isn't one of the MCP tools."""
+        speed. Each swing starts and ends gently, like a pendulum (issue #455; before, it turned
+        back at once at each end). Logged like a tool call. The hub's assistant may start it in
+        visitor mode; it never chooses the motion, and it isn't one of the MCP tools."""
         self._check_arm(arm)
         path, notes = self.gesture_path("wave")
-        return await self._run(path, notes)
+        return await self._run(path, notes, pendulum=True)
 
     async def stop(self, arm: str | None = None) -> dict:
         """Always allowed: freeze now, whoever has control."""

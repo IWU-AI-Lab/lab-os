@@ -72,6 +72,7 @@ Connect the Quest by USB. The brain runs `adb reverse` by itself.
 - **T.18** Run `ls -l --time-style=full-iso ~/.cache/huggingface/lerobot/calibration/robots/so_follower/sheep.json`. → is the date before today? (yes / no; it must be: lab-os only reads this file)
 - **T.19** Run `uv run --extra so101 lab-os serve --speed 0.3`, with no arm names. → does the terminal say `two arms: the right controller drives so101-white, the left one so101-green`? (yes / no) Press Ctrl+C. Hold the arms first if they are lifted.
 - **T.20** Run `uv run lab-os green` and wait for LeLab. In a second terminal, run the command from T.19 again. → does the terminal say why it does not use the green arm, and drive `so101-white` only? (yes / no) Press Ctrl+C in both terminals.
+- **T.21** Issue #454. On the Quest, open the hub, **Enter VR**, then **Cameras**. Plug in the white arm's two cameras. → do the pictures change about 4 times a second, and does the view stay smooth when you turn your head? (yes / no) Open **Arm Control** in the browser of the Quest, and press **Enter VR**. Drive the arm for 30 s, then leave VR. → did the camera pictures under the joint angles start again within 1 s? (yes / no)
 
 ## D. STOP from another device (10 min)
 Setup: `so101-white` connected, the brain running (part T's command without `--left-arm`). A second device (a phone or a laptop) on the brain's network, or the Quest's browser.
