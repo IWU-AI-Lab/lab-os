@@ -36,7 +36,7 @@ This page lists the things to show at the demo (2026-12-03), grouped by feature.
 - **History:** the past questions and answers. It keeps the conversation for 30 minutes.
 - **Personas:** J.A.R.V.I.S. and the Lab Assistant, on the round table (⚙ → Assistant → Persona). 🎬
   - Each persona has its own voice and wake word.
-- **The language for each device:** Expects and Answers, each Any or English. ⚠ Expects works only with OpenAI's voice.
+- **The language for each device:** Expects and Answers, each Any or English. Expects is also a lab setting (⚙ → Assistant, English by default) that each device uses unless it chooses its own (issue #453). ⚠ Expects works only with OpenAI's voice.
 - **The AI providers:** OpenAI first. Gemini or a local Ollama if OpenAI fails.
 - **AI Spend:** the estimated cost of this brain. A monthly budget pauses the chat.
 - **Full Access** (⚙ → Assistant): the assistant can do more on the brain. Turn it off after the show.

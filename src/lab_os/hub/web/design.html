@@ -3911,27 +3911,35 @@ $("#xr-btn").addEventListener("click", (e) => { e.stopPropagation(); location.hr
 // it's installed (lab-os quest-view --install); lit while the window is open
 // The button follows the window (quick job 49): closed with its own X, the window is gone at once, so the
 // page asks again when it gets the focus back, every second while the window is open, and before a press.
-let qvTimer = 0;
+// A press lights or darkens the button at once (issue #450: it waited for the brain's checks and the window);
+// the poll after the press corrects it.
+let qvTimer = 0, qvPending = false;
 async function pollQuestView() {
   const q = await getJSON("/api/quest-view"), b = $("#qv-btn");
   clearTimeout(qvTimer);
   qvTimer = setTimeout(pollQuestView, q?.running ? 1000 : 5000);
   b.hidden = !q?.here || !q.installed;
   if (b.hidden) return q;
-  b.setAttribute("aria-pressed", q.running);
+  if (!qvPending) b.setAttribute("aria-pressed", q.running);
   b.title = q.running ? `Close the view of ${q.headset}` : q.why_not || "Show what the Quest sees, in a window on this computer";
   return q;
 }
 $("#qv-btn").addEventListener("click", async (e) => {
   e.stopPropagation(); SFX.blip();
+  const b = $("#qv-btn"), shown = b.getAttribute("aria-pressed") === "true";
+  if (qvPending) return;
+  qvPending = true;
+  b.setAttribute("aria-pressed", String(!shown)); // at once
   const q = await pollQuestView(); // the window may have been closed with its own X just now
-  const on = q ? !!q.running : $("#qv-btn").getAttribute("aria-pressed") === "true";
+  const on = q ? !!q.running : shown;
+  b.setAttribute("aria-pressed", String(!on));
   try {
     const r = await (await fetch(`/api/quest-view/${on ? "stop" : "start"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
     if (!r.ok) voiceNote(r.message);
   } catch (err) {
     voiceNote(`The Quest's view didn't ${on ? "close" : "open"}: ${err.message}`);
   }
+  qvPending = false;
   pollQuestView();
 });
 pollQuestView();

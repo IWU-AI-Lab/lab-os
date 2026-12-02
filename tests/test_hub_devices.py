@@ -339,7 +339,11 @@ def test_the_assistant_languages_are_device_settings(tmp_path):
     }
     with pytest.raises(DeviceError, match="hear_in can be"):
         s.update("desk", {"hear_in": "fr"})
-    assert s.update("desk", {"hear_in": "", "answer_in": ""}) == {}  # back to any
+    assert s.update("desk", {"hear_in": "any"}) == {"hear_in": "any", "answer_in": "en"}
+    with pytest.raises(DeviceError, match="answer_in can be"):
+        s.update("desk", {"answer_in": "any"})  # an answer has no "any" (its "" is any)
+    # back to the lab's setting (hear_in, quick job 453) and to any (answer_in)
+    assert s.update("desk", {"hear_in": "", "answer_in": ""}) == {}
 
 
 class _FakeDevTools(http.server.BaseHTTPRequestHandler):

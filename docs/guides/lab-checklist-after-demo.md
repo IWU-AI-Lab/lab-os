@@ -305,6 +305,11 @@ Quick job 166, changed 2026-11-27. Open the hub on the lab desktop, the Newline 
 - **SR.7** Press **Mute all** above the Devices list. → did every **M** turn red, and the button say **Unmute all**? (yes / no) Press it again. → did every **M** go back? (yes / no)
 - **SR.8** Open two hub windows on the laptop. Leave one on the hub. Start the other from its start screen. → did the greeting play in the window that you started? (yes / no)
 - **SR.9** Press **S** on the Newline's card. In the Quest, open the hub and say (wake word) "hello". → did the Quest say the answer itself? (yes / no) Press **S** again.
+## LG. The expected language on every device (10 min)
+Issue #453. Open the hub on the lab desktop, the projector's Windows desktop and your phone. Do not change **Assistant Language** in ⚙ → This device.
+- **LG.1** On each device, ask "what time is it?" once by voice. Run `uv run lab-os logs`. → does each "question on" line say "expects English"? (yes / no: which device did not) Copy the "microphone" part of the projector's line.
+- **LG.2** On the phone, open ⚙ → This device → **Assistant Language**. Set **Expects** to **Any**. Ask again, then run `uv run lab-os logs`. → does the phone's line say "expects any language", and the desktop's still "expects English"? (yes / no) Press ↺ on the row.
+- **LG.3** Open ⚙ → **Assistant** → **Assistant Language: Expects**. Set it to **Any**. Ask on the desktop again. → does the log say "expects any language"? (yes / no) Set it back to **English**.
 
 ## DR. Moved from the demo run (2026-11-27)
 These steps were in `docs/guides/lab-checklist.md`. The builder cut the demo run to the main checks (2026-11-27). Each keeps its tag and the setup of its part.

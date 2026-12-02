@@ -20,7 +20,8 @@ const ico = (id) => `<svg class="ico" aria-hidden="true"><use href="${ICONS}#${i
 /* ---------- words: Title Case for what the page shows (the values saved stay as they are) ---------- */
 function showQuality(q) { return q[0].toUpperCase() + q.slice(1); }
 const NAMES = { theme: `Theme (${showQuality(theme.quality?.default || "full")})`, ai: "AI Control", design: "Designed Hub", plain: "Plain Hub", jarvis: "J.A.R.V.I.S.", "24h": "24-Hour", "12h": "12-Hour", "push-to-talk": "Push-to-Talk",
-  hey_jarvis: "Hey Jarvis", ok_computer: "OK Computer", tars: "TARS", hey_friday: "Hey Friday", none: "None" };  // the wake words (quick job 90)
+  hey_jarvis: "Hey Jarvis", ok_computer: "OK Computer", tars: "TARS", hey_friday: "Hey Friday", none: "None",  // the wake words (quick job 90)
+  en: "English", any: "Any" };  // the languages (lab_os/ai/languages.py)
 const SMALL = new Set(["a", "an", "and", "of", "the", "to", "on", "in", "for"]);
 function show(v) {
   const s = String(v);
@@ -387,24 +388,26 @@ const SENSITIVITY = { key: "wake_sensitivity", label: "Wake Word Sensitivity", k
   save: (v) => screenSet("wake_sensitivity", v === 5 ? "" : v) };
 
 /* ---------- the assistant's languages for this device (quick job 33): what it hears, what it answers in ---------- */
-const LANG_NAMES = { "": "Any", en: "English" };  // the brain's codes (lab_os/ai/languages.py) → words
+// the brain's codes (lab_os/ai/languages.py) → words. Expects: "" = the lab's setting (⚙ → Assistant, quick job 453)
+const LANG_NAMES = { hear_in: { "": "Lab Setting", en: "English", any: "Any" }, answer_in: { "": "Any", en: "English" } };
 function languageRow() {
   const pair = document.createElement("div");
   pair.className = "pair stack";  // Expects above Answers (quick job 82: side by side they touched the text)
-  const r = row("Assistant Language", `This device only${NAME ? ` (${displayName()})` : ""}. Expects: a hint to speech-to-text (OpenAI's voice only). It still hears other languages. Answers: the language of every answer, typed or spoken.`, pair);
+  const r = row("Assistant Language", `This device only${NAME ? ` (${displayName()})` : ""}. Expects: a hint to speech-to-text (OpenAI's voice only). It still hears other languages. Lab Setting: the one in Assistant. Answers: the language of every answer, typed or spoken.`, pair);
   // "Expects" was "Listens", which sounded like a filter (quick job 46)
   for (const [key, label] of [["hear_in", "Expects"], ["answer_in", "Answers"]]) {
-    const f = { key, label, kind: "choice", choices: Object.values(LANG_NAMES) };
+    const names = LANG_NAMES[key];
+    const f = { key, label, kind: "choice", choices: Object.values(names) };
     const line = pair.appendChild(Object.assign(document.createElement("div"), { className: "pair" }));
     line.append(Object.assign(document.createElement("span"), { className: "unit", textContent: label }));
-    line.append(control(f, LANG_NAMES[screenGet()[key] || ""] || "Any", async (v) => {
-      const res = await screenSet(key, Object.keys(LANG_NAMES).find((k) => LANG_NAMES[k] === v) ?? "");
+    line.append(control(f, names[screenGet()[key] || ""] || names[""], async (v) => {
+      const res = await screenSet(key, Object.keys(names).find((k) => names[k] === v) ?? "");
       said(r, res.ok, res.message);
       if (res.ok) { r.reset.changed = r.reset.prefs.some(isSet); syncResets(); }
       return res.ok;
     }, false));
   }
-  r.reset = { label: "Any", prefs: ["hear_in", "answer_in"], changed: ["hear_in", "answer_in"].some(isSet) };
+  r.reset = { label: "Expects Lab Setting, Answers Any", prefs: ["hear_in", "answer_in"], changed: ["hear_in", "answer_in"].some(isSet) };
   return r;
 }
 
