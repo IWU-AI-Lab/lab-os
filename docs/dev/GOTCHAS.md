@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-02 — The VR Cameras panel stayed empty when it opened a second time (issue #500)
+**What:** the VR hub keeps each module's object (`this.views[id]`) and calls `open()` and `close()` on it again. `CamerasModule.close()` emptied the camera list but kept the key of the last list. On the next open, `/api/cameras` gave the same key, so `_list()` returned early: no cameras, no words, an empty panel. Found with fake cameras in headless Chromium.
+**Fix:** `close()` forgets the key and says "Looking for cameras…" again; `open()` clears old timers first. `tests/test_xr_cameras.py` opens it three times with node. A module that the hub keeps must reset in `close()` all that `open()` checks.
+
 ### 2026-12-02 — Eight pages never heard "lab-os is off" (issue #499)
 **What:** a page hears `brain_off` only through a WebSocket to the brain. Training, Cameras, Wake Word, Diagnostics, the System Map, Settings, All Pages and the VR hub in a desktop browser had none: they only read the brain's API. A headless test that opened every page found these eight. The fix could not wait for the page's `load` event: a camera's endless picture stream can keep it from firing.
 **Fix:** the design kit (`kit.js`, on every page except the hub at `/`) opens a watcher's link after the page's scripts ran, when the page has no link of its own. A page in full screen now stays in full screen, with an icon below the message that exits it. `tests/test_off_every_page.py` checks every page in `PAGES` (`uv run --with playwright pytest tests/test_off_every_page.py`; GitHub's tests skip it).
