@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-02 — The Phone Remote's core looked the same in every state (issue #486)
+**What:** at the minimal look, and on a phone that asks for reduced motion, the core drew its rings flat in every state. Only the colour and the word changed, so listening, thinking and answering looked almost the same. Headless Chromium also drew the moving core at a full 30 frames a second with its processor 6 times slower, so a frame-rate check there does not show a slow phone.
+**Fix:** the still core now goes flat to listen and back to its 3D pose for the other states, then stops drawing. The moving core counts its frames on the phone: below 20 a second for 2 s, it drops the glow and the far halves of the rings, then it goes still.
+
 ### 2026-12-02 — Solo and cover seemed not to work (issue #442)
 **What:** the practice run on 2026-12-01. Three causes were in the brain's log. (1) A browser plays a page's sound only after a click on that page. The projector's page was a cover, reloaded and started from another device. It got the greeting, but its sound stayed off: the pieces never ended, and the page said "speaking" for 97 s. (2) The projector's desktop had two hub pages, `win-76357` and `projector`. Both were covers, so the greeting played twice from the same speakers. (3) The muted `win-76357` page took the questions, so no answer played, while `projector` beside it was soloed.
 **Fix:** a page whose browser blocks its sound drops the piece, shows **Click for sound** and tells the brain (`voice: … can't play sound` in the log). A click or a key on the page lets the sound play. The brain plays a sound on one page of each computer (by its address). When several screens hear the wake word, a screen whose answer can play answers. M, S and C still belong to a device name: two names on one computer are two devices.
