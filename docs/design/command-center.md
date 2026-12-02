@@ -44,7 +44,7 @@ The Command Center is a page, only on the brain for now, to see and manage the l
 - Modules match the device, for example diagnostics and Arm Control for the Raspbot, Monitor for an arm. These are examples, not a fixed list. A module opens in a modal, as usual, or as its own page.
 - On a device that is not selected: a ⚙ or ⋯ menu for its settings and actions.
 - The controls include the drive permission (which devices may drive a real arm, today `drive_from` in `config/place.yaml`), the device's settings, and the screen and window actions.
-- The drive permission is one on/off switch, **Driving** at the top of the inspector (issue #445, 2026-12-02): **● May drive** (green) or **○ Watches only** (**◐ Some may drive** for several items). The brain's own computer always may drive: its switch is on and cannot change. The card of a device that may drive says "● May drive". The words of every state share one space, so the switch and the card keep one size.
+- The drive permission is one on/off switch, **Driving** at the top of the inspector (issue #445, 2026-12-02): **● May drive** (green) or **○ Watches only** (**◐ Some may drive** for several items). The brain's own computer always may drive: its switch is on and cannot change. The card of a device that may drive says "● May drive". In the left list, a device that may drive has a hand before its name, so the "…" of a long name cannot hide it (issue #514; before, the hand was after the name). The words of every state share one space, so the switch and the card keep one size.
 - With as few words as possible, the design makes clear which actions change the real device and which change only the virtual workspace.
 
 ## Several items at once
