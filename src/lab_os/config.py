@@ -18,6 +18,8 @@ The repo's `config/` is the lab's place and also the shared defaults; the lab's 
 starter. Setup: docs/dev/places.md.
 """
 
+import copy
+import functools
 import logging
 import os
 import shutil
@@ -115,10 +117,23 @@ def merge(base: dict, over: dict) -> dict:
     return out
 
 
+@functools.lru_cache(maxsize=128)
+def _parsed(text: str):
+    return yaml.safe_load(text)
+
+
+def parse_yaml(text: str):
+    """`yaml.safe_load(text)`, remembered by the text itself (issue #454): every screen asks for
+    /api/status, and each answer read the same config files again (~30 ms on the event loop,
+    which the arm's loop waits for). A changed file is new text, so it's parsed again. The
+    caller gets its own copy and may change it."""
+    return copy.deepcopy(_parsed(text))
+
+
 def read_yaml(path: Path) -> dict:
     """One YAML file as a dict ({} when empty). ConfigError names the file when it's broken."""
     try:
-        data = yaml.safe_load(path.read_text())
+        data = parse_yaml(path.read_text())
     except yaml.YAMLError as e:
         raise ConfigError(broken_yaml(path, e)) from None
     if data is None:

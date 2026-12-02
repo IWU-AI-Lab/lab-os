@@ -57,6 +57,7 @@ STATUS_HZ = 10
 WATCH_HZ = 25  # arm_command to a page that doesn't drive: at most this many a second (454)
 MAX_WAITING = 100  # one page's queued messages, at most (a page that reads nothing)
 NEWEST_ONLY = ("status", "arm_command")  # a queued one is replaced by a newer one of its arm
+ARM_MESSAGES = ("arm_command", "arm_stop", "arm_resume")  # a page with `"arm": false` gets none
 CLOSE_WAIT_S = 1.0  # at most this long for the pages to answer the close, when the server stops
 
 log = logging.getLogger(__name__)
@@ -152,8 +153,18 @@ class PageQueue:
         self.items: deque[tuple[tuple | None, str]] = deque()  # (newest-only key or None, text)
         self.wake = asyncio.Event()
         self.sent_t: dict = {}  # arm → when its last arm_command was sent (monotonic)
+        # what the page uses (its `watch` message); everything until it says
+        self.wants = {"status": True, "arm": True}
+
+    def wanted(self, kind: str) -> bool:
+        """Does the page use this kind of message? `brain_off` and errors: always."""
+        if kind == "status":
+            return self.wants["status"]
+        return self.wants["arm"] if kind in ARM_MESSAGES else True
 
     def put(self, msg: dict, text: str) -> None:
+        if not self.wanted(msg.get("type", "")):
+            return
         key = (msg["type"], msg.get("device")) if msg.get("type") in NEWEST_ONLY else None
         if key is not None:
             for i in range(len(self.items) - 1, -1, -1):
@@ -231,6 +242,14 @@ def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = Tr
                     "agent": str(raw.get("agent") or "")[:300],
                     "device": app[NAMES][ws],
                 }
+        return True
+    if kind == "watch":  # what this page uses (issue #454): a page that shows no arm gets none
+        queue = app[PAGES].get(ws) if ws is not None else None
+        if queue is not None:
+            queue.wants = {
+                "status": bool(raw.get("status", True)),
+                "arm": bool(raw.get("arm", True)),
+            }
         return True
     if not is_input:
         return True  # monitors can only stop
@@ -375,7 +394,7 @@ async def _broadcaster(app: web.Application) -> None:
         text = json.dumps(msg)
         driver = app[CONTROL].get("ws")
         for ws, queue in list(app[PAGES].items()):
-            if ws.closed:
+            if ws.closed or not queue.wanted(msg["type"]):
                 continue
             if msg["type"] == "status":  # each page learns whether it is the one driving
                 if app[LOOP].motion_active:

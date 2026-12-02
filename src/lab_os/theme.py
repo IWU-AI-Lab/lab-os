@@ -4,13 +4,11 @@ repo's, value by value (`config.load_yaml`)."""
 
 from pathlib import Path
 
-import yaml
-
 from lab_os import config
 
 
 def load_theme(path: Path | None = None) -> dict:
     """The theme with every layer merged; `path`: that one file only."""
     if path:
-        return yaml.safe_load(path.read_text()) or {}
+        return config.parse_yaml(path.read_text()) or {}
     return config.load_yaml("theme.yaml", shared=True)

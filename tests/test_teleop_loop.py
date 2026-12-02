@@ -435,3 +435,19 @@ async def test_a_smooth_motion_of_nothing_arrives():
     loop.start_motion(m)
     loop.step(0.0, 0.02)
     assert m.result == "arrived"
+
+
+async def test_a_late_arm_loop_goes_in_the_log(caplog):
+    """Issue #454: when something holds the event loop, the log says how late the arm loop was
+    (`lab-os logs --at` after a lag in the lab)."""
+    import asyncio
+    import time
+
+    arm = FakeArm()
+    arm.connect()
+    loop = TeleopLoop(arm=arm, inputs=InputState())
+    loop.on_tick = lambda _l: time.sleep(0.15)  # a handler that blocks the event loop
+    task = asyncio.create_task(loop.run())
+    await asyncio.sleep(0.4)
+    task.cancel()
+    assert sum("the arm loop was late by" in r.message for r in caplog.records) == 1

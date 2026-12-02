@@ -44,6 +44,8 @@ from lab_os.teleop.mapping import MODES, ClutchMapper
 from lab_os.teleop.messages import JointFrame, XRFrame
 
 log = logging.getLogger(__name__)
+LATE_S = 0.1  # a tick this late goes in the log (issue #454: something held the event loop)
+LATE_LOG_EVERY_S = 10.0  # at most one such line in this time
 
 # A servo this warm (°C) slows teleop's 1:1 mode down to relative speed. The STS3215 protects
 # itself at its Max_Temperature_Limit (70 °C by default); this keeps well below it. A guess, not
@@ -178,6 +180,7 @@ class TeleopLoop:
     # lab-os is shutting down or restarting (why), or None: nothing moves any more (quick job 44)
     shutting_down: str | None = None
     stops: int = 0  # how many times STOP was pressed: a running AI program ends on a new one (81)
+    _late_logged: float = -1e9  # when "the arm loop was late" was last logged
 
     def _emit(self, msg: dict) -> None:
         self.command_seq += 1
@@ -612,6 +615,11 @@ class TeleopLoop:
         while True:
             await asyncio.sleep(period)
             now = time.monotonic()
+            late = now - last - period
+            if late > LATE_S and now - self._late_logged > LATE_LOG_EVERY_S:
+                # something held the event loop (issue #454): say so, for `lab-os logs`
+                self._late_logged = now
+                log.warning("%s: the arm loop was late by %.0f ms", self.arm.name, late * 1000)
             try:
                 self.check_link(now)
             except Exception:  # never let the USB check stop the arm loop

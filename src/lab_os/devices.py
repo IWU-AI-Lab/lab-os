@@ -25,8 +25,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
-
 from lab_os import config
 
 log = logging.getLogger(__name__)
@@ -131,7 +129,7 @@ def check_usb_allowed(info: dict, registry: Registry | None = None) -> None:
 
 
 def _read_devices(path: Path) -> dict[str, Device]:
-    raw = yaml.safe_load(path.read_text()) or {}
+    raw = config.parse_yaml(path.read_text()) or {}
     return {
         name: Device(
             name=name,
