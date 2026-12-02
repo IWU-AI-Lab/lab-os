@@ -64,7 +64,7 @@ async def settled(pages, http, base, want: str | None = None) -> list[str]:
     """Wait until every page shows a clean start screen or a clean hub (`want`: that one), and the
     brain's list says the same for each; what each shows."""
     shown = [
-        await p.wait_for(SETTLED if want is None else f"({SETTLED}) === '{want}'", 20)
+        await p.wait_for(SETTLED if want is None else f"({SETTLED}) === '{want}'", 40)
         for p in pages
     ]
     shown = [want or s for s in shown]

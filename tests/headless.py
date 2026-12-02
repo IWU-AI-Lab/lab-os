@@ -113,15 +113,22 @@ class Browser:
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        port_file = Path(self.folder) / "DevToolsActivePort"
-        for _ in range(200):
-            if port_file.is_file() and len(port_file.read_text().split()) >= 2:
-                break
-            await asyncio.sleep(0.05)
-        port, path = port_file.read_text().split()[:2]
-        self.http = aiohttp.ClientSession()
-        self.ws = await self.http.ws_connect(f"ws://127.0.0.1:{port}{path}", max_msg_size=0)
-        self.reader = asyncio.create_task(self._read())
+        try:
+            # a busy CI runner took more than 10 s to start it, with every test worker at once
+            port_file = Path(self.folder) / "DevToolsActivePort"
+            for _ in range(1200):
+                if port_file.is_file() and len(port_file.read_text().split()) >= 2:
+                    break
+                if self.proc.returncode is not None:
+                    raise RuntimeError(f"{self.path} stopped ({self.proc.returncode})")
+                await asyncio.sleep(0.05)
+            port, path = port_file.read_text().split()[:2]
+            self.http = aiohttp.ClientSession()
+            self.ws = await self.http.ws_connect(f"ws://127.0.0.1:{port}{path}", max_msg_size=0)
+            self.reader = asyncio.create_task(self._read())
+        except BaseException:
+            await self.__aexit__()
+            raise
         return self
 
     async def __aexit__(self, *exc) -> None:
