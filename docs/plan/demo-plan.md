@@ -71,9 +71,11 @@ Do not open pages now. Each screen shows only its start screen until the show st
 11. Turn on raspbot1.
 12. Turn on the Quest. Connect it to the router's Wi-Fi.
 13. Put the glove xArm station and raspbot1 at the front. Turn on the glove xArm station.
-14. Plug in the arms, the cameras and the microphone (`docs/guides/plug-in.md`). Turn on the arms' power supplies.
-15. On each computer, set the screen and the sleep to **Never** (the lab desktop, the other Ubuntu desktop, the Windows desktops, the ThinkStations, the Pis).
-16. Plug the card reader into one of the other three Windows desktops (the card-reader desktop). Put the reader in the centre of the room.
+14. Plug in the arms and the cameras (`docs/guides/plug-in.md`). Turn on the arms' power supplies.
+15. Take the USB microphone out of the lab desktop's front port. Plug the webcam (Logitech C615) into that port. Put it on top of monitor 2, pointed at you. Its own microphone replaces the USB microphone.
+16. Run `uv run lab-os usb` on the lab desktop. Check that it shows no warning about too many cameras on one controller.
+17. On each computer, set the screen and the sleep to **Never** (the lab desktop, the other Ubuntu desktop, the Windows desktops, the ThinkStations, the Pis).
+18. Plug the card reader into one of the other three Windows desktops (the card-reader desktop). Put the reader in the centre of the room.
 
 **Start the brain** (the lab desktop):
 1. Run `git switch --detach demo-2026-12-03` in `~/lab-os`.
@@ -83,7 +85,7 @@ Do not open pages now. Each screen shows only its start screen until the show st
 5. In the second terminal, run `ssh raspbot1 systemctl --user stop lab-os-raspbot`. The voice notebook needs the car. Then type `ssh raspbot1 systemctl --user start lab-os-raspbot` and do not press Enter. You press Enter after the voice demo (Part 0, step 7).
 
 **Open the start screen on each screen** (enter the address, then full screen):
-1. Open `?device=desk` on monitor 2. Open `/command-center` on monitor 1.
+1. Open `?device=desk` on monitor 2. Open `/command-center` on monitor 1. In Chrome's site settings for the hub, select the webcam's microphone (C615) and the webcam.
 2. Open `?device=ubuntu-2` on the other Ubuntu desktop.
 3. Open `https://192.168.8.130:8443/?device=projector` on the projector's Windows desktop (port 8443, for the microphone).
 4. Open `?device=newline` on the Newline's Pi.
@@ -98,7 +100,7 @@ Do not open pages now. Each screen shows only its start screen until the show st
 **Set the sound and the control** (on monitor 1, in the Command Center). Solo (**S**) and cover (**C**) did not work on 2026-12-01, so do not use them:
 1. Press **M** on every card except `projector`. Only the projector's desktop plays sound (the ceiling speakers).
 2. Check: start a screen that is not the projector's. It makes no sound.
-3. Select `pi-touch`. Press **Allow driving** in the inspector. Do the same for the Windows desktop with the webcam (`win-76359`).
+3. Select `pi-touch`. Press **Allow driving** in the inspector.
 4. Press **Back to the start screen** in the Command Center. Monitor 1 then waits at the start screen too. The sound choices stay.
 
 **Set the settings:**
@@ -260,7 +262,7 @@ First, give the brain's work to the arms. On 2026-12-01, the arms lagged with ev
 18. Open **Arm Control** on monitor 2. Press **Desktop control**. Drive with the keyboard. Press **X** (STOP).
 19. Point at the camera pictures under the joint angles.
 20. Open **Monitor** on monitor 2. Point at the SO-101 card and the xArm card ("No xArm is connected").
-21. Open **Webcam Control** on the Windows desktop with the webcam (`win-76359`). Drive with your hand.
+21. Open **Webcam Control** on monitor 2. Drive with your hand. The webcam is on monitor 2, next to the arms.
     - If it fails: skip it.
 22. Say:
     - The glove from Part 0 was clunky. So I looked for other ways to drive an arm by hand. The lessons went into the Quest control: a clutch, relative movement, smooth starts.
