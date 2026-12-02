@@ -305,6 +305,8 @@ Quick job 166, changed 2026-11-27. Open the hub on the lab desktop, the Newline 
 - **SR.10** Press **C** on the Newline's card. Press **M** and **S** on the phone's card. On the phone, hold **TALK** and ask "what time is it". → did the answer play on the Newline, not on the phone? (yes / no) Press **M**, **S** and **C** again.
 - **SR.7** Press **Mute all** above the Devices list. → did every **M** turn red, and the button say **Unmute all**? (yes / no) Press it again. → did every **M** go back? (yes / no)
 - **SR.8** Open two hub windows on the laptop. Leave one on the hub. Start the other from its start screen. → did the greeting play in the window that you started? (yes / no)
+- **SR.11** Issue #442. Reload the projector's hub page. Do not click it. Press **S** on one card and **C** on the projector's card. Start the soloed device. → did the projector page show **Click for sound**? (yes / no) Click the projector page once. Ask a question on the soloed device. → did the answer play on the soloed device and the projector? (yes / no)
+- **SR.12** Open a second hub page on the projector's desktop with `?device=win-test`. Press **C** on both projector cards. Start the soloed device again. → did the greeting play once, with no echo? (yes / no) Close the `win-test` page. Press all **S** and **C** again.
 - **SR.9** Press **S** on the Newline's card. In the Quest, open the hub and say (wake word) "hello". → did the Quest say the answer itself? (yes / no) Press **S** again.
 ## LG. The expected language on every device (10 min)
 Issue #453. Open the hub on the lab desktop, the projector's Windows desktop and your phone. Do not change **Assistant Language** in ⚙ → This device.
