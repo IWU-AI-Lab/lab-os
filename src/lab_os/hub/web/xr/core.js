@@ -192,9 +192,12 @@ export class Core {
   step(dt, now) {
     const look = theme.assistant?.[this.state] || {};
     // minimal (quick job 157): the rings stay still, and each state has a still look of its own:
-    // listening brighter, thinking the dotted ring bright and the arcs dim, speaking the hot colour
+    // listening brighter, thinking the dotted ring bright and the arcs dim, speaking the hot colour.
+    // Speaking keeps the main colour otherwise, as on the screen (issue #450: the greeting at the start made
+    // the core white; the screen's core is hot only in minimal, design.html → q-minimal speaking)
     const still = this.still;
-    const target = new THREE.Color(still && this.state === "speaking" ? C.hot : C[look.color] || C.primary);
+    const color = this.state === "speaking" ? (still ? "hot" : "primary") : look.color;
+    const target = new THREE.Color(C[color] || C.primary);
     if (!target.equals(this.color)) {
       this.color.lerp(target, Math.min(1, dt * 4));
       if (Math.abs(this.color.r - target.r) + Math.abs(this.color.g - target.g) + Math.abs(this.color.b - target.b) < 0.01) this.color.copy(target);
