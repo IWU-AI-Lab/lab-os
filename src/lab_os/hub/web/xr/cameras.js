@@ -26,6 +26,7 @@ export class CamerasModule {
   }
   targets() { return [this.panel.mesh]; }
   open() {
+    clearInterval(this.listTimer); clearInterval(this.picTimer); // never two sets of timers
     this.closed = false;
     this._list();
     this.listTimer = setInterval(() => this._list(), LIST_MS);
@@ -36,6 +37,10 @@ export class CamerasModule {
     clearInterval(this.listTimer); clearInterval(this.picTimer);
     for (const c of this.cams) this._drop(c);
     this.cams = [];
+    // forget the list too: else the next open finds the same cameras, keeps the empty list and the
+    // panel stays empty (issue #500)
+    this.key = null;
+    this.said = "Looking for cameras…";
   }
   _drop(c) { c.img.onload = c.img.onerror = null; c.img.removeAttribute("src"); }
 
