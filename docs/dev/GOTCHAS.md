@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-02 — The Phone Remote's core looked the same in every state (issue #486)
+**What:** at the minimal look, and on a phone that asks for reduced motion, the core drew its rings flat in every state. Only the colour and the word changed, so listening, thinking and answering looked almost the same. Headless Chromium also drew the moving core at a full 30 frames a second with its processor 6 times slower, so a frame-rate check there does not show a slow phone.
+**Fix:** the still core now goes flat to listen and back to its 3D pose for the other states, then stops drawing. The moving core counts its frames on the phone: below 20 a second for 2 s, it drops the glow and the far halves of the rings, then it goes still.
+
 ### 2026-12-02 — The greeting played again, and Back left a startup running (issue #443)
 **What:** the practice run on 2026-12-01. A reloaded hub page shows its start screen. A press there started a fresh conversation, so the greeting played again (also on a screen started later). The startup is a chain of timers and waits. Back to the start screen did not stop it: the old startup ended later on top of the start screen (the network, not the stars), and a new press ran a second startup over it. The brain's guard (one greeting in 10 s) hid the greeting part when the presses came close together.
 **Fix:** a start press joins the start that runs when another screen has shown the hub for 10 s or more: the same conversation, no spoken greeting. Each start has a number on the page, and Back adds one: an older start's timers then do nothing. `tests/test_start_many.py` starts, reloads and goes back on three headless pages at once. It needs Playwright and its browser (`uv run --with playwright pytest tests/test_start_many.py`), so GitHub's tests skip it.

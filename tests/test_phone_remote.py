@@ -3,14 +3,17 @@ HTTPS with the brain's own certificate, and the assistant's tool that shows a pa
 someone names (else on the brain's own computer)."""
 
 import json
+import shutil
 import ssl
+import subprocess
 from types import SimpleNamespace
 
+import pytest
 from cryptography import x509
 from test_hub_devices import next_of, page, settle  # same folder (pytest puts it on the path)
 from test_hub_server import make_app
 
-from lab_os import cli
+from lab_os import REPO_ROOT, cli
 from lab_os.hub import tls
 from lab_os.hub.screens import SHOW, ScreensDesk
 from lab_os.hub.server import BRAIN, HUB_DEVICES, PAGES
@@ -205,3 +208,59 @@ async def test_the_remote_page_has_its_parts(aiohttp_client):
     assert (await client.get("/hub/remote-core.js")).status == 200
     kit = await (await client.get("/web/design/kit.js")).text()
     assert 'dataset.hubLink !== "off"' in kit
+
+
+# ---------- the core's states (issue #486): the hub's 2D and 3D forms ----------
+
+NODE = shutil.which("node")
+GYRO = REPO_ROOT / "src/lab_os/web/core-gyro.js"
+REMOTE_CORE = REPO_ROOT / "src/lab_os/hub/web/remote-core.js"
+needs_node = pytest.mark.skipif(NODE is None, reason="node isn't installed")
+
+
+def gyro_js(body: str):
+    """Run body with g (the Lab Assistant's gimbals), run(state, seconds, still) and flat(ring)."""
+    script = (
+        f"import({json.dumps(GYRO.as_uri())}).then(({{ Gyro }}) => {{"
+        " const g = new Gyro('lab-assistant');"
+        " const run = (s, sec, still) => { for (let i = 0; i < sec * 30; i++) {"
+        " if (still) g.turn = 0; g.step(1 / 30, s); } };"
+        " const one = [1, 0, 0, 0, 1, 0, 0, 0, 1];"
+        " const flat = (id) => g.mat(id).every((v, i) => Math.abs(v - one[i]) < 0.01);"
+        f" console.log(JSON.stringify({body})); }})"
+    )
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+@needs_node
+def test_the_core_is_flat_to_listen_and_3d_to_think_and_answer():
+    got = gyro_js(
+        "(() => { const out = {}; run('thinking', 2); out.thinking = flat('seg');"
+        " run('listening', 2);"
+        " out.listening = ['bars', 'ticks', 'merid', 'seg', 'arcs', 'thin'].every(flat);"
+        " run('speaking', 3); out.speaking = flat('seg'); return out; })()"
+    )
+    assert got == {"thinking": False, "listening": True, "speaking": False}
+
+
+@needs_node
+def test_the_still_core_changes_its_form_but_does_not_turn():
+    # the minimal look: the gimbals keep their angles; only the form changes (flat, then 3D)
+    got = gyro_js(
+        "(() => { const a = { ...g.ang }; run('listening', 2, true); const f = flat('seg');"
+        " run('offline', 3, true);"
+        " const drift = Math.max(...Object.keys(a).map((k) => Math.abs(a[k] - g.ang[k])));"
+        " return { flat: f, back: !flat('seg'), drift }; })()"
+    )
+    assert got["flat"] and got["back"] and got["drift"] < 1
+
+
+def test_the_phone_core_has_the_hubs_parts():
+    js = REMOTE_CORE.read_text()
+    assert 'from "/web/core-gyro.js"' in js  # the hub's gimbals, not a second set
+    assert 'group("bars")' in js  # the outer bar ring that moves with the voice
+    assert "quick job 171" in js  # the voice does not move the rings
+    assert "SLOW" in js and "svg.dataset.level" in js  # a slow phone takes a lower level
+    html = (REPO_ROOT / "src/lab_os/hub/web/remote.html").read_text()
+    assert "#core.lite" in html and '#core[data-level="2"]' in html
