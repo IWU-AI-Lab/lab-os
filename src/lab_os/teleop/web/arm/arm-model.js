@@ -2,6 +2,8 @@
 // (the desktop views and the Quest's ghost arm), and call `model.setJoints({...degrees})`.
 //
 //   loadArmModel("so101", { style: "mesh" | "stick" })   real SO-101 URDF (models/so101/)
+//   loadArmModel("so101-leader", { style: "mesh" | "stick" })   the SO-101 leader: a handle and a trigger
+//                                                         in place of the jaw (models/so101/, issue #449)
 //   loadArmModel("xarm1s", { style: "boxes" | "stick" }) xArm 1S from simple boxes/cylinders
 //
 // Joint names are shared across arms (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex,
@@ -13,6 +15,7 @@ import { color } from "/web/theme.js";
 
 const DEG = Math.PI / 180;
 const SO101_URDF = "/models/so101/so101_new_calib.urdf";
+const SO101_LEADER_URDF = "/models/so101/so101_leader_new_calib.urdf";
 // All colors come from config/theme.yaml (design tokens).
 const COLORS = {
   body: color("arm3d.body"),
@@ -132,8 +135,9 @@ function ball(radius, color) {
 }
 
 // ---- SO-101 from its URDF -----------------------------------------------------------------
-async function loadSo101(style) {
-  const robot = await loadRobotUrdf(SO101_URDF, { parseVisual: style === "mesh" });
+async function loadSo101(style, kind = "so101") {
+  const url = kind === "so101-leader" ? SO101_LEADER_URDF : SO101_URDF;
+  const robot = await loadRobotUrdf(url, { parseVisual: style === "mesh" });
 
   if (style === "stick") addSkeleton(robot);
   robot.traverse((o) => {
@@ -150,7 +154,7 @@ async function loadSo101(style) {
       upper: j.limit.upper / DEG,
     };
   }
-  return new ArmModel("so101", style, zUp(robot), joints);
+  return new ArmModel(kind, style, zUp(robot), joints);
 }
 
 /** Stick figure from the URDF's own joint frames, so it matches the mesh model exactly. */
@@ -324,7 +328,7 @@ export const MODEL_CHOICES = [
 
 export function loadArmModel(kind, { style } = {}) {
   return queueModelLoad(() => {
-    if (kind === "so101") return loadSo101(style || "mesh");
+    if (kind === "so101" || kind === "so101-leader") return loadSo101(style || "mesh", kind);
     if (kind === "xarm1s") return buildXarm(style || "boxes");
     throw new Error(`no 3D model for arm kind "${kind}"`);
   });
