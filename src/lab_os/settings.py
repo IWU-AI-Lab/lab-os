@@ -168,6 +168,17 @@ SECTIONS: list[Section] = [
             *_wake_word_fields(),
             Field(
                 "place",
+                "hear_in",
+                "Assistant Language: Expects",
+                "choice",
+                "Every device: a hint to speech-to-text (OpenAI's voice only). It still hears "
+                "other languages. A device may choose its own in This Device.",
+                ("any", "en"),
+                default="en",
+                applies="next",
+            ),
+            Field(
+                "place",
                 "assistant_full_access",
                 "Full Access",
                 "bool",

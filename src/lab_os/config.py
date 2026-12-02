@@ -232,6 +232,7 @@ PLACE_FIELDS = {
     "wake_words",
     "drive_from",
     "trained_policy",  # read by lab_os.trained_policy (quick job 172)
+    "hear_in",  # read by lab_os.hub.voice: what every device expects (issue #453)
 }
 
 
@@ -246,6 +247,13 @@ def assistant_full_access() -> bool:
     """place.yaml's `assistant_full_access` as it is now (⚙ → Assistant → Full Access, quick job
     80): the hub's assistant gets every tool of the brain. Off when left out."""
     return load_yaml("place.yaml").get("assistant_full_access") is True
+
+
+def lab_hear_in() -> str:
+    """place.yaml's `hear_in` as it is now (⚙ → Assistant → Assistant Expects, quick job 453): the
+    language every device's speech-to-text expects, unless the device chose its own. "en" when
+    left out; "any" = no hint."""
+    return str(load_yaml("place.yaml").get("hear_in") or "en").strip().lower()
 
 
 def assistant_moves_arm() -> bool:

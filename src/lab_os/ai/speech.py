@@ -37,8 +37,16 @@ CONNECT_TIMEOUT_S = 10.0
 SPEAK_TIMEOUT_S = 15.0  # a sentence takes 2–4 s; longer = that model is stuck (the next one tries)
 FINISH_TIMEOUT_S = 6.0  # after the release, the longest wait for the last words
 NO_SPEECH_WAIT_S = 1.5  # ... when the service hasn't noticed any speech at all
-# the transcriber's hint, in the language it expects; {name} = the active persona's name
-HEAR_PROMPTS = {"en": "The speaker talks English to the lab's assistant, {name}."}
+# the transcriber's hint, in the language it expects; {name} = the active persona's name, {words} =
+# `LAB_WORDS`. The words help a weak microphone: on 2026-12-01 the projector's small USB microphone
+# gave "open the door" for a spoken command (quick job 453).
+HEAR_PROMPTS = {
+    "en": "The speaker talks English to the lab's assistant, {name}. Lab words: {words}."
+}
+LAB_WORDS = (
+    "SO-101, xArm, Raspbot, Quest, gripper, cube, LeRobot, LeLab, the hub, System Map, "
+    "Arm Control, AI Control, Cameras, Training, Monitor, Command Center, visitor mode"
+)
 # A recording with no speech in it is not sent (quick job 83): a transcriber can answer silence with
 # its own hint, which then went to the AI as the question. Loudness of 16-bit PCM, in 0.1 s pieces.
 SPEECH_RMS = 300.0  # the loudest piece must reach this (quiet speech near a USB microphone: ~1000+)
@@ -135,17 +143,28 @@ def pad_wav(data: bytes) -> bytes:
     return wav_bytes(quiet * int(rate * LEAD_S) + body + quiet * int(rate * TAIL_S), rate)
 
 
+def piece_levels(pcm: bytes, rate: int = RATE) -> list[float]:
+    """The loudness (RMS of the 16-bit samples) of each whole 0.1 s piece of a recording."""
+    step = rate // 10 * 2  # 0.1 s of 16-bit samples
+    n = step // 2
+    out = []
+    for i in range(0, len(pcm) - step + 1, step):
+        samples = struct.unpack(f"<{n}h", pcm[i : i + step])
+        out.append(math.sqrt(sum(x * x for x in samples) / n))
+    return out
+
+
+def dbfs(rms: float) -> int:
+    """A loudness in dB below the loudest 16-bit sound (0 = full scale, -90 = silence)."""
+    return round(20 * math.log10(max(rms, 1.0) / 32768))
+
+
 def has_speech(pcm: bytes, rate: int = RATE) -> bool:
     """Whether a recording may hold speech: long enough, and some part of it clearly louder than
     the quietest part (silence and a steady hum are not speech)."""
-    step = rate // 10 * 2  # 0.1 s of 16-bit samples
     if len(pcm) < MIN_SPEECH_S * rate * 2:
         return False
-    levels = []
-    for i in range(0, len(pcm) - step + 1, step):
-        n = step // 2
-        samples = struct.unpack(f"<{n}h", pcm[i : i + step])
-        levels.append(math.sqrt(sum(x * x for x in samples) / n))
+    levels = piece_levels(pcm, rate)
     loudest, quietest = max(levels), min(levels)
     return loudest >= SPEECH_RMS and loudest >= SPEECH_OVER_ROOM * max(quietest, 1.0)
 
@@ -153,7 +172,7 @@ def has_speech(pcm: bytes, rate: int = RATE) -> bool:
 def hear_prompt(language: str | None, name: str) -> str:
     """The transcriber's hint for this language and persona ("" = none)."""
     spoken = re.sub(r"(?<=\w)\.(?=\w)|\.$", "", name).strip() or "the assistant"  # J.A.R.V.I.S.
-    return HEAR_PROMPTS.get(language or "", "").format(name=spoken)
+    return HEAR_PROMPTS.get(language or "", "").format(name=spoken, words=LAB_WORDS)
 
 
 def _plain(text: str) -> str:
@@ -161,9 +180,18 @@ def _plain(text: str) -> str:
 
 
 def repeats_hint(text: str, hint: str) -> bool:
-    """The transcript is (mostly) the hint itself: the transcriber heard no words."""
-    t, h = _plain(text), _plain(hint)
-    return bool(t and h) and (t == h or (len(t) > 12 and t in h) or (len(h) > 12 and h in t))
+    """The transcript is (mostly) the hint itself: the transcriber heard no words. The first
+    sentence counts alone; the list of lab words only in a long piece, so a question that is one
+    of those words ("The System Map.") stays a question."""
+    t, h, lead = _plain(text), _plain(hint), _plain(hint.split(". ")[0])
+    if not (t and h):
+        return False
+    return (
+        t == h
+        or (len(t) > 12 and t in lead)
+        or (len(lead) > 12 and lead in t)
+        or (len(t) > 40 and t in h)
+    )
 
 
 def _who(setup: VoiceSetup) -> str:
@@ -210,6 +238,10 @@ class Hearing:
         # transcriber has no such setting (an instruction made no difference, 2026-11-18)
         self.language: str | None = None
         self.assistant_name = ""  # the active persona's name, for the transcriber's hint
+        # the microphone's level (quick job 453): the loudest and quietest 0.1 s piece, as RMS
+        self.loudest: float | None = None
+        self.quietest: float | None = None
+        self._piece = bytearray()  # the start of the next 0.1 s piece
 
     @property
     def seconds(self) -> float:
@@ -230,6 +262,21 @@ class Hearing:
 
     def feed(self, pcm: bytes) -> None:
         self.audio_bytes += len(pcm)
+        self._piece += pcm
+        step = RATE // 10 * 2
+        whole = len(self._piece) // step * step
+        if whole:
+            for level in piece_levels(bytes(self._piece[:whole])):
+                self.loudest = level if self.loudest is None else max(self.loudest, level)
+                self.quietest = level if self.quietest is None else min(self.quietest, level)
+            del self._piece[:whole]
+
+    def level_words(self) -> str:
+        """The microphone's level for the log: "loudest -18 dBFS, quietest -52 dBFS" ("" = no
+        whole 0.1 s of audio yet). Clear speech near a microphone is about -30 dBFS or louder."""
+        if self.loudest is None or self.quietest is None:
+            return ""
+        return f"loudest {dbfs(self.loudest)} dBFS, quietest {dbfs(self.quietest)} dBFS"
 
     async def finish(self) -> str:
         """The person is done: the words (may be empty: nothing was said)."""

@@ -890,11 +890,61 @@ async def test_the_answer_language_goes_with_the_question(
     await ws.close()
 
 
+async def test_the_lab_setting_reaches_every_device(
+    aiohttp_client, aiohttp_server, key, tmp_path, caplog
+):
+    """Quick job 453: Expects = English was set on one device, so the others expected any language
+    and heard Chinese words. A device that sets nothing now uses the lab's setting (English by
+    default); a device may still choose Any. The log says each one, and the microphone's level."""
+    import logging
+
+    from lab_os import config
+
+    app, _, _ = await voice_app(aiohttp_server, tmp_path)
+    client = await aiohttp_client(app)
+
+    async def ask(device, hear):
+        ws = await client.ws_connect(f"/ws/voice?device={device}")
+        await ws.send_json({"type": "listen", "mode": "ask", "lang": {"hear": hear, "answer": ""}})
+        await until(ws, "listening", [])
+        await ws.send_bytes(SECOND)
+        await ws.send_json({"type": "end"})
+        await until(ws, "audio_end", [])
+        await ws.close()
+
+    assert config.lab_hear_in() == "en"
+    with caplog.at_level(logging.INFO, logger="lab_os.hub.voice"):
+        await ask("projector", "")
+        await ask("phone", "any")
+    assert "question on projector: expects English, answers any language" in caplog.text
+    assert "question on phone: expects any language" in caplog.text
+    assert "; microphone loudest " in caplog.text and " dBFS, quietest " in caplog.text
+
+
+def test_the_expected_language_falls_back_to_the_lab_setting(monkeypatch):
+    from lab_os import config
+    from lab_os.ai.languages import expected_language
+    from lab_os.settings import SECTIONS
+
+    assert expected_language("", "en") == "en"
+    assert expected_language(None, "en") == "en"
+    assert expected_language("any", "en") is None
+    assert expected_language("en", "any") == "en"
+    assert expected_language("", "any") is None
+    assert expected_language("xx", "en") == "en"  # a code the brain doesn't know: the lab's
+    fields = {f.key: f for s in SECTIONS for f in s.fields}
+    assert fields["place:hear_in"].default == "en"
+    assert fields["place:hear_in"].options() == ["any", "en"]
+    monkeypatch.setattr(config, "load_yaml", lambda name, *a, **k: {})
+    assert config.lab_hear_in() == "en"  # another place's place.yaml without it: English
+
+
 def test_expects_is_named_for_what_it_does():
     from test_hub_server import SRC
 
     js = (SRC / "hub" / "web" / "settings.js").read_text()
     assert '["hear_in", "Expects"]' in js and "It still hears other languages" in js
+    assert '"": "Lab Setting"' in js  # quick job 453: a device's own choice, else the lab's
 
 
 async def test_one_answer_keeps_one_model(aiohttp_server, key):
@@ -1101,6 +1151,24 @@ def test_the_hint_names_the_persona_and_its_echo_is_dropped():
     assert repeats_hint("The speaker talks English to the lab's assistant, Lab Assistant.", hint)
     assert repeats_hint("the speaker talks English to the lab's assistant", hint)
     assert not repeats_hint("What is next?", hint)
+    # quick job 453: the lab's words help a weak microphone, and one of them alone is a question
+    assert "System Map" in hint and "Raspbot" in hint
+    assert not repeats_hint("The System Map.", hint)
+    assert not repeats_hint("Open the Command Center.", hint)
+    assert repeats_hint(hint.split(". ", 1)[1], hint)  # the whole list of words: the hint itself
+
+
+def test_the_hearing_measures_the_microphone():
+    """Quick job 453: the log says how loud each question was, so a weak microphone shows."""
+    from lab_os.ai.speech import Hearing
+
+    h = Hearing(None, None, lambda t: None)
+    assert h.level_words() == ""
+    h.feed(SILENCE[:1000])  # less than 0.1 s: nothing to measure yet
+    assert h.level_words() == ""
+    h.feed(SILENCE[:5400] + SECOND)
+    words = h.level_words()
+    assert words.startswith("loudest -") and words.endswith("quietest -90 dBFS"), words
 
 
 async def test_a_silent_recording_is_not_sent(aiohttp_server, key):
