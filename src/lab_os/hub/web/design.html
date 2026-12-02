@@ -3453,12 +3453,13 @@ const CARD_MS = 1800;    // a card swipe's unlock (quick job 79; slower in quick
 // every other start screen (`from`: the device it came from). A screen started from elsewhere plays the same
 // unlock and startup, but starts no new conversation and speaks no greeting: the screen where the person started
 // has them. It had no press, so the browser allows full screen only at its next tap or key (sound: GOTCHAS).
-// tell = false: the brain already started the others (its own card reader, quick job 113).
+// In lab-os's own browser window on the brain's computer, the brain puts it in full screen at once (issue 441).
+// tell = false: the brain already started the others (its own card reader, quick job 113): no press either.
 function ignite(how = "tap", from = null, tell = true) {
   const ig = $("#ignite");
   if (!ig || ig.classList.contains("unlock") || performance.now() < S.startGuardUntil) return;
   const card = how === "card", UNLOCK_MS = card ? CARD_MS : UNLOCK_MS_TAP, remote = from !== null;
-  if (remote) refull = !document.fullscreenElement; else goFull();
+  if (remote || !tell) fullWithoutPress(); else goFull();
   audio(); (card ? SFX.card : SFX.unlock)(); V?.unlock();
   if (card) { ig.classList.add("card"); $("#ign-what").textContent = "Card read"; }
   else if (from) { ig.classList.add("from"); $("#ign-what").textContent = `Started from ${from}`; }
@@ -3835,6 +3836,17 @@ function goFull() {
       .then(() => navigator.keyboard?.lock?.(["Escape"]).catch(() => {}))
       .catch((e) => console.warn(`hub: no full screen (${e.message})`));
   }
+  navigator.wakeLock?.request("screen").catch(() => {});
+}
+// a start with no press here (another device, the brain's card reader): browsers refuse full screen without a
+// press, so the brain asks its own browser through the DevTools (only the brain's computer, in lab-os's own
+// window); elsewhere the next tap or key goes full screen. A screen started from its icon is full screen already.
+async function fullWithoutPress() {
+  const { isFull, brainWindow } = await import("/web/fullscreen.js");
+  if (isFull() || params.get("full") === "0" || screenPrefs().full === false) return;
+  refull = true;
+  const why = await brainWindow("fullscreen");
+  if (why) console.info(`hub: full screen at the next tap or key (${why})`);
   navigator.wakeLock?.request("screen").catch(() => {});
 }
 // Esc meant Back, but a browser without the Keyboard Lock (Firefox; Chrome-family ones only on some setups)

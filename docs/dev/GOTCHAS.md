@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-02 — A start from another device left the screens out of full screen, and the Command Center stayed on (issue 441)
+**What:** the practice run on 2026-12-01. **Start All** in the Command Center, the card reader and the Phone Remote started the screens, but no screen went full screen. A browser allows a page to go full screen only after a press on that page, and a remote start has none. A page's own full screen also ends at a reload, so after a brain restart the screens were windows again. The "Lab Hub" icon had `--start-fullscreen`, but a browser that runs already ignores the start flags: the icon then opened a normal window. The Command Center on its own tab had no link to the brain (it only reads the brain every 1.5 s), so it never got "lab-os is off".
+**Fix:** a start with no press asks the brain to put lab-os's own window in full screen through the DevTools (the brain's computer only). The "Lab Hub" icon (⚙ → This Device) now starts a browser of its own (its own profile folder), so `--start-fullscreen` always applies. This is the browser's full screen (as F11): it stays through a remote start, a reload and a brain restart. The icon also treats the hub's address as secure, because a new profile has no `chrome://flags` setting. Make the icon again on each screen. The Command Center on its own now watches the brain's link, as Arm Control does. On Linux with GNOME and two monitors, Brave with `--start-fullscreen` kept its title bar (the entry of 2026-11-20); lab step C.11 tells if this happens with the icon.
+
 ### 2026-11-29 — LeRobot 0.6.1 runs a trained policy with `lerobot-rollout`, not `lerobot-record`
 **What:** in LeRobot 0.6.1, `lerobot-rollout --strategy.type=base` runs a checkpoint with no dataset, so it writes nothing to LeRobot's cache. Three defaults surprised: it speaks its events aloud (`play_sounds`), it moves the arm back to its start pose at the end (`return_to_initial_position`), and it loads the model before it connects the arm. LeRobot prints no line at the first action; "Base strategy control loop started" comes just before it.
 **Fix:** the Training page's trained policy (quick job 172) sets `--play_sounds=false` and `--return_to_initial_position=false` (Stop goes limp, as in LeRobot Control). It shows "Running" at the control-loop line.
@@ -115,6 +119,7 @@ It happened again the same day with the reference pictures of quick job 160. A r
 ### 2026-11-26 — A screen started from another device has had no press (quick job 139)
 **What:** a browser allows full screen and sound only after a press on the page. A start screen that another device starts (a message from the brain) has had no press. Full screen fails, and Chrome keeps the page's sound off.
 **Fix:** that screen goes full screen at its next tap or key. lab-os's own browser (`lab-os serve --open`, the "Start lab-os" icon) and the "Lab Hub" icon from ⚙ → This Device start Chrome with `--autoplay-policy=no-user-gesture-required`, so the startup's sound plays. A "Lab Hub" icon made before 2026-11-26 does not have it: make it again. The flag works only when Chrome was not already open with the same profile. Lab step C.5 tells.
+Issue 441 (2026-12-02) replaced part of this fix: the "Lab Hub" icon starts a browser of its own, and the brain's own window goes full screen through the DevTools. See the entry of 2026-12-02.
 ### 2026-11-26 — All Pages could open before the hub knew its address
 **What:** With `#skip`, a press on **All Pages** during startup could open `/undefined`.
 **Fix:** Wait for the hub to load its page addresses before opening **All Pages**.
