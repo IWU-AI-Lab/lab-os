@@ -1037,6 +1037,7 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
       <div class="fact" id="f-net" title="Internet"><svg class="ico"><use href="#i-globe"/></svg><span>Checking</span></div>
       <div class="fact off" id="f-ai" title="AI"><svg class="ico"><use href="#i-chip"/></svg><span>AI: checking</span></div>
       <div class="fact muted" id="f-muted" hidden title="This device is muted: nothing plays here. The Command Center's M, or ⚙ → This Device, turns it on again."><svg class="ico"><use href="#i-speaker-off"/></svg><span>Muted</span></div>
+      <div class="fact muted" id="f-blocked" hidden title="The browser blocks this page's sound until a click on it. Click once anywhere on this page."><svg class="ico"><use href="#i-speaker-off"/></svg><span>Click for sound</span></div>
       <div class="fact muted" id="f-mic-off" hidden title="This device's microphone is off: it does not listen for the wake word, and TALK does not work here. The Command Center's microphone button turns it on again."><svg class="ico"><use href="#i-mic-off"/></svg><span>Mic off</span></div>
       <div class="fact" id="f-wake" hidden title="Listening for the wake word"><i class="wdot" aria-hidden="true"></i><span class="sr">Listening for the wake word</span></div>
     </div>
@@ -2683,6 +2684,7 @@ addEventListener("keydown", (e) => {  // keys while dictating (before the ask li
 }, true);
 function voiceNote(msg) { S.noteUntil = performance.now() + 7000; showNote(msg); }
 function onVoiceEvent(ev) {
+  if (ev.type === "sound_blocked") { $("#f-blocked").hidden = false; return; }  // issue #442
   if (VD && ev.type === "heard") {
     VD.line.value = [VD.base, ev.text].filter(Boolean).join(" ");
     if (ev.text) { VD.spoke = true; VD.quietSince = performance.now(); }
@@ -4222,6 +4224,15 @@ S.readyP = init().then(() => {
   const view = params.get("view");
   if (view) openHere(view, null);
 });
+// the browser plays a page's sound only after a press on it (issue #442: a cover started from another screen);
+// any click or key on the page lets it play again
+for (const t of ["pointerdown", "keydown"]) {
+  addEventListener(t, () => {
+    if ($("#f-blocked").hidden) return;
+    $("#f-blocked").hidden = true;
+    audio(); V?.unlock();
+  }, true);
+}
 setInterval(pollStatus, 3000);
 setInterval(() => { if (S.booted && !S.sleeping) pollArm(); }, 250);
 setInterval(() => { if (S.booted) refreshFacts(); }, 60_000);

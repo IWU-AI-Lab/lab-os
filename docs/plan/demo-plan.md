@@ -70,8 +70,9 @@ Do not open pages now: each screen shows only its start screen until the show.
 **Set the sound and the control** (Command Center, monitor 1; do not use **S** or **C**):
 1. Press **M** on every card except `projector`. Only the projector's desktop plays sound (the ceiling speakers).
 2. Check: start a screen that is not the projector's. It makes no sound.
-3. Select `pi-touch`. Press **Allow driving** in the inspector.
-4. Press **Back to the start screen** in the Command Center.
+3. If the projector's hub shows **Click for sound**, click its page once. Without a click, the browser keeps its sound off.
+4. Select `pi-touch`. Press **Allow driving** in the inspector.
+5. Press **Back to the start screen** in the Command Center.
 
 **Set the settings:**
 1. On the brain, select ⚙ → Assistant → Persona → J.A.R.V.I.S.
