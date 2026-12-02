@@ -986,3 +986,7 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-12-02 — A redraw threw away the Command Center's Settings (issue #445)
 **What:** the practice run (2026-12-01): Settings opened slowly in the Command Center with many devices on. Each device's Settings waited for its own request (`/api/hub-devices/<name>/settings`). The page redraws the inspector and the ⤢ window when the device list changes, and with many devices it changes often. A redraw while the request waited threw the answer away, so Settings waited for the next redraw too. A bench with 20 hub pages, a change every 0.4 s and 300 ms of network delay: 320 to 570 ms. Without the delay, everything was fast (under 0.7 s, also at 6× slower CPU), so the lab's time came from the network and the busy brain.
 **Fix:** `GET /api/hub-devices` gives each named device's `settings`. The Command Center draws them at once from the list it polls, with no request of its own: 2 to 24 ms on the same bench.
+
+### 2026-12-02 — The grid's rows shrank every Diagnostics card (issue #446)
+**What:** each card on Diagnostics scrolled inside itself, also when the page had room. `kit.css` gives `.card` `min-height: 0`. In a grid with a fixed height (here `minmax(0, 1fr)`), auto rows then shrink to share that height, and each card scrolls.
+**Fix:** `#grid > .dev` sets `min-height: auto` and `max-height: clamp(18rem, 62vh, 52rem)`. A card is as tall as its content up to that height. The one-device view has no cap.

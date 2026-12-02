@@ -76,3 +76,27 @@ def test_the_ways_in():
     assert '"diagnostics"' in cc and "?show=" in cc
     page = (SRC / "hub" / "web" / "diagnostics.js").read_text()
     assert "export function pick(devices, words)" in page
+
+
+def test_back_beside_the_close_button():
+    """Issue #446: Back goes from one device to all the devices; the hub and the Command Center
+    show it beside ×, and with all the devices shown it closes the page as × does."""
+    page = (SRC / "hub" / "web" / "diagnostics.html").read_text()
+    assert 'id="back" type="button" data-hub-back' in page and 'id="all"' not in page
+    assert "body.back-in-hub #back" in page
+    js = (SRC / "hub" / "web" / "diagnostics.js").read_text()
+    assert '$("#back").hidden = !one' in js and '$("#back").addEventListener("click"' in js
+    hub = (SRC / "hub" / "web" / "design.html").read_text()
+    assert 'id="mod-pback"' in hub and 'querySelector("[data-hub-back]")' in hub
+    assert "if (pageBack && !pageBack.hidden) pageBack.click(); else closeModule();" in hub
+    cc_html = (SRC / "hub" / "web" / "command-center.html").read_text()
+    assert cc_html.index('id="module-pback"') < cc_html.index('id="module-back"')
+    cc = (SRC / "hub" / "web" / "command-center.js").read_text()
+    assert "if (b && !b.hidden) b.click(); else closeModule();" in cc
+
+
+def test_cards_grow_to_a_cap_before_they_scroll():
+    """Issue #446: a card is as tall as its content up to a height from the screen size, then
+    it scrolls."""
+    page = (SRC / "hub" / "web" / "diagnostics.html").read_text()
+    assert "#grid > .dev { min-height: auto; max-height: clamp(" in page and "vh" in page
