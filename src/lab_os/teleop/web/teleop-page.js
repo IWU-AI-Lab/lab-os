@@ -5,7 +5,7 @@ import { initXR } from "./xr.js";
 import { isHeadset } from "./headset.js";
 import { initDesktop } from "./desktop-input.js";
 import { gate } from "./control-gate.js";
-import { initCams } from "./cams.js";
+import { initCams, pauseCams } from "./cams.js";
 import { deviceName } from "/web/device.js";
 import { held } from "/web/words.js";
 
@@ -113,6 +113,7 @@ const ui = {
   /** Mark which input source is running; the other one's button is disabled meanwhile. */
   setActive(name) {
     ui.active = name;
+    pauseCams(name === "xr"); // no pictures under the headset's view (quick job 454)
     for (const [key, btn] of Object.entries(sourceButtons)) btn.dataset.blocked = name && name !== key ? "1" : "";
     for (const [key, btn] of Object.entries(sourceButtons)) {
       const taken = btn.dataset.taken === "1" && name !== key; // quick job 76: someone else has control

@@ -371,7 +371,7 @@ class HoloArm {
   async _load(kind) {
     let arm;
     try {
-      arm = await loadArmModel(kind, { style: kind === "so101" ? "mesh" : "boxes" });
+      arm = await loadArmModel(kind, { style: "mesh" });
     } catch {
       arm = await loadArmModel(kind, { style: "stick" });
     }

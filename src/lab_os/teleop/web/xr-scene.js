@@ -99,7 +99,7 @@ export class XRScene {
 
   async _loadArm(kind) {
     this.armKind = kind;
-    const style = this.style === "stick" ? "stick" : kind === "so101" ? "mesh" : "boxes";
+    const style = this.style === "stick" ? "stick" : "mesh";
     const arm = await loadArmModel(kind, { style });
     if (this.armKind !== kind) return;
     if (this.arm) this.armHolder.remove(this.arm.object);
@@ -112,7 +112,7 @@ export class XRScene {
   /** Two arms at once: the left arm's model, shown only while the brain drives a left arm. */
   async _loadLeft(kind) {
     this.leftKind = kind;
-    const style = this.style === "stick" ? "stick" : kind === "so101" ? "mesh" : "boxes";
+    const style = this.style === "stick" ? "stick" : "mesh";
     const arm = await loadArmModel(kind, { style });
     if (this.leftKind !== kind) return;
     if (this.armLeft) this.leftHolder.remove(this.armLeft.object);

@@ -133,7 +133,8 @@ Sent the moment the Arm Control loop calls the arm driver, one message per call,
 ```
 - `joints` / `speed_scale`: the arguments of `Arm.move_joints(...)`, unmodified (degrees, shared joint names).
 - `driver_joints`: what the driver reported right after that call. Differences = the driver clamped the command.
-- `seq` increases by one per message; a gap means a viewer missed something.
+- `seq` increases by one per message; on the driving page, a gap means it missed something.
+- Each page has its own queue (issue #454). A queued `status` or `arm_command` is replaced by a newer one of the same arm, so a slow page gets the newest state, not a backlog, and never holds up the other pages. `arm_stop`, `arm_resume` and the other messages keep their order. The page that drives gets every `arm_command`; every other page gets at most 25 a second for each arm (the newest always arrives). `seq` gaps are normal on those pages.
 - With two arms at once, both arms send these, each with its own `device`. A page's 3D arm takes only its own arm's messages (`ArmFeed` in `web/arm/arm-feed.js`, one for each arm), so check `device` in any new viewer.
 
 ### `error`

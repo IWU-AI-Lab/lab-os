@@ -2,7 +2,8 @@
 // show). The picture of every camera plugged in now, as the Cameras page (/api/cameras): up to four in a
 // grid on one panel in front of you. A USB camera's picture comes as single JPEGs (/api/camera-feed/…,
 // about 4 a second while the module is open: the brain closes the camera 5 s after the last one);
-// raspbot1's through its relayed stream. It drives nothing.
+// raspbot1's through its relayed stream. It drives nothing. The panel is drawn again only when a picture
+// or the words change (a stream: at most 10 times a second), not on every frame (quick job 454).
 import * as THREE from "three";
 import { C, CanvasPlane, FONT, icon, rgba } from "./draw.js";
 
@@ -20,6 +21,7 @@ export class CamerasModule {
     this.panel.mesh.userData.hit = { hit: () => ({ kind: "page" }) };
     this.group.add(this.panel.mesh);
     this.cams = []; // {id, title, img, ok, busy, stream}
+    this.seq = 0; // counts the pictures that came (and failed): the panel is drawn again on a change
     this.said = "Looking for cameras…";
   }
   targets() { return [this.panel.mesh]; }
@@ -50,8 +52,8 @@ export class CamerasModule {
     this.cams = want.map((c) => {
       const img = new Image();
       const cam = { id: c.id, title: c.title || c.id, img, ok: false, busy: false, stream: c.stream || "" };
-      img.onload = () => { cam.ok = true; cam.busy = false; };
-      img.onerror = () => { cam.ok = false; cam.busy = false; };
+      img.onload = () => { cam.ok = true; cam.busy = false; this.seq++; };
+      img.onerror = () => { cam.ok = false; cam.busy = false; this.seq++; };
       if (cam.stream) img.src = `${cam.stream}?t=${Date.now()}`; // raspbot1: a stream, drawn as it comes
       return cam;
     });
@@ -67,7 +69,9 @@ export class CamerasModule {
 
   step() {
     this.group.scale.setScalar(1);
-    this.panel.paint((g, w, h) => this._draw(g, w, h)); // every frame: the pictures change
+    // a new picture, other cameras or other words: draw again (a stream changes without a load event)
+    const stream = this.cams.some((c) => c.stream) ? Math.floor(performance.now() / 100) : 0;
+    this.panel.paint((g, w, h) => this._draw(g, w, h), `${this.seq}|${this.key}|${this.said}|${stream}`);
   }
   _draw(g, w, h) {
     const cut = 0.04 * PX;

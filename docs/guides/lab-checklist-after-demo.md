@@ -20,6 +20,7 @@ You need no ruler. Measure with these:
 
 ## A. The arm models (10 min)
 - **A.1** Issue #449. On the Quest, enter VR. Open **xArm Monitor** while `xarm1` is unplugged. → does it show an xArm, or no arm, and never an SO-101? (yes / no) Open **SO-101 Monitor** on the desktop and in VR. → does it show only the SO-101 arms? (yes / no)
+- **A.2** Issue #473. Run `uv run lab-os serve --arm xarm1`. Open **xArm Monitor**. Move each joint of `xarm1` by hand, one at a time, and the gripper. → does the model move the same joint the same way each time? (yes / no: which joint is wrong) → does the model load quickly on the Quest? (yes / no)
 
 ## V. The wake word and the greeting (15 min)
 **Done ([2026-11-23 checklist](https://github.com/IWU-AI-Lab/lab-os/blob/2d80940b8c4a38affb4aa811b71378bf0f09a8be/docs/guides/lab-checklist.md)):** V.1, V.2, V.3, V.15, V.16, V.17, V.19, V.20 and 0.2 to 0.5 passed. The wake words answered too rarely (V.21 to V.23), and the end of a question came too early (V.25, V.18): quick jobs 98 and 99. The settings value box moved (0.3): quick job 101. The brain logs only the wake words it heard, so the misses of V.5 are not in the log (quick job 99 adds them).
@@ -71,6 +72,7 @@ Connect the Quest by USB. The brain runs `adb reverse` by itself.
 - **T.18** Run `ls -l --time-style=full-iso ~/.cache/huggingface/lerobot/calibration/robots/so_follower/sheep.json`. → is the date before today? (yes / no; it must be: lab-os only reads this file)
 - **T.19** Run `uv run --extra so101 lab-os serve --speed 0.3`, with no arm names. → does the terminal say `two arms: the right controller drives so101-white, the left one so101-green`? (yes / no) Press Ctrl+C. Hold the arms first if they are lifted.
 - **T.20** Run `uv run lab-os green` and wait for LeLab. In a second terminal, run the command from T.19 again. → does the terminal say why it does not use the green arm, and drive `so101-white` only? (yes / no) Press Ctrl+C in both terminals.
+- **T.21** Issue #454. On the Quest, open the hub, **Enter VR**, then **Cameras**. Plug in the white arm's two cameras. → do the pictures change about 4 times a second, and does the view stay smooth when you turn your head? (yes / no) Open **Arm Control** in the browser of the Quest, and press **Enter VR**. Drive the arm for 30 s, then leave VR. → did the camera pictures under the joint angles start again within 1 s? (yes / no)
 
 ## D. STOP from another device (10 min)
 Setup: `so101-white` connected, the brain running (part T's command without `--left-arm`). A second device (a phone or a laptop) on the brain's network, or the Quest's browser.
