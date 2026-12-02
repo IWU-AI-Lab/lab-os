@@ -783,3 +783,24 @@ async def test_a_swipe_on_the_brain_starts_the_other_devices_too():
     assert {"type": "card"} in here.got and not any(m["type"] == "start" for m in here.got)
     assert {"type": "start", "how": "card", "from": "the card reader"} in there.got
     assert not any(m["type"] in ("start", "card") for m in busy.got)
+
+
+async def test_a_start_press_joins_the_start_that_runs(aiohttp_client, monkeypatch):
+    """Issue #443: a reloaded page or a screen started later joins the start that runs: the same
+    conversation and no second greeting. Screens of one start count as one start."""
+    client = await aiohttp_client(make_app())
+    first = await (await client.post("/api/chat/start")).json()
+    assert first["joined"] is False
+    opening = (await (await client.get("/api/chat")).json())["messages"]
+    desk, _ = await page(client, "desk", stage="hub")  # left its start screen just now
+    again = await (await client.post("/api/chat/start")).json()
+    assert again["joined"] is False  # the same start (within SAME_START_S): a fresh one
+    monkeypatch.setattr(hub_devices, "SAME_START_S", 0.0)
+    joined = await (await client.post("/api/chat/start")).json()
+    assert joined["joined"] is True and joined["previous"] is None
+    assert joined["text"].startswith("Good ")  # shown on the page, not spoken
+    assert (await (await client.get("/api/chat")).json())["messages"] == opening
+    await desk.send_json({"type": "state", "stage": "start"})  # back on its start screen
+    await settle(client)
+    assert (await (await client.post("/api/chat/start")).json())["joined"] is False
+    await desk.close()
