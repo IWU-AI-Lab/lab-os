@@ -85,6 +85,10 @@ class Motion:
     # whole path (quick job 118). The top speed stays at most deg_per_s × the speed scale. Off:
     # the whole path at that speed, starting and stopping at once.
     smooth: bool = False
+    # pendulum: each step between two waypoints starts and ends gently, like a pendulum's swing
+    # (a cosine; the wave, issue #455). Its top speed, in the middle of the step, stays
+    # deg_per_s × the speed scale, so a step takes π/2 times as long. Off: as `smooth` says.
+    pendulum: bool = False
     result: str | None = None  # "arrived" / "stopped" once finished
     done: asyncio.Event = field(default_factory=asyncio.Event)
     _index: int = 0
@@ -93,6 +97,8 @@ class Motion:
     _travel: float = 0.0  # smooth: the path's length (the furthest joint's degrees, summed)
     _speed: float = 0.0  # smooth: the speed now (°/s)
     _done_deg: float = 0.0  # smooth: how far along the path the commands are
+    _phase: float = 0.0  # pendulum: how far through the step now (0 to 1, in time)
+    _from: dict[str, float] = field(default_factory=dict)  # pendulum: where the step started
 
     def finish(self, result: str) -> None:
         if self.result is None:
@@ -102,6 +108,7 @@ class Motion:
     def start_from(self, joints: dict[str, float]) -> None:
         """The arm's position when the move starts: the path's length is measured from it."""
         self._commanded = dict(joints)
+        self._from = dict(joints)
         prev, self._travel = dict(joints), 0.0
         for wp in self.path:
             self._travel += max((abs(v - prev.get(j, v)) for j, v in wp.items()), default=0.0)
@@ -385,7 +392,10 @@ class TeleopLoop:
 
     def _step_motion(self, dt: float) -> None:
         m = self.motion
-        budget = m.budget(m.deg_per_s * min(max(self.speed_scale, 0.0), 1.0), dt)
+        top = m.deg_per_s * min(max(self.speed_scale, 0.0), 1.0)
+        if m.pendulum:
+            self._swing(m, top, dt)
+        budget = 0.0 if m.pendulum else m.budget(top, dt)
         while budget > 0 and m._index < len(m.path):
             target = m.path[m._index]
             remaining = {j: v - m._commanded[j] for j, v in target.items()}
@@ -424,6 +434,34 @@ class TeleopLoop:
                 return
             m.finish("arrived")
             self.motion = None  # the next tick has no input: freeze = hold here
+
+    @staticmethod
+    def _swing(m: Motion, top: float, dt: float) -> None:
+        """A pendulum Motion's commands for this tick: along each step between two waypoints,
+        the position follows half a cosine in time, so the speed rises from zero to `top` in the
+        middle and falls to zero at the waypoint (issue #455). Time left over at a waypoint goes
+        on into the next step, so the arm doesn't wait there for a tick."""
+        if top <= 0:
+            return
+        left = dt
+        while left > 0 and m._index < len(m.path):
+            target = m.path[m._index]
+            far = max((abs(v - m._from.get(j, v)) for j, v in target.items()), default=0.0)
+            if far <= 1e-9:
+                m._commanded.update(target)
+                m._index, m._phase = m._index + 1, 0.0
+                continue
+            step_s = math.pi * far / (2 * top)  # the peak speed π·far/(2·step_s) = top
+            if m._phase + left / step_s < 1.0:
+                m._phase += left / step_s
+                f = (1 - math.cos(math.pi * m._phase)) / 2
+                for j, v in target.items():
+                    m._commanded[j] = m._from[j] + (v - m._from[j]) * f
+                return
+            left -= (1.0 - m._phase) * step_s
+            m._commanded.update(target)
+            m._from.update(target)
+            m._index, m._phase = m._index + 1, 0.0
 
     def step(self, now: float, dt: float) -> None:
         if self.shutting_down:

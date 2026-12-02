@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 
 from lab_os.robots.fake import FakeArm
@@ -377,6 +378,52 @@ async def test_a_smooth_motion_starts_slowly_and_slows_down_at_the_end():
     assert moving[0] < 2 and moving[-1] < 5  # slow at the start and at the end
     # 60° / 30 °/s = 2 s, plus 0.5 s for the ramps
     assert 2.4 <= len(moving) * 0.02 <= 2.6
+
+
+async def test_a_pendulum_motion_swings_gently_at_each_end():
+    """The wave (issue #455): each step starts and ends slowly, never above the top speed, and
+    turns back without a jump in speed; a step takes π/2 times as long as at the top speed."""
+    from lab_os.teleop.loop import Motion
+
+    loop, _ = make_loop()
+    loop.speed_scale = 0.5  # top speed 30 °/s
+    start = loop.arm.read_joints()["shoulder_pan"]
+    path = [{"shoulder_pan": start + 30}, {"shoulder_pan": start}, {"shoulder_pan": start + 30}]
+    m = Motion(path=path, deg_per_s=60, pendulum=True)
+    loop.start_motion(m)
+    speeds, prev = [], start
+    for _ in range(1000):
+        loop.step(0.0, 0.02)
+        now = loop.arm.read_joints()["shoulder_pan"]
+        speeds.append((now - prev) / 0.02)
+        prev = now
+        if m.result:
+            break
+    assert m.result == "arrived"
+    assert abs(loop.arm.read_joints()["shoulder_pan"] - (start + 30)) < 1e-6
+    assert max(abs(s) for s in speeds) <= 30 + 1e-6
+    assert max(abs(s) for s in speeds) > 29  # the top speed in the middle of a swing
+    assert abs(speeds[0]) < 1  # a gentle start
+    # no tick changes the speed by more than the cosine allows (π/2 · 30 °/s over 1 s per swing)
+    jumps = [abs(b - a) for a, b in zip(speeds, speeds[1:], strict=False) if a or b]
+    assert max(jumps) < 2
+    moving = len([s for s in speeds if s]) * 0.02
+    assert 3 * math.pi / 2 - 0.1 <= moving <= 3 * math.pi / 2 + 0.1  # 90° / 30 °/s × π/2
+
+
+async def test_stop_ends_a_pendulum_motion():
+    from lab_os.teleop.loop import Motion
+
+    loop, _ = make_loop()
+    start = loop.arm.read_joints()["shoulder_pan"]
+    m = Motion(path=[{"shoulder_pan": start + 30}], deg_per_s=60, pendulum=True)
+    loop.start_motion(m)
+    for _ in range(10):
+        loop.step(0.0, 0.02)
+    loop.stop()
+    held = loop.arm.read_joints()["shoulder_pan"]
+    loop.step(0.0, 0.02)
+    assert m.result == "stopped" and loop.arm.read_joints()["shoulder_pan"] == held
 
 
 async def test_a_smooth_motion_of_nothing_arrives():

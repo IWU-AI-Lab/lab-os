@@ -1,6 +1,7 @@
 # Fixed moves the hub plays on an arm (quick job 35): no AI chooses the motion. Per arm model
 # (an Arm's `model`): a start pose from poses.yaml (`from`) and steps, each relative to it (degrees,
-# shared joint names); the arm ends back at the start pose. Played at the venue's speed, through
+# shared joint names); the arm ends back at the start pose. Played at the venue's speed (each step
+# starts and ends gently, like a pendulum: issue #455), through
 # the robot tools' checks: the soft joint limits, the floor, STOP and one controller at a time
 # (tests/test_visitors.py). The arm goes to the start pose first, wherever it is.
 
