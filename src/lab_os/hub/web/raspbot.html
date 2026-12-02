@@ -129,6 +129,14 @@
       }
       .raspbot-phone .turn-phone { display: inline; }
     }
+    /* in the hub, STOP is in the hub's strip beside Open on… (issue #448): the bar goes, and the status and
+       the diagnostics gain its row. An upright phone keeps the bar: it says to turn the phone. */
+    body.stop-in-hub .bar { display: none; }
+    body.stop-in-hub .page { grid-template-rows: minmax(0, 1fr); }
+    @media (orientation: portrait) {
+      .raspbot-phone body.stop-in-hub .bar { display: flex; }
+      .raspbot-phone body.stop-in-hub .page { grid-template-rows: auto minmax(0, 1fr); }
+    }
     /* STOP in the middle of the drive pad (quick job 155) */
     #drive-pad .pad-stop { position: relative; inset: auto; translate: none; rotate: none; width: 100%; height: var(--key); min-height: 0;
       padding: 0; font-size: 0.75rem; letter-spacing: 0.1em; }
@@ -152,7 +160,7 @@
     <span class="grow"></span>
     <span class="turn-phone">Turn your phone</span>
     <span class="clock"></span>
-    <button id="stop" class="stop" type="button" title="Stop the Raspbot (Space on the keyboard)">STOP<span class="key" aria-hidden="true">(Space)</span></button>
+    <button id="stop" class="stop" type="button" data-hub-stop title="Stop the Raspbot (Space on the keyboard)">STOP<span class="key" aria-hidden="true">(Space)</span></button>
   </header>
   <main class="bot">
     <div class="controller">
@@ -233,6 +241,7 @@
 <script type="module">
   import { raspbotMotion } from "/web/raspbot-status.js";
   import { labelsSwitch } from "/web/object-labels.js";
+  import { bindPad } from "/web/hold-pad.js";
 
   const $ = (s) => document.querySelector(s);
   const device = new URLSearchParams(location.search).get("device") || "";
@@ -250,46 +259,6 @@
     .catch(() => { modelCanvas.hidden = true; $("#model-error").hidden = false; });
 
   function send(msg) { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
-
-  function bindPad(pad, press, release) {
-    let held, timer, active;
-    function hold(input, button) {
-      if (held != null || button.disabled) return;
-      held = input;
-      active = button;
-      active.classList.add("lit");
-      const repeat = () => press(button.dataset.dir);
-      repeat();
-      timer = setInterval(repeat, 100);
-    }
-    function letGo(input) {
-      if (held == null || (input != null && held !== input)) return;
-      held = null;
-      clearInterval(timer);
-      active.classList.remove("lit");
-      active = null;
-      release?.();
-    }
-    for (const button of pad.querySelectorAll("button[data-dir]")) {
-      button.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0) return;
-        button.setPointerCapture(e.pointerId);
-        hold(e.pointerId, button);
-      });
-      for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
-        button.addEventListener(event, (e) => letGo(e.pointerId));
-      }
-      button.addEventListener("keydown", (e) => {
-        if (e.key !== "Enter") return;
-        e.preventDefault();
-        if (!e.repeat) hold(button, button);
-      });
-    }
-    addEventListener("keyup", (e) => {
-      if (e.key === "Enter" && held === active) letGo(active);
-    });
-    return { hold, letGo };
-  }
 
   const drive = bindPad(drivePad, (dir) => send({ type: "drive", dir }), () => send({ type: "release" }));
   const look = bindPad(lookPad, (dir) => {

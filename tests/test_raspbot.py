@@ -255,7 +255,95 @@ async def test_a_real_raspbot_is_view_only_from_another_computer(aiohttp_client)
 def test_the_page_lets_go_when_it_loses_the_keys():
     html = (SRC / "hub" / "web" / "raspbot.html").read_text()
     assert 'addEventListener("blur", releasePads)' in html and "visibilitychange" in html
-    assert "pointercancel" in html and "setInterval" in html
+    assert 'from "/web/hold-pad.js"' in html  # the buttons (issue #448: tested with node)
+    assert "touch-action: none" in html
+
+
+def test_the_page_shows_the_distance_longer_than_the_ai_trusts_it():
+    """Issue #448: over Wi-Fi a reading older than 0.3 s showed "Unavailable" often. The page shows
+    the last reading for 1.5 s; the AI's drive checks keep 0.3 s."""
+    bot = TcpRaspbot("raspbot1", "127.0.0.1", 9)
+    bot._writer = type("W", (), {"is_closing": lambda self: False})()  # connected
+    bot.obstacle_stop_mm = 200
+    bot.distance_mm = 640
+    bot._distance_at = time.monotonic() - 1.0  # one second old
+    assert bot.fresh_distance_mm is None
+    assert bot.shown_distance_mm == 640
+    assert RaspbotDesk(bot).status()["distance_mm"] == 640
+    bot._distance_at = time.monotonic() - raspbot.DISTANCE_SHOW_AGE_S - 0.1
+    assert RaspbotDesk(bot).status()["distance_mm"] is None
+
+
+def test_the_hub_shows_the_raspbot_stop_in_its_strip():
+    """Issue #448: STOP was under the hub's ×. It is in the hub's strip, beside Open on…"""
+    hub = (SRC / "hub" / "web" / "design.html").read_text()
+    head = hub.split('<div class="mod-head">', 1)[1].split("</div>\n    <button", 1)[0]
+    assert 'id="mod-send"' in head and 'id="mod-stop"' in head
+    assert 'querySelector("[data-hub-stop]")' in hub and "pageStop?.click()" in hub
+    assert "\n>>>>\n" not in hub
+    page = (SRC / "hub" / "web" / "raspbot.html").read_text()
+    assert 'id="stop" class="stop" type="button" data-hub-stop' in page
+    assert "body.stop-in-hub .bar { display: none; }" in page
+
+
+HOLD_PAD = SRC / "web" / "hold-pad.js"
+HOLD_PAD_SCRIPT = """
+const { bindPad } = await import(process.argv[1]);
+class Node extends EventTarget {
+  constructor(dir) { super(); this.dataset = { dir }; this.disabled = false;
+    this.classList = { add() {}, remove() {} }; }
+  setPointerCapture() {}
+}
+const ev = (type, props = {}) => Object.assign(new Event(type, { cancelable: true }), props);
+const results = {};
+for (const how of JSON.parse(process.argv[2])) {
+  const button = new Node("forward"), win = new EventTarget();
+  const pad = { querySelectorAll: () => [button] };
+  let presses = 0, releases = 0;
+  const p = bindPad(pad, () => presses++, () => releases++, win);
+  button.dispatchEvent(ev("pointerdown", { button: 0, pointerId: 7 }));
+  const target = how.startsWith("page-") ? win : button;
+  const type = how.replace("page-", "");
+  target.dispatchEvent(ev(type, { pointerId: 99 }));
+  await new Promise((r) => setTimeout(r, 250));
+  results[how] = { presses, releases };
+}
+console.log(JSON.stringify(results));
+process.exit(0);  // the held button's timer still runs
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node isn't installed")
+def test_a_drive_button_lets_go_on_every_release():
+    """Issue #448: on the Pi touchscreen a drive button stayed pressed after the finger lifted. A
+    pointerup with another pointer id, a touchend, a long press and more on the page let go."""
+    hows = [
+        "page-pointerup",
+        "page-pointercancel",
+        "page-touchend",
+        "page-touchcancel",
+        "page-contextmenu",
+        "contextmenu",
+        "none",  # no release: the button keeps driving
+    ]
+    out = subprocess.run(
+        [
+            shutil.which("node"),
+            "--input-type=module",
+            "-e",
+            HOLD_PAD_SCRIPT,
+            HOLD_PAD.as_uri(),
+            json.dumps(hows),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    results = json.loads(out.stdout)
+    held = results.pop("none")
+    assert held["presses"] >= 2 and held["releases"] == 0
+    for how, seen in results.items():
+        assert seen == {"presses": 1, "releases": 1}, how  # no repeat after the release
 
 
 async def test_the_camera_picture_is_relayed(aiohttp_client):
