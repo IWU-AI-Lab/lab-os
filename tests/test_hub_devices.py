@@ -494,7 +494,9 @@ def test_pages_choose_full_screen_or_a_window():
     full_by_other = fs.split("export const fullByOther")[1].split(";")[0]
     assert "standalone" not in full_by_other and "/api/window-state" in fs
     kit = (SRC / "web" / "design" / "kit.js").read_text()
-    assert "lab-os.window:" in kit and 'brainWindow("fullscreen")' in kit and "Window`" in kit
+    assert (
+        "lab-os.window:" in kit and 'brainWindow("fullscreen")' in kit and "i-window" in kit
+    )  # an icon, no word (issue #447)
     design = (SRC / "hub" / "web" / "design.html").read_text()
     assert "wasFull" in design and 'brainWindow("fullscreen")' in design
 

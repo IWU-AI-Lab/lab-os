@@ -98,14 +98,15 @@ tick();
 setInterval(tick, 1000);
 
 // full screen on its own screen: a button (shown while not full screen; says why when it can't), or
-// (sent here from the hub) a press anywhere
+// (sent here from the hub) a press anywhere. Both buttons are icons with no word (issue #447): the four
+// corners (as on the hub) fill the screen; the inward arrows make the page a window again.
 const params = new URLSearchParams(location.search);
 if (!embedded) {
   const btn = document.createElement("button");
   btn.id = "fs-btn";
   btn.type = "button";
-  btn.className = "btn small";
-  btn.innerHTML = `<svg class="ico"><use href="/web/design/icons.svg#i-open"/></svg>Full screen`;
+  btn.className = "btn small icon-only";
+  btn.innerHTML = `<svg class="ico"><use href="/web/design/icons.svg#i-full"/></svg>`;
   btn.setAttribute("aria-label", "Full screen");
   const spot = document.querySelector(".bar .clock");
   if (spot) spot.before(btn); else document.body.append(btn);  // in the bar, out of the content's way
@@ -117,9 +118,10 @@ if (!embedded) {
   const win = document.createElement("button");
   win.id = "win-btn";
   win.type = "button";
-  win.className = "btn small";
+  win.className = "btn small icon-only";
   win.title = "Show this page in a window, so that other pages fit beside it";
-  win.innerHTML = `<svg class="ico"><use href="/web/design/icons.svg#i-window"/></svg>Window`;
+  win.setAttribute("aria-label", "Window");
+  win.innerHTML = `<svg class="ico"><use href="/web/design/icons.svg#i-window"/></svg>`;
   btn.after(win);
   const showWin = () => (win.hidden = !isFull());
   for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, showWin);

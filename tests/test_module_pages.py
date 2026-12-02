@@ -72,6 +72,20 @@ async def test_every_page_has_the_full_screen_button(aiohttp_client):
     assert 'import("/web/fullscreen.js")' in await (await client.get("/")).text()
 
 
+def test_full_screen_and_window_buttons_are_icons_only():
+    """Issue #447: the full screen and window buttons show an icon and no word. The four corners
+    fill the screen, the inward arrows make a window, the outward arrows open a device larger."""
+    web = Path(__file__).resolve().parents[1] / "src" / "lab_os"
+    kit = (web / "web/design/kit.js").read_text()
+    icons = (web / "web/design/icons.svg").read_text()
+    cc = (web / "hub/web/command-center.js").read_text()
+    assert '<symbol id="i-full"' in icons
+    assert 'icons.svg#i-full"/></svg>`;' in kit and "</svg>Full screen" not in kit
+    assert 'icons.svg#i-window"/></svg>`;' in kit and "</svg>Window" not in kit
+    assert 'setAttribute("aria-label", "Window")' in kit
+    assert '${ico("i-open")}Focus' not in cc and 'setAttribute("aria-label", "Focus")' in cc
+
+
 async def test_a_drawing_resolution_per_screen(aiohttp_client):
     """?res= or Settings → This device: the designed hub's canvases, the 3D arm and AI Control's
     drawing at fewer pixels, scaled up by the screen (for the Newline; focus step 1)."""
