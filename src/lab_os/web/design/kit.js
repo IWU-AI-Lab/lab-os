@@ -11,6 +11,9 @@
 //   - the device's look (⚙ → Level of Detail) as a class on <html>: q-maximal | q-full | q-reduced |
 //     q-minimal. kit.css drops glow and motion in minimal (quick job 153: before, a page read only this
 //     browser's storage, so it showed the theme's default).
+//   - on its own screen: "lab-os is off" when the brain stops (issue #499: Cameras, Diagnostics, Settings, the
+//     System Map and others had no link to the brain, so they never heard it). A page with no link of its own
+//     after its scripts run opens a watcher's one (/static/link.js, `?role=monitor`: it gets only brain_off and errors);
 //   <script type="module" src="/web/design/kit.js"></script>
 import { brainWindow, fullscreenButton, goFullscreen, isFull } from "/web/fullscreen.js";
 import { theme } from "/web/theme.js";
@@ -158,4 +161,23 @@ const wake = () => document.visibilityState === "visible" && navigator.wakeLock?
 if (!embedded) {
   wake();
   document.addEventListener("visibilitychange", wake);
+}
+
+// "lab-os is off" on every page (issue #499): a page that talks to the brain already hears it through its
+// own link; any other page opens a watcher's link once its scripts have run (inside the hub, the hub says it).
+// Not on "load": a camera's endless picture stream can keep that from ever firing.
+if (!embedded) {
+  let looked = false;
+  const watchOff = async () => {
+    if (looked) return;
+    looked = true;
+    const { getLink, hasLink } = await import("/static/link.js");
+    if (!hasLink()) getLink("monitor");
+  };
+  // the page's other module scripts run before DOMContentLoaded ("load" only in case it was missed)
+  if (document.readyState === "complete") watchOff();
+  else {
+    document.addEventListener("DOMContentLoaded", watchOff);
+    addEventListener("load", watchOff);
+  }
 }

@@ -17,6 +17,9 @@ export function watchMessage(listeners) {
   return { type: "watch", status: has("status"), arm: ARM_TYPES.some(has) };
 }
 
+/** Has this page opened a link yet (any role)? */
+export const hasLink = () => Object.keys(links).length > 0;
+
 export function getLink(role = "input") {
   if (links[role]) return links[role];
   const scheme = location.protocol === "https:" ? "wss" : "ws";
