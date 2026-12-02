@@ -10,11 +10,13 @@ export function queueModelLoad(load) {
   return next;
 }
 
-export function loadRobotUrdf(url, { parseVisual = true } = {}) {
+/** `packages`: where `package://<name>/` meshes are ({name: url}), as URDFLoader takes it. */
+export function loadRobotUrdf(url, { parseVisual = true, packages = "" } = {}) {
   return new Promise((resolve, reject) => {
     const manager = new THREE.LoadingManager();
     const loader = new URDFLoader(manager);
     loader.parseVisual = parseVisual;
+    loader.packages = packages;
     let robot;
     manager.onLoad = () => (robot ? resolve(robot) : reject(new Error(`could not load ${url}`)));
     manager.onError = (failedUrl) => reject(new Error(`could not load ${failedUrl}`));
