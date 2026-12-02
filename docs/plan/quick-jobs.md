@@ -5,7 +5,7 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 ## Where the jobs are
 - **Queue:** the open issues labelled `lane-1` (the hub, the Command Center, the start, the sound), `lane-2` (the robot pages, VR, AR) or `lane-3` (the shared parts, the voice, the other pages). Lowest number first. `gh issue list --label lane-1 --state open`; `gh issue view N`.
 - **Backlog:** the label `backlog`. Never take one. The builder changes its label to a lane when it starts.
-- **In progress:** the label `in-progress`. Before an agent starts an issue, check that the issue has no `in-progress` label and no open pull request (`gh pr list --search "N in:body"`). Then add the label (`gh issue edit N --add-label in-progress`), and start. Skip an issue that has the label: another session does it. Run only one lead session at a time; the label stops a double job if two run (2026-12-02: two leads both did #443 and #444). If a session stops before its merge, the builder removes the label.
+- **In progress:** the label `in-progress`. Before an agent starts an issue, check that the issue has no `in-progress` label. If it has an open pull request (`gh pr list --search "N in:body"`), continue from that pull request's branch. Then add the label (`gh issue edit N --add-label in-progress`), and start. Skip an issue that has the label: another session does it. Run only one lead session at a time; the label stops a double job if two run (2026-12-02: two leads both did #443 and #444). If a session stops before its merge, the builder removes the label.
 - **Done:** closed issues (the pull request says `Closes #N`). Older jobs: `docs/archive/quick-jobs-done-2026-12-01.md`.
 - The planning session writes new jobs as issues.
 
@@ -15,7 +15,7 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 - **Lane 2 and the label `lab-desktop`** need the lab desktop (the arms, the cameras, `ssh raspbot1`, the brain's log). On another computer, skip those issues. When a device is off, use the fake device and leave the real test to the lab step.
 
 ## How the lead session works
-- **A round:** for each lane in the prompt, start one new background agent in its own worktree for the lane's lowest open issue. Skip an issue labelled `backlog` or `in-progress`, or one with an open pull request. Add `in-progress` before you start the agent.
+- **A round:** for each lane in the prompt, start one new background agent in its own worktree for the lane's lowest open issue. Skip an issue labelled `backlog` or `in-progress`. Add `in-progress` before you start the agent. An issue with an open pull request but no `in-progress` label is unfinished work that nobody does now: its agent continues from that pull request's branch (2026-12-02, #507).
 - **Give the agent only this:** "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Do issue #N (lane N)." Do not add your own words about the job. The issue is the job: the planning session settled every choice with the builder before it wrote the issue (2026-12-02: each layer that retold a job changed it).
 - **The model:** use Opus 5.5 at medium effort by default. Change it when a job needs it, and say why in the report.
 - **Questions:** an agent sends its questions to the lead. The lead asks the builder, word for word, and gives the answer back.

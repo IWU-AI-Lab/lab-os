@@ -1008,3 +1008,4 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-12-02 — A block's scrollWidth is never less than its own width (issue #506)
 **What:** the Devices list's headings set each column's least width from the heading's width (`scrollWidth`). The heading was `display: block`, so `scrollWidth` gave the column's width, not the text's: a column that a drag made wider could not become narrower again.
 **Fix:** the heading text is `display: inline-block; max-width: 100%`. Its `scrollWidth` is now the width of the text.
+**Replaced (issue #514, 2026-12-02):** the table and its headings were undone. The hand is now before the name.

@@ -274,25 +274,6 @@ def test_the_cards_and_the_panels():
     assert 'id="f-muted"' in hub and '$("#f-muted").hidden = mine.sound !== false;' in hub
 
 
-def test_the_devices_list_is_a_table():
-    """Issue #506: each part of a row has its own column (the hand outside the name, so "…" never
-    cuts it off), one line of headings, and lines between the headings that change the widths and
-    are kept with the panel sizes, through the same drag code."""
-    js = (SRC / "hub" / "web" / "command-center.js").read_text()
-    html = (SRC / "hub" / "web" / "command-center.html").read_text()
-    heads = re.findall(r'<span class="ch"[^>]*><span>(\w+)</span>', html)
-    assert heads == ["Name", "Drive", "Sound", "Show"]
-    assert re.findall(r'data-cols="([\w ]+)"', html) == ["name cd", "cd cs", "cs ce"]
-    assert html.index('id="dev-cols"') < html.index('id="dev-rows"')
-    row = js[js.index("function devRow(") : js.index("function scrRow(")]
-    # the hand is not inside the name
-    assert "</b>`\n    + drive + soundButtons(d) + eye(d.key);" in row
-    assert all(f"--{k}" in html for k in ("cd", "cs", "ce"))
-    assert "cd: [" in js and "cs: [" in js and "ce: [" in js  # kept with the panel sizes
-    assert js.count("\n  dragLine(g,") == 2  # panels and headings: one drag code
-    assert ".row .drv { grid-column: 3;" in html
-
-
 def test_each_device_has_a_microphone_button():
     """Quick job 174: a microphone on each card and each row, beside M, S and C (the Quest too);
     the hub's top strip says "Mic off"; the hub page closes its microphone while it is off."""
@@ -304,3 +285,14 @@ def test_each_device_has_a_microphone_button():
     assert 'id="i-mic"' in icons and 'id="i-mic-off"' in icons
     assert "<span>Mic off</span>" in hub and '$("#f-mic-off").hidden = mine.mic !== false;' in hub
     assert "screenPrefs().mic !== false && S.booted" in hub
+
+
+def test_the_hand_comes_before_a_long_name():
+    """Issue #514: in the Devices list, the "May drive" hand is before the name, so the "…" of a
+    long name cannot hide it; the list has no column headings (issue #506 was undone)."""
+    js = (SRC / "hub" / "web" / "command-center.js").read_text()
+    html = (SRC / "hub" / "web" / "command-center.html").read_text()
+    assert '<b class="dn" title="${esc(d.title)}">${drive}<span class="nm">' in js
+    assert ".row b.dn .drv { flex: none;" in html
+    assert "text-overflow: ellipsis" in html.split(".row b.dn .nm {")[1].split("}")[0]
+    assert "issue #506" not in html and "issue #506" not in js
