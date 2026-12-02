@@ -378,7 +378,8 @@ def test_every_arm_urdf_has_its_meshes():
     import re
 
     for urdf in sorted((REPO_ROOT / "models").glob("*/*.urdf")):
-        for mesh in re.findall(r'filename="([^"]+)"', urdf.read_text()):
+        for mesh in re.findall(r'<mesh filename="([^"]+)"', urdf.read_text()):
+            mesh = re.sub(r"^package://[^/]+/", "", mesh)  # the xArm's package: its own folder
             assert (urdf.parent / mesh).is_file(), f"{urdf.name}: {mesh}"
     web = REPO_ROOT / "src/lab_os"
     assert "so101_leader_new_calib.urdf" in (web / "teleop/web/arm/arm-model.js").read_text()
