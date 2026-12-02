@@ -1001,7 +1001,8 @@ function openMenu(key, btn) {
   const m = document.createElement("div");
   m.className = "menu";
   const foc = document.createElement("button");
-  foc.type = "button"; foc.className = "btn small virtual"; foc.innerHTML = `${ico("i-open")}Focus`;
+  foc.type = "button"; foc.className = "btn small virtual icon-only"; foc.innerHTML = ico("i-open");
+  foc.title = "Focus: its screens, actions and modules"; foc.setAttribute("aria-label", "Focus"); // an icon, no word (issue #447)
   foc.addEventListener("click", () => { closeMenu(); focus(key); });
   m.append(foc);
   actButtons(m, actionsFor([key], devs, scr), devs, closeMenu);

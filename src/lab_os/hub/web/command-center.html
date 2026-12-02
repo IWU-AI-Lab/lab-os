@@ -175,6 +175,7 @@
     /* the menu (⋯) and the focus modal */
     .menu { position: fixed; z-index: 40; display: grid; gap: 0.35rem; min-width: 14rem; padding: 0.6rem; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: var(--surface); }
     .menu .btn { justify-content: flex-start; }
+    .menu .btn.icon-only { justify-self: start; justify-content: center; }
     .menu select { width: 100%; }
     .veil { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 78%, transparent); }
     .modal { width: min(70rem, 94vw); max-height: 90vh; }

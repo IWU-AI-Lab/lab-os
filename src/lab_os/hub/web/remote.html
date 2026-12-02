@@ -24,15 +24,13 @@
     }
     body.kb .page { padding-bottom: 0.6rem; gap: 0.6rem; }  /* the keyboard covers the home bar */
 
-    /* the top strip: the page's name, small; the brain; full screen as an icon */
+    /* the top strip: the page's name, small; the brain; full screen (an icon on every page, kit.css) */
     .bar { flex-wrap: nowrap; gap: 0.6rem; min-height: 2.2rem; }
     .bar .title { font-size: 0.68rem; letter-spacing: 0.22em; color: var(--text-dim); gap: 0.5rem; white-space: nowrap; }
     .bar .title .ico { font-size: 0.95rem; }
     .bar .place, .bar .clock, #win-btn { display: none !important; }
     .bar .chip { min-width: 0; }
     .bar .pill { font-size: 0.78rem; white-space: nowrap; }
-    #fs-btn { font-size: 0; gap: 0; padding: 0.35rem 0.55rem; min-width: 2.6rem; }  /* the icon alone (its label says what) */
-    #fs-btn .ico { font-size: 1.15rem; }
 
     /* the core and what it is doing */
     .hero { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.2rem 1rem; }
