@@ -263,11 +263,13 @@ function devRow(d) {
   r.className = `row${S.sel.has(d.key) ? " sel" : ""}${isHidden(d.key) ? " off" : ""}${d.gone ? " gone" : ""}${lit(d) ? " lit" : ""}`;
   r.tabIndex = 0;
   r.dataset.key = d.key;
-  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? ` <span class="drv" title="${DRIVE_WORDS.on}: a real arm">${ico("i-hand")}</span>` : "";
+  // issue #506: the hand has its own column, so "…" at the end of a long name never cuts it off
+  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="drv" title="${DRIVE_WORDS.on}: a real arm">${ico("i-hand")}</span>` : "";
   // one line (quick job 166): the device name after a display name; ⤢ is on the card in the workspace
   r.title = KIND_WORD[d.kind];
-  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b title="${esc(d.title)}">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}${drive}</b>`
-    + soundButtons(d) + eye(d.key);
+  const full = d.sub ? `${d.title} ${d.sub}` : d.title;
+  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b title="${esc(full)}">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}</b>`
+    + drive + soundButtons(d) + eye(d.key);
   return r;
 }
 function scrRow(s, under) {
@@ -288,7 +290,7 @@ function scrRow(s, under) {
   return r;
 }
 function renderLists(devs, scr) {
-  const dl = $("#devices");
+  const dl = $("#dev-rows");  // under the column headings (issue #506)
   dl.innerHTML = "";
   const lone = scr.filter((s) => s.group === s.key);
   // the same order as the workspace: screens' devices, screens on their own, the other devices
@@ -1139,9 +1141,10 @@ addEventListener("keydown", (e) => {
 });
 
 // ---------- the panels' sizes (quick job 169): drag a line between two panels; a double click puts it back ----------
-// --lw / --rw: the left and right columns' widths; --ah: Activity's height; --ph: the Pages list's height
+// --lw / --rw: the left and right columns' widths; --ah: Activity's height; --ph: the Pages list's height;
+// --cd / --cs / --ce: the Devices list's Drive, Sound and Show columns (issue #506; Name takes the rest)
 const SIZES_KEY = "lab-os-command-center-sizes";
-const SIZE_LIMITS = { lw: [180, 520], rw: [200, 560], ah: [70, 600], ph: [90, 760] };
+const SIZE_LIMITS = { lw: [180, 520], rw: [200, 560], ah: [70, 600], ph: [90, 760], cd: [20, 240], cs: [40, 320], ce: [24, 240] };
 function setSize(k, px) {
   const [lo, hi] = SIZE_LIMITS[k];
   $(".cc").style.setProperty(`--${k}`, `${Math.round(Math.max(lo, Math.min(hi, px)))}px`);
@@ -1152,34 +1155,64 @@ function keepSizes() {
   for (const k of Object.keys(SIZE_LIMITS)) { const v = parseFloat(st.getPropertyValue(`--${k}`)); if (v) out[k] = v; }
   try { localStorage.setItem(SIZES_KEY, JSON.stringify(out)); } catch { /* private mode: not kept */ }
 }
-for (const g of document.querySelectorAll(".gut")) {
-  const k = g.dataset.size;
+// one line that a drag, a double click or the arrow keys move: the panels' lines and the column headings' lines
+function dragLine(g, move, reset, nudge) {
   g.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     g.setPointerCapture(e.pointerId);
     g.classList.add("on");
-    const move = (ev) => {
-      const cc = $(".cc").getBoundingClientRect(), left = $(".left").getBoundingClientRect(), right = $(".right").getBoundingClientRect();
-      if (k === "lw") setSize(k, ev.clientX - cc.left);
-      else if (k === "rw") setSize(k, cc.right - ev.clientX);
-      else if (k === "ah") setSize(k, left.bottom - ev.clientY);
-      else if (k === "ph") setSize(k, ev.clientY - right.top);
-    };
     const up = () => { g.classList.remove("on"); g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); keepSizes(); };
     g.addEventListener("pointermove", move);
     g.addEventListener("pointerup", up);
   });
-  g.addEventListener("dblclick", () => { $(".cc").style.removeProperty(`--${k}`); keepSizes(); });
-  g.addEventListener("keydown", (e) => {  // the arrow keys move it too
+  g.addEventListener("dblclick", () => { reset(); keepSizes(); });
+  g.addEventListener("keydown", (e) => {
     const step = { ArrowLeft: -16, ArrowRight: 16, ArrowUp: -16, ArrowDown: 16 }[e.key];
     if (!step) return;
     e.preventDefault();
+    nudge(step);
+    keepSizes();
+  });
+}
+for (const g of document.querySelectorAll(".gut[data-size]")) {
+  const k = g.dataset.size;
+  dragLine(g, (ev) => {
+    const cc = $(".cc").getBoundingClientRect(), left = $(".left").getBoundingClientRect(), right = $(".right").getBoundingClientRect();
+    if (k === "lw") setSize(k, ev.clientX - cc.left);
+    else if (k === "rw") setSize(k, cc.right - ev.clientX);
+    else if (k === "ah") setSize(k, left.bottom - ev.clientY);
+    else if (k === "ph") setSize(k, ev.clientY - right.top);
+  }, () => $(".cc").style.removeProperty(`--${k}`), (step) => {
     const box = (k === "lw" ? $(".left") : k === "rw" ? $(".right") : k === "ah" ? $("#act-card") : $("#pages-card")).getBoundingClientRect();
     const now = k === "lw" || k === "rw" ? box.width : box.height;
     setSize(k, now + (k === "rw" || k === "ah" ? -step : step));
-    keepSizes();
   });
+}
+// a line between two column headings gives width to one column and takes it from the other, as in a table.
+// A column is never narrower than its heading or what it shows (the hand, the sound buttons, the eye).
+function colMin(k, cell) {
+  const shown = document.querySelectorAll(`#dev-rows .${{ cd: "drv", cs: "sndg", ce: "eye" }[k]}`);
+  const widest = Math.max(0, ...[...shown].map((e) => e.offsetWidth));
+  return Math.max(SIZE_LIMITS[k][0], cell.firstElementChild.scrollWidth, widest);
+}
+function moveColLine(g, x) {
+  const [a, b] = g.dataset.cols.split(" ");
+  const ca = g.parentElement, cb = ca.nextElementSibling;
+  const gap = parseFloat(getComputedStyle(ca.parentElement).columnGap) || 0;
+  const la = ca.getBoundingClientRect().left, rb = cb.getBoundingClientRect().right, both = rb - la - gap;
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  // Name: at least 1.5rem, as in the page's style
+  const minA = a === "name" ? 1.5 * rem : colMin(a, ca), maxA = a === "name" ? Infinity : SIZE_LIMITS[a][1];
+  const minB = colMin(b, cb), maxB = SIZE_LIMITS[b][1];
+  const wa = Math.max(minA, both - maxB, Math.min(maxA, both - minB, x - la - gap / 2));
+  if (a !== "name") setSize(a, wa);
+  setSize(b, both - wa);
+}
+for (const g of document.querySelectorAll(".gut[data-cols]")) {
+  dragLine(g, (ev) => moveColLine(g, ev.clientX),
+    () => { for (const k of g.dataset.cols.split(" ")) $(".cc").style.removeProperty(`--${k}`); },
+    (step) => moveColLine(g, g.getBoundingClientRect().left + g.offsetWidth / 2 + step));
 }
 
 // ---------- the loop ----------

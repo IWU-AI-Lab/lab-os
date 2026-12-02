@@ -1000,3 +1000,7 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-12-02 — The grid's rows shrank every Diagnostics card (issue #446)
 **What:** each card on Diagnostics scrolled inside itself, also when the page had room. `kit.css` gives `.card` `min-height: 0`. In a grid with a fixed height (here `minmax(0, 1fr)`), auto rows then shrink to share that height, and each card scrolls.
 **Fix:** `#grid > .dev` sets `min-height: auto` and `max-height: clamp(18rem, 62vh, 52rem)`. A card is as tall as its content up to that height. The one-device view has no cap.
+
+### 2026-12-02 — A block's scrollWidth is never less than its own width (issue #506)
+**What:** the Devices list's headings set each column's least width from the heading's width (`scrollWidth`). The heading was `display: block`, so `scrollWidth` gave the column's width, not the text's: a column that a drag made wider could not become narrower again.
+**Fix:** the heading text is `display: inline-block; max-width: 100%`. Its `scrollWidth` is now the width of the text.
