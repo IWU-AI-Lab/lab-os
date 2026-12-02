@@ -122,6 +122,7 @@ The plan for the demo: `docs/plan/current-focus.md` → item 10. Each computer m
 - **M.13** Issue #453. Stand at the projector's Windows desktop. Say "(wake word), what time is it?" 3 times, in a normal voice. → how many times did it answer correctly? (0 to 3)
 - **M.15** Issue #444. On a Windows desktop, open the hub with the "Lab hub" icon. Set ⚙ → This device → **Talking to It** to **wake word**. Open `http://192.168.8.130:8080/?device=<its name>` in a normal Chrome window. → does the hub say "The wake word needs the secure address", with an https address? (yes / no) Click **Open the https address** at the top. If Chrome shows a warning, select Advanced, then Proceed. → does the wake word work there? (yes / no)
 - **M.14** Issue #443. Start all screens. Wait until each screen shows the hub. Reload the hub on one screen, then tap its start screen. → did the greeting play again? (yes / no) Does the conversation on that screen show the same greeting as before? (yes / no)
+- **M.16** Issue #499. Open the **Cameras** page in its own tab. Press its full screen icon. Press ⏻ → **Shut down lab-os** in the Command Center. → does the page stay full screen and say "lab-os is off"? (yes / no) Press the icon below the message. → did the page leave full screen? (yes / no)
 
 ## C. The Command Center (10 min)
 Quick jobs 134, 148, 149, 140 and 135. Open the hub on two or more other computers first (part M). The Command Center opens only on the lab desktop.

@@ -108,8 +108,12 @@ def test_a_shut_down_page_tries_to_close_itself():
     """Other devices: the browser closes the page if it allows; else "lab-os is off" stays."""
     off = (SRC / "web" / "off.js").read_text()
     assert "if (!restarting)" in off and "window.close()" in off
-    # the builder, 2026-11-21: nobody stuck in full screen; a big Close button where it can't close
-    assert "leaveFullScreen()" in off and ">Close</button>" in off and "Cmd+W" in off
+    # the builder, 2026-11-21: a big Close button where it can't close
+    assert ">Close</button>" in off and "Cmd+W" in off
+    # issue #499: full screen stays; one icon below the message exits it (test_off_every_page.py)
+    assert 'aria-label="Exit full screen"' in off
+    assert 'exit.addEventListener("click", leaveFullScreen)' in off
+    assert "freeInput();\n    tryClose();" in off
     # only a window a script opened closes itself (VS Code's browser kept an empty view)
     assert "const closable = () => !!window.opener && window.top === window;" in off
     assert "comes back by itself when lab-os runs again" in off
@@ -237,6 +241,10 @@ def test_pages_hear_it():
     for f in ("teleop/web/link.js", "web/device.js"):
         js = (SRC / f).read_text()
         assert "brain_off" in js and "showOff" in js, f
+    # issue #499: every other page (it loads the kit) opens a watcher's link if it has none
+    kit = (SRC / "web/design/kit.js").read_text()
+    assert 'if (!hasLink()) getLink("monitor");' in kit
+    assert "export const hasLink" in (SRC / "teleop/web/link.js").read_text()
     assert "onOff:" in (SRC / "hub/web/design.html").read_text()  # and the microphone closes
     assert "function off()" in (SRC / "web/voice.js").read_text()
     assert "/api/shutdown" in (SRC / "hub/web/settings.js").read_text()
