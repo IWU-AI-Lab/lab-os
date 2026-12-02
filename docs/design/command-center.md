@@ -39,6 +39,13 @@ The Command Center is a page, only on the brain for now, to see and manage the l
 - Below the device list on the left: an activity list, newest first ("Pi 3 opened Arm Control", "so101-white connected", "STOP pressed").
 - Use the same names as Open on…. When display names exist (quick job 132), show both.
 
+## Built (issue #506, 2026-12-02)
+- **The Devices list is a table:** each row has the same columns: the kind icon, **Name** (the display name and the device name), **Drive** (the hand of a device that may drive), **Sound** (the microphone, **M**, **S** and **C**) and **Show** (the eye). A row with no mark or no button keeps the column empty. The screens under a device use the same columns. Before, the hand was inside the name, and the "…" of a long name cut it off.
+- **The headings:** one line of headings above the list. Drag the line between two headings to change the two columns' widths; **Name** takes the rest. A double click puts the line back. The page remembers the widths with the panel sizes. A column is never narrower than its heading or its marks, so the hand always shows.
+- A long name ends in "…". Point at it to see the full name.
+- The speaker icon before **M** is not in the list now: the **Sound** heading names the column. The card in the workspace keeps it.
+- At the default panel width, **Name** shows only a few letters. Drag the line between the Devices panel and the workspace to make the panel wider.
+
 ## Device controls and the focus modal
 - The focus modal shows the device's screens and its actions, pages and modules.
 - Modules match the device, for example diagnostics and Arm Control for the Raspbot, Monitor for an arm. These are examples, not a fixed list. A module opens in a modal, as usual, or as its own page.
@@ -92,7 +99,7 @@ The first version, at `/command-center` (All Pages; it opens only on the brain's
 - **Diagnostics in the modules:** every device's modules (the focus window and the inspector) have **Diagnostics**: the Diagnostics page for that device only. The Pages list has Diagnostics too (all devices).
 
 ## Built (quick job 166, 2026-11-27)
-- **Mute, solo and cover:** each card and each row of the left list for a named computer or screen has a speaker icon (a label, not a button) with **M**, **S** and **C**, as on a mixing desk. Each device plays its own answers and greeting. **M** (red when on): nothing plays there (the answers, the greeting and the hub's own sounds), and its sounds play nowhere. **S** (amber when on): only the soloed devices play their own sounds; a few devices can be soloed. While a device is soloed, the **M** of the others is dim red ("Quiet"), except on a cover. **C** (green when on): the soloed devices' answers and greetings play there too, while a device is soloed; a few devices can be covers. **M** + **S**: the device's sounds play only on the covers (a device without speakers, or a phone that stays quiet). Mute wins over cover. Kept in each device's settings (`sound`, `solo`, `cover`). The Quest's own page keeps its own sound: no buttons.
+- **Mute, solo and cover:** each card and each row of the left list for a named computer or screen has **M**, **S** and **C**, as on a mixing desk. On a card, a speaker icon (a label, not a button) is before them; in the list, the **Sound** heading names them (issue #506). Each device plays its own answers and greeting. **M** (red when on): nothing plays there (the answers, the greeting and the hub's own sounds), and its sounds play nowhere. **S** (amber when on): only the soloed devices play their own sounds; a few devices can be soloed. While a device is soloed, the **M** of the others is dim red ("Quiet"), except on a cover. **C** (green when on): the soloed devices' answers and greetings play there too, while a device is soloed; a few devices can be covers. **M** + **S**: the device's sounds play only on the covers (a device without speakers, or a phone that stays quiet). Mute wins over cover. Kept in each device's settings (`sound`, `solo`, `cover`). The Quest's own page keeps its own sound: no buttons.
 - **The left list, more compact:** one line for each device (its device name after a display name, dimmer); no ⤢ in the list (it stays on the card). Above the list: **Hide all** / **Show all** (only the workspace; it replaces **Show all** above the workspace) and **Mute all** / **Unmute all**.
 
 ## Built (quick job 167, 2026-11-27)

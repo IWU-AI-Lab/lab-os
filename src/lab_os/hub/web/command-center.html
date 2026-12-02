@@ -34,8 +34,21 @@
     .side > .in:has(.list-tools) { grid-template-rows: auto auto auto minmax(0, 1fr); }  /* Devices: the search (quick job 169) and its two buttons (quick job 166) */
     .side #search { width: 100%; margin-bottom: 0.4rem; }
     .list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; min-height: 0; margin: 0 -0.3rem 0 0; padding-right: 0.3rem; }
-    .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0.1rem 0.55rem; align-items: center; padding: 0.45rem 0.4rem; cursor: pointer;
-      border-left: 2px solid transparent; }
+    /* issue #506: the Devices list is a table. Each row and the headings have the same columns: the kind icon, Name,
+       Drive (the hand), Sound and Show (the eye). Name takes the rest; drag a line between two headings to change the
+       other widths (--cd, --cs, --ce, kept with the panel sizes). Before, the hand was inside the name, and "…" cut it off */
+    .row, .cols { display: grid; grid-template-columns: 1.15rem minmax(1.5rem, 1fr) var(--cd, 1.65rem) var(--cs, 6.45rem) var(--ce, 1.8rem);
+      gap: 0.1rem 0.15rem; align-items: center; padding: 0.45rem 0.4rem; border-left: 2px solid transparent; }
+    .row { cursor: pointer; }
+    /* a screen's row is indented 1.5rem: its device's name is at least as wide, so the columns stay in line in a narrow panel */
+    .row.scr { grid-template-columns: 1.15rem minmax(0, 1fr) var(--cd, 1.65rem) var(--cs, 6.45rem) var(--ce, 1.8rem); }
+    .row .sndg .spk { display: none; }  /* the Sound heading names the column */
+    .cols { position: sticky; top: 0; z-index: 2; padding: 0.15rem 0.4rem 0.3rem; margin-bottom: 0.2rem; background: var(--surface);
+      border-bottom: 1px solid var(--line); font: 500 0.62rem/1.2 var(--f-ui); color: var(--text-dim); user-select: none; }
+    .cols .ch { position: relative; min-width: 0; }
+    .cols .ch > span { display: inline-block; max-width: 100%; vertical-align: top; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cols .gut { position: absolute; top: -0.15rem; bottom: -0.3rem; right: calc(-0.075rem - 5px); width: 10px; z-index: 1; }
+    .cols .gut::after { background: var(--line); }
     .row:hover { background: color-mix(in srgb, var(--c) 7%, transparent); }
     .row.sel { border-left-color: var(--hot); background: color-mix(in srgb, var(--c) 16%, transparent); }
     .row.off { opacity: 0.45; }
@@ -49,8 +62,9 @@
     .row small { grid-column: 2; font: var(--w-lines) 0.75rem/1.3 var(--f-lines); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row .k { grid-column: 1; grid-row: 1; }
     .row b { grid-column: 2; grid-row: 1; }
-    .row .sndg { grid-column: 3; grid-row: 1 / span 2; }
-    .row .eye { grid-column: 4; grid-row: 1 / span 2; }
+    .row .drv { grid-column: 3; grid-row: 1 / span 2; justify-self: start; display: inline-grid; font-size: 1rem; }
+    .row .sndg { grid-column: 4; grid-row: 1 / span 2; justify-self: start; }
+    .row .eye { grid-column: 5; grid-row: 1 / span 2; justify-self: start; min-width: 1.5rem; }
     .row .sub { font-weight: 400; color: var(--text-dim); }
     .row small { grid-row: 2; }
     /* a device and its screens (quick job 161): compact rows, and a line from the device's icon to each screen's,
@@ -58,8 +72,8 @@
     .row { padding: 0.3rem 0.4rem; position: relative; }
     .dgrp { margin-bottom: 0.25rem; }
     .dgrp > .row:first-child::after { content: ""; position: absolute; left: calc(0.4rem + 2px + 0.57rem); top: 1.75rem; bottom: 0; border-left: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
-    .row.scr { padding: 0.1rem 0.4rem 0.1rem 2.15rem; }
-    .row.scr::before { content: ""; position: absolute; left: calc(0.4rem + 2px + 0.57rem); top: 0; bottom: 0; width: 0.85rem;
+    .row.scr { padding: 0.1rem 0.4rem 0.1rem 1.9rem; }
+    .row.scr::before { content: ""; position: absolute; left: calc(0.4rem + 2px + 0.57rem); top: 0; bottom: 0; width: 0.6rem;
       border-left: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: linear-gradient(color-mix(in srgb, var(--c) 45%, transparent), color-mix(in srgb, var(--c) 45%, transparent)) 0 50% / 100% 1px no-repeat; }
     .row.scr:last-child::before { bottom: 50%; background-position: 0 100%; }
     .row.scr .k { font-size: 0.95rem; }
@@ -234,7 +248,7 @@
       .cc[data-panel="Workspace"] .mid, .cc[data-panel="Devices"] .left,
       .cc[data-panel="Inspector"] .right, .cc[data-panel="Pages"] .right { display: grid; }
       .right, .right:has(#pages-card.shut) { grid-template-rows: minmax(0,1fr); }
-      .gut { display: none; }
+      .gut:not(.col) { display: none; }
       .left { grid-template-rows: minmax(0, 1fr) auto; gap: 1rem; }
       #act-card { max-height: 30vh; }
       .cc[data-panel="Inspector"] #pages-card, .cc[data-panel="Pages"] #insp { display: none; }
@@ -270,7 +284,15 @@
           <button class="btn small virtual" id="eye-all" type="button"><svg class="ico"><use href="/web/design/icons.svg#i-eye-off"/></svg><span>Hide all</span></button>
           <button class="btn small" id="mute-all" type="button" hidden><svg class="ico"><use href="/web/design/icons.svg#i-speaker"/></svg><span>Mute all</span></button>
         </div>
-        <div class="list" id="devices"></div>
+        <div class="list" id="devices">
+          <div class="cols" id="dev-cols"><span></span>
+            <span class="ch"><span>Name</span><i class="gut col" data-cols="name cd" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize Name and Drive" title="Drag to resize. Double-click: back to the default."></i></span>
+            <span class="ch" title="May drive: the device may drive a real arm"><span>Drive</span><i class="gut col" data-cols="cd cs" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize Drive and Sound" title="Drag to resize. Double-click: back to the default."></i></span>
+            <span class="ch" title="The microphone, then mute (M), solo (S) and cover (C)"><span>Sound</span><i class="gut col" data-cols="cs ce" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize Sound and Show" title="Drag to resize. Double-click: back to the default."></i></span>
+            <span class="ch" title="Show or hide in the workspace"><span>Show</span></span>
+          </div>
+          <div id="dev-rows"></div>
+        </div>
       </div></div>
       <div class="gut h" data-size="ah" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="Resize Activity" title="Drag to resize. Double-click: back to the default."></div>
       <div class="card" id="act-card" aria-label="Activity"><div class="in">
