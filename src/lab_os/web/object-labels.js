@@ -9,7 +9,8 @@
 //   labelsSwitch({button, canvas, img, say, send, status})   a page's Labels button (the Raspbot Control page, Monitor)
 //
 // The labels look like a HUD: corner brackets on a thin light outline around each object, the design's UI font (Chakra Petch), the
-// name in capitals, letters spaced out.
+// name in capitals, letters spaced out. Issue #451: small words, and no label covers another one (a label that
+// finds no free place is left out; its object keeps its brackets).
 
 export const FRONT_PAN_DEG = 15; // the ultrasonic sensor looks ahead: only with the camera this near the centre
 
@@ -44,9 +45,27 @@ export function seeThrough(hex, a) {
 // the theme's numbers, used when a page passes none (config/theme.yaml → labels, colors.primary)
 const LOOK = { color: "#29d4ff", bg: seeThrough("#05080b", 0.85), border: seeThrough("#ffffff", 0.45) };
 
+const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Where a label `tw` × `th` goes for a box (x, y, bw, bh) in a `w` × `h` picture, clear of the labels in
+ * `taken`: above the box, under it, inside its top, inside its bottom, then lower and lower above the box's
+ * top. null: no free place. */
+export function placeLabel(x, y, bw, bh, tw, th, w, h, taken) {
+  const lx = Math.min(Math.max(0, x), Math.max(0, w - tw));
+  const ys = [y - th, y + bh, y, y + bh - th];
+  for (let k = 1; k * th < bh; k++) ys.push(y + k * th);
+  for (const ly of ys) {
+    const r = { x: lx, y: ly, w: tw, h: th };
+    if (ly >= 0 && ly + th <= h && !taken.some((t) => meets(r, t))) return r;
+  }
+  return null;
+}
+
 /** Draw the outlines, corner brackets and labels on a canvas `w` × `h` that shows the picture. */
 export function drawLabels(g, w, h, found, { front = -1, distanceMm = null, color = LOOK.color, bg = LOOK.bg, font = HUD_FONT, border = LOOK.border } = {}) {
-  const size = Math.max(12, Math.round(h * 0.04)), pad = size * 0.4, line = Math.max(1.5, h / 320);
+  // small words (issue #451: 4 % of the picture's height before)
+  const size = Math.max(10, Math.round(h * 0.028)), pad = size * 0.35, line = Math.max(1.5, h / 320);
+  const taken = [];
   g.save();
   g.font = `600 ${size}px ${font}`;
   if ("letterSpacing" in g) g.letterSpacing = `${(size * 0.1).toFixed(1)}px`;
@@ -70,11 +89,13 @@ export function drawLabels(g, w, h, found, { front = -1, distanceMm = null, colo
     g.stroke();
     const text = labelText({ ...f, name: f.name.toUpperCase() }, i === front ? distanceMm : null);
     const tw = g.measureText(text).width + pad * 2, th = size + pad * 2;
-    const lx = Math.min(Math.max(0, x), w - tw), ly = y - th >= 0 ? y - th : Math.min(h - th, y + bh);
+    const at = placeLabel(x, y, bw, bh, tw, th, w, h, taken);
+    if (!at) return; // no free place: the brackets only
+    taken.push(at);
     g.fillStyle = bg;
-    g.fillRect(lx, ly, tw, th);
+    g.fillRect(at.x, at.y, tw, th);
     g.fillStyle = color;
-    g.fillText(text, lx + pad, ly + th / 2);
+    g.fillText(text, at.x + pad, at.y + th / 2);
   });
   g.restore();
 }

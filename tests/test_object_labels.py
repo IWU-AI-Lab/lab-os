@@ -304,3 +304,45 @@ def test_the_vr_window_asks_the_brain_and_is_off_by_default():
     assert "frontIndex(found, s?.pan_deg)" in js and "s?.distance_mm" in js
     assert not (WEB / "object-labels-worker.js").exists()
     assert "Worker" not in MODULE.read_text()
+
+
+# ---- issue #451: fewer, smaller labels that never cover each other ----
+
+
+def test_only_the_five_surest_objects_of_45_percent_or_more():
+    names = ["cup", "bowl"]
+    out = np.zeros((4 + 2, 6300), dtype=np.float32)
+    for i in range(8):  # eight cups, apart from each other
+        out[:4, i] = (40 + i * 75, 240, 30, 30)
+        out[4, i] = 0.5 + i * 0.05
+    out[:4, 8] = (300, 50, 30, 30)
+    out[5, 8] = 0.4  # a bowl, not sure enough now (30 % was enough before)
+    found = decode(out[None], names, 1.0, 0, 0, 640, 480)
+    assert len(found) == 5 and all(f["name"] == "cup" for f in found)
+    assert [f["score"] for f in found] == sorted((f["score"] for f in found), reverse=True)
+
+
+def test_the_wrong_names_of_the_practice_run():
+    words = load_words()
+    assert "book" not in words and {"headphones", "VR headset"} <= set(words)
+
+
+@needs_node
+def test_labels_never_cover_each_other():
+    # two objects side by side, at the same height: the second label goes under its box
+    found = json.dumps([box("cup", 0.30, 0.10), box("bottle", 0.32, 0.10)])
+    g = (
+        "{save(){}, restore(){}, letterSpacing: '0px', beginPath(){}, moveTo(){}, lineTo(){},"
+        " stroke(){}, strokeRect(){}, measureText: (t) => ({width: t.length * 8}),"
+        " fillRect(x, y, w, h) { (this.rects ||= []).push([x, y, w, h]); }, fillText(){}}"
+    )
+    rects = run_js(
+        f"(() => {{ const g = {g}; m.drawLabels(g, 640, 480, {found}); return g.rects; }})()"
+    )
+    assert len(rects) == 2
+    (ax, ay, aw, ah), (bx, by, bw, bh) = rects
+    assert not (ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah)
+    assert ah < 25  # smaller than before (34 px on a 480 px picture)
+    # no free place at all: the label is left out
+    full = "[{x: 0, y: 0, w: 100, h: 30}]"
+    assert run_js(f"m.placeLabel(0, 0, 100, 10, 50, 20, 100, 30, {full})") is None

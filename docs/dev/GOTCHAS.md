@@ -933,3 +933,7 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-12-02 — The VR core turned white while it spoke
 **What:** In VR the core started white (practice run, 2026-12-01). The greeting speaks at the start, and the VR core took the speaking colour from `theme.yaml` (`assistant.speaking.color: hot`, white). The screen's hub ignores that colour: its core turns hot only in minimal (`design.html`, `q-minimal [data-state="speaking"]`).
 **Fix:** `xr/core.js` keeps the main colour while it speaks, and turns hot only in minimal, like the screen (issue #450).
+
+### 2026-12-02 — The open-vocabulary labels pick the nearest word
+**What:** In the practice run (2026-12-01), a person's headphones got "VR headset", and a thing that was not a book got "book". YOLOE gives each box the word with the best score, also when no word fits well. With 30 % as the lowest score and up to 8 objects, the picture had many labels, and they covered each other.
+**Fix:** The words have "headphones" (a better word for the headphones) and no "book" (issue #451). Only the 5 surest objects of 45 % or more show, and `drawLabels` puts each label where no other label is. After a change of `config/labels.yaml`, run `uv run lab-os labels build`.
