@@ -87,6 +87,7 @@
       <p class="hint">The trained policy (SmolVLA) drives the green follower by itself, with LeRobot's own command (<code>lerobot-rollout</code>). It records nothing. The model takes about a minute to load. Checked first; nothing is opened until every line is fine.</p>
       <p class="hint"><b>Warning:</b> the follower moves at its first action. Keep the table clear, except for the cube.</p>
       <ul id="tp-lines" class="lines"><li><span></span><span>Checking…</span></li></ul>
+      <label class="tp-duration">Run for <input id="tp-duration" type="number" min="0" max="3600" step="5" value="60" inputmode="numeric"> s <span class="hint">(0: until Stop)</span></label>
       <div class="actions">
         <button id="tp-start" class="btn primary" type="button" disabled>Run the trained policy</button>
         <button id="tp-stop" class="btn small" type="button" hidden>Stop</button>
@@ -183,6 +184,9 @@
     st.textContent = loading ? "Loading the model…" : c.running ? "Running" : c.ok ? "Ready" : "Not safe";
     st.className = `pill ${c.running ? "on" : c.ok ? "off" : "warn"}`;
     $("#tp-start").disabled = !c.ok || c.running || !c.here;
+    const dur = $("#tp-duration");
+    dur.disabled = c.running || !c.here;
+    if (c.duration_s != null && document.activeElement !== dur && !durSaving) dur.value = c.duration_s;
     $("#tp-stop").hidden = !c.running || !c.here;
     $("#tp-log").textContent = (c.log || []).join("\n");
     $("#tp-msg").textContent = !c.here ? "It starts only on the brain's computer."
@@ -200,8 +204,24 @@
     if (r?.ok) showTp(await r.json());
     else $("#tp-msg").textContent = r ? await r.text() : "The brain didn't answer.";
   }
+  // how long it runs (issue #452): saved in place.yaml → trained_policy.duration, as on the Settings page
+  let durSaving = false;
+  async function saveDuration() {
+    const dur = $("#tp-duration"), value = Math.max(0, Math.round(Number(dur.value) || 0));
+    durSaving = true;
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: "place:trained_policy.duration", value }) }).catch(() => null);
+    durSaving = false;
+    if (!r?.ok) $("#tp-msg").textContent = r ? await r.text() : "The brain didn't answer.";
+    return !!r?.ok;
+  }
+  $("#tp-duration").addEventListener("change", saveDuration);
   $("#tp-again").onclick = loadTp;
-  $("#tp-start").onclick = () => { $("#tp-msg").textContent = "Loading the model…"; postTp("/api/trained-policy/start", $("#tp-start")); };
+  $("#tp-start").onclick = async () => {
+    if (!(await saveDuration())) return;
+    $("#tp-msg").textContent = "Loading the model…";
+    postTp("/api/trained-policy/start", $("#tp-start"));
+  };
   $("#tp-stop").onclick = () => {
     if (!confirm("Stop the trained policy? The green follower goes limp, as with Ctrl+C. Hold it first if it is lifted.")) return;
     postTp("/api/trained-policy/stop", $("#tp-stop"));
