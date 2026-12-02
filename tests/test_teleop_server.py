@@ -1,5 +1,6 @@
 import asyncio
 
+from lab_os import REPO_ROOT
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import NAMES, create_app
@@ -369,3 +370,18 @@ def test_the_pages_grey_their_control_buttons():
         assert 'id="control-why"' in (web / page).read_text(), page
         js = (web / script).read_text()
         assert 'from "./control-gate.js"' in js and "device: deviceName()" in js, script
+
+
+def test_every_arm_urdf_has_its_meshes():
+    """Issue #449: the SO-101 leader has its own URDF (a handle and a trigger in place of the jaw).
+    Each URDF in models/ finds every mesh it names, and the 3D views load the leader's."""
+    import re
+
+    for urdf in sorted((REPO_ROOT / "models").glob("*/*.urdf")):
+        for mesh in re.findall(r'filename="([^"]+)"', urdf.read_text()):
+            assert (urdf.parent / mesh).is_file(), f"{urdf.name}: {mesh}"
+    web = REPO_ROOT / "src/lab_os"
+    assert "so101_leader_new_calib.urdf" in (web / "teleop/web/arm/arm-model.js").read_text()
+    assert '"so101-leader": "so101-leader"' in (web / "hub/web/system-map-scene.js").read_text()
+    # the xArm Monitor in VR draws an xArm, not an SO-101, while no xArm is connected
+    assert "KINDS[this.feed.kind].models[0]" in (web / "hub/web/xr/modules.js").read_text()

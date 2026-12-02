@@ -100,7 +100,7 @@ const tickGeometry = new THREE.BufferGeometry().setFromPoints(Array.from({ lengt
 const decorLines = [dropGeometry, footGeometry, tickGeometry];
 const TRACE_POINTS = 25;  // the trace as a polyline, so it can draw itself in
 
-const modelTypes = { so101: "so101", "so101-leader": "so101", xarm1s: "xarm1s", raspbot: "raspbot" };
+const modelTypes = { so101: "so101", "so101-leader": "so101-leader", xarm1s: "xarm1s", raspbot: "raspbot" };
 const models = new Map();
 function modelFor(type) {
   if (!models.has(type)) {

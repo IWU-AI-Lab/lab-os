@@ -105,6 +105,7 @@ Each step checks one more moment of the demo, once. Plug in `so101-white` (its U
 - **A.1** Quick job 113. The first time: do the steps in `docs/guides/plug-in.md` → "The card reader on the brain". Plug the USB card reader into the lab desktop. Press ⏻ → **Back to the start screen**. Click on another window, so that the hub does not have the focus. Swipe your student ID. → did the hub start, with "Card read" and its own sound? (yes / no)
 - **A.2** Quick job 115. Do this once with `so101-white`, then once with only `so101-green` plugged in. Say "(wake word), it's demo time". Tap **Ask me to wave**. → did the arm wave? (yes / no, for each arm) Say "(wake word), the visitors have left".
 - **A.5** Quick job 172. Stop LeRobot Control. Plug in `so101-green` and its two cameras. Put the cube on the table. Open **Training**. Press **Run the trained policy**. → did the card say "Loading the model…", then "Running"? (yes / no; if no, copy the lines with a warning) Did the arm try to pick up the cube? (yes / no) Hold the arm, then press **Stop**. → did it go limp? (yes / no)
+- **A.6** Issue #449. Plug in `so101-green-leader`. Open **System Map**. → does the leader have a handle, not the follower's jaws? (yes / no)
 - **A.4** Quick job 109. Open **All Pages** → **Cameras**. Plug in the webcam. → did it show within a few seconds? (yes / no) → does each camera show under the right arm's name? (yes / no: which is wrong)
 
 ## M. Every screen in the room (15 min)

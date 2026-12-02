@@ -362,8 +362,10 @@ class HoloArm {
   load() {
     const kind = this.feed.modelKind;
     if (!kind && this.side === "left") return; // no left arm yet: step() loads it when it comes
-    if (this.loading && this.kind === (kind || "so101")) return;
-    this.kind = kind || "so101";
+    // no arm yet: the page's own kind (issue #449: the xArm Monitor drew an SO-101 while no xArm was connected)
+    const fallback = this.feed.kind ? KINDS[this.feed.kind].models[0] : "so101";
+    if (this.loading && this.kind === (kind || fallback)) return;
+    this.kind = kind || fallback;
     this.loading = this._load(this.kind);
   }
   async _load(kind) {

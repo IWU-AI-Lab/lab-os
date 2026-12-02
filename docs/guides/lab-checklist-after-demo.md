@@ -18,6 +18,9 @@ You need no ruler. Measure with these:
 
 ---
 
+## A. The arm models (10 min)
+- **A.1** Issue #449. On the Quest, enter VR. Open **xArm Monitor** while `xarm1` is unplugged. → does it show an xArm, or no arm, and never an SO-101? (yes / no) Open **SO-101 Monitor** on the desktop and in VR. → does it show only the SO-101 arms? (yes / no)
+
 ## V. The wake word and the greeting (15 min)
 **Done ([2026-11-23 checklist](https://github.com/IWU-AI-Lab/lab-os/blob/2d80940b8c4a38affb4aa811b71378bf0f09a8be/docs/guides/lab-checklist.md)):** V.1, V.2, V.3, V.15, V.16, V.17, V.19, V.20 and 0.2 to 0.5 passed. The wake words answered too rarely (V.21 to V.23), and the end of a question came too early (V.25, V.18): quick jobs 98 and 99. The settings value box moved (0.3): quick job 101. The brain logs only the wake words it heard, so the misses of V.5 are not in the log (quick job 99 adds them).
 **These steps need a microphone on the Newline's screen.** The Pi that drives the Newline (HDMI and the touch cable) has no microphone: the Newline's own microphone belongs to its Android, not to the Pi. Connect a USB microphone to that Pi first, or skip them.
