@@ -72,7 +72,8 @@ Do not open pages now. Each screen shows only its start screen until the show st
 12. Turn on the Quest. Connect it to the router's Wi-Fi.
 13. Put the glove xArm station and raspbot1 at the front. Turn on the glove xArm station.
 14. Plug in the arms, the cameras and the microphone (`docs/guides/plug-in.md`). Turn on the arms' power supplies.
-15. Plug the card reader into one of the other three Windows desktops (the card-reader desktop). Put the reader in the centre of the room.
+15. On each computer, set the screen and the sleep to **Never** (the lab desktop, the other Ubuntu desktop, the Windows desktops, the ThinkStations, the Pis).
+16. Plug the card reader into one of the other three Windows desktops (the card-reader desktop). Put the reader in the centre of the room.
 
 **Start the brain** (the lab desktop):
 1. Run `git switch --detach demo-2026-12-03` in `~/lab-os`.
@@ -94,13 +95,11 @@ Do not open pages now. Each screen shows only its start screen until the show st
 10. Open `/monitor/so101` on your phone.
 11. Click once on the hub's page on the card-reader desktop, so that the card reader types into it. Do not touch that desktop after that.
 
-**Set the sound** (on monitor 1, in the Command Center; each device's card has **M**, **S** and **C**):
-1. Press **S** and **C** on the `projector` card. The projector's desktop plays its own sounds, and it plays the sounds of the other soloed devices (the ceiling speakers).
-2. Press **M** and **S** on the cards of `desk`, `newline` and the other three Windows desktops. Their answers and greetings then play only on the projector's desktop.
-3. Press nothing on the other cards. They make no sound, because other devices are soloed.
-4. Check: type a question on a Windows desktop that is not the projector's. The answer plays on the ceiling speakers, and on no other screen.
-5. Check on Tuesday that the startup sound plays once, not once for each screen.
-6. Press **Back to the start screen** in the Command Center. Monitor 1 then waits at the start screen too. The sound choices stay.
+**Set the sound and the control** (on monitor 1, in the Command Center). Solo (**S**) and cover (**C**) did not work on 2026-12-01, so do not use them:
+1. Press **M** on every card except `projector`. Only the projector's desktop plays sound (the ceiling speakers).
+2. Check: start a screen that is not the projector's. It makes no sound.
+3. Select `pi-touch`. Press **Allow driving** in the inspector. Do the same for the Windows desktop with the webcam (`win-76359`).
+4. Press **Back to the start screen** in the Command Center. Monitor 1 then waits at the start screen too. The sound choices stay.
 
 **Set the settings:**
 1. On the brain, select ⚙ → Assistant → Persona → J.A.R.V.I.S.
@@ -109,12 +108,11 @@ Do not open pages now. Each screen shows only its start screen until the show st
 4. On the brain, check that AI Spend is well under the budget.
 
 **Prepare the props:**
-1. Put the blue cube on the SO-101 table.
-2. Put the tic-tac-toe grid and the Duplo pieces near the SO-101 table, off the table. On the table, the green arm's stand camera and wrist camera see them, and the trained policy can fail (the builder, 2026-12-01).
-3. Put a box about 1 m in front of raspbot1.
-4. Open the SmolVLA success video and the practice clips on the projector's Windows desktop.
-5. At 3:25, give Claude Code a small job from the backlog (the live agent).
-6. Check that every screen shows its start screen.
+1. Put the blue cube on the taped training spot on the SO-101 table, blue side up. Keep everything else out of the green cameras' view.
+2. Put a box about 1 m in front of raspbot1.
+3. Open the SmolVLA success video and the practice clips on the projector's Windows desktop.
+4. At 3:25, give Claude Code a small job from the backlog (the live agent).
+5. Check that every screen shows its start screen.
 
 ## The run (3:30 pm)
 **How to ask:** 🎤 = say "hey Jarvis" and the question. ⌨ = type it in the ask line. 🔘 = hold Space on the projector's Windows desktop (push-to-talk). Ask most questions by typing. That is faster, and it does not need a quiet room.
@@ -132,8 +130,8 @@ The brain runs, and every screen shows its start screen. These two demos do not 
 6. In the notebook, select Kernel → Shut Down.
 7. Walk to the brain. Press Enter in its second terminal (the start command is ready there). The Raspbot pages connect again. Walk back.
 8. Say:
-    - This is the Raspbot's voice project, from before lab-os.
-    - An IR remote, 3 seconds of recording, four words. You must be very close to the car.
+   - This is the Raspbot's voice project, from before lab-os.
+   - An IR remote, 3 seconds of recording, four words. You must be very close to the car.
 
 ### Part 1: the start (front, 2 min)
 1. Swipe your student ID on the card reader. Every screen starts. The greeting plays on the ceiling speakers.
@@ -187,7 +185,7 @@ The brain runs, and every screen shows its start screen. These two demos do not 
    - If it fails: on the brain, select ⚙ → The Lab → Set Up the Room.
 2. Point at the ThinkStations: Commits, Current Project, AI Spend, Devices.
 3. ⌨ Ask "show the diagnostics for the Raspbot" on the projector.
-4. ⌨ Ask a question on a Windows desktop. The projector's desktop plays the answer.
+4. ⌨ Ask a question on a Windows desktop. The answer shows on that screen (it is muted).
 5. On the projector, select ⚙ → This Device → Level of Detail → **Minimal**. Then select **Maximal**.
 6. Open a module on the projector. The hub behind it blurs.
 7. Open ⚙ Settings on the projector. Type "speed" in the search. Point at the preview and ↺.
@@ -208,18 +206,18 @@ The brain runs, and every screen shows its start screen. These two demos do not 
 2. Turn its camera with Pan and Tilt.
 3. Open **Raspbot Monitor** on the projector.
 4. Press **Labels off** on Raspbot Monitor. Point at a label and its distance.
-    - If it fails: skip it.
+   - If it fails: skip it.
 5. Press **Picture** on the Raspbot page.
 6. ⌨ Ask "look through the Raspbot's camera and drive to the box".
-    - If it fails: skip it.
+   - If it fails: skip it.
 7. Say:
-    - The voice project from Part 0: an IR remote and four words, very close to the car.
-    - Now the same car through lab-os: any screen hears you, and the car moves through one safety layer.
-    - The page was made for this touchscreen.
-    - Mecanum wheels: it drives sideways.
-    - The 3D model follows the real car.
-    - The labels: a detector on the brain, offline, about 6 pictures a second.
-    - STOP on every page. The car stops when input stops.
+   - The voice project from Part 0: an IR remote and four words, very close to the car.
+   - Now the same car through lab-os: any screen hears you, and the car moves through one safety layer.
+   - The page was made for this touchscreen.
+   - Mecanum wheels: it drives sideways.
+   - The 3D model follows the real car.
+   - The labels: a detector on the brain, offline, about 6 pictures a second.
+   - STOP on every page. The car stops when input stops.
 
 ### Part 6: the brain (back, 5 min)
 1. Walk to the back with the audience.
@@ -238,30 +236,33 @@ The brain runs, and every screen shows its start screen. These two demos do not 
    - Today it is mostly for show. The idea under it is practical: the AI can show you what it does, on any screen.
 
 ### Part 7: the arms by hand (back, 11 min)
-1. 🎤 Ask "it's demo time" at monitor 2. Point at the welcome and the "try this" cards.
-2. Press **Ask me to wave**.
+First, give the brain's work to the arms. On 2026-12-01, the arms lagged with every screen open.
+1. In the Command Center, select the ThinkStations, `rp-06`, `rp-09`, `rp-10`, `pi-24`, `ubuntu-2`, the Newline and the Windows desktops. Press **Back to the start screen**.
+2. Say: "Each open page costs the brain work. For the arms, I close the screens that only show."
+3. 🎤 Ask "it's demo time" at monitor 2. Point at the welcome and the "try this" cards.
+4. Press **Ask me to wave**.
    - If it fails: skip the wave.
-3. 🎤 Say "the visitors have left".
-4. Press the Quest's view button in the hub's strip on monitor 2. Move its window to monitor 3.
-5. Put on the Quest.
-6. Select **Enter VR** on the Quest. Show the hub around you.
-7. Open **Arm Control** in VR. Drive the white arm 1:1. Then select **Relative**.
-8. Move the arm down to the table. It stops above the table.
-9. Let go of the grip. The arm freezes.
-10. Select **Hands**. Drive with bare hands for 10 seconds.
-11. Drive both arms: the left hand drives the green arm, the right hand drives the white arm.
+5. 🎤 Say "the visitors have left".
+6. Press the Quest's view button in the hub's strip on monitor 2. Move its window to monitor 3.
+7. Put on the Quest.
+8. Select **Enter VR** on the Quest. Show the hub around you.
+9. Open **Arm Control** in VR. Drive the white arm 1:1. Then select **Relative**.
+10. Move the arm down to the table. It stops above the table.
+11. Let go of the grip. The arm freezes.
+12. Select **Hands**. Drive with bare hands for 10 seconds.
+13. Drive both arms: the left hand drives the green arm, the right hand drives the white arm.
     - If it fails: drive one arm.
-12. Open **Monitor** in VR. Show both arms.
-13. Open **Raspbot** in VR. Drive raspbot1 with the left stick. Turn the camera with your head. Press **LABELS**.
+14. Open **Monitor** in VR. Show both arms.
+15. Open **Raspbot** in VR. Drive raspbot1 with the left stick. Turn the camera with your head. Press **LABELS**.
     - If it fails: skip it.
-14. Select **Enter AR**. Show the 3D arm as a ghost over the real arm.
-15. Take off the Quest.
-16. Open **Arm Control** on monitor 2. Press **Desktop control**. Drive with the keyboard. Press **X** (STOP).
-17. Point at the camera pictures under the joint angles.
-18. Open **Monitor** on monitor 2. Point at the SO-101 card and the xArm card ("No xArm is connected").
-19. Open **Webcam Control** on monitor 2. Drive with your hand.
+16. Select **Enter AR**. Show the 3D arm as a ghost over the real arm.
+17. Take off the Quest.
+18. Open **Arm Control** on monitor 2. Press **Desktop control**. Drive with the keyboard. Press **X** (STOP).
+19. Point at the camera pictures under the joint angles.
+20. Open **Monitor** on monitor 2. Point at the SO-101 card and the xArm card ("No xArm is connected").
+21. Open **Webcam Control** on the Windows desktop with the webcam (`win-76359`). Drive with your hand.
     - If it fails: skip it.
-20. Say:
+22. Say:
     - The glove from Part 0 was clunky. So I looked for other ways to drive an arm by hand. The lessons went into the Quest control: a clutch, relative movement, smooth starts.
     - The first feature: Quest → arm on day 7.
     - 1:1: the gripper goes where your hand is. Relative: 10 cm of hand = 10 cm of gripper.
@@ -274,7 +275,8 @@ The brain runs, and every screen shows its start screen. These two demos do not 
 2. Hold the arms. Press Ctrl+C in the brain's terminal. Every screen says "lab-os is off".
 3. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3 --arm so101-white`. Every screen comes back.
 4. Close every page that shows a green camera.
-5. Say:
+5. Put monitor 2 and monitor 3 in full screen again (after a restart, the pages leave full screen).
+6. Say:
    - The green arms belong to the training project.
    - lab-os keeps four rules for them: no motor changes, its calibration is read-only, no change to its software, one program per port.
    - The brain refuses a port that another program uses.
@@ -282,33 +284,31 @@ The brain runs, and every screen shows its start screen. These two demos do not 
 ### Part 9: two ways an AI drives an arm (back, 15 min)
 1. Press **Start** in LeRobot Control with Rerun. Move the leader arm. Press **Stop**.
    - If it fails: skip it.
-2. Press **Run the trained policy** on **Training** (monitor 2). Wait for "Running". Try it two times. Press **Stop** after each try.
+   - Say: the leader arm is the most precise and the fastest way to drive the arm. This is how we recorded the 50 demonstrations.
+2. Press **Run the trained policy** on **Training** (monitor 2). Wait for "Running". It tries again by itself until you press **Stop**. Give it about 1 minute. Help it by hand if it is close.
    - If it fails: run the SmolVLA command on monitor 3.
    - If that fails too: play the success video.
 3. Open **AI Control** on monitor 2.
 4. Tell Claude Code: "Pick up the cube."
    - If it fails: tell it "move to the cube" in steps.
 5. Point at each tool call on AI Control.
-6. Tell Claude Code to move 50 cm in one call. The tool refuses.
-7. Tell Claude Code to do it with one program (`run_program`).
-8. 🔘 Ask "hand me the cube" at monitor 2.
+6. 🔘 Ask "hand me the cube" at monitor 2.
    - If it fails: ask "move the arm to handover".
-9. Say "let go".
-10. Say:
-    - Trained policy (SmolVLA): 50 demonstrations, about 2 h on the RTX 5070, about 3 successes in 10. It works near the places it saw.
-    - General AI with tools: no training. It reads the camera, the table's cm grid and the tools.
-    - The tools: `camera_snapshot`, `pose_view`, `pick_at`, `move_to`, named poses, `stop`.
-    - Each call goes through the same safety layer as the Quest.
-    - "Hand me the cube" works about 1 time in 10: a preview.
-    - Research agrees: VLAs are behind in zero-shot success. In the AMP1 paper (2026-11), a frontier model in a code-and-vision loop reached 96.3 % in 108 real-world trials. The best VLAs reached 45.4 % (FLUX 3 Action) and 27.8 % (π0.5).
-    - On the SO-101 itself, another study measured SmolVLA at 32.5 %. Our 3 in 10 is the same.
-    - But the AMP1 loop is slow (about 280 s for each task) and costs about $1.39 for each try. A trained policy is fast and cheap. The plan: the general AI plans, a fast policy moves.
+7. Say "let go".
+8. Say:
+   - Trained policy (SmolVLA): 50 demonstrations, about 2 h on the RTX 5070, about 3 successes in 10. It works near the places it saw.
+   - General AI with tools: no training. It reads the camera, the table's cm grid and the tools.
+   - The tools: `camera_snapshot`, `pose_view`, `pick_at`, `move_to`, named poses, `stop`.
+   - Safety in the tools: at most 30° or 10 cm for each call; "can't reach" instead of a guess.
+   - Each call goes through the same safety layer as the Quest.
+   - "Hand me the cube" works about 1 time in 10: a preview.
+   - Research agrees: VLAs are behind in zero-shot success. In the AMP1 paper (2026-11), a frontier model in a code-and-vision loop reached 96.3 % in 108 real-world trials. The best VLAs reached 45.4 % (FLUX 3 Action) and 27.8 % (π0.5).
+   - On the SO-101 itself, another study measured SmolVLA at 32.5 %. Our 3 in 10 is the same.
+   - But the AMP1 loop is slow (about 280 s for each task) and costs about $1.39 for each try. A trained policy is fast and cheap. The plan: the general AI plans, a fast policy moves.
 
-### Part 10: how it was built (back, 8 min, while tic-tac-toe plays)
-1. Put the tic-tac-toe grid and the Duplo pieces beside the white arm. Then tell Claude Code: "Play tic-tac-toe with me." Play your moves.
-   - If it is slow: stop after 2 robot moves.
-2. Open GitHub's pull requests, `AGENTS.md` and `docs/plan/quick-jobs.md` on monitor 3.
-3. Say:
+### Part 10: how it was built (back, 8 min)
+1. Open GitHub's pull requests, `AGENTS.md` and `docs/plan/quick-jobs.md` on monitor 3.
+2. Say:
    - 41 days: the repository on 2026-10-23, the first demo on day 7.
    - 388 pull requests, about 166 quick jobs, about 1,000 tests. The tests need no hardware.
    - I wrote rules and checked results more than I wrote code.
@@ -325,7 +325,7 @@ The brain runs, and every screen shows its start screen. These two demos do not 
    - Frozen fallback versions for the demo.
    - One command sets up a new brain computer (`install.sh`).
    - It goes home with me in May 2027: a "place" is one config folder.
-4. Before you walk: on the brain, check that ⚙ → Assistant → Full Access is on.
+3. Before you walk: on the brain, check that ⚙ → Assistant → Full Access is on.
 
 ### Part 11: the end (front, 5 min)
 1. Walk to the front with the audience.
@@ -347,11 +347,14 @@ The brain runs, and every screen shows its start screen. These two demos do not 
       - The number of screens.
    - **Experiments:**
       - "Hand me the cube".
-      - Tic-tac-toe.
       - Webcam control.
       - The Raspbot's labels and its AI driving.
       - Two arms.
       - SmolVLA compared with a general AI.
+   - **Built, but not shown today** (not ready for a live demo):
+      - Tic-tac-toe against the arm.
+      - One program for many moves (`run_program`).
+      - "Set up the room" for a class, the phone as a remote, conversation mode, Raspbot labels in VR.
    - **Next:**
       - Make the features and the pages better.
       - Projects and workspaces.
@@ -374,4 +377,5 @@ The brain runs, and every screen shows its start screen. These two demos do not 
 ## After the show
 1. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3` on the brain.
 2. On the brain, turn off ⚙ → Assistant → Full Access.
-3. Offer the Quest (one arm, you at STOP), the Raspbot touchscreen, J.A.R.V.I.S. at the Windows desktops and the glove xArm to people who ask.
+3. On each computer, set the screen and the sleep back to their usual times.
+4. Offer the Quest (one arm, you at STOP), the Raspbot touchscreen, J.A.R.V.I.S. at the Windows desktops and the glove xArm to people who ask.
