@@ -59,7 +59,7 @@ const SETTINGS = [
 const S = {
   hub: [], live: [], views: [], drive: new Set(), events: [], seenEvent: 0, wasOff: new Set(),
   layout: { places: {}, hidden: [], groups: {} },
-  sel: new Set(), search: "", pageSearch: "", group: "", settings: {},
+  sel: new Set(), search: "", pageSearch: "", group: "",
   view: { x: 40, y: 40, z: 1 }, autoFit: true, fitKey: "", drag: null, msg: "", msgBad: false, last: "",
 };
 
@@ -263,7 +263,7 @@ function devRow(d) {
   r.className = `row${S.sel.has(d.key) ? " sel" : ""}${isHidden(d.key) ? " off" : ""}${d.gone ? " gone" : ""}${lit(d) ? " lit" : ""}`;
   r.tabIndex = 0;
   r.dataset.key = d.key;
-  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? ` ${ico("i-hand")}` : "";
+  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? ` <span class="drv" title="${DRIVE_WORDS.on}: a real arm">${ico("i-hand")}</span>` : "";
   // one line (quick job 166): the device name after a display name; ⤢ is on the card in the workspace
   r.title = KIND_WORD[d.kind];
   r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b title="${esc(d.title)}">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}${drive}</b>`
@@ -509,7 +509,9 @@ function renderWorkspace(devs, scr) {
     el.className = `node${S.sel.has(d.key) ? " sel" : ""}${matches(devText(d)) ? "" : " dim"}${d.gone ? " gone" : ""}${lit(d) ? " lit" : ""}`;
     el.dataset.key = d.key;
     const mine = scr.filter((s) => s.group === d.key && !isHidden(s.key));
-    const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="k" title="May drive a real arm">${ico("i-hand")}</span>` : "";
+    // the words keep their space when it may not drive, so the card keeps one size (issue #445)
+    const may = !d.gone && mayDrive(d);
+    const drive = d.kind === "hub" ? `<span class="drv${may ? "" : " off"}"${may ? ' title="It may drive a real arm"' : ' aria-hidden="true"'}>${DRIVE_WORDS.on}</span>` : "";
     el.innerHTML = `<div class="head"><span class="k">${ico(KIND_ICON[d.kind])}</span><span class="nm"><b>${esc(d.title)}</b>${d.sub ? `<small>${esc(d.sub)}</small>` : ""}</span>${drive}<span class="grow"></span>`
       + soundButtons(d)
       + (d.gone ? "" : `<button class="iconbtn more" type="button" title="Settings and actions">⋯</button>`
@@ -806,10 +808,14 @@ function actionsFor(keys, devs, scr) {
     if (started.length) acts.push({ part: "screen", real: true, icon: "i-power", label: one ? "Start screen" : `Start screen on ${sd}`, title: `Put ${sd} back on the start screen`, run: () => toStartScreen(started) });
   }
   const hubs = [...new Map(keys.map((k) => hubOf(k, devs, scr)).map((d) => [d?.key, d])).values()];
-  if (hubs.length && hubs.every((d) => d && !d.here && d.address)) {
-    const all = hubs.every(mayDrive), n = plural(hubs.length, "device");
-    acts.push({ real: true, icon: "i-hand", label: all ? `Stop driving (${n})` : `Allow driving (${n})`,
-      title: all ? "These devices may not drive a real arm any more" : "These devices may drive a real arm (Arm Control, Raspbot Control)", run: () => setDrive(hubs, !all) });
+  // issue #445: one on/off switch, "May drive", that shows the state in words; several devices may drive at once
+  if (hubs.length && hubs.every((d) => d && !d.gone && (d.here || d.address))) {
+    const all = hubs.every(mayDrive), some = hubs.some(mayDrive), fixed = hubs.every((d) => d.here);
+    acts.push({ kind: "drive", real: true, state: all ? "on" : some ? "some" : "off", fixed,
+      title: fixed ? "The brain's own computer always may drive a real arm."
+        : all ? "Arm Control and Raspbot Control there may drive a real arm. Press to make them watch only."
+          : "Arm Control and Raspbot Control there watch only. Press to let them drive a real arm.",
+      run: () => setDrive(hubs, !all) });
   }
   if (keys.every((k) => k.startsWith("s:"))) {
     acts.push({ kind: "group", label: "Group under", run: (target) => { groupUnder(keys, target); saveLayout(); render(true); } });
@@ -857,6 +863,19 @@ function actButtons(box, acts, devs, after = () => {}) {
       box.append(wrap);
       continue;
     }
+    if (a.kind === "drive") {  // one switch (issue #445): every state's words in one cell, so it keeps one size
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `btn small drive ${a.state}`;
+      b.setAttribute("aria-pressed", a.state === "on" ? "true" : a.state === "some" ? "mixed" : "false");
+      b.disabled = a.fixed;
+      b.title = a.title;
+      b.innerHTML = `${ico("i-cast")}<span class="dw">${Object.entries(DRIVE_WORDS)
+        .map(([k, w]) => `<span${k === a.state ? "" : ' class="off" aria-hidden="true"'}>${w}</span>`).join("")}</span>`;
+      b.addEventListener("click", () => { a.run(); after(); });
+      box.append(b);
+      continue;
+    }
     if (a.kind === "group") {
       wrap.innerHTML = groupSelect(devs);
       const sel = wrap.querySelector("select");
@@ -883,11 +902,7 @@ function deviceFacts(d) {
   if (d.gone) return [["Kind", KIND_WORD[d.kind]], ["Connected", "Not now"], ["Last seen", d.lastSeen]];
   return [["Kind", KIND_WORD[d.kind]], ["What", d.what], ["Connected", d.live?.via || (d.kind === "hub" ? "The hub is open" : "")], ["Address", d.address || ""]];
 }
-function driveLine(d) {
-  if (d.kind !== "hub") return "";
-  if (d.here) return `<p class="hint">${ico("i-hand")} Drives a real arm: it is the brain's own computer.</p>`;
-  return `<p class="hint">${mayDrive(d) ? "May drive a real arm." : "Watches only: it may not drive a real arm."}</p>`;
-}
+const DRIVE_WORDS = { on: "● May drive", some: "◐ Some may drive", off: "○ Watches only" };
 // the modules that match a device: an arm's Monitor page is its kind's (quick job 147)
 function modulesOf(d) {
   const monitor = d.kind === "arm" ? [String(d.live?.model || "").startsWith("xarm") ? "monitor-xarm" : "monitor-so101"] : [];
@@ -943,6 +958,9 @@ function renderInspector(force = false) {
     box.insertAdjacentHTML("beforeend", `<div class="who"><b class="count">${plural(keys.length, "item")}</b></div><p class="hint">Only the actions that apply to every item.</p>`);
   }
   if (msg) box.insertAdjacentHTML("beforeend", msg);
+  // Driving first (issue #445): the one place that says, and changes, whether it may drive a real arm
+  const drive = acts.filter((a) => a.kind === "drive");
+  if (drive.length) actButtons(part("Driving", `<div class="acts"></div>`).querySelector(".acts"), drive, devs);
   const screenActs = acts.filter((a) => a.part === "screen");
   if (screenActs.length) {
     const n = screenActs[0].targets.length;
@@ -953,7 +971,7 @@ function renderInspector(force = false) {
   const sw = sd && hasMic(sd) ? (hasSound(sd) ? "Microphone and Sound" : "Microphone") : "";  // quick job 174
   if (sw) part(s ? `${sw} (${esc(sd.title)})` : sw, soundBlock(sd));
   const ab = part("Actions", `<div class="acts"></div>`).querySelector(".acts");
-  actButtons(ab, acts.filter((a) => a.part !== "screen"), devs);
+  actButtons(ab, acts.filter((a) => a.part !== "screen" && a.kind !== "drive"), devs);
   const clear = document.createElement("button");
   clear.type = "button"; clear.className = "btn small virtual"; clear.textContent = "Clear";
   clear.title = "Highlight nothing";
@@ -961,8 +979,8 @@ function renderInspector(force = false) {
   ab.append(clear);
   const mods = d ? modulesOf(d) : [];
   if (mods.length) moduleButtons(part("Modules", `<div class="acts"></div>`).querySelector(".acts"), mods);
-  if (d && d.kind === "hub" && d.named && !d.gone) fillSettings(part("Settings", `<p class="hint">Reading…</p>`), d);
-  if (d) part("Details", factsHTML(deviceFacts(d)) + driveLine(d));
+  if (d && d.kind === "hub" && d.named && !d.gone) fillSettings(part("Settings"), d);
+  if (d) part("Details", factsHTML(deviceFacts(d)));
   else if (s) part("Details", factsHTML([["Shows", shows(s.w)], ["From", s.w.showing && s.w.from ? s.w.from : ""], ["Resolution", resolution(s.w)], ["Device", s.device.name]]));
   box.querySelector(".who .foc")?.addEventListener("click", () => focus(one));
 }
@@ -1036,10 +1054,10 @@ async function focus(key, keep = false) {
     ${mine.length ? `<div class="fscreens" id="f-shots"></div>` : ""}
     <div class="fgrid">
       <div><h3>Modules</h3>${mods.length ? `<div class="mods" id="f-mods"></div>` : `<p class="hint">No module for this device.</p>`}</div>
-      <div><h3>Facts</h3>${factsHTML(deviceFacts(d))}${driveLine(d)}</div>
+      <div><h3>Facts</h3>${factsHTML(deviceFacts(d))}</div>
       <div id="f-actions"><h3>Actions</h3><div class="mods"></div>
         ${hasMic(d) ? `<h3>${hasSound(d) ? "Microphone and Sound" : "Microphone"}</h3>${soundBlock(d)}` : ""}
-        ${settings ? `<div id="f-settings"><h3>Settings</h3><p class="hint">Reading…</p></div>` : ""}</div>
+        ${settings ? `<div id="f-settings"></div>` : ""}</div>
     </div></div></div>`;
   veil.addEventListener("pointerdown", (e) => { if (e.target === veil) closeFocus(); });
   veil.querySelector("[data-close]").addEventListener("click", closeFocus);
@@ -1067,16 +1085,10 @@ async function focus(key, keep = false) {
   const controls = controlsIn(veil);
   (at >= 0 && controls[at] ? controls[at] : keep ? null : veil.querySelector("[data-close]"))?.focus();
 }
-// the settings come from the brain; the last ones read show at once, so a redraw does not flash "Reading…"
-async function fillSettings(box, d) {
-  if (S.settings[d.id]) drawSettings(box, d, S.settings[d.id]);
-  let values = S.settings[d.id] || {};
-  try { values = (await getJSON(`/api/hub-devices/${encodeURIComponent(d.id)}/settings`)).settings || {}; } catch { /* shown as defaults */ }
-  const same = JSON.stringify(values) === JSON.stringify(S.settings[d.id]);
-  S.settings[d.id] = values;
-  if (!box.isConnected || (same && box.querySelector("select"))) return;
-  if (box.contains(document.activeElement) && document.activeElement.matches("input, select")) return;
-  drawSettings(box, d, values);
+// the settings come with the device list the page polls (issue #445): they show at once. Before, each one waited
+// for its own request, and a redraw while it waited threw the answer away, so Settings waited for the next one too.
+function fillSettings(box, d) {
+  drawSettings(box, d, d.hub?.settings || {});
 }
 function drawSettings(box, d, values) {
   const h = `<h3>Settings</h3><div class="field"><span>Display name</span><input type="text" maxlength="40" data-k="display_name" value="${esc(values.display_name || "")}" placeholder="${esc(d.id)}"></div>`
@@ -1089,7 +1101,7 @@ function drawSettings(box, d, values) {
   const send = async (k, v) => {
     const r = await postJSON(`/api/hub-devices/${encodeURIComponent(d.id)}/settings`, { [k]: v });
     $("#f-msg", box).textContent = r.ok ? "" : r.message;
-    if (r.ok) S.settings[d.id] = { ...S.settings[d.id], [k]: v };
+    if (r.ok && d.hub) d.hub.settings = r.settings || { ...d.hub.settings, [k]: v };
     if (r.ok && k === "display_name") refresh();
   };
   box.querySelector('[data-k="display_name"]').addEventListener("change", (e) => send("display_name", e.target.value.trim()));

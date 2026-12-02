@@ -207,6 +207,16 @@
     #multi .sizer, .side .multi .sizer { visibility: hidden; }
     #multi[aria-pressed="true"], .side .multi[aria-pressed="true"] { color: var(--bg); background: var(--hot); border-color: var(--hot); }
     #ws.multi-on { outline: 1px dashed var(--hot); outline-offset: -1px; }
+    /* issue #445: May drive, one switch; its three words share one cell, so it keeps one size */
+    .btn.drive .dw { display: inline-grid; }
+    .btn.drive .dw > span { grid-area: 1 / 1; text-align: left; }
+    .btn.drive .dw > .off { visibility: hidden; }
+    .btn.drive.on { color: var(--bg); background: var(--ok); border-color: var(--ok); }
+    .btn.drive.some { color: var(--ok); border-color: var(--ok); }
+    .btn.drive:disabled { opacity: 0.85; cursor: default; }
+    .drv { color: var(--ok); white-space: nowrap; }
+    .node .head .drv { font: 500 0.72rem/1 var(--f-ui); }
+    .node .head .drv.off { visibility: hidden; }
     .cc-tabs, .side .multi { display: none; }
     #pages { padding-bottom: .7rem; }
     #pages.more { mask-image: linear-gradient(to bottom, black calc(100% - .7rem), transparent); }
