@@ -192,7 +192,7 @@ async def test_settings_in_vr_and_a_larger_hub(aiohttp_client):
     hub = await (await client.get("/hub/xr/hub.js")).text()
     assert "export const HUB_SCALE = 1.15" in hub and "this.group.scale.setScalar(HUB_SCALE)" in hub
     assert 'kind: "settings"' in hub and "this.openSettings(now)" in hub
-    assert 'if (this.mode === "settings") return [this.settings.mesh, this.power.mesh]' in hub
+    assert 'if (this.mode === "settings") return [this.settings.mesh]' in hub
     assert 'else if (this.mode === "settings") this.closeSettings(now)' in hub  # B
     graph = await _module_graph(client, "/hub/xr-hub.js")
     assert "/hub/xr/settings.js" in graph
@@ -203,15 +203,17 @@ async def test_settings_in_vr_and_a_larger_hub(aiohttp_client):
 
 
 async def test_power_opens_a_menu_with_exit_on_every_page(aiohttp_client):
-    """The builder, 2026-11-20: ⏻ on every page of the hub in VR opens a menu with Exit. The
-    strip's ⏻ stays pressable on the details pages and Settings; a module's tab has its own ⏻
-    (the hub hides while a module is open); the open menu is the only thing to press; B closes
-    it."""
+    """The builder, 2026-11-20: ⏻ on every page of the hub in VR opens a menu with Exit. Issue
+    #450: one ⏻, under the core (the way out, also on the details pages and Settings); the strip has
+    none. A module's tab has its own ⏻ (the hub hides while a module is open); the open menu is the
+    only thing to press; B closes it."""
     client = await aiohttp_client(make_app())
     hub = await (await client.get("/hub/xr/hub.js")).text()
     assert "if (this.menu.mesh.visible) return [this.menu.mesh]" in hub
-    assert "return [this.page.mesh, this.power.mesh]" in hub
-    assert "return [this.settings.mesh, this.power.mesh]" in hub
+    assert "return [this.page.mesh]" in hub and "return [this.settings.mesh]" in hub
+    assert "this.power" not in hub and "i-power" not in hub  # the strip has no ⏻
+    show = await (await client.get("/hub/xr-hub.js")).text()
+    assert "[...this.hub.targets(), this.exit.mesh]" in show  # the way out on every hub page
     assert 'if (w.kind === "power") { this.sfx.blip(); this.openMenu(hit.obj)' in hub
     assert "if (this.menu.mesh.visible) return this.closeMenu();" in hub  # B
     mods = await (await client.get("/hub/xr/modules.js")).text()
@@ -445,3 +447,16 @@ async def test_the_vr_hub_follows_the_devices_look(aiohttp_client):
     assert "const tgt = still ? 0" in graph["/hub/xr/core.js"]
     assert "minimal() ? 0 : show" in graph["/hub/xr/network.js"]
     assert "theme.quality?.default" not in graph["/hub/xr/core.js"] + graph["/hub/xr/network.js"]
+
+
+async def test_the_vr_hub_core_the_buttons_and_no_traces(aiohttp_client):
+    """Issue #450: the core keeps its colour while the greeting speaks (hot only in minimal, as on
+    the screen); the layout is wider; no traces cross the module buttons."""
+    client = await aiohttp_client(make_app())
+    core = await (await client.get("/hub/xr/core.js")).text()
+    assert 'this.state === "speaking" ? (still ? "hot" : "primary") : look.color' in core
+    hub = await (await client.get("/hub/xr/hub.js")).text()
+    assert "const AZ_COL = 46;" in hub and "onCurve(b.mesh, s * AZ_BUTTONS, y, R - 0.02)" in hub
+    assert "traces.setModules" not in hub
+    page = (SRC / "hub" / "web" / "design.html").read_text()
+    assert 'b.setAttribute("aria-pressed", String(!shown)); // at once' in page

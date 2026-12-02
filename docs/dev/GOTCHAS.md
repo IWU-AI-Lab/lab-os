@@ -929,3 +929,7 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-12-02 — The VR Monitor drew an SO-101 while no arm of its kind was connected
 **What:** The xArm Monitor in VR showed an SO-101 (practice run, 2026-12-01). Its hologram loads the model that the brain names for the arm, and fell back to `"so101"` while no xArm was connected. The desktop page showed no arm, so the mistake showed only in VR.
 **Fix:** The hologram falls back to the page's own kind (`KINDS[kind].models[0]`, issue #449). The SO-101 leader also has its own model now (`models/so101/so101_leader_new_calib.urdf`); before, the System Map drew it with the follower's jaws.
+
+### 2026-12-02 — The VR core turned white while it spoke
+**What:** In VR the core started white (practice run, 2026-12-01). The greeting speaks at the start, and the VR core took the speaking colour from `theme.yaml` (`assistant.speaking.color: hot`, white). The screen's hub ignores that colour: its core turns hot only in minimal (`design.html`, `q-minimal [data-state="speaking"]`).
+**Fix:** `xr/core.js` keeps the main colour while it speaks, and turns hot only in minimal, like the screen (issue #450).
