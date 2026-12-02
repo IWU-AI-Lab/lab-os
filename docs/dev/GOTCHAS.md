@@ -929,3 +929,7 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-12-02 — The VR Monitor drew an SO-101 while no arm of its kind was connected
 **What:** The xArm Monitor in VR showed an SO-101 (practice run, 2026-12-01). Its hologram loads the model that the brain names for the arm, and fell back to `"so101"` while no xArm was connected. The desktop page showed no arm, so the mistake showed only in VR.
 **Fix:** The hologram falls back to the page's own kind (`KINDS[kind].models[0]`, issue #449). The SO-101 leader also has its own model now (`models/so101/so101_leader_new_calib.urdf`); before, the System Map drew it with the follower's jaws.
+
+### 2026-12-02 — Expects = English reached only one device
+**What:** On 2026-12-01 the projector, a Windows desktop and the phone heard Chinese words. The log said "expects any language" on each of them, and "expects English" only on `desk`. The language was a "This device" setting, so the builder's choice on one device did not reach the others. The projector's small USB microphone also gave weak wake word scores (0.12 to 0.31), and the log had no level for a question, only the wake word's "dB over the room".
+**Fix:** Expects is a lab setting now (⚙ → Assistant, place.yaml `hear_in`, English by default). A device's "" means the lab's setting; a device may choose English or Any (issue #453). The transcriber's hint also lists the lab's words, and each "question on" line gives the microphone's loudest and quietest level in dBFS. A transcript that is one of the hint's words ("The System Map.") is not taken for the hint's echo.

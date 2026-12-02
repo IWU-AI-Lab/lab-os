@@ -62,9 +62,10 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
+from lab_os import config
 from lab_os.ai.assistant import Assistant
 from lab_os.ai.chat import Conversation
-from lab_os.ai.languages import LANGUAGES, clean_language
+from lab_os.ai.languages import LANGUAGES, clean_language, expected_language
 from lab_os.ai.speech import Hearing, VoiceError, hearing_for, speak_any, wav_seconds
 from lab_os.ai.turn import FINISHED, TurnModel, TurnWatch
 from lab_os.ai.voices import NoVoice, VoiceSetup, load_voices, pick_voice
@@ -966,7 +967,7 @@ class VoiceLink:
         if isinstance(msg.get("pages"), dict):  # with listen and wake: what the page can show
             self.pages = msg["pages"]
         if isinstance(msg.get("lang"), dict):  # with listen and wake: "This device" → languages
-            self.hear_in = clean_language(msg["lang"].get("hear"))
+            self.hear_in = expected_language(msg["lang"].get("hear"), config.lab_hear_in())
             self.answer_in = clean_language(msg["lang"].get("answer"))
         if kind == "listen":
             await self.listen(str(msg.get("mode") or "ask"))
@@ -1368,7 +1369,7 @@ class VoiceLink:
             return
         finally:
             self.desk.log_spend(setup, hearing.seconds, 0, "heard")
-        self._log_question(setup, text)
+        self._log_question(setup, text, hearing.level_words())
         if self.from_wake:
             self.from_wake = False
             text = strip_wake(text, self.desk.wake_phrase())
@@ -1400,17 +1401,19 @@ class VoiceLink:
             return
         await self._turn(text, setup)
 
-    def _log_question(self, setup: VoiceSetup, text: str) -> None:
-        """Each spoken question: the device's language settings and the transcriber, so a lab
-        check can say which setting a strange result had (quick job 46). Not the words."""
+    def _log_question(self, setup: VoiceSetup, text: str, level: str = "") -> None:
+        """Each spoken question: the device's language settings, the transcriber and the
+        microphone's level, so a lab check can say which setting a strange result had (quick jobs
+        46, 453). Not the words."""
         other = sorted({_script(c) for c in text if c.isalpha()} - {"Latin"})
         log.info(
-            "voice: question on %s: expects %s, answers %s, heard by %s (%s)%s",
+            "voice: question on %s: expects %s, answers %s, heard by %s (%s)%s%s",
             self.device or "a screen",
             LANGUAGES.get(self.hear_in or "", "any language"),
             LANGUAGES.get(self.answer_in or "", "any language"),
             setup.where,
             setup.hear,
+            f"; microphone {level}" if level else "",
             f"; letters not in English: {', '.join(other)}" if other else "",
         )
         if not text.strip():  # quick job 112: say so, the page shows "I didn't hear a question"
