@@ -101,4 +101,9 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - The lab desktop's Node.js (2026-11-26): Node v22.12.0 is in the builder's home folder (`~/.local/opt/node-v22.12.0-linux-x64/`, linked as `~/.local/bin/node`), from the nodejs.org download, not from apt. The builder could not type the `sudo` password from the laptop. Without Node, about 70 page-script tests skip on the lab desktop. Replace it with `sudo apt install -y nodejs`, then delete the folder and the link.
 
 ## Up next (after this focus)
+**From 2026-12-04, first** (the builder, 2026-12-02, after a review of the workflow):
+- **A cleanup round** before the robot plug-ins (#477): remove the hacks ("Hacks to clean up"), join duplicate code from the lanes, and split files that are too big. Then one cleanup round every 20 to 30 merged issues.
+- **A light check of each pull request** by the lead before the merge: the changed files fit the issue, a conflict fix did not drop another lane's code, and no test got weaker. The planning session adds it to `docs/plan/quick-jobs.md`.
+- **Later, maybe: a Python type checker** (pyright), kept minimal: new code only at first.
+
 Milestone 1, "Connected lab", once the router is here: roll call, robots reporting in (arms on other computers, since the brain desktop's USB is full), the Devices panel, `xarm1` as another robot through the core (`docs/plan/ideas.md` → "On hold" → "Core plumbing"). Isaac Teleop as an input to the brain (`docs/plan/ideas.md` → "On hold"). Then AI-assisted development (`docs/plan/log.md` → "AI-assisted development"). Other paused work: `docs/plan/ideas.md` → "On hold".
