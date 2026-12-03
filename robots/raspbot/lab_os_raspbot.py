@@ -39,6 +39,9 @@ from pathlib import Path
 PORT = 8765
 CAMERA_PORT = 8766
 WATCHDOG_S = 0.5  # no command for this long: the motors stop
+# After a stop, the watchdog checks send zero to all four wheels again for this long: one failed
+# I2C write must not keep a wheel turning (issue #534). A new drive command ends it.
+STOP_REPEAT_S = 0.3
 OBSTACLE_STOP_MM = 200  # stop forward motion at 20 cm from the sensor
 SPEED_CAP = 120  # of the board's 255: the fastest a command at 1.0 drives
 CAMERA_FPS = 10
@@ -46,6 +49,7 @@ CAMERA_IDLE_S = 5.0  # the camera closes this long after the last viewer left
 # Yahboom's motor numbers (Raspbot_Lib.Ctrl_Muto): 0 front left, 1 back left, 2 front right,
 # 3 back right
 MOTORS = (0, 1, 2, 3)
+MOTOR_REG = 0x01  # Yahboom's register for a motor write: data [motor, direction, speed]
 # The camera's pan-and-tilt mount (Raspbot_Lib.Ctrl_Servo): servo 1 turns left and right, servo 2 up
 # and down. Yahboom's own code centres them at 90 and 25, and keeps servo 2 at 110 or less. Its
 # library checks the angle only after it has made the I2C data, so lab-os keeps the limits itself.
@@ -65,7 +69,31 @@ class YahboomBoard:
         from Raspbot_Lib import Raspbot
 
         self._bot = Raspbot()
+        self._watch_writes()
         self._bot.Ctrl_Ulatist_Switch(1)
+
+    def _watch_writes(self) -> None:
+        """Log each failed I2C write. Yahboom's write_array only prints an error and continues.
+
+        This replaces write_array on this object only, with the same I2C call. Yahboom's files
+        stay as they are.
+        """
+        bot = self._bot
+        device, addr = getattr(bot, "_device", None), getattr(bot, "_addr", None)
+        if device is None or addr is None:
+            log.info("cannot see failed motor writes: Raspbot_Lib has no _device or _addr")
+            return
+
+        def write_array(reg, data) -> None:
+            try:
+                device.write_i2c_block_data(addr, reg, data)
+            except Exception as e:  # the library catches every error too
+                if reg == MOTOR_REG and data:
+                    log.warning("motor %d write failed: %s", data[0], e)
+                else:
+                    log.warning("I2C write to register 0x%02X failed: %s", reg, e)
+
+        bot.write_array = write_array
 
     def set_motor(self, motor: int, speed: int) -> None:
         self._bot.Ctrl_Muto(motor, speed)
@@ -163,6 +191,7 @@ class Car:
         self._require_clear = False
         self._drive_stop = ""
         self._last = 0.0
+        self._repeat_stop_until = 0.0
 
     def _clearance_stop(self) -> str:
         distance = self.board.distance_mm()
@@ -193,6 +222,7 @@ class Car:
             if reason:
                 self._stop_locked(reason)
                 return
+            self._repeat_stop_until = 0.0  # a new drive command ends the repeated stop
             for motor, speed in zip(MOTORS, speeds, strict=True):
                 self.board.set_motor(motor, speed)
             self._moving = any(speeds)
@@ -200,18 +230,27 @@ class Car:
 
     def _stop_locked(self, reason: str = "") -> None:
         self._drive_stop = reason if self._require_clear else ""
+        self._send_zero()
+        self._moving = False
+        self._repeat_stop_until = time.monotonic() + STOP_REPEAT_S
+
+    def _send_zero(self) -> None:
         for m in MOTORS:
             self.board.set_motor(m, 0)
-        self._moving = False
 
     def stop(self) -> None:
         with self._lock:
             self._stop_locked()
 
     def check_watchdog(self) -> bool:
-        """Check the input timeout and front clearance. Return true if the car stops."""
+        """Check the input timeout and front clearance. Return true if the car stops.
+
+        For STOP_REPEAT_S after a stop, each check sends zero to all four wheels again.
+        """
         with self._lock:
             if not self._moving:
+                if time.monotonic() < self._repeat_stop_until:
+                    self._send_zero()
                 return False
             if time.monotonic() - self._last > self.watchdog_s:
                 reason = "input_timeout"
@@ -440,6 +479,10 @@ def main(argv=None) -> None:
     finally:
         car.stop()
         server.shutdown()
+        end = time.monotonic() + STOP_REPEAT_S
+        while time.monotonic() < end:  # the repeated stop, also at the program's end
+            time.sleep(0.05)
+            car.check_watchdog()
         log.info("stopped")
 
 

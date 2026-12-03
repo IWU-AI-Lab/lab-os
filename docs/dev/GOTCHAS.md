@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-03 — One Raspbot wheel kept turning after a stop (issue #534)
+**What:** raspbot1's front right wheel sometimes kept turning for seconds after the other wheels stopped. The stop sent `set_motor(m, 0)` once to each wheel. Yahboom's `Raspbot_Lib.write_array` catches every I2C error, prints `write_array I2C error`, and does not try again. After the stop, the program thought the car was still, so the watchdog never sent the stop again. Not confirmed on raspbot1 yet (lab step R.23).
+**Fix:** After every stop, the watchdog checks send zero to all four wheels again for 0.3 s (`STOP_REPEAT_S`); a new drive command ends it. `YahboomBoard` replaces `write_array` on its own `Raspbot` object with the same I2C call, and logs `motor N write failed` (in `journalctl --user -u lab-os-raspbot` on raspbot1). It needs the library's `_device` and `_addr`; without them it says so in the log and the library's own write stays.
+
 ### 2026-12-02 — Two browser tests failed in GitHub's Google Chrome only (issue #507)
 **What:** GitHub's runner has no graphics card. Its Chrome draws the 3D pages in software, and with all 19 pages open in one browser, the System Map and Settings had no link to the brain even after 60 s. Also, Chrome clears `document.fullscreenElement` a moment before the `fullscreenchange` event, so the "exit full screen" icon was still visible when the test looked. With one page at a time, a third race showed: the test counted any open WebSocket, so on the Raspbot pages it shut down the brain before the link that hears `brain_off` was open. Playwright's own Chromium on the lab desktop hid all three. Seen again here with Playwright's full Chromium and `--use-angle=swiftshader --enable-unsafe-swiftshader`.
 **Fix:** `tests/test_off_every_page.py` checks each page alone, in its own browser and brain. It counts only the links that hear `brain_off` (`/ws`, `/ws/hub-device`), and it waits until the icon is hidden. A browser test must wait for a state, not check it once.
