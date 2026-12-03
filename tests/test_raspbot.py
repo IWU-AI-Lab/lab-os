@@ -118,6 +118,93 @@ def test_onboard_watchdog_and_speed_cap():
     assert set(board.speeds.values()) == {0}
 
 
+def test_a_stop_write_that_fails_once_still_ends_with_all_wheels_at_zero():
+    mod = onboard()
+
+    class FlakyBoard(mod.FakeBoard):
+        fail = None  # the motor whose next write is lost, as Yahboom's library loses it
+
+        def set_motor(self, motor, speed):
+            if motor == self.fail:
+                self.fail = None
+                return
+            super().set_motor(motor, speed)
+
+    for stop in ("stop", "watchdog", "obstacle"):
+        board = FlakyBoard()
+        board.distance = 1000
+        car = mod.Car(board, watchdog_s=0.05)
+        car.handle({"drive": [0.5, 0.5]})
+        board.fail = 2  # the front right wheel
+        if stop == "stop":
+            car.handle({"stop": True})
+        elif stop == "watchdog":
+            time.sleep(0.08)
+            assert car.check_watchdog()
+        else:
+            board.distance = 100
+            assert car.check_watchdog()
+        assert board.speeds[2] == 60, stop  # the lost write: the wheel still turns
+        assert not car.check_watchdog()  # the next check sends the stop again
+        assert set(board.speeds.values()) == {0}, stop
+
+
+def test_the_repeated_stop_lasts_0_3_s_and_a_drive_ends_it(monkeypatch):
+    mod = onboard()
+    now = [100.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: now[0])
+    board = mod.FakeBoard()
+    car = mod.Car(board, watchdog_s=10)
+
+    def lost_write_is_sent_again() -> bool:
+        board.speeds[1] = 50  # as if a write was lost
+        car.check_watchdog()
+        return board.speeds[1] == 0
+
+    assert mod.STOP_REPEAT_S == 0.3
+    car.stop()
+    now[0] += 0.25
+    assert lost_write_is_sent_again()
+    now[0] += 0.1
+    assert not lost_write_is_sent_again()  # 0.35 s after the stop
+    car.stop()
+    car.handle({"drive": [0, 0]})  # a new drive command ends the repeated stop
+    assert not lost_write_is_sent_again()
+
+
+def test_a_failed_motor_write_goes_to_the_log(caplog):
+    mod = onboard()
+    writes = []
+
+    class Device:  # smbus.SMBus: the second write fails
+        def write_i2c_block_data(self, addr, reg, data):
+            writes.append((addr, reg, data))
+            if len(writes) == 2:
+                raise OSError(121, "Remote I/O error")
+
+    class Raspbot:  # the parts of Yahboom's Raspbot_Lib that the wrap uses
+        _addr = 0x2B
+        _device = Device()
+
+        def write_array(self, reg, data):
+            try:
+                self._device.write_i2c_block_data(self._addr, reg, data)
+            except Exception:
+                print("write_array I2C error")
+
+        def Ctrl_Muto(self, motor_id, speed):
+            self.write_array(0x01, [motor_id, 1 if speed < 0 else 0, abs(speed)])
+
+    board = mod.YahboomBoard.__new__(mod.YahboomBoard)
+    board._bot = Raspbot()
+    board._watch_writes()
+    with caplog.at_level("WARNING", logger="lab_os_raspbot"):
+        board.set_motor(0, 0)
+        board.set_motor(2, 0)  # fails: no exception, a line in the log
+    assert writes == [(0x2B, 1, [0, 0, 0]), (0x2B, 1, [2, 0, 0])]
+    assert "motor 2 write failed" in caplog.text
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
