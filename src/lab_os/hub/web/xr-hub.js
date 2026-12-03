@@ -104,6 +104,7 @@ class Show {
     this.phase = "ignite";
     this.t0 = 0;
     this.skip = false;
+    this.run = 0; // each start and each restart adds one: a stopped start's steps and timers see it (issue #505)
     this.toIgnite();
   }
 
@@ -117,6 +118,8 @@ class Show {
   }
 
   toIgnite() {
+    this.run++; this.skip = true; // the start in flight (its startup, its greeting) stops where it is
+    this.hub.ask.stop();
     this.phase = "ignite";
     this.ign.reset(); this.ign.group.visible = true;
     this.core.group.visible = false;
@@ -149,31 +152,49 @@ class Show {
     this.sfx.unlockAudio();
     if (this.phase === "ignite" && minimal()) {
       // minimal (quick job 157): no unlock, no jump, no flash: the hub is there at once
-      this.hub.ask.greet();
+      this.greetOrJoin(++this.run); // on the hub at once: the greeting plays as it comes (greetOrJoin)
       this.placeAt(this.camera);
       this.bootAt = now - T.brake;
       this.phase = "boot";
       this.finishBoot();
-      wait(1500).then(() => this.hub.ask.playGreeting()); // once the greeting has come
     } else if (this.phase === "ignite") {
       this.ign.unlock(now); this.sfx.unlock();
-      this.hub.ask.greet(); // the spoken greeting: asked for now, played as it's typed
+      this.greetOrJoin(++this.run); // the spoken greeting: asked for now, played as it's typed
       this.phase = "unlock";
       this.wantPlace = true;
     } else if (this.phase === "jump" || this.phase === "boot") this.finishBoot();
     else if (this.phase === "hub" && now > this.hubAt + 600) {
       const r = this.hub.press(hit, now); // ⏻ opens its menu; the menu says which
-      if (r === "power") this.toIgnite(); // back to the start screen
+      if (r === "power") { remember(false); this.toIgnite(); } // back to the start screen: the next start greets
       else if (r === "exit") this.leave(); // leave VR or AR (the menu's Exit)
     }
   }
-  /** lab-os was shut down (or restarts): the hub goes, the microphone closes, the card stays. */
+  /** The flat hub's rule for the greeting (issues #443, #498, #505): no greeting when another screen already
+   *  shows the hub (it has the conversation and greeted), or when this tab was on the hub before a reload
+   *  (or before you left VR and came back). Else the spoken greeting is asked for now, played as it's typed. */
+  async greetOrJoin(run) {
+    const ask = this.hub.ask;
+    ask.V?.unlock(); // the press allows sound: a greeting asked for after the brain's answer can still play
+    const wasOn = reloadedOnHub();
+    remember(true);
+    if (wasOn) return console.info("xr hub: this tab was on the hub before: it joins (no greeting)");
+    const d = await getJSON("/api/hub-devices", 3000);
+    if (run !== this.run) return; // restarted meanwhile
+    const other = (d?.devices || []).some((dev) => (dev.windows || []).some((w) => w.stage === "hub"));
+    if (other) return console.info("xr hub: another screen shows the hub: it joins (no greeting)");
+    ask.greet();
+    if (this.phase === "hub") ask.playGreeting(); // the startup was skipped before the brain answered
+  }
+  /** Left VR or AR (this Show is done; entering again makes a new one): its steps stop, its voice closes. */
+  dispose() { this.run++; this.skip = true; this.hub.ask.V?.off(); }
   /** The brain answered a status read. */
   heard() { this.seenAt = Date.now(); this.misses = 0; }
   /** No recent answer from the brain (a read failed, or none for a while): ask before a press acts. */
   unsure() { return this.misses > 0 || Date.now() - this.seenAt > LOST_MS; }
+  /** lab-os was shut down (or restarts): the hub goes, the microphone closes, the card stays. */
   turnOff(msg) {
     if (this.off) return;
+    remember(false); // the page reloads when lab-os is back: that start is a new one, with its greeting
     this.off = new OffCard(msg);
     this.off.lost = !!msg.lost;
     this.hub.closeModule(); // Arm Control's room (outside the stage) goes too: only the card
@@ -196,6 +217,7 @@ class Show {
 
   async boot(now) {
     // the flash: the core arrives big and settles; the network streaks in; the rings lock on
+    const run = this.run, stopped = () => this.skip || run !== this.run; // skipped, or restarted (issue #505)
     this.phase = "boot";
     this.bootAt = now;
     this.skip = false;
@@ -209,7 +231,7 @@ class Show {
       this.core.lockRing(RING_ORDER[i], clockNow());
       this.sfx.lock(i);
       await wait(75);
-      if (this.skip) return;
+      if (stopped()) return;
     }
     this.core.ignite(clockNow()); this.sfx.sweep();
     // real checks only: each line reads something the brain just reported
@@ -227,23 +249,23 @@ class Show {
       for (const [k, v, ok] of checks) {
         this.checks.add(k, v, ok, clockNow());
         await wait(70 + k.length * 10 + 90 + v.length * 10 + 40);
-        if (this.skip) return;
+        if (stopped()) return;
       }
     })();
     await wait(650);
-    if (this.skip) return;
+    if (stopped()) return;
     this.title.start(clockNow());
     await wait(24 * 34);
-    if (this.skip) return;
+    if (stopped()) return;
     this.sfx.title();
     this.greet.text = this.facts.greeting || this.greetingWord();
     this.greet.start(clockNow());
     this.hub.ask.playGreeting();
     await wait(this.greet.text.length * 22);
     await typing;
-    if (this.skip) return;
+    if (stopped()) return;
     await wait(800);
-    this.finishBoot();
+    if (run === this.run) this.finishBoot();
   }
   greetingWord() { const h = new Date().getHours(); return h < 5 ? "Good evening." : h < 12 ? "Good morning." : h < 18 ? "Good afternoon." : "Good evening."; }
 
@@ -261,6 +283,7 @@ class Show {
     if (!this.greet.text) this.greet.text = this.facts.greeting || this.greetingWord();
     if (this.greet.t0 == null) this.greet.start(now - 1e5);
     this.sfx.land();
+    this.hub.ask.playGreeting(); // a skipped startup: the spoken greeting now, as on the screen (not 15 s later)
     // the startup's pieces travel to their places on the hub; the panels unfold
     this.flyAt = now;
     this.flyFrom = { title: this.title.mesh.position.clone(), checks: this.checks.mesh.position.clone() };
@@ -369,10 +392,19 @@ class Show {
 }
 
 /* ---------- the brain's facts ---------- */
-async function getJSON(url) {
+async function getJSON(url, ms = 6000) {
   // a time limit, so a read can't hang (quick job 78). Generous: a busy headset's first reads take ~2.5 s,
   // and a brain that's gone fails at once ("connection refused"), not by this limit
-  try { const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(6000) }); return r.ok ? await r.json() : null; } catch { return null; }
+  try { const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(ms) }); return r.ok ? await r.json() : null; } catch { return null; }
+}
+// This tab is on the hub (issue #505, the flat hub's rule from issue #498): kept from the start press until the
+// restart, through a reload and through leaving VR and entering again. The next start then speaks no greeting.
+const STARTED_KEY = "lab-os.xr.started";
+function remember(started) {
+  try { if (started) sessionStorage.setItem(STARTED_KEY, "1"); else sessionStorage.removeItem(STARTED_KEY); } catch { /* none */ }
+}
+function reloadedOnHub() {
+  try { return sessionStorage.getItem(STARTED_KEY) === "1"; } catch { return false; }
 }
 async function loadFacts(show) {
   const [hub, hello, st, arm] = await Promise.all([getJSON("/api/hub"), getJSON("/api/greeting"), getJSON("/api/status"), getJSON("/api/arm")]);
@@ -447,6 +479,8 @@ function makeRenderer(ar) {
 async function start(mode) {
   await loadLook(); // this headset's Level of Detail, before the scene is made (quick job 157)
   const ar = mode === "immersive-ar" || params.has("passthrough"), show = new Show(ar); // ?preview&passthrough: the AR way, see-through (quick job 10)
+  window.__xrShow?.dispose(); // entered again after leaving: the old Show is done
+  timers.length = 0; // and its startup's waits never end
   window.__xrShow = show; // for tests and the console
   window.__xrNow = clockNow;
   show.hub.ask.now = clockNow;
@@ -543,6 +577,7 @@ async function start(mode) {
   session.addEventListener("end", () => {
     r.setAnimationLoop(null); clearInterval(timer); clearInterval(timer2);
     show.hub.closeModule(clockNow()); // Arm Control open (Exit, or the headset taken off): the arm freezes
+    show.dispose(); // its startup and greeting stop, its voice closes (issue #505)
     $("#msg").textContent = `Left ${ar ? "AR" : "VR"}. Press a button to go back in.`;
   });
   r.setAnimationLoop(frame);

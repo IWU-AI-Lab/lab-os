@@ -9,7 +9,8 @@
 //   - another screen heard it (the desktop's microphone, its own wake word or push-to-talk): the brain's
 //     conversation (/api/chat) gets a new question and answer, and they show here too; the core follows
 //     the brain's state (/api/status). That screen speaks the answer;
-//   - the spoken greeting after the jump, like the screen's (asked for at the start press).
+//   - the spoken greeting after the jump, like the screen's (asked for at the start press; none when another
+//     screen shows the hub, or after a reload on the hub: xr-hub.js → greetOrJoin, issue #505).
 // No voice here (no microphone, not a secure page, no voice at the brain): the ask line says why.
 import { C, CanvasPlane, FONT, clamp, icon, rgba } from "./draw.js";
 import { wrap } from "./panels.js";
@@ -63,6 +64,17 @@ export class Ask {
     this.greeting = this.V.greet(this.V.can().ok ? (wake ? "wake_word" : "push_to_talk") : "none");
   }
   playGreeting() { if (this.greeting) { this.V.playHeld(); this.state = "speaking"; } }
+  /** Back on the start screen (issue #505, as the flat hub's Back, issue #443): the greeting kept for the
+   *  startup is dropped, and what plays or listens here stops, so the next start can't overlap it. */
+  stop() {
+    clearTimeout(this.freeTimer);
+    this.watch?.cancel(); this.watch = null;
+    if (this.V) { this.V.cancel(); this.V.stopSpeaking(); this.V.dropHeld(); }
+    this.greeting = false;
+    this.turn?.pacer.free();
+    this._end();
+    this.q = ""; this.a = ""; this.shown = 0; this.replyAt = -1e9; // the next start shows no old answer
+  }
 
   /* ---------- push-to-talk: hold on the ask line ---------- */
   async pressStart(now) {
