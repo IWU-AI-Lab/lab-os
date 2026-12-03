@@ -69,7 +69,7 @@ The first version, at `/command-center` (All Pages; it opens only on the brain's
 - **Previews:** a drawing of what each screen shows (the start screen, the hub, or the page and its icon, and who sent it), from the brain's list. They are not pictures of the screen, so 20 screens cost almost nothing.
 - **Real or only the workspace:** a button that changes the real device has the Open on… mark (two screens); a button that changes only the workspace has a dashed frame. The legend is above the workspace.
 - **Grouping:** drag a screen onto another device to group it there, or onto empty space to put it on its own. "Ungroup" puts it back under its own device.
-- **Modules in the focus modal:** an arm: its kind's Monitor (SO-101 or xArm), Arm Control, AI Control; raspbot1: Raspbot; a camera: Cameras; the Quest: Arm Control. Each opens in the Command Center, with "Own window".
+- **Modules in the focus modal:** an arm: its kind's Monitor (SO-101 or xArm), Arm Control, AI Control; raspbot1: Raspbot; a camera: Cameras; the Quest: Arm Control. Each opens in the Command Center, with the pop-out icon that opens it in a new window (issue #516).
 - **Start (quick job 139):** **Start All** above the workspace starts every screen that shows the start screen; **Start** starts the highlighted ones. Each shows only while a screen waits on its start screen.
 - **Settings in the focus modal:** the display name, the level of detail and the way in to voice (the sound until quick job 166: **M** replaces it). The other "This device" settings stay in ⚙ on that device.
 

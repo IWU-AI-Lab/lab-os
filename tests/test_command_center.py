@@ -296,3 +296,18 @@ def test_the_hand_comes_before_a_long_name():
     assert ".row b.dn .drv { flex: none;" in html
     assert "text-overflow: ellipsis" in html.split(".row b.dn .nm {")[1].split("}")[0]
     assert "issue #506" not in html and "issue #506" not in js
+
+
+def test_a_module_opens_in_a_new_window_with_the_pop_out_icon():
+    """Issue #516: "Own window" is a pop-out icon with no word (a square with an arrow out of its
+    top-right corner), with a tooltip and a label for screen readers. Open LeLab has it too."""
+    html = (SRC / "hub" / "web" / "command-center.html").read_text()
+    training = (SRC / "hub" / "web" / "training.html").read_text()
+    icons = (SRC / "web" / "design" / "icons.svg").read_text()
+    assert '<symbol id="i-popout"' in icons
+    assert "Own window" not in html
+    own = html.split('id="module-own"')[1].split("</button>")[0]
+    assert 'aria-label="Open in a new window"' in own and 'title="Open in a new window"' in own
+    assert "icons.svg#i-popout" in own and own.endswith("</svg>")
+    lelab = training.split('id="open"')[1].split("</a>")[0]
+    assert "icons.svg#i-popout" in lelab
