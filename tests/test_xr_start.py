@@ -33,7 +33,8 @@ COUNT = f"""() => {{ const s = {SHOW}; window.ends = 0; window.asked = 0;
 
 
 async def open_vr(browser, port):
-    ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
+    # small: the software renderer on GitHub draws it fast enough (the startup runs on frame time)
+    ctx = await browser.new_context(viewport={"width": 320, "height": 240})
     page = await ctx.new_page()
     await page.goto(f"http://127.0.0.1:{port}/xr?preview&device={QUEST}")
     await ready(page)
@@ -82,7 +83,7 @@ async def clean(page, timeout=3_000):
 
 
 async def vr_on_hub(page):
-    await page.wait_for_function(f"{SHOW}.phase === 'hub'", timeout=30_000)
+    await page.wait_for_function(f"{SHOW}.phase === 'hub'", timeout=60_000)
 
 
 @pytest.mark.usefixtures("key")
