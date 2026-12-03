@@ -16,14 +16,14 @@ Docs are in folders by who reads them: `docs/plan/` (focus, quick jobs, ideas, l
 `so101-green` is the builder's SO-101 training set (leader `/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B41531599-if00`, follower `…5B41533501-if00`, two training cameras). **Since 2026-11-12 (the builder) lab-os may drive the green arms and use their cameras**, like `so101-white` (focus step 11). Four rules stay:
 - **Never change the greens' motor IDs, baud rates or firmware.** No motor setup on them.
 - **Their calibration is read-only.** The training files (`sheep.json` follower, `shepherd.json` leader, in `~/.cache/huggingface/lerobot/calibration/`) are the source of truth. lab-os drives with its own copy (`calibration/so101-green*/`) and checks it still equals them; LeLab uses its own copy (`lelab_green.json`, since 2026-11-17). lab-os never writes there and never recalibrates the greens.
-- **Never modify the `lerobot` conda env** (`~/miniforge3/envs/lerobot`) or the `~/lerobot` checkout. Don't install into it, don't activate it for lab-os work.
+- **Never modify the `lerobot` conda env** (`~/miniforge3/envs/lerobot`) or the `~/lerobot` checkout. Don't install into it, don't activate it for lab-os work. **One exception (the builder, 2026-11-29):** "Run the trained policy" runs that env's own `lerobot-rollout` by its full path, because that LeRobot trained the checkpoint. It only runs it and reads the checkpoint; nothing changes there.
 - **One program per port:** never open a green port while LeLab or a training or recording run is using it; check first, and refuse with a sentence if it's busy.
 
 The green arms may be unplugged during lab-os testing. Don't assume they're there or gone. The training launcher (`lab-os green`, `docs/archive/guides-2026-11-25/green-launcher.md`) keeps its own checks. **How the code keeps the rules (step 11, 2026-11-12):** the greens and their two cameras are `borrowed: true` in `config/devices.yaml` (never `off_limits` now); `lab_os.robots.so101_setup` refuses borrowed arms (by name and board serial); the driver reads the calibration through a temporary copy; `lab_os.devices.check_not_in_use` refuses a port or camera another program has open; the hook (`.claude/hooks/guard.sh`) and `.claude/settings.json` deny writes to LeRobot's cache and changes to the `lerobot` env. **That hook and those permissions guard Claude Code only.** Any other agent has no such guard here: keep the four rules yourself, and ask the builder before each action in "Ask before" below.
 
 ## Environment
 - lab-os has its **own uv environment** (`.venv/`, Python 3.12, uv-managed — never conda). `uv sync` to set up; `uv run …` to run.
-- LeRobot for the SO-101s is the **optional extra `so101`** of this project (`uv sync --extra so101`), never the shared conda env. CI and other machines don't install it; import it lazily.
+- LeRobot for the SO-101s is the **optional extra `so101`** of this project (`uv sync --extra so101`), never the shared conda env (except the trained policy's rollout, above). CI and other machines don't install it; import it lazily.
 - Refer to serial devices **only by `/dev/serial/by-id/…`** names. `ttyACM0/1` swap after reboots/re-plugging.
 
 ## Project rules
