@@ -1,4 +1,6 @@
-# The demo: Thursday 2026-12-03
+# The demo: Friday 2026-12-04
+
+Thursday 2026-12-03 showed Part 0, the start, the wake word on the Newline, the Raspbot (VR and desktop) and two-arm VR (`docs/plan/log.md`). Friday shows the rest.
 
 When a step fails, do its **If it fails**, or skip it. 💬 = what you say. Reasons: `docs/plan/demo-plan-reasons.md`.
 
