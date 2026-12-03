@@ -630,6 +630,16 @@ body.q-minimal.folded #hub { transform: none; filter: none; opacity: 0.08; }
 .d-table td.mono { font: max(11px, 0.82rem) var(--f-mono); color: var(--text-dim); white-space: nowrap; }
 .d-table td small { display: block; font: var(--w-lines) max(11px, 0.75rem)/1.3 var(--f-lines); color: var(--text-dim); }
 .d-table tr[data-dev] { cursor: pointer; }
+/* the Devices window: columns that a drag on the line between two headings makes wider or narrower (issue #515) */
+.d-table.fixed { table-layout: fixed; }
+.d-table.fixed th, .d-table.fixed td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-table.fixed td small { overflow: hidden; text-overflow: ellipsis; }
+.d-table.fixed .sw { display: inline; }
+.d-table.fixed .sw i { display: inline-block; margin-right: 0.4rem; vertical-align: middle; }
+.d-table.rs thead th { position: relative; }
+.d-table .rz { position: absolute; top: 0; bottom: 0; right: 0; width: 9px; cursor: col-resize; touch-action: none; }
+.d-table .rz::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 1px; background: var(--c); opacity: 0; transition: opacity 0.15s; }
+.d-table .rz:hover::after, .d-table .rz.on::after { opacity: 1; }
 .d-table tr[data-dev]:hover { background: color-mix(in srgb, var(--c) 10%, transparent); }
 .detail .sw { display: inline-flex; align-items: center; gap: 0.4rem; font: var(--w-lines) max(11px, 0.85rem)/1 var(--f-lines); color: var(--offline); white-space: nowrap; }
 .detail .sw i { width: 0.45rem; height: 0.45rem; border-radius: 50%; border: 1px solid currentColor; flex: none; }
@@ -2219,7 +2229,8 @@ function setLive(list) {
   }));
   renderDevices();
   const open = S.showing === "devices" && $("#mod-slot .detail");
-  if (open) { open.remove(); showDetail("devices"); }  // the open details page follows the list
+  if (open && colsDrag) colsLater = true;  // not while a column's line is dragged: after it (issue #515)
+  else if (open) { open.remove(); showDetail("devices"); }  // the open details page follows the list
 }
 async function refreshLive() { const r = await getJSON("/api/live-devices"); if (r) setLive(r.devices); }
 async function removeDevice(id) {
@@ -3084,13 +3095,95 @@ function showDetail(id) {
       return `<tbody><tr class="g"><th colspan="${cols.length + 1}">${label}<span style="float:right">${list.filter((d) => d.on).length} of ${list.length} connected</span></th></tr>` + list.map((d) => `<tr data-dev="${esc(d.id)}"><td><svg class="ico" style="color:var(--c)"><use href="#${ico}"/></svg></td>${cols.map(([, c]) => `<td>${c.cell(d)}</td>`).join("")}</tr>`).join("") + "</tbody>";
     }).join("");
     html = `<div class="detail wide"><div><div class="d-line">${devs.length ? `${devs.filter((d) => d.on).length} of ${devs.length} connected now. Every device seen here; Remove takes one off the list until it connects again.` : "No devices seen yet. A device shows here when it is plugged in or connects."}</div>
-      <table class="d-table"><thead><tr><th></th>${cols.map(([, c]) => `<th title="${c.title}">${c.head}</th>`).join("")}</tr></thead>${rows}</table></div></div>`;
+      <table class="d-table rs"><thead><tr><th></th>${cols.map(([k, c], i) => `<th data-col="${k}" data-tip="${c.title}" title="${c.title}">${c.head}${i < cols.length - 1 ? `<span class="rz" data-i="${i + 1}"></span>` : ""}</th>`).join("")}</tr></thead>${rows}</table></div></div>`;
   }
   if (id === "system") html = `<div class="sysbox" aria-live="polite"></div>`;
   slot.insertAdjacentHTML("beforeend", html);
   if (id === "system") drawSystem();
+  if (id === "devices") sizeColumns(slot.querySelector(".detail table.rs"));
   slot.querySelectorAll(".detail [data-remove]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); removeDevice(b.dataset.remove); }));
   slot.querySelectorAll(".detail tr[data-dev]").forEach((tr) => tr.addEventListener("click", (e) => { e.stopPropagation(); showDevice(deviceList().find((d) => d.id === tr.dataset.dev), tr); }));
+}
+// the Devices window's columns (issue #515): drag the line between two headings to move it, a double click puts
+// that column back to its first width (the width without a drag). The line gives width to one column and takes it
+// from the next, so the table always fits the window; a text that does not fit ends in "…" and shows in full on
+// pointing. The widths are kept in this browser, so on this screen.
+const COLS_KEY = "lab-os.devices.columns", COL_MIN = 40;
+let colsDrag = false, colsLater = false, colsRO = null;
+function colsSaved() { try { return JSON.parse(localStorage.getItem(COLS_KEY)) || {}; } catch { return {}; } }
+function colsKeep(table) {
+  const saved = colsSaved();
+  table.querySelectorAll("thead th[data-col]").forEach((th) => { saved[th.dataset.col] = Math.round(th.getBoundingClientRect().width); });
+  try { localStorage.setItem(COLS_KEY, JSON.stringify(saved)); } catch { /* a private window: kept for this visit only */ }
+}
+function colsTitles(table) {
+  table.querySelectorAll("thead th[data-col]").forEach((th) => {
+    th.title = th.scrollWidth > th.clientWidth + 1 ? `${th.textContent}. ${th.dataset.tip}` : th.dataset.tip;
+  });
+  table.querySelectorAll("tbody tr[data-dev] td").forEach((td) => {
+    if (td.querySelector("button")) return;
+    const cut = [td, ...td.querySelectorAll("small")].some((e) => e.scrollWidth > e.clientWidth + 1);
+    if (cut) td.title = td.innerText.trim().replace(/\s*\n\s*/g, ", "); else td.removeAttribute("title");
+  });
+}
+function sizeColumns(table) {
+  if (!table) return;
+  colsRO?.disconnect();
+  colsRO = new ResizeObserver(() => { if (!colsDrag && table.isConnected) fitColumns(table); });
+  colsRO.observe(table.parentElement);
+  fitColumns(table);
+  table.querySelectorAll(".rz").forEach((h) => {
+    const i = +h.dataset.i, cols = () => [...table.querySelectorAll("col")];
+    // from the widths w, column i gets d px more: the columns to its right give it (or get it back) in proportion,
+    // and each keeps at least COL_MIN (or what it has, if less); the Remove buttons' column keeps its first width
+    const set = (w, d) => {
+      const btn = (j) => table.tHead.rows[0].cells[j].dataset.col === "remove", right = w.map((x, j) => j).slice(i + 1);
+      const give = (j) => Math.max(0, w[j] - (btn(j) ? table._first[j] : COL_MIN)), take = (j) => (btn(j) ? 0 : w[j]);
+      const spare = right.reduce((s, j) => s + give(j), 0), all = right.reduce((s, j) => s + take(j), 0);
+      d = Math.max(all ? Math.min(0, COL_MIN - w[i]) : 0, Math.min(spare, d));
+      cols().forEach((c, j) => {
+        const x = j < i ? w[j] : j === i ? w[i] + d : w[j] - (d > 0 ? (d * give(j)) / (spare || 1) : (d * take(j)) / (all || 1));
+        c.style.width = `${x}px`;
+      });
+    };
+    const widths = () => cols().map((c) => parseFloat(c.style.width));
+    h.addEventListener("click", (e) => e.stopPropagation());
+    h.addEventListener("pointerdown", (e) => {
+      if (!cols().length) return;
+      e.preventDefault(); e.stopPropagation(); h.setPointerCapture(e.pointerId); h.classList.add("on"); colsDrag = true;
+      const x0 = e.clientX, w = widths();
+      const move = (ev) => set(w, ev.clientX - x0);
+      const up = () => {
+        h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
+        h.classList.remove("on"); colsDrag = false; colsKeep(table); colsTitles(table);
+        if (colsLater) { colsLater = false; const open = S.showing === "devices" && $("#mod-slot .detail"); if (open) { open.remove(); showDetail("devices"); } }
+      };
+      h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+    });
+    h.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      if (!cols().length) return;
+      const w = widths();
+      set(w, table._first[i] - w[i]); colsKeep(table); colsTitles(table);
+    });
+  });
+}
+function fitColumns(table) {
+  // first the widths without a drag (the browser's own layout), then the kept ones, made to fit the window
+  table.classList.remove("fixed"); table.querySelector("colgroup")?.remove();
+  const ths = [...table.tHead.rows[0].cells], first = ths.map((th) => th.getBoundingClientRect().width);
+  const all = table.parentElement.clientWidth;
+  table._first = first;
+  if (!all) return;
+  const saved = colsSaved(), want = ths.map((th, i) => (i && th.dataset.col !== "remove" && saved[th.dataset.col]) || first[i]);
+  // too wide: every column a little narrower; room left (a column came or went): the widest column gets it
+  const room = Math.max(0, all - first[0]), sum = want.slice(1).reduce((a, b) => a + b, 0) || 1;
+  const w = want.map((x, i) => (i && sum > room ? (x * room) / sum : x)), widest = w.indexOf(Math.max(...w.slice(1)), 1);
+  if (sum < room) w[widest] += room - sum;
+  const cg = document.createElement("colgroup");
+  cg.innerHTML = w.map((x) => `<col style="width:${x}px">`).join("");
+  table.prepend(cg); table.classList.add("fixed");
+  colsTitles(table);
 }
 // the system diagram: the same facts as the panels (devices.yaml, the devices with the hub open, the AI), redrawn
 // when they change while it's open
