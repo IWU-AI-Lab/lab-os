@@ -4,6 +4,7 @@ start or none. The greeting follows the flat hub's rule: none when another scree
 hub and has the conversation. The browser: `headless.py`."""
 
 import asyncio
+import os
 import random
 
 import pytest
@@ -36,6 +37,9 @@ async def open_vr(browser, port):
     # small: the software renderer on GitHub draws it fast enough (the startup runs on frame time)
     ctx = await browser.new_context(viewport={"width": 320, "height": 240})
     page = await ctx.new_page()
+    if os.environ.get("XR_CPU_SLOW"):  # GitHub's slower runners, here: XR_CPU_SLOW=6
+        cdp = await ctx.new_cdp_session(page)
+        await cdp.send("Emulation.setCPUThrottlingRate", {"rate": int(os.environ["XR_CPU_SLOW"])})
     await page.goto(f"http://127.0.0.1:{port}/xr?preview&device={QUEST}")
     await ready(page)
     return page
@@ -83,7 +87,14 @@ async def clean(page, timeout=3_000):
 
 
 async def vr_on_hub(page):
-    await page.wait_for_function(f"{SHOW}.phase === 'hub'", timeout=60_000)
+    try:
+        await page.wait_for_function(f"{SHOW}.phase === 'hub'", timeout=60_000)
+    except Exception:
+        why = await page.evaluate(
+            f"JSON.stringify({{ ...({STATE})(), now: __xrNow(), off: !!{SHOW}.off,"
+            f" asking: !!{SHOW}.asking, misses: {SHOW}.misses }})"
+        )
+        pytest.fail(f"the VR hub did not reach the hub: {why}")
 
 
 @pytest.mark.usefixtures("key")
