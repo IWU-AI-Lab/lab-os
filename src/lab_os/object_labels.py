@@ -133,14 +133,14 @@ def decode(
     py: int,
     w: int,
     h: int,
-    min_score: float = 0.45,
+    min_score: float = 0.3,
     iou: float = 0.5,
-    most: int = 5,
 ) -> list[dict]:
     """The model's output (4 + one score per word, for each of its places: centre x, y,
     width, height in input pixels) → the objects, with boxes as fractions of the `w` × `h`
-    picture. An object found as two words keeps only the surer one. Issue #451 (too many labels):
-    only a score of 45 % or more (30 % before), and the 5 surest objects (8 before)."""
+    picture. An object found as two words keeps only the surer one. Every object of 30 % or more,
+    with no limit on the number (issue #504; issue #451 kept the 5 surest of 45 % or more). The
+    page decides which labels fit: an object with no free place keeps only its brackets."""
     out = out.reshape(4 + len(names), -1).T
     cls = out[:, 4:].argmax(1)
     score = out[np.arange(len(out)), 4 + cls]
@@ -153,7 +153,7 @@ def decode(
     xyxy = xyxy / scale / np.array([w, h, w, h], dtype=np.float32)
     xyxy = np.clip(xyxy, 0.0, 1.0)
     found = []
-    for i in nms(xyxy, score, iou)[:most]:
+    for i in nms(xyxy, score, iou):
         x1, y1, x2, y2 = (float(v) for v in xyxy[i])
         if x2 - x1 <= 0 or y2 - y1 <= 0:
             continue
@@ -170,7 +170,7 @@ def decode(
 class Detector:
     """The YOLOE model, run with onnxruntime on the processor."""
 
-    def __init__(self, path: Path = MODEL, threads: int = 6, min_score: float = 0.45) -> None:
+    def __init__(self, path: Path = MODEL, threads: int = 6, min_score: float = 0.3) -> None:
         import onnxruntime as ort
 
         if not path.is_file():
