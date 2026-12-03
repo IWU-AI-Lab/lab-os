@@ -229,6 +229,9 @@ class Place:
     # other devices that may drive a real arm, by computer name or address (quick job 95): the
     # same as `lab-os serve --drive-from`, read at start
     drive_from: tuple[str, ...] = ()
+    # devices that may not start lab-os from their own start screen, by address (issue #531):
+    # set in the Command Center; every other device may
+    start_off: tuple[str, ...] = ()
     extra: dict = field(default_factory=dict)  # fields this version doesn't know (kept, warned)
 
 
@@ -246,6 +249,7 @@ PLACE_FIELDS = {
     "assistant_full_access",
     "wake_words",
     "drive_from",
+    "start_off",
     "trained_policy",  # read by lab_os.trained_policy (quick job 172)
     "hear_in",  # read by lab_os.hub.voice: what every device expects (issue #453)
 }
@@ -304,6 +308,7 @@ def load_place(folder: Path | None = None) -> Place:
         if isinstance(raw.get("wake_words"), dict)
         else {},
         drive_from=_names(raw.get("drive_from")),
+        start_off=_names(raw.get("start_off")),
         extra=extra,
     )
 

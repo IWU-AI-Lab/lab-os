@@ -57,7 +57,7 @@ const SETTINGS = [
 ];
 
 const S = {
-  hub: [], live: [], views: [], drive: new Set(), events: [], seenEvent: 0, wasOff: new Set(),
+  hub: [], live: [], views: [], drive: new Set(), startOff: new Set(), events: [], seenEvent: 0, wasOff: new Set(),
   layout: { places: {}, hidden: [], groups: {} },
   sel: new Set(), search: "", pageSearch: "", group: "",
   view: { x: 40, y: 40, z: 1 }, autoFit: true, fitKey: "", drag: null, msg: "", msgBad: false, last: "",
@@ -157,6 +157,10 @@ function hubOf(key, devs, scr) {
   return devs.find((d) => d.key === key && d.kind === "hub") || null;
 }
 const mayDrive = (d) => d.here || (d.address && S.drive.has(d.address));
+// issue #531: every device may start lab-os from its start screen, unless the Command Center's key switch is off
+const mayStart = (d) => d.here || !(d.address && S.startOff.has(d.address));
+// the words of the two switches: each is only an icon and a switch, so its tooltip and screen reader label say it
+const DRIVE_LABEL = "May drive a real robot", START_LABEL = "May start lab-os";
 
 // ---------- mute, solo and cover (quick job 166), as on a mixing desk ----------
 // A speaker icon (only a label) with M, S and C, on each card and each row of the list. Each device plays its own
@@ -263,8 +267,8 @@ function devRow(d) {
   r.className = `row${S.sel.has(d.key) ? " sel" : ""}${isHidden(d.key) ? " off" : ""}${d.gone ? " gone" : ""}${lit(d) ? " lit" : ""}`;
   r.tabIndex = 0;
   r.dataset.key = d.key;
-  // the hand comes before the name, so the "…" of a long name cannot hide it (issue #514)
-  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="drv" title="${DRIVE_WORDS.on}: a real arm">${ico("i-hand")}</span>` : "";
+  // the game controller comes before the name, so the "…" of a long name cannot hide it (issues #514, #531)
+  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="drv" title="${DRIVE_LABEL}" role="img" aria-label="${DRIVE_LABEL}">${ico("i-pad")}</span>` : "";
   // one line (quick job 166): the device name after a display name; ⤢ is on the card in the workspace
   r.title = KIND_WORD[d.kind];
   r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b class="dn" title="${esc(d.title)}">${drive}<span class="nm">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}</span></b>`
@@ -510,9 +514,9 @@ function renderWorkspace(devs, scr) {
     el.className = `node${S.sel.has(d.key) ? " sel" : ""}${matches(devText(d)) ? "" : " dim"}${d.gone ? " gone" : ""}${lit(d) ? " lit" : ""}`;
     el.dataset.key = d.key;
     const mine = scr.filter((s) => s.group === d.key && !isHidden(s.key));
-    // the words keep their space when it may not drive, so the card keeps one size (issue #445)
+    // the game controller keeps its space when it may not drive, so the card keeps one size (issues #445, #531)
     const may = !d.gone && mayDrive(d);
-    const drive = d.kind === "hub" ? `<span class="drv${may ? "" : " off"}"${may ? ' title="It may drive a real arm"' : ' aria-hidden="true"'}>${DRIVE_WORDS.on}</span>` : "";
+    const drive = d.kind === "hub" ? `<span class="drv${may ? "" : " off"}"${may ? ` title="${DRIVE_LABEL}" role="img" aria-label="${DRIVE_LABEL}"` : ' aria-hidden="true"'}>${ico("i-pad")}</span>` : "";
     el.innerHTML = `<div class="head"><span class="k">${ico(KIND_ICON[d.kind])}</span><span class="nm"><b>${esc(d.title)}</b>${d.sub ? `<small>${esc(d.sub)}</small>` : ""}</span>${drive}<span class="grow"></span>`
       + soundButtons(d)
       + (d.gone ? "" : `<button class="iconbtn more" type="button" title="Settings and actions">⋯</button>`
@@ -786,6 +790,15 @@ async function setDrive(hubs, allowed) {
   say(`${plural(hubs.length, "device")} ${allowed ? "may" : "may not"} drive a real arm now. Its Arm Control page checks this when it opens.`);
   render(true);
 }
+// issue #531: may a tap or a card swipe on its start screen start lab-os (Start All always works)
+async function setStart(hubs, allowed) {
+  const addresses = [...new Set(hubs.filter((d) => !d.here && d.address).map((d) => d.address))];
+  const r = await postJSON("/api/command-center/start", { addresses, allowed });
+  if (!r.ok) return say(r.message, true);
+  S.startOff = new Set(r.start_off);
+  say(`${plural(hubs.length, "device")} ${allowed ? "may start lab-os from its start screen now." : "may not start lab-os from its start screen now. Start All still starts it."}`);
+  render(true);
+}
 
 // ---------- the actions for some items: only the ones that apply to every item ----------
 function actionsFor(keys, devs, scr) {
@@ -809,14 +822,14 @@ function actionsFor(keys, devs, scr) {
     if (started.length) acts.push({ part: "screen", real: true, icon: "i-power", label: one ? "Start screen" : `Start screen on ${sd}`, title: `Put ${sd} back on the start screen`, run: () => toStartScreen(started) });
   }
   const hubs = [...new Map(keys.map((k) => hubOf(k, devs, scr)).map((d) => [d?.key, d])).values()];
-  // issue #445: one on/off switch, "May drive", that shows the state in words; several devices may drive at once
+  // two on/off switches, each an icon with no words (issues #445, #531): May drive (a game controller) and May start
+  // (a key). With several devices, some on: a press turns all on. The brain's own computer always may: on and fixed.
   if (hubs.length && hubs.every((d) => d && !d.gone && (d.here || d.address))) {
-    const all = hubs.every(mayDrive), some = hubs.some(mayDrive), fixed = hubs.every((d) => d.here);
-    acts.push({ kind: "drive", real: true, state: all ? "on" : some ? "some" : "off", fixed,
-      title: fixed ? "The brain's own computer always may drive a real arm."
-        : all ? "Arm Control and Raspbot Control there may drive a real arm. Press to make them watch only."
-          : "Arm Control and Raspbot Control there watch only. Press to let them drive a real arm.",
-      run: () => setDrive(hubs, !all) });
+    const fixed = hubs.every((d) => d.here);
+    for (const [kind, may, icon, label, set] of [["drive", mayDrive, "i-pad", DRIVE_LABEL, setDrive], ["start", mayStart, "i-startkey", START_LABEL, setStart]]) {
+      const all = hubs.every(may), some = hubs.some(may);
+      acts.push({ kind, perm: true, real: true, state: all ? "on" : some ? "some" : "off", fixed, icon, label, run: () => set(hubs, !all) });
+    }
   }
   if (keys.every((k) => k.startsWith("s:"))) {
     acts.push({ kind: "group", label: "Group under", run: (target) => { groupUnder(keys, target); saveLayout(); render(true); } });
@@ -864,15 +877,15 @@ function actButtons(box, acts, devs, after = () => {}) {
       box.append(wrap);
       continue;
     }
-    if (a.kind === "drive") {  // one switch (issue #445): every state's words in one cell, so it keeps one size
+    if (a.perm) {  // an icon and an on/off switch, no words (issue #531): one size in every state
       const b = document.createElement("button");
       b.type = "button";
-      b.className = `btn small drive ${a.state}`;
+      b.className = `btn small perm ${a.kind} ${a.state}`;
       b.setAttribute("aria-pressed", a.state === "on" ? "true" : a.state === "some" ? "mixed" : "false");
+      b.setAttribute("aria-label", a.label);
       b.disabled = a.fixed;
-      b.title = a.title;
-      b.innerHTML = `${ico("i-cast")}<span class="dw">${Object.entries(DRIVE_WORDS)
-        .map(([k, w]) => `<span${k === a.state ? "" : ' class="off" aria-hidden="true"'}>${w}</span>`).join("")}</span>`;
+      b.title = a.label;
+      b.innerHTML = `${ico(a.icon)}<span class="sw" aria-hidden="true"><span></span></span>`;
       b.addEventListener("click", () => { a.run(); after(); });
       box.append(b);
       continue;
@@ -903,7 +916,6 @@ function deviceFacts(d) {
   if (d.gone) return [["Kind", KIND_WORD[d.kind]], ["Connected", "Not now"], ["Last seen", d.lastSeen]];
   return [["Kind", KIND_WORD[d.kind]], ["What", d.what], ["Connected", d.live?.via || (d.kind === "hub" ? "The hub is open" : "")], ["Address", d.address || ""]];
 }
-const DRIVE_WORDS = { on: "● May drive", some: "◐ Some may drive", off: "○ Watches only" };
 // the modules that match a device: an arm's Monitor page is its kind's (quick job 147)
 function modulesOf(d) {
   const monitor = d.kind === "arm" ? [String(d.live?.model || "").startsWith("xarm") ? "monitor-xarm" : "monitor-so101"] : [];
@@ -939,7 +951,7 @@ function renderInspector(force = false) {
   const part = (title, html = "") => {
     const el = document.createElement("div");
     el.className = "part";
-    el.innerHTML = `<h3>${title}</h3>${html}`;
+    el.innerHTML = `${title ? `<h3>${title}</h3>` : ""}${html}`;
     box.append(el);
     return el;
   };
@@ -959,9 +971,10 @@ function renderInspector(force = false) {
     box.insertAdjacentHTML("beforeend", `<div class="who"><b class="count">${plural(keys.length, "item")}</b></div><p class="hint">Only the actions that apply to every item.</p>`);
   }
   if (msg) box.insertAdjacentHTML("beforeend", msg);
-  // Driving first (issue #445): the one place that says, and changes, whether it may drive a real arm
-  const drive = acts.filter((a) => a.kind === "drive");
-  if (drive.length) actButtons(part("Driving", `<div class="acts"></div>`).querySelector(".acts"), drive, devs);
+  // the two switches first (issues #445, #531): the one place that says, and changes, whether it may drive a real
+  // robot and whether it may start lab-os; the icons say which, so the part has no title
+  const perms = acts.filter((a) => a.perm);
+  if (perms.length) actButtons(part("", `<div class="acts perms"></div>`).querySelector(".acts"), perms, devs);
   const screenActs = acts.filter((a) => a.part === "screen");
   if (screenActs.length) {
     const n = screenActs[0].targets.length;
@@ -972,7 +985,7 @@ function renderInspector(force = false) {
   const sw = sd && hasMic(sd) ? (hasSound(sd) ? "Microphone and Sound" : "Microphone") : "";  // quick job 174
   if (sw) part(s ? `${sw} (${esc(sd.title)})` : sw, soundBlock(sd));
   const ab = part("Actions", `<div class="acts"></div>`).querySelector(".acts");
-  actButtons(ab, acts.filter((a) => a.part !== "screen" && a.kind !== "drive"), devs);
+  actButtons(ab, acts.filter((a) => a.part !== "screen" && !a.perm), devs);
   const clear = document.createElement("button");
   clear.type = "button"; clear.className = "btn small virtual"; clear.textContent = "Clear";
   clear.title = "Highlight nothing";
@@ -1186,7 +1199,7 @@ for (const g of document.querySelectorAll(".gut")) {
 // ---------- the loop ----------
 function render(force = false) {
   const devs = devices(), scr = screens(devs);
-  const now = JSON.stringify([S.hub, S.live.map((d) => [d.id, d.connected, d.name, d.what, d.problem]), [...S.drive]]);
+  const now = JSON.stringify([S.hub, S.live.map((d) => [d.id, d.connected, d.name, d.what, d.problem]), [...S.drive], [...S.startOff]]);
   if (!force && now === S.last) return;
   S.last = now;
   for (const k of [...S.sel]) if (!devs.some((d) => d.key === k) && !scr.some((s) => s.key === k)) S.sel.delete(k);
@@ -1233,6 +1246,7 @@ async function start() {
     renderPages();
     S.layout = cc.layout || S.layout;
     S.drive = new Set(cc.drive_from || []);
+    S.startOff = new Set(cc.start_off || []);
   } catch (e) {
     say(`The brain didn't answer (${e.message}).`, true);
   }
