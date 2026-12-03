@@ -78,7 +78,7 @@ Run `./scripts/install.sh` in the repository folder (`README.md` → "Install").
 | LeLab (optional) | the Training page (green arms) | `uv tool install …` |
 | The "Start lab-os" icon (optional) | start the brain with one press | `uv run lab-os icon --device desk` |
 
-Not checked (only for working on lab-os): Node (the JS tests, `~/.local/bin`), `gh`, VS Code and Claude Code. uv installs Python packages only, so the system parts stay apt commands (the usual bootstrap and "doctor" pattern: GitHub's "Scripts to Rule Them All", `flutter doctor`).
+Not checked (only for working on lab-os): Node (the JS tests, `~/.local/bin`), `gh`, VS Code and Claude Code. The browser tests (`tests/headless.py`, issue #507) use Playwright's own Chromium (`uv run playwright install chromium`, no sudo), else Google Chrome. On GitHub they use the Chrome that the runner has. uv installs Python packages only, so the system parts stay apt commands (the usual bootstrap and "doctor" pattern: GitHub's "Scripts to Rule Them All", `flutter doctor`).
 
 ---
 

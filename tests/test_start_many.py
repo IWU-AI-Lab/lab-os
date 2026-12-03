@@ -1,19 +1,17 @@
 """The start on many screens at once (issue #443), in real browsers (headless Chromium): one
 greeting for a start, none at a reload or a later start, and Start and Back pressed fast leave a
-correct start screen. Skipped where Playwright or its browser is missing (GitHub's tests):
-`uv run --with playwright pytest tests/test_start_many.py`."""
+correct start screen. The browser: `headless.py`."""
 
 import asyncio
 import random
 
 import aiohttp
 import pytest
+from headless import launch
 from test_voice import key, voice_app  # noqa: F401 (key: the fixture, used below)
 
 from lab_os.hub import hub_devices
 from lab_os.hub import voice as voice_mod
-
-pw = pytest.importorskip("playwright.async_api")
 
 SCREENS = ("pi01", "pi02", "pi03")
 # a correct start screen: no startup runs, nothing of it shows, the stars are drawn (no network)
@@ -44,12 +42,7 @@ def spoken(monkeypatch):
 
 
 async def browser_with(server, names):
-    p = await pw.async_playwright().start()
-    try:
-        browser = await p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
-    except pw.Error as e:  # Playwright is there, its browser isn't
-        await p.stop()
-        pytest.skip(f"no headless browser: {e.message.splitlines()[0]}")
+    p, browser = await launch("--autoplay-policy=no-user-gesture-required")
     pages = {}
     for name in names:
         ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
