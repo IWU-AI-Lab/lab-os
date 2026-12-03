@@ -6,8 +6,8 @@ lab-os: one portable "brain" that connects the lab's robots. Its assistant has p
 
 ## Read first, every session
 1. `docs/plan/current-focus.md` — what to work on now (and "Up next").
-2. `docs/plan/log.md` — plan, decisions, device names.
-3. `docs/dev/GOTCHAS.md` — surprises already found.
+2. `docs/plan/log.md` — plan, decisions, device names. **Search it, do not read it all** (60 KB): `grep -n` the words of your job (the page, the device, the feature).
+3. `docs/dev/GOTCHAS.md` — surprises already found. **Search it, do not read it all** (194 KB), the same way. (The builder, 2026-12-02: reading both in full cost much of the usage limit for each agent.)
 4. For any hub or page UI: `docs/design/dictionary.md` (the names of the parts), `docs/design/DESIGN.md` and the approved concept `docs/design/hub-concept.html` (open it in a browser; add `#skip` to the address to jump to the hub). New and changed pages follow the design (the hub at `/` is the designed hub since quick job 131; the numbers come from `config/theme.yaml`).
 
 Docs are in folders by who reads them: `docs/plan/` (focus, quick jobs, ideas, log, use cases), `docs/guides/` (using it), `docs/dev/` (working on it), `docs/design/`, `docs/archive/` (history, dated; nothing current goes there, except the paused guides in `guides-2026-11-25/`). Setup and conventions: `docs/dev/dev-setup.md`. Safety: `SAFETY.md`.
