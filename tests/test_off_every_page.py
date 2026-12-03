@@ -31,9 +31,21 @@ def address(path: str) -> str:
     return "/?device=test&full=0" if path == "/" else path
 
 
-async def linked(page) -> None:
+async def linked(page, timeout: float = 15_000) -> None:
     """Wait until the page has a link to the brain."""
-    await page.wait_for_function("() => window.__brainLinks > 0", timeout=15_000)
+    await page.wait_for_function("() => window.__brainLinks > 0", timeout=timeout)
+
+
+async def unready(pages: dict, wait, timeout: float) -> list[str]:
+    """Wait for every page at the same time; return the paths that did not get there in time."""
+    results = await asyncio.gather(
+        *(wait(page, timeout) for page in pages.values()), return_exceptions=True
+    )
+    return [path for path, r in zip(pages, results, strict=True) if isinstance(r, pw.TimeoutError)]
+
+
+async def says_off(page, timeout: float) -> None:
+    await page.wait_for_function(OFF, timeout=timeout)
 
 
 async def shut_down(server) -> None:
@@ -54,20 +66,11 @@ async def test_every_page_says_lab_os_is_off(aiohttp_server):
             page = await ctx.new_page()
             await page.goto(f"http://127.0.0.1:{server.port}{address(path)}")
             pages[path] = page
-        unlinked = []
-        for path, page in pages.items():
-            try:
-                await linked(page)
-            except pw.TimeoutError:
-                unlinked.append(path)
+        # long times: on GitHub, the 3D pages draw without a graphics card and slow the others down
+        unlinked = await unready(pages, linked, 60_000)
         assert not unlinked, f"no link to the brain on {unlinked}"
         await shut_down(server)
-        missing = []
-        for path, page in pages.items():
-            try:
-                await page.wait_for_function(OFF, timeout=5_000)
-            except pw.TimeoutError:
-                missing.append(path)
+        missing = await unready(pages, says_off, 15_000)
         assert not missing, f"no 'lab-os is off' on {missing}"
     finally:
         await browser.close()
@@ -94,8 +97,8 @@ async def test_full_screen_stays_and_the_button_exits_it(aiohttp_server):
         assert await exit_btn.is_visible()
         assert await exit_btn.get_attribute("aria-label") == "Exit full screen"
         await exit_btn.click()
-        await page.wait_for_function("() => !document.fullscreenElement", timeout=5_000)
-        assert not await exit_btn.is_visible()  # only while in full screen
+        # only while in full screen (the page hides it on "fullscreenchange", a moment later)
+        await exit_btn.wait_for(state="hidden", timeout=5_000)
         assert await page.evaluate(OFF)  # the message stays
     finally:
         await browser.close()

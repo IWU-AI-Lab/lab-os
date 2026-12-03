@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-02 — Two browser tests failed in GitHub's Google Chrome only (issue #507)
+**What:** GitHub's runner has no graphics card. Its Chrome draws the 3D pages in software, so 19 open pages are slow: the System Map had no link to the brain after 15 s. Also, Chrome clears `document.fullscreenElement` a moment before the `fullscreenchange` event, so the "exit full screen" icon was still visible when the test looked. Playwright's own Chromium on the lab desktop hid both. Seen again here with Playwright's full Chromium and `--use-angle=swiftshader --enable-unsafe-swiftshader`.
+**Fix:** `tests/test_off_every_page.py` waits for all pages at the same time, with 60 s for the links. It waits until the icon is hidden. A browser test must wait for a state, not check it once.
+
 ### 2026-12-02 — The VR Cameras panel stayed empty when it opened a second time (issue #500)
 **What:** the VR hub keeps each module's object (`this.views[id]`) and calls `open()` and `close()` on it again. `CamerasModule.close()` emptied the camera list but kept the key of the last list. On the next open, `/api/cameras` gave the same key, so `_list()` returned early: no cameras, no words, an empty panel. Found with fake cameras in headless Chromium.
 **Fix:** `close()` forgets the key and says "Looking for cameras…" again; `open()` clears old timers first. `tests/test_xr_cameras.py` opens it three times with node. A module that the hub keeps must reset in `close()` all that `open()` checks.
