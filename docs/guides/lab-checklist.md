@@ -105,6 +105,7 @@ raspbot1 on the router's Wi-Fi, charged, with space around it. Steps: `docs/guid
 ## L. The Newline (10 min)
 The Newline is a screen of the Pi that drives it (HDMI and the USB touch cable). On 2026-11-24, `arecord -l` on the Pi listed the Newline's microphone ("Newline Q Pro Elite", card 2), through the touch cable.
 - **L.2** On the Pi, open `chrome://flags`, search for "Insecure origins treated as secure", type `http://192.168.8.130:8080`, select Enabled, then Relaunch. Open `http://192.168.8.130:8080/?device=newline`. In Chrome's site settings for the hub, select the Newline microphone. Stand 2 m in front of the Newline and say "(wake word), what time is it?". → did it answer? (yes / no) Did you need a raised voice? (yes / no)
+- **L.3** The builder, 2026-12-03. On the Pi, open the sound settings. Set **Output** to the Newline (HDMI) and **Input** to "Newline Q Pro Elite". Open the hub on the Newline and ask "(wake word), what time is it?". → did the answer come from the Newline's speakers? (yes / no) If no, use the phone or the brain's microphone for the demo.
 
 ## A. More to show (20 min)
 Each step checks one more moment of the demo, once. Plug in `so101-white` (its USB cable and its power supply) and its two cameras, on its USB hub (`docs/guides/plug-in.md`). Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3`. Keep a hand at STOP on your phone (Monitor).
