@@ -14,8 +14,12 @@ from test_voice import key, voice_app  # noqa: F401 (key: the fixture, used belo
 
 QUEST = "quest1"
 SHOW = "window.__xrShow"
-# sound with no press, and WebGL with no graphics card (GitHub's runners): the software renderer
-ARGS = ("--autoplay-policy=no-user-gesture-required", "--enable-unsafe-swiftshader")
+# sound with no press, WebGL with no graphics card (GitHub's runners: the software renderer)
+ARGS = (
+    "--autoplay-policy=no-user-gesture-required",
+    "--enable-unsafe-swiftshader",
+    "--use-fake-device-for-media-stream",  # a microphone where there is none
+)
 # one clean state: the start screen with nothing of a startup or the hub on it, and no sound
 AT_START = f"""() => {{ const s = {SHOW}; return !!s && s.phase === 'ignite' && s.ign.group.visible
   && !s.core.group.visible && !s.hub.group.visible && s.greet.t0 == null && s.title.t0 == null
@@ -41,7 +45,7 @@ async def ready(page):
     try:
         await page.wait_for_function(
             f"!!{SHOW} && {SHOW}.phase === 'ignite' && !!{SHOW}.hub.ask.V"
-            f" && {SHOW}.hub.ask.V.can().ok",
+            f" && !!{SHOW}.hub.ask.status?.voice?.available",
             timeout=20_000,
         )
     except Exception:
