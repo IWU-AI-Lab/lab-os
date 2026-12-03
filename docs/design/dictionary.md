@@ -39,7 +39,7 @@ Page            has an address (/command-center); its name is in All Pages
 | **Panel** | A large part of a page or a window, with its own title. It stays where it is. Each panel on a page is different. | the hub's Commits panel, the Command Center's Devices panel and Inspector panel | section, callout, widget, box, area |
 | **Card** | A small framed box for one thing (a device, a robot). It is one of many cards of the same shape, usually in a panel. It shows facts, and a press selects or opens it. | the Command Center's device cards, the hub's Device Card, the robot cards on Monitor | tile, item |
 | **Button** | A press does one thing once. Name it by its words, or by its tooltip if it is an icon. | Fit, Start All, ⚙ (Settings button), the page buttons in the Command Center's Pages panel | tile, icon, link, chip |
-| **Switch** | A button that stays on or off, and shows which. | Driving, Select Multiple, M, S, C | toggle, checkbox |
+| **Switch** | A button that stays on or off, and shows which. | May drive, May start, Select Multiple, M, S, C | toggle, checkbox |
 | **Tab** | A button in a row that chooses which panel or part shows. | the Command Center's Workspace, Devices, Pages and Inspector tabs | |
 | **Menu** | A list of choices that drops down under its button. | Power (⏻), Open on…, ⋯ | drop-down, popover |
 | **List** | One item on each line. | the Command Center's Activity list | |

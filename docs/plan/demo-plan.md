@@ -71,7 +71,7 @@ Do not open pages now: each screen shows only its start screen until the show.
 1. Press **M** on every card except `projector`. Only the projector's desktop plays sound (the ceiling speakers).
 2. Check: start a screen that is not the projector's. It makes no sound.
 3. If the projector's hub shows **Click for sound**, click its page once. Without a click, the browser keeps its sound off.
-4. Select `pi-touch`. In the inspector, under **Driving**, press **○ Watches only**. It changes to a green **● May drive**.
+4. Select `pi-touch`. In the inspector, press the game controller switch. It turns green.
 5. Press **Back to the start screen** in the Command Center.
 
 **Set the settings:**

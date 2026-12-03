@@ -52,7 +52,7 @@
     .row .sndg { grid-column: 3; grid-row: 1 / span 2; }
     .row .eye { grid-column: 4; grid-row: 1 / span 2; }
     .row .sub { font-weight: 400; color: var(--text-dim); }
-    .row b.dn { display: flex; align-items: center; gap: 0.3rem; }  /* the hand first, then the name with its "…" (issue #514) */
+    .row b.dn { display: flex; align-items: center; gap: 0.3rem; }  /* the game controller first, then the name with its "…" (issues #514, #531) */
     .row b.dn .drv { flex: none; display: inline-flex; }
     .row b.dn .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row small { grid-row: 2; }
@@ -211,15 +211,20 @@
     #multi .sizer, .side .multi .sizer { visibility: hidden; }
     #multi[aria-pressed="true"], .side .multi[aria-pressed="true"] { color: var(--bg); background: var(--hot); border-color: var(--hot); }
     #ws.multi-on { outline: 1px dashed var(--hot); outline-offset: -1px; }
-    /* issue #445: May drive, one switch; its three words share one cell, so it keeps one size */
-    .btn.drive .dw { display: inline-grid; }
-    .btn.drive .dw > span { grid-area: 1 / 1; text-align: left; }
-    .btn.drive .dw > .off { visibility: hidden; }
-    .btn.drive.on { color: var(--bg); background: var(--ok); border-color: var(--ok); }
-    .btn.drive.some { color: var(--ok); border-color: var(--ok); }
-    .btn.drive:disabled { opacity: 0.85; cursor: default; }
+    /* May drive and May start (issues #445, #531): an icon and an on/off switch, no words; the knob moves, nothing
+       changes size (on: right and green; some: in the middle; off: left and dim) */
+    .btn.perm { gap: 0.45rem; }
+    .btn.perm .sw { position: relative; flex: none; width: 2.1rem; height: 1.1rem; border: 1px solid currentColor; border-radius: 0.55rem; }
+    .btn.perm .sw > span { position: absolute; top: 50%; left: 0.15rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: currentColor; translate: 0 -50%; transition: left 0.15s; }
+    .btn.perm.off { color: var(--text-dim); }
+    .btn.perm.some { color: var(--ok); border-color: var(--ok); }
+    .btn.perm.some .sw > span { left: calc(50% - 0.35rem); }
+    .btn.perm.on { color: var(--ok); border-color: var(--ok); }
+    .btn.perm.on .sw { background: var(--ok); }
+    .btn.perm.on .sw > span { left: calc(100% - 0.85rem); background: var(--bg); }
+    .btn.perm:disabled { opacity: 0.85; cursor: default; }
     .drv { color: var(--ok); white-space: nowrap; }
-    .node .head .drv { font: 500 0.72rem/1 var(--f-ui); }
+    .node .head .drv { display: inline-flex; }
     .node .head .drv.off { visibility: hidden; }
     .cc-tabs, .side .multi { display: none; }
     #pages { padding-bottom: .7rem; }
