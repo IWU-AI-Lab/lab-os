@@ -26,6 +26,12 @@
 
 import { PAGE_GROUPS, VIEW_ICON } from "./page-groups.js";
 import { screenPreview, screenTitle as shows } from "/hub/screen-preview.js";
+import { getLink } from "/static/link.js";
+
+// "lab-os is off" (issue 441): on its own (not inside the hub, which says it for the page in it), the page
+// watches the brain's link, as Arm Control and AI Control do. Shut down and Ctrl+C then cover it, and it
+// reloads once the brain answers again.
+if (window.self === window.top) getLink("monitor");
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -53,7 +59,7 @@ const SETTINGS = [
 const S = {
   hub: [], live: [], views: [], drive: new Set(), events: [], seenEvent: 0, wasOff: new Set(),
   layout: { places: {}, hidden: [], groups: {} },
-  sel: new Set(), search: "", pageSearch: "", group: "", settings: {},
+  sel: new Set(), search: "", pageSearch: "", group: "",
   view: { x: 40, y: 40, z: 1 }, autoFit: true, fitKey: "", drag: null, msg: "", msgBad: false, last: "",
 };
 
@@ -159,20 +165,33 @@ const mayDrive = (d) => d.here || (d.address && S.drive.has(d.address));
 // greetings play here too. M + S: the device's sounds play only on the covers. Kept in each device's settings. The Quest keeps its own sound: no buttons.
 // a page with no name too, under its address key (quick job 169)
 const hasSound = (d) => d.kind === "hub" && !d.gone && !d.hub?.own_sound;
+// the microphone (quick job 174), beside M, S and C: on (filled), this device listens for the wake word and takes a
+// spoken question; off (struck through), it hears nothing, and TALK there says so. Every page of the hub, the Quest too.
+const hasMic = (d) => d.kind === "hub" && !d.gone;
+function micButton(d) {
+  const off = d.hub.mic === false;
+  const title = off ? "Microphone off: this device hears nothing. Press to turn it on." : "Microphone on: this device listens for the wake word. Press to turn it off.";
+  return `<button class="snd mic${off ? " off" : ""}" type="button" data-snd="mic" title="${title}" aria-label="Microphone" aria-pressed="${!off}"><svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#${off ? "i-mic-off" : "i-mic"}"/></svg></button>`;
+}
 const soloed = () => S.hub.filter((h) => h.solo && !h.own_sound).map((h) => h.name);  // M + S counts: its sounds go to the covers
 function soundButtons(d) {
-  if (!hasSound(d)) return "";
+  if (!hasMic(d)) return "";
+  if (!hasSound(d)) return `<span class="sndg">${micButton(d)}</span>`;
   const h = d.hub, solo = soloed(), muted = h.sound === false, quiet = !muted && solo.length && !h.solo && !h.cover;
   const mTitle = muted ? "Muted: nothing plays here. Press to unmute." : quiet ? "Quiet: another device is soloed. Press to mute." : "Mute: nothing plays here";
   const sTitle = h.solo ? "Soloed: only the soloed devices play their sounds. Press to let go." : "Solo: only this device (and the other soloed devices) plays its sounds";
   const cTitle = h.cover ? "Cover: the soloed devices' answers and greetings play here too. Press to stop." : "Cover: the soloed devices' answers and greetings play here too";
-  return `<span class="sndg"><svg class="ico spk${muted || quiet ? " off" : ""}" aria-hidden="true"><use href="/web/design/icons.svg#i-speaker"/></svg>`
+  return `<span class="sndg">${micButton(d)}<svg class="ico spk${muted || quiet ? " off" : ""}" aria-hidden="true"><use href="/web/design/icons.svg#i-speaker"/></svg>`
     + `<button class="snd m${muted ? " on" : quiet ? " quiet" : ""}" type="button" data-snd="m" title="${mTitle}" aria-label="Mute" aria-pressed="${muted}">M</button>`
     + `<button class="snd s${h.solo ? " on" : ""}" type="button" data-snd="s" title="${sTitle}" aria-label="Solo" aria-pressed="${!!h.solo}">S</button>`
     + `<button class="snd c${h.cover ? " on" : ""}" type="button" data-snd="c" title="${cTitle}" aria-label="Cover" aria-pressed="${!!h.cover}">C</button></span>`;
 }
 // the inspector and the focus window: M, S and C, and what they mean now in words (quick job 167)
 function soundWords(d) {
+  const mic = d.hub.mic === false ? " Microphone off: it hears nothing." : "";
+  return (hasSound(d) ? playWords(d) : "Keeps its own sound.") + mic;
+}
+function playWords(d) {
   const h = d.hub;
   if (h.sound === false) return h.solo ? "Muted and soloed: its sounds play only on the cover devices." : "Muted: nothing plays here.";
   if (h.solo) return "Soloed: only the soloed devices play their sounds.";
@@ -210,14 +229,16 @@ function renderListTools() {
 }
 async function toggleSound(key, which) {
   const d = devices().find((x) => x.key === key);
-  if (!d || !hasSound(d)) return;
-  const h = d.hub, body = which === "m" ? { sound: h.sound === false ? "" : false }
+  if (!d || !(which === "mic" ? hasMic(d) : hasSound(d))) return;
+  const h = d.hub, body = which === "mic" ? { mic: h.mic === false ? "" : false } : which === "m" ? { sound: h.sound === false ? "" : false }
     : which === "s" ? { solo: h.solo ? "" : true } : { cover: h.cover ? "" : true };
   const r = await postJSON(`/api/hub-devices/${encodeURIComponent(h.name)}/settings`, body);
   if (!r.ok) return say(r.message, true);
   h.sound = r.settings.sound; h.solo = r.settings.solo === true; h.cover = r.settings.cover === true;  // at once; the next poll says the same
+  h.mic = r.settings.mic !== false;
   const name = d.title;
-  say(which === "m" ? (h.sound === false ? `${name} is muted.` : `${name} is not muted.`)
+  say(which === "mic" ? (h.mic ? `${name}'s microphone is on.` : `${name}'s microphone is off: it hears nothing.`)
+    : which === "m" ? (h.sound === false ? `${name} is muted.` : `${name} is not muted.`)
     : which === "s" ? (h.solo ? `${name} is soloed: only the soloed devices play their sounds.` : `${name} is not soloed.`)
     : h.cover ? `${name} is a cover: the soloed devices' answers and greetings play there too.` : `${name} is not a cover.`);
   render(true);
@@ -242,10 +263,11 @@ function devRow(d) {
   r.className = `row${S.sel.has(d.key) ? " sel" : ""}${isHidden(d.key) ? " off" : ""}${d.gone ? " gone" : ""}${lit(d) ? " lit" : ""}`;
   r.tabIndex = 0;
   r.dataset.key = d.key;
-  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? ` ${ico("i-hand")}` : "";
+  // the hand comes before the name, so the "…" of a long name cannot hide it (issue #514)
+  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="drv" title="${DRIVE_WORDS.on}: a real arm">${ico("i-hand")}</span>` : "";
   // one line (quick job 166): the device name after a display name; ⤢ is on the card in the workspace
   r.title = KIND_WORD[d.kind];
-  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b title="${esc(d.title)}">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}${drive}</b>`
+  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b class="dn" title="${esc(d.title)}">${drive}<span class="nm">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}</span></b>`
     + soundButtons(d) + eye(d.key);
   return r;
 }
@@ -488,7 +510,9 @@ function renderWorkspace(devs, scr) {
     el.className = `node${S.sel.has(d.key) ? " sel" : ""}${matches(devText(d)) ? "" : " dim"}${d.gone ? " gone" : ""}${lit(d) ? " lit" : ""}`;
     el.dataset.key = d.key;
     const mine = scr.filter((s) => s.group === d.key && !isHidden(s.key));
-    const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="k" title="May drive a real arm">${ico("i-hand")}</span>` : "";
+    // the words keep their space when it may not drive, so the card keeps one size (issue #445)
+    const may = !d.gone && mayDrive(d);
+    const drive = d.kind === "hub" ? `<span class="drv${may ? "" : " off"}"${may ? ' title="It may drive a real arm"' : ' aria-hidden="true"'}>${DRIVE_WORDS.on}</span>` : "";
     el.innerHTML = `<div class="head"><span class="k">${ico(KIND_ICON[d.kind])}</span><span class="nm"><b>${esc(d.title)}</b>${d.sub ? `<small>${esc(d.sub)}</small>` : ""}</span>${drive}<span class="grow"></span>`
       + soundButtons(d)
       + (d.gone ? "" : `<button class="iconbtn more" type="button" title="Settings and actions">⋯</button>`
@@ -785,10 +809,14 @@ function actionsFor(keys, devs, scr) {
     if (started.length) acts.push({ part: "screen", real: true, icon: "i-power", label: one ? "Start screen" : `Start screen on ${sd}`, title: `Put ${sd} back on the start screen`, run: () => toStartScreen(started) });
   }
   const hubs = [...new Map(keys.map((k) => hubOf(k, devs, scr)).map((d) => [d?.key, d])).values()];
-  if (hubs.length && hubs.every((d) => d && !d.here && d.address)) {
-    const all = hubs.every(mayDrive), n = plural(hubs.length, "device");
-    acts.push({ real: true, icon: "i-hand", label: all ? `Stop driving (${n})` : `Allow driving (${n})`,
-      title: all ? "These devices may not drive a real arm any more" : "These devices may drive a real arm (Arm Control, Raspbot Control)", run: () => setDrive(hubs, !all) });
+  // issue #445: one on/off switch, "May drive", that shows the state in words; several devices may drive at once
+  if (hubs.length && hubs.every((d) => d && !d.gone && (d.here || d.address))) {
+    const all = hubs.every(mayDrive), some = hubs.some(mayDrive), fixed = hubs.every((d) => d.here);
+    acts.push({ kind: "drive", real: true, state: all ? "on" : some ? "some" : "off", fixed,
+      title: fixed ? "The brain's own computer always may drive a real arm."
+        : all ? "Arm Control and Raspbot Control there may drive a real arm. Press to make them watch only."
+          : "Arm Control and Raspbot Control there watch only. Press to let them drive a real arm.",
+      run: () => setDrive(hubs, !all) });
   }
   if (keys.every((k) => k.startsWith("s:"))) {
     acts.push({ kind: "group", label: "Group under", run: (target) => { groupUnder(keys, target); saveLayout(); render(true); } });
@@ -836,6 +864,19 @@ function actButtons(box, acts, devs, after = () => {}) {
       box.append(wrap);
       continue;
     }
+    if (a.kind === "drive") {  // one switch (issue #445): every state's words in one cell, so it keeps one size
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `btn small drive ${a.state}`;
+      b.setAttribute("aria-pressed", a.state === "on" ? "true" : a.state === "some" ? "mixed" : "false");
+      b.disabled = a.fixed;
+      b.title = a.title;
+      b.innerHTML = `${ico("i-cast")}<span class="dw">${Object.entries(DRIVE_WORDS)
+        .map(([k, w]) => `<span${k === a.state ? "" : ' class="off" aria-hidden="true"'}>${w}</span>`).join("")}</span>`;
+      b.addEventListener("click", () => { a.run(); after(); });
+      box.append(b);
+      continue;
+    }
     if (a.kind === "group") {
       wrap.innerHTML = groupSelect(devs);
       const sel = wrap.querySelector("select");
@@ -862,11 +903,7 @@ function deviceFacts(d) {
   if (d.gone) return [["Kind", KIND_WORD[d.kind]], ["Connected", "Not now"], ["Last seen", d.lastSeen]];
   return [["Kind", KIND_WORD[d.kind]], ["What", d.what], ["Connected", d.live?.via || (d.kind === "hub" ? "The hub is open" : "")], ["Address", d.address || ""]];
 }
-function driveLine(d) {
-  if (d.kind !== "hub") return "";
-  if (d.here) return `<p class="hint">${ico("i-hand")} Drives a real arm: it is the brain's own computer.</p>`;
-  return `<p class="hint">${mayDrive(d) ? "May drive a real arm." : "Watches only: it may not drive a real arm."}</p>`;
-}
+const DRIVE_WORDS = { on: "● May drive", some: "◐ Some may drive", off: "○ Watches only" };
 // the modules that match a device: an arm's Monitor page is its kind's (quick job 147)
 function modulesOf(d) {
   const monitor = d.kind === "arm" ? [String(d.live?.model || "").startsWith("xarm") ? "monitor-xarm" : "monitor-so101"] : [];
@@ -922,6 +959,9 @@ function renderInspector(force = false) {
     box.insertAdjacentHTML("beforeend", `<div class="who"><b class="count">${plural(keys.length, "item")}</b></div><p class="hint">Only the actions that apply to every item.</p>`);
   }
   if (msg) box.insertAdjacentHTML("beforeend", msg);
+  // Driving first (issue #445): the one place that says, and changes, whether it may drive a real arm
+  const drive = acts.filter((a) => a.kind === "drive");
+  if (drive.length) actButtons(part("Driving", `<div class="acts"></div>`).querySelector(".acts"), drive, devs);
   const screenActs = acts.filter((a) => a.part === "screen");
   if (screenActs.length) {
     const n = screenActs[0].targets.length;
@@ -929,9 +969,10 @@ function renderInspector(force = false) {
     actButtons(el.querySelector(".acts"), screenActs, devs);
   }
   const sd = d || (s && devs.find((x) => x.key === `d:${s.device.name}`));
-  if (sd && hasSound(sd)) part(s ? `Sound (${esc(sd.title)})` : "Sound", soundBlock(sd));
+  const sw = sd && hasMic(sd) ? (hasSound(sd) ? "Microphone and Sound" : "Microphone") : "";  // quick job 174
+  if (sw) part(s ? `${sw} (${esc(sd.title)})` : sw, soundBlock(sd));
   const ab = part("Actions", `<div class="acts"></div>`).querySelector(".acts");
-  actButtons(ab, acts.filter((a) => a.part !== "screen"), devs);
+  actButtons(ab, acts.filter((a) => a.part !== "screen" && a.kind !== "drive"), devs);
   const clear = document.createElement("button");
   clear.type = "button"; clear.className = "btn small virtual"; clear.textContent = "Clear";
   clear.title = "Highlight nothing";
@@ -939,8 +980,8 @@ function renderInspector(force = false) {
   ab.append(clear);
   const mods = d ? modulesOf(d) : [];
   if (mods.length) moduleButtons(part("Modules", `<div class="acts"></div>`).querySelector(".acts"), mods);
-  if (d && d.kind === "hub" && d.named && !d.gone) fillSettings(part("Settings", `<p class="hint">Reading…</p>`), d);
-  if (d) part("Details", factsHTML(deviceFacts(d)) + driveLine(d));
+  if (d && d.kind === "hub" && d.named && !d.gone) fillSettings(part("Settings"), d);
+  if (d) part("Details", factsHTML(deviceFacts(d)));
   else if (s) part("Details", factsHTML([["Shows", shows(s.w)], ["From", s.w.showing && s.w.from ? s.w.from : ""], ["Resolution", resolution(s.w)], ["Device", s.device.name]]));
   box.querySelector(".who .foc")?.addEventListener("click", () => focus(one));
 }
@@ -961,7 +1002,8 @@ function openMenu(key, btn) {
   const m = document.createElement("div");
   m.className = "menu";
   const foc = document.createElement("button");
-  foc.type = "button"; foc.className = "btn small virtual"; foc.innerHTML = `${ico("i-open")}Focus`;
+  foc.type = "button"; foc.className = "btn small virtual icon-only"; foc.innerHTML = ico("i-open");
+  foc.title = "Focus: its screens, actions and modules"; foc.setAttribute("aria-label", "Focus"); // an icon, no word (issue #447)
   foc.addEventListener("click", () => { closeMenu(); focus(key); });
   m.append(foc);
   actButtons(m, actionsFor([key], devs, scr), devs, closeMenu);
@@ -1014,10 +1056,10 @@ async function focus(key, keep = false) {
     ${mine.length ? `<div class="fscreens" id="f-shots"></div>` : ""}
     <div class="fgrid">
       <div><h3>Modules</h3>${mods.length ? `<div class="mods" id="f-mods"></div>` : `<p class="hint">No module for this device.</p>`}</div>
-      <div><h3>Facts</h3>${factsHTML(deviceFacts(d))}${driveLine(d)}</div>
+      <div><h3>Facts</h3>${factsHTML(deviceFacts(d))}</div>
       <div id="f-actions"><h3>Actions</h3><div class="mods"></div>
-        ${hasSound(d) ? `<h3>Sound</h3>${soundBlock(d)}` : ""}
-        ${settings ? `<div id="f-settings"><h3>Settings</h3><p class="hint">Reading…</p></div>` : ""}</div>
+        ${hasMic(d) ? `<h3>${hasSound(d) ? "Microphone and Sound" : "Microphone"}</h3>${soundBlock(d)}` : ""}
+        ${settings ? `<div id="f-settings"></div>` : ""}</div>
     </div></div></div>`;
   veil.addEventListener("pointerdown", (e) => { if (e.target === veil) closeFocus(); });
   veil.querySelector("[data-close]").addEventListener("click", closeFocus);
@@ -1045,16 +1087,10 @@ async function focus(key, keep = false) {
   const controls = controlsIn(veil);
   (at >= 0 && controls[at] ? controls[at] : keep ? null : veil.querySelector("[data-close]"))?.focus();
 }
-// the settings come from the brain; the last ones read show at once, so a redraw does not flash "Reading…"
-async function fillSettings(box, d) {
-  if (S.settings[d.id]) drawSettings(box, d, S.settings[d.id]);
-  let values = S.settings[d.id] || {};
-  try { values = (await getJSON(`/api/hub-devices/${encodeURIComponent(d.id)}/settings`)).settings || {}; } catch { /* shown as defaults */ }
-  const same = JSON.stringify(values) === JSON.stringify(S.settings[d.id]);
-  S.settings[d.id] = values;
-  if (!box.isConnected || (same && box.querySelector("select"))) return;
-  if (box.contains(document.activeElement) && document.activeElement.matches("input, select")) return;
-  drawSettings(box, d, values);
+// the settings come with the device list the page polls (issue #445): they show at once. Before, each one waited
+// for its own request, and a redraw while it waited threw the answer away, so Settings waited for the next one too.
+function fillSettings(box, d) {
+  drawSettings(box, d, d.hub?.settings || {});
 }
 function drawSettings(box, d, values) {
   const h = `<h3>Settings</h3><div class="field"><span>Display name</span><input type="text" maxlength="40" data-k="display_name" value="${esc(values.display_name || "")}" placeholder="${esc(d.id)}"></div>`
@@ -1067,7 +1103,7 @@ function drawSettings(box, d, values) {
   const send = async (k, v) => {
     const r = await postJSON(`/api/hub-devices/${encodeURIComponent(d.id)}/settings`, { [k]: v });
     $("#f-msg", box).textContent = r.ok ? "" : r.message;
-    if (r.ok) S.settings[d.id] = { ...S.settings[d.id], [k]: v };
+    if (r.ok && d.hub) d.hub.settings = r.settings || { ...d.hub.settings, [k]: v };
     if (r.ok && k === "display_name") refresh();
   };
   box.querySelector('[data-k="display_name"]').addEventListener("change", (e) => send("display_name", e.target.value.trim()));
@@ -1082,8 +1118,17 @@ function openModule(v) {
   $("#module").hidden = false;
   $("#module-own").onclick = () => { window.open(v.page, `lab-os-page-${v.page}`); closeModule(); };
 }
-function closeModule() { $("#module").hidden = true; $("#module-frame").src = "about:blank"; }
+function closeModule() { $("#module").hidden = true; $("#module-frame").src = "about:blank"; $("#module-pback").hidden = true; }
 $("#module-back").addEventListener("click", closeModule);
+// the page's Back beside × (issue #446): a page marks its own Back with data-hub-back (Diagnostics: one
+// device → all the devices); while that is hidden, Back closes the page as × does
+const pageBack = () => { try { return $("#module-frame").contentDocument?.querySelector("[data-hub-back]"); } catch { return null; } };
+$("#module-frame").addEventListener("load", () => {
+  const b = pageBack();
+  if (b) b.ownerDocument.body.classList.add("back-in-hub");
+  $("#module-pback").hidden = !b;
+});
+$("#module-pback").addEventListener("click", () => { const b = pageBack(); if (b && !b.hidden) b.click(); else closeModule(); });
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   // the hub around this page closes the whole module unless this page closed something (quick job 154)

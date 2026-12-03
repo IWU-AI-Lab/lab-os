@@ -10,7 +10,7 @@ The Command Center is a page, only on the brain for now, to see and manage the l
 2. Select several devices or screens, and change a setting or the page they show, on all of them at once.
 3. Focus on one device: see its screen or screens in detail, with its actions and modules.
 
-**Highlight and focus are different.** Selecting an item highlights it, to arrange and select items in the workspace. Focusing opens a modal with the device's screens and its actions, pages and modules.
+**Highlight and focus are different.** Selecting an item highlights it, to arrange and select items in the workspace. Focusing opens the Focus window with the device's screens and its actions, pages and modules.
 
 ## Workspace and layout
 - Show each connected device and its screens (the live device list, quick job 109).
@@ -22,14 +22,14 @@ The Command Center is a page, only on the brain for now, to see and manage the l
 ## Screen previews
 - A light preview of each connected screen, for about 20 screens (or as many as on demo day), without high load or lag in the page.
 - The previews show what is open on each screen. They need not stream at full quality, but the best quality possible is good.
-- Select a preview to highlight it. Focus on it to open the modal.
+- Select a preview to highlight it. Focus on it to open the Focus window.
 
 ## Layout of the page
 - Left: a list of devices, each with its screens under it. Center: the virtual workspace. Right: the Pages list on top and the inspector below it (the builder, 2026-11-26).
 - **The Pages list:** every page in the system (the hub, Arm Control, Monitor, AI Control and the others, as in All Pages). It is compact (the builder, 2026-11-26: the list is long): small tiles with an icon and the short name, 3 in a row, in groups (for example robots, cameras and the hub's own pages), with a search. It leaves out the pages that cannot open on another screen (for example VR Hub, Phone Remote, All Pages and the Command Center itself). Its part collapses to one row, so the inspector gets the room. Tiles are also easier to hover over with a hand than thin rows. Drag a page onto a screen in the workspace, or onto a device or screen in the left list, to open it there (as Open on… does). Later, hand gestures with the webcam do the same: hover over a page, close the hand, move to a screen, open the hand (`docs/plan/ideas.md` → "Far future"). Build the drag so that a second kind of pointer can use it later.
 - **The inspector:** the selected item's details, settings and actions; with several items selected, only what applies to all of them. The settings at the bottom of the page move here. With nothing selected, it says how to select.
 - An item selected in a list is highlighted in the workspace, and an item selected in the workspace is highlighted in its list.
-- Highlighting never opens the focus modal. Focus has its own action, for example a small icon.
+- Highlighting never opens the Focus window. Focus has its own action, for example a small icon.
 - Below each preview: the device name (a little larger), the screen name, then the resolution (less prominent). The screen name is "Screen" and its number for now. Leave it out when the device has one screen.
 - A search, and a way to show or hide items in the workspace.
 - The screen previews keep their smaller sizes; they do not grow to fill the space (the builder, 2026-11-26: large previews looked wrong).
@@ -39,11 +39,12 @@ The Command Center is a page, only on the brain for now, to see and manage the l
 - Below the device list on the left: an activity list, newest first ("Pi 3 opened Arm Control", "so101-white connected", "STOP pressed").
 - Use the same names as Open on…. When display names exist (quick job 132), show both.
 
-## Device controls and the focus modal
-- The focus modal shows the device's screens and its actions, pages and modules.
+## Device controls and the Focus window
+- The Focus window shows the device's screens and its actions, pages and modules.
 - Modules match the device, for example diagnostics and Arm Control for the Raspbot, Monitor for an arm. These are examples, not a fixed list. A module opens in a modal, as usual, or as its own page.
 - On a device that is not selected: a ⚙ or ⋯ menu for its settings and actions.
 - The controls include the drive permission (which devices may drive a real arm, today `drive_from` in `config/place.yaml`), the device's settings, and the screen and window actions.
+- The drive permission is one on/off switch, **Driving** at the top of the inspector (issue #445, 2026-12-02): **● May drive** (green) or **○ Watches only** (**◐ Some may drive** for several items). The brain's own computer always may drive: its switch is on and cannot change. The card of a device that may drive says "● May drive". In the left list, a device that may drive has a hand before its name, so the "…" of a long name cannot hide it (issue #514; before, the hand was after the name). The words of every state share one space, so the switch and the card keep one size.
 - With as few words as possible, the design makes clear which actions change the real device and which change only the virtual workspace.
 
 ## Several items at once
@@ -56,7 +57,7 @@ The 2D workspace is the first version and does every main task by itself. Keep t
 ## Order of the work
 1. The 2D workspace for devices and screens.
 2. Light previews, grouping, search, show and hide.
-3. Highlight (for arranging and selecting several) and focus (the modal).
+3. Highlight (for arranging and selecting several) and focus (the Focus window).
 4. Give pages or views to screens, also to several screens at once.
 5. The device controls and the related modules.
 6. Keep the virtual layout separate from changes to real devices.

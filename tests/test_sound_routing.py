@@ -134,6 +134,12 @@ async def test_a_soloed_phones_answer_plays_on_the_cover(aiohttp_client, aiohttp
     await settings(client, "phone", {"solo": True})
     newline = await connect(client, "newline")
     phone = await connect(client, "phone")
+    from lab_os.hub.server import BRAIN
+
+    while len(app[BRAIN].voice.links) < 2:
+        await asyncio.sleep(0.01)
+    for lk in app[BRAIN].voice.links:  # two computers (both test pages come from 127.0.0.1)
+        lk.address = lk.device
     await phone.send_json({"type": "listen", "mode": "ask"})
     await until(phone, "listening", [])
     await phone.send_bytes(SECOND)
@@ -256,3 +262,88 @@ def test_changes_at_the_same_time_are_all_kept(tmp_path):
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda n: store.update(n, {"sound": False}), names))
     assert all(store.get(n).get("sound") is False for n in names)
+
+
+async def test_the_command_center_sees_the_microphone(aiohttp_client, aiohttp_server, tmp_path):
+    """Quick job 174: each device's microphone, on unless the Command Center turned it off; a
+    page with no name keeps it under its address key."""
+    app, _, _ = await voice_app(aiohttp_server, tmp_path)
+    client = await aiohttp_client(app)
+    await settings(client, "newline", {"mic": False})
+    hub = await client.ws_connect("/ws/hub-device?device=newline")
+    await hub.receive_json()  # welcome
+    desk1 = await client.ws_connect("/ws/hub-device?device=desk")
+    await desk1.receive_json()
+    unnamed = await client.ws_connect("/ws/hub-device")
+    addr = (await unnamed.receive_json())["key"]
+    await settings(client, addr, {"mic": False})
+    by = {d["name"]: d for d in (await (await client.get("/api/hub-devices")).json())["devices"]}
+    assert by["newline"]["mic"] is False and by["desk"]["mic"] is True
+    assert by[addr]["mic"] is False
+    for ws in (hub, desk1, unnamed):
+        await ws.close()
+
+
+def test_two_names_on_one_computer_play_a_sound_once():
+    """Issue #442: `win-76357` and `projector` were two pages on the projector's desktop, both
+    covers. The greeting played on both, a moment apart, from the same speakers."""
+    card = link("win-76359")
+    win, proj, nl = link("win-76357", since=1), link("projector", since=2), link("newline")
+    win.address = proj.address = "192.168.8.211"
+    card.address, nl.address = "192.168.8.109", "192.168.8.116"
+    sounds = {
+        "win-76359": {"solo": True, "sound": False},
+        "win-76357": {"cover": True},
+        "projector": {"cover": True},
+        "newline": {"cover": True},
+    }
+    d = desk([card, win, proj, nl], sounds)
+    outs = d.outputs(card)
+    assert len(outs) == 2 and nl in outs and (win in outs) != (proj in outs)
+    # the soloed page plays its own; the other name on its computer adds nothing
+    sounds = {"projector": {"solo": True, "cover": True}, "win-76357": {"cover": True}}
+    d = desk([win, proj], sounds)
+    assert d.outputs(proj) == [proj]
+
+
+async def test_the_wake_word_goes_to_a_screen_that_can_play_the_answer():
+    """Issue #442: the muted page beside the soloed one heard the wake word as well, answered,
+    and nothing played. A screen whose answer can play wins."""
+    woken = []
+
+    @dataclass(eq=False)
+    class Listening(Page):
+        wake_on: bool = True
+
+        async def woken(self, score):
+            woken.append(self.device)
+
+        def wake_elsewhere(self):
+            pass
+
+    win, proj = Listening("win-76357"), Listening("projector")
+    d = desk([win, proj], {"projector": {"solo": True}, "win-76357": {"sound": False}})
+    d._wake_candidates = {win: (0.9, 30.0), proj: (0.6, 10.0)}  # the muted one heard it better
+    d._wake_pick()
+    await asyncio.sleep(0)
+    assert woken == ["projector"]
+    d = desk([win, proj], {"projector": {"sound": False}, "win-76357": {"sound": False}})
+    d._wake_candidates = {win: (0.9, 30.0), proj: (0.6, 10.0)}  # none can play: the best one
+    d._wake_pick()
+    await asyncio.sleep(0)
+    assert woken == ["projector", "win-76357"]
+
+
+async def test_a_blocked_page_is_logged(aiohttp_client, aiohttp_server, tmp_path, caplog):
+    """Issue #442: the browser kept a cover's sound off (no press there); the page says so."""
+    app, _, _ = await voice_app(aiohttp_server, tmp_path)
+    client = await aiohttp_client(app)
+    proj = await connect(client, "projector")
+    with caplog.at_level("INFO", logger="lab_os.hub.voice"):
+        await proj.send_json({"type": "sound_blocked"})
+        for _ in range(50):
+            if "projector can't play sound" in caplog.text:
+                break
+            await asyncio.sleep(0.02)
+    assert "projector can't play sound" in caplog.text
+    await proj.close()

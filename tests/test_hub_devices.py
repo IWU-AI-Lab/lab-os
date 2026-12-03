@@ -339,7 +339,11 @@ def test_the_assistant_languages_are_device_settings(tmp_path):
     }
     with pytest.raises(DeviceError, match="hear_in can be"):
         s.update("desk", {"hear_in": "fr"})
-    assert s.update("desk", {"hear_in": "", "answer_in": ""}) == {}  # back to any
+    assert s.update("desk", {"hear_in": "any"}) == {"hear_in": "any", "answer_in": "en"}
+    with pytest.raises(DeviceError, match="answer_in can be"):
+        s.update("desk", {"answer_in": "any"})  # an answer has no "any" (its "" is any)
+    # back to the lab's setting (hear_in, quick job 453) and to any (answer_in)
+    assert s.update("desk", {"hear_in": "", "answer_in": ""}) == {}
 
 
 class _FakeDevTools(http.server.BaseHTTPRequestHandler):
@@ -490,9 +494,28 @@ def test_pages_choose_full_screen_or_a_window():
     full_by_other = fs.split("export const fullByOther")[1].split(";")[0]
     assert "standalone" not in full_by_other and "/api/window-state" in fs
     kit = (SRC / "web" / "design" / "kit.js").read_text()
-    assert "lab-os.window:" in kit and 'brainWindow("fullscreen")' in kit and "Window`" in kit
+    assert (
+        "lab-os.window:" in kit and 'brainWindow("fullscreen")' in kit and "i-window" in kit
+    )  # an icon, no word (issue #447)
     design = (SRC / "hub" / "web" / "design.html").read_text()
     assert "wasFull" in design and 'brainWindow("fullscreen")' in design
+
+
+def test_a_start_without_a_press_goes_full_screen_where_it_can():
+    """Issue 441: a start from another device or from the brain's card reader has no press here,
+    so the browser refuses full screen. The brain's own window goes full screen through the
+    DevTools; elsewhere the next tap does, and the "Lab Hub" icon opens the browser full screen."""
+    design = (SRC / "hub" / "web" / "design.html").read_text()
+    assert "if (remote || !tell) fullWithoutPress(); else goFull();" in design
+    no_press = design.split("async function fullWithoutPress()")[1].split("\n}\n")[0]
+    assert 'brainWindow("fullscreen")' in no_press and "refull = true" in no_press
+    assert "isFull()" in no_press  # a screen full screen already (its icon) stays as it is
+    icons = (SRC / "hub" / "web" / "settings.js").read_text()
+    flags = icons.split("function iconFlags")[1].split("\n}\n")[0]
+    assert "--start-fullscreen" in flags and "--unsafely-treat-insecure-origin-as-secure" in flags
+    # a browser of its own: one that runs already would ignore the start flags
+    assert icons.count("--user-data-dir=") == 2
+    assert '"brave-browser"' in icons and "msedge" in icons and "chrome.exe" in icons
 
 
 async def test_set_up_the_room(aiohttp_client, monkeypatch, tmp_path):
@@ -762,3 +785,24 @@ async def test_a_swipe_on_the_brain_starts_the_other_devices_too():
     assert {"type": "card"} in here.got and not any(m["type"] == "start" for m in here.got)
     assert {"type": "start", "how": "card", "from": "the card reader"} in there.got
     assert not any(m["type"] in ("start", "card") for m in busy.got)
+
+
+async def test_a_start_press_joins_the_start_that_runs(aiohttp_client, monkeypatch):
+    """Issue #443: a reloaded page or a screen started later joins the start that runs: the same
+    conversation and no second greeting. Screens of one start count as one start."""
+    client = await aiohttp_client(make_app())
+    first = await (await client.post("/api/chat/start")).json()
+    assert first["joined"] is False
+    opening = (await (await client.get("/api/chat")).json())["messages"]
+    desk, _ = await page(client, "desk", stage="hub")  # left its start screen just now
+    again = await (await client.post("/api/chat/start")).json()
+    assert again["joined"] is False  # the same start (within SAME_START_S): a fresh one
+    monkeypatch.setattr(hub_devices, "SAME_START_S", 0.0)
+    joined = await (await client.post("/api/chat/start")).json()
+    assert joined["joined"] is True and joined["previous"] is None
+    assert joined["text"].startswith("Good ")  # shown on the page, not spoken
+    assert (await (await client.get("/api/chat")).json())["messages"] == opening
+    await desk.send_json({"type": "state", "stage": "start"})  # back on its start screen
+    await settle(client)
+    assert (await (await client.post("/api/chat/start")).json())["joined"] is False
+    await desk.close()

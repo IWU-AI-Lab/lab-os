@@ -122,7 +122,9 @@ body[data-layout="panels"] #hub {
 .fact .ico { color: var(--c); font-size: 0.9rem; }
 .fact.off, .fact.off .ico { color: var(--offline); }
 .fact.muted, .fact.muted .ico { color: var(--danger); }  /* quick job 169 */
-.fact[hidden] { display: none; }  /* the venue, while it is the place's default one (quick job 154) */
+.fact[hidden] { display: none; }
+a.fact { text-decoration: none; }  /* the wake word over http: a link to the https address (issue #444) */
+a.fact[href] span { text-decoration: underline; }  /* the venue, while it is the place's default one (quick job 154) */
 .facts { display: contents; }     /* a group of its own only on a phone (a second row there) */
 /* listening for the wake word: a small dot, separate from the core's own `listening` */
 #f-wake[hidden] { display: none; }
@@ -839,6 +841,20 @@ body.menu-open #verses { opacity: 0.25; }
 body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body[data-mod="chat"] #module .send { display: flex; }
 #module .send:hover, #module .send:focus-visible { border-color: var(--c); color: var(--hot); outline: none; }
 #module .send[aria-expanded="true"] { border-color: var(--c); color: var(--hot); }
+/* the page's STOP in this strip, beside "Open on…" (issue #448): a page marks its bar's STOP with
+   data-hub-stop; the page then hides its own bar, so its controls and status gain that row */
+#module .mod-stop { flex: none; height: max(2.6rem, 44px); padding: 0 1.4rem; font: 700 1rem/1 var(--f-title); letter-spacing: 0.2em; color: #fff; cursor: pointer; border: 0;
+  background: color-mix(in srgb, var(--danger) 78%, transparent); box-shadow: inset 0 0 0 1px var(--danger), 0 0 18px color-mix(in srgb, var(--danger) 45%, transparent);
+  --cut: 0.55rem; clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
+#module .mod-stop[hidden] { display: none; }
+#module .mod-stop:hover, #module .mod-stop:focus-visible { background: var(--danger); outline: none; }
+#module .mod-stop:active { transform: translateY(1px); }
+.q-minimal #module .mod-stop { box-shadow: inset 0 0 0 1px var(--danger); }
+/* the page's Back, at the right end of this strip beside × (issue #446): a page marks its own Back with
+   data-hub-back (Diagnostics: one device → all the devices); while that is hidden, Back does what × does */
+#module .mod-pback { flex: none; margin-left: auto; display: flex; align-items: center; gap: 0.4rem; height: max(2.6rem, 44px); padding: 0 0.9rem 0 0.6rem; font: 500 max(11px, 0.8rem)/1 var(--f-ui); color: var(--text); background: transparent; border: 1px solid var(--line); cursor: pointer; }
+#module .mod-pback[hidden] { display: none; }
+#module .mod-pback:hover, #module .mod-pback:focus-visible { border-color: var(--c); color: var(--hot); outline: none; }
 /* "open on…" (step 8): the other devices with the hub open. On the left: the module pages keep STOP at the
    right of their bar, and nothing may cover it */
 /* "Open on…" is a drop-down under its button at the left of the bar, so the page's STOP (at the right of
@@ -955,7 +971,6 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   /* "Open on…" as its icon only, so the page's title keeps its room */
   #module .send { width: max(2.6rem, 44px); padding: 0; justify-content: center; font-size: 0; }
   #module .send .ico { font-size: 1.1rem; }
->>>>
 
   #dock-say { left: 1rem; width: auto; }
 }
@@ -976,6 +991,8 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
     <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12"/><path d="M9 20h6M12 16.5V20M6.5 13l3.5-3.5 3 3 4.5-4.5"/></symbol>
     <symbol id="i-arm" viewBox="0 0 24 24"><path d="M4 20h9M8.5 20v-3.5l4-7.5 6 3"/><circle cx="8.5" cy="16.5" r="1.4"/><circle cx="12.5" cy="9" r="1.4"/><path d="M18.5 12l1.5-2.2M18.5 12l2.4.6"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path d="M4 20 20 4"/></symbol>
     <symbol id="i-talk" viewBox="0 0 24 24"><path d="M3.5 5h11v7.5H8l-3 2.5v-2.5H3.5z"/><path d="M17 9h3.5v7.5H19v2.5l-3-2.5h-5V15"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4 3.5V16H4z"/><path d="M8 9.5h8M8 12.5h5"/></symbol>
     <symbol id="i-hex" viewBox="0 0 24 24"><path d="M12 3.5 19.4 7.75v8.5L12 20.5 4.6 16.25v-8.5z"/><circle cx="12" cy="12" r="2"/></symbol>
@@ -1028,6 +1045,9 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
       <div class="fact" id="f-net" title="Internet"><svg class="ico"><use href="#i-globe"/></svg><span>Checking</span></div>
       <div class="fact off" id="f-ai" title="AI"><svg class="ico"><use href="#i-chip"/></svg><span>AI: checking</span></div>
       <div class="fact muted" id="f-muted" hidden title="This device is muted: nothing plays here. The Command Center's M, or ⚙ → This Device, turns it on again."><svg class="ico"><use href="#i-speaker-off"/></svg><span>Muted</span></div>
+      <div class="fact muted" id="f-blocked" hidden title="The browser blocks this page's sound until a click on it. Click once anywhere on this page."><svg class="ico"><use href="#i-speaker-off"/></svg><span>Click for sound</span></div>
+      <div class="fact muted" id="f-mic-off" hidden title="This device's microphone is off: it does not listen for the wake word, and TALK does not work here. The Command Center's microphone button turns it on again."><svg class="ico"><use href="#i-mic-off"/></svg><span>Mic off</span></div>
+      <a class="fact muted" id="f-secure" hidden><svg class="ico"><use href="#i-lock"/></svg><span></span></a>
       <div class="fact" id="f-wake" hidden title="Listening for the wake word"><i class="wdot" aria-hidden="true"></i><span class="sr">Listening for the wake word</span></div>
     </div>
     <div class="fact" id="f-clock"><span class="clock" id="clock"></span><span class="ampm" id="ampm"></span></div>
@@ -1149,6 +1169,8 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
     <div class="mod-head">
       <div class="tab"><svg class="ico" id="mod-ico"><use href="#i-hand"/></svg><span id="mod-title"></span></div>
       <button class="send" id="mod-send" type="button" aria-haspopup="true" aria-expanded="false" title="Open this page on another device (or another monitor of this computer)"><svg class="ico"><use href="#i-cast"/></svg>Open on…</button>
+      <button class="mod-stop" id="mod-stop" type="button" title="Stop the robot on this page (Space on the keyboard)" hidden>STOP</button>
+      <button class="mod-pback" id="mod-pback" type="button" title="Back one step on this page" hidden><svg class="ico"><use href="#i-back"/></svg>Back</button>
     </div>
     <button class="back" id="mod-back" type="button" aria-label="Back to the hub" title="Back to the hub"><svg class="ico"><use href="#i-close"/></svg></button>
     <div class="mod-from" id="mod-from" hidden></div>
@@ -1203,6 +1225,8 @@ const S = {
   chat: [], asking: false, greet: null, greetP: null, readyP: null, errorUntil: 0, noteUntil: 0,
   voiceLoud: 0, micLevel: 0,  // voice (step 7): the answer's real loudness while it plays, the mic's level
   sleepAfterMs: 900_000, resetAfterMs: 1_800_000, startGuardUntil: 0, resetting: false,
+  run: 0,  // which start this is: each start press and each Back adds one, so an older start's timers stop (issue #443)
+  started: false,  // from the start (a press, or a start from elsewhere) to Back: the brain's list says "hub" (issue #498)
 };
 body.dataset.alert = "none"; body.dataset.mood = "room"; body.dataset.layout = S.layout;
 const portrait = () => innerHeight > innerWidth;
@@ -2533,7 +2557,7 @@ const WAY = () => VM?.wayIn() || "push_to_talk";  // this screen's way in (Setti
 // Every start waits for the jump, also back from the start screen (quick job 84, the builder: at once, it
 // played over the jump; quick job 42 had made it play at once there).
 function spokenGreeting() {
-  if (!V || !S.greet || params.get("sound") === "0") return;
+  if (!V || !S.greet || S.greet.joined || params.get("sound") === "0") return;
   const way = WAY() === "wake_word" && !S.status?.voice?.wake?.available ? "push_to_talk" : WAY();
   VS.greeting = V.greet(V.can().ok ? way : "none");
 }
@@ -2547,10 +2571,33 @@ function syncWake() {
   if (!V) return;
   const w = S.status?.voice?.wake;
   // with a module or page open too (2026-11-14, the builder): the wake word, then "go back to the hub", works hands-free
-  const want = WAY() === "wake_word" && V.can().ok && !!w?.available && S.booted && !S.sleeping && document.visibilityState === "visible";
+  // the Command Center's microphone off (quick job 174): the page closes its microphone
+  const want = WAY() === "wake_word" && V.can().ok && !!w?.available && screenPrefs().mic !== false && S.booted && !S.sleeping && document.visibilityState === "visible";
   V.wake(want);
   if (WAY() === "wake_word" && w && !w.available && w.why !== wakeNoted && S.booted) { wakeNoted = w.why; voiceNote(w.why); }
   renderWakeDot();
+  renderSecure();
+}
+/* the wake word over plain http (issue #444): the browser gives no microphone, so the strip links to the hub's
+   https address (as the Phone Remote does), and a note says it once */
+let secureLink = null, secureNoted = false;
+async function renderSecure() {
+  const f = $("#f-secure"), show = WAY() === "wake_word" && !window.isSecureContext && screenPrefs().mic !== false;
+  if (show && !secureLink) {
+    secureLink = {};  // asked once
+    try {
+      const [m, r] = await Promise.all([import("/web/secure-address.js"), getJSON("/api/remote")]);
+      secureLink = m.wakeNeedsHttps(m.secureAddress(location, r?.https_port || 0));
+    } catch (e) {
+      console.warn(`hub: no https address (${e.message})`);
+    }
+  }
+  f.hidden = !show || !secureLink?.label;
+  if (f.hidden) return;
+  f.querySelector("span").textContent = secureLink.label;
+  f.title = secureLink.title;
+  if (secureLink.href) f.href = secureLink.href; else f.removeAttribute("href");
+  if (!secureNoted && S.booted) { secureNoted = true; voiceNote(secureLink.note); }
 }
 function renderWakeDot() {
   const on = !!V?.wakeOn, f = $("#f-wake");
@@ -2671,6 +2718,7 @@ addEventListener("keydown", (e) => {  // keys while dictating (before the ask li
 }, true);
 function voiceNote(msg) { S.noteUntil = performance.now() + 7000; showNote(msg); }
 function onVoiceEvent(ev) {
+  if (ev.type === "sound_blocked") { $("#f-blocked").hidden = false; return; }  // issue #442
   if (VD && ev.type === "heard") {
     VD.line.value = [VD.base, ev.text].filter(Boolean).join(" ");
     if (ev.text) { VD.spoke = true; VD.quietSince = performance.now(); }
@@ -2886,6 +2934,8 @@ function closeModule() {
   m.classList.add("closing");
   // removing the page closes its connection at once: the arm freezes (dead-man) and control is free
   $("#mod-slot iframe")?.remove();
+  $("#mod-stop").hidden = true; pageStop = null;
+  $("#mod-pback").hidden = true; pageBack = null;
   closeOpenOn();
   const flat = S.quality === "minimal", ms = flat ? 160 : 700;
   S.sentFrom = null; S.closing = true; S.closingUntil = performance.now() + ms + 20;
@@ -3134,18 +3184,20 @@ function drawModule(now) {
 let skip = false;
 const pause = (ms) => (skip ? Promise.resolve() : wait(ms));
 function greeting() { const h = new Date().getHours(); return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }
-async function typeInto(node, text, perChar = 16) {
+async function typeInto(node, text, perChar = 16, run = S.run) {
   for (let i = 1; i <= text.length; i++) {
+    if (run !== S.run) return;  // back on the start screen: the start was stopped
     if (skip) { node.textContent = text; return; }
     node.textContent = text.slice(0, i);
     if (i % 3 === 0) SFX.tick();
     await wait(perChar);
   }
 }
-async function decodeTitle() {
+async function decodeTitle(run = S.run) {
   const t = $("#boot-title"), target = S.title, glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>/#";
   t.classList.add("on");
   for (let f = 0; f <= 24; f++) {
+    if (run !== S.run) return;
     if (skip) break;
     const done = Math.floor((f / 24) * target.length);
     t.textContent = target.split("").map((ch, i) => (i < done || ch === " " ? ch : glyphs[Math.floor(Math.random() * glyphs.length)])).join("");
@@ -3189,26 +3241,31 @@ function checkRow([k, v, ok]) {
   row.querySelector(".k span").textContent = k; row.querySelector(".v").textContent = v;
   return row;
 }
-async function bootMinimal() {
+async function bootMinimal(run) {
   const bl = $("#bootlines");
   bl.replaceChildren(...bootChecks().map((c) => { const r = checkRow(c); r.classList.add("led"); return r; }));
   const bt = $("#boot-title"); bt.textContent = S.title; bt.style.transition = "opacity 0.3s"; bt.classList.add("on");
   ringsOn(true); S.igniteAt = performance.now();
   await Promise.race([S.greetP, wait(400)]);
+  if (run !== S.run) return;
   $("#boot-greet").textContent = GREET_LINE();
   if (V?.playHeld() || VS.greeting) setState("speaking");
   await pause(700);
+  if (run !== S.run) return;
   finishBoot();
 }
-async function boot() {
+// run: the start this startup belongs to. Back to the start screen (or a newer start) makes it stale: it then stops
+// where it is and does nothing more (issue #443: two startups at once, or one finishing on the start screen).
+async function boot(run = S.run) {
   if (S.readyP) await Promise.race([S.readyP, wait(1500)]);
+  if (run !== S.run) return;
   if (S.quality === "minimal") {
     S.booting = true; S.booted = false; skip = false; S.reveal = 1e9; S.hyper = null; S.morph = null;
     setAlert("none"); setState("idle"); drawFrame();
     $("#bootlines").innerHTML = ""; $("#bootlines").style.opacity = 1; $("#bootlines").style.transform = "translateX(-50%)";
     $("#boot-title-wrap").style.display = ""; $(".brand").style.opacity = 0; $("#boot-greet").className = "";
     document.querySelectorAll(".panel").forEach((p) => { p.style.transitionDelay = ""; p.classList.add("hold"); });
-    return bootMinimal();
+    return bootMinimal(run);
   }
   S.booting = true; S.booted = false; skip = false;
   S.igniteAt = 0; S.reveal = 0; S.spinBoost = 12; S.hyper = null; S.morph = null;
@@ -3229,10 +3286,12 @@ async function boot() {
     SFX.hyper();
     S.hyper = { phase: "jump", t0: performance.now() };
     await pause(HYPER.total);
+    if (run !== S.run) return;
     if (skip) return finishBoot();
     if (S.impact) {
       // impact frame: the last streaks, frozen and inverted for a few frames, right before the flash
       flashFx("impact"); await pause(80);
+      if (run !== S.run) return;
     }
     zoomOrb(2.8, 1.3, HYPER.brake);
     flashFx("white");
@@ -3250,10 +3309,12 @@ async function boot() {
     $("#flash").classList.remove("crt"); void $("#flash").offsetWidth; $("#flash").classList.add("crt");
     SFX.ignition();
     await pause(380);
+    if (run !== S.run) return;
     if (skip) return finishBoot();
     drawFrame();
     await pause(300);
   }
+  if (run !== S.run) return;
   if (skip) return finishBoot();
   // rings lock on one by one: each flies in from its own side and turn, flashes as it locks and sends out a ring of light
   lockOn();
@@ -3261,6 +3322,7 @@ async function boot() {
     lockRing(RING_ORDER[i]);
     SFX.lock(i);
     await pause(hyper ? 60 : 100);
+    if (run !== S.run) return;
     if (skip) return finishBoot();
   }
   // the core ignites with a lens flare
@@ -3269,6 +3331,7 @@ async function boot() {
   fl.addEventListener("animationend", () => fl.classList.remove("go"), { once: true });  // or it replays whenever the core moves
   if (!hyper) {
     await pause(350);
+    if (run !== S.run) return;
     if (skip) return finishBoot();
     // a shockwave from the core reveals the network
     $("#shock").classList.remove("go"); void $("#shock").offsetWidth; $("#shock").classList.add("go");
@@ -3286,29 +3349,35 @@ async function boot() {
       bl.appendChild(row);
       // quicker than before (quick job 154: the startup took 9.5 s; DESIGN.md says about 8 s)
       await pause(40);
-      await typeInto(row.querySelector(".k span"), k, hyper ? 8 : 12);
+      if (run !== S.run) return;
+      await typeInto(row.querySelector(".k span"), k, hyper ? 8 : 12, run);
       row.classList.add("led"); await pause(50);
-      await typeInto(row.querySelector(".v"), v, hyper ? 8 : 12);
-      if (skip) return;
+      await typeInto(row.querySelector(".v"), v, hyper ? 8 : 12, run);
+      if (skip || run !== S.run) return;
       row.querySelector(".v").classList.add("pop");
       SFX.line();
       await pause(20);
     }
   })();
   await pause(hyper ? 450 : 700);
+  if (run !== S.run) return;
   if (skip) return finishBoot();
-  await decodeTitle();
+  await decodeTitle(run);
+  if (run !== S.run) return;
   if (skip) return finishBoot();
   // then the greeting (the persona's line), typed under the title while the last checks finish
   const gr = $("#boot-greet");
   await Promise.race([S.greetP, wait(1500)]);
+  if (run !== S.run) return;
   gr.classList.add("typing");
   if (V?.playHeld() || VS.greeting) setState("speaking");  // the greeting is spoken while it's typed
-  await typeInto(gr, GREET_LINE(), 16);
+  await typeInto(gr, GREET_LINE(), 16, run);
   gr.classList.remove("typing");
   await typeChecks;
+  if (run !== S.run) return;
   if (skip) return finishBoot();
   await pause(450);
+  if (run !== S.run) return;
   finishBoot();
 }
 function flyToPlace(instant) {
@@ -3324,7 +3393,8 @@ function flyToPlace(instant) {
     bt.getBoundingClientRect();
     bt.style.transition = `transform ${dur}ms cubic-bezier(0.16,1,0.3,1)`;
     bt.style.transform = `translate(${b.left - t.left}px, ${b.top - t.top}px) scale(${s})`;
-    setTimeout(() => { brand.style.opacity = ""; $("#boot-title-wrap").style.display = "none"; }, dur);
+    const run = S.run;
+    setTimeout(() => { if (run === S.run) { brand.style.opacity = ""; $("#boot-title-wrap").style.display = "none"; } }, dur);
     const sr = $(".strip").getBoundingClientRect(), br = bl.getBoundingClientRect();
     bl.style.transform = `translate(calc(-50% + ${sr.right - 220 - (br.left + br.width / 2)}px), ${sr.top - br.top}px) scale(0.4)`;
     bl.style.opacity = 0;
@@ -3332,7 +3402,8 @@ function flyToPlace(instant) {
 }
 function finishBoot() {
   if (S.booted) return;
-  skip = true;
+  skip = true; remember(true);
+  const run = S.run, same = () => run === S.run;  // its timers do nothing after Back to the start screen
   endVideo();
   const instant = !$("#boot-title").classList.contains("on");
   S.booting = false; S.booted = true;
@@ -3348,6 +3419,7 @@ function finishBoot() {
   if (!instant) SFX.land();
   // panels unfold one after another, spreading out from the assistant; circuits grow toward them
   setTimeout(() => {
+    if (!same()) return;
     layoutTraces(); drawTraces();
     const oc = S.orbC;
     document.querySelectorAll(".panel").forEach((p) => {
@@ -3355,18 +3427,20 @@ function finishBoot() {
       p.style.transitionDelay = flat ? "" : `${Math.round(d / 2.4)}ms`;  // minimal: all at once, a fade
       p.classList.remove("hold");
     });
-    setTimeout(() => document.querySelectorAll(".panel").forEach((p) => (p.style.transitionDelay = "")), 1700);
+    setTimeout(() => same() && document.querySelectorAll(".panel").forEach((p) => (p.style.transitionDelay = "")), 1700);
   }, instant || flat ? 0 : 450);
   setTimeout(async () => {
+    if (!same()) return;
     $("#bootlines").innerHTML = "";
     typeLogLine(); renderDevices();  // the names at their real size, now the panel has one
-    // the greeting waits in the conversation as its first message (the brain put it there); the core glows once
+    // the greeting waits in the conversation as its first message (the brain put it there); the core glows once.
+    // A start that joined the one that runs (issue #443) keeps that conversation as it is.
     await Promise.race([S.greetP, wait(2000)]);
-    if (S.asking) return;
-    if (S.greet && !S.chat.some((m) => m.role === "user")) S.chat = [{ role: "assistant", content: S.greet.text }];
+    if (S.asking || !same()) return;
+    if (S.greet && !S.greet.joined && !S.chat.some((m) => m.role === "user")) S.chat = [{ role: "assistant", content: S.greet.text }];
     renderChat(); showRestore(S.greet?.previous);
     V?.playHeld();  // a skipped startup: the spoken greeting now
-    setState("speaking"); await wait(1200); if (S.state === "speaking" && !S.asking && !VS.greeting) setState("idle");
+    setState("speaking"); await wait(1200); if (same() && S.state === "speaking" && !S.asking && !VS.greeting) setState("idle");
   }, 1500);
   S.lastInput = performance.now();
   D?.update();
@@ -3440,34 +3514,64 @@ const CARD_MS = 1800;    // a card swipe's unlock (quick job 79; slower in quick
 // every other start screen (`from`: the device it came from). A screen started from elsewhere plays the same
 // unlock and startup, but starts no new conversation and speaks no greeting: the screen where the person started
 // has them. It had no press, so the browser allows full screen only at its next tap or key (sound: GOTCHAS).
-// tell = false: the brain already started the others (its own card reader, quick job 113).
+// In lab-os's own browser window on the brain's computer, the brain puts it in full screen at once (issue 441).
+// tell = false: the brain already started the others (its own card reader, quick job 113): no press either.
+// A press after a reload of this tab on the hub (issue #498) joins the conversation the brain still has: no new
+// conversation and no greeting, also when this is the only screen. The brain's own join (another screen has shown
+// the hub for a while) can't see this: the reloaded screen was the hub. sessionStorage keeps it through a reload.
+const STARTED_KEY = "lab-os.started";
+function remember(started) {
+  S.started = started;
+  try { if (started) sessionStorage.setItem(STARTED_KEY, "1"); else sessionStorage.removeItem(STARTED_KEY); } catch { /* none */ }
+}
+function reloadedOnHub() {
+  try { return sessionStorage.getItem(STARTED_KEY) === "1"; } catch { return false; }
+}
+async function pressChat() {
+  if (reloadedOnHub()) {
+    await loadChat();
+    if (S.chat.length) {
+      console.info("hub: this screen was on the hub before the reload: it joins the conversation (no greeting)");
+      S.greet = null;
+      return null;
+    }
+  }
+  return startChat();
+}
+// the start screen waits for a start (not in the middle of its unlock)
+const atStart = () => { const ig = $("#ignite"); return !!ig && !ig.classList.contains("unlock"); };
 function ignite(how = "tap", from = null, tell = true) {
-  const ig = $("#ignite");
-  if (!ig || ig.classList.contains("unlock") || performance.now() < S.startGuardUntil) return;
-  const card = how === "card", UNLOCK_MS = card ? CARD_MS : UNLOCK_MS_TAP, remote = from !== null;
-  if (remote) refull = !document.fullscreenElement; else goFull();
+  const ig = $("#ignite"), remote = from !== null;
+  if (!atStart()) return;
+  // the 0.6 s guard after Back keeps the press that went back from starting again; a start from elsewhere (the
+  // Command Center, another screen, the brain's card reader) always starts this screen (issue #498)
+  if (!remote && tell && performance.now() < S.startGuardUntil) return;
+  const card = how === "card", UNLOCK_MS = card ? CARD_MS : UNLOCK_MS_TAP;
+  if (remote || !tell) fullWithoutPress(); else goFull();
   audio(); (card ? SFX.card : SFX.unlock)(); V?.unlock();
   if (card) { ig.classList.add("card"); $("#ign-what").textContent = "Card read"; }
   else if (from) { ig.classList.add("from"); $("#ign-what").textContent = `Started from ${from}`; }
   startVideo();
+  const run = ++S.run, same = () => run === S.run;  // Back to the start screen stops this start's timers (issue #443)
   if (remote) {  // the conversation the other screen started (its greeting is in it by then)
     V?.hold();  // its greeting may play here (a cover, the Command Center's C): at the jump, as on the screen that started
     S.greet = null;
-    S.greetP = wait(800).then(loadChat).then(() => null);
+    S.greetP = wait(800).then(() => same() && loadChat()).then(() => null);
   } else {
-    S.greetP = startChat();
-    S.greetP.then(spokenGreeting);
+    S.greetP = pressChat();
+    S.greetP.then(() => same() && spokenGreeting());
     if (tell) D?.started(how);
   }
   ig.classList.add("unlock");
+  remember(true); D?.update();  // the brain's list: this screen shows the hub from the start on (issue #498)
   // minimal: no unlock to watch, the start screen fades at once (quick job 154)
   const flat = S.quality === "minimal", wait0 = flat ? 0 : UNLOCK_MS;
   setTimeout(() => ig.classList.add("gone"), wait0 + 100);
   setTimeout(() => ig.remove(), wait0 + 700);
-  setTimeout(() => body.classList.remove("waiting"), flat ? 100 : UNLOCK_MS + (S.startup === "hyperspace" ? 700 : 360));
+  setTimeout(() => same() && body.classList.remove("waiting"), flat ? 100 : UNLOCK_MS + (S.startup === "hyperspace" ? 700 : 360));
   resize();
   PAD = padChar(); setMoney();
-  setTimeout(boot, S.quality === "minimal" ? 0 : UNLOCK_MS);
+  setTimeout(() => same() && boot(run), S.quality === "minimal" ? 0 : UNLOCK_MS);
 }
 $("#ignite").addEventListener("click", () => ignite());
 // A card swipe (quick job 79): the lab's USB card reader types the card's data like a keyboard, a few ms per
@@ -3613,6 +3717,7 @@ function applyTheme(t) {
   const mine = screenPrefs();
   S.sound = soundOn();
   $("#f-muted").hidden = mine.sound !== false;  // the Command Center's M, or This Device (quick job 169)
+  $("#f-mic-off").hidden = mine.mic !== false;  // the Command Center's microphone button (quick job 174)
   setQuality(params.get("quality") || mine.quality || (reducedOS ? "minimal" : t.quality?.default) || S.quality);
   if (S.dpr && drawRes() !== S.dpr) resize();  // "This device" changed the drawing resolution
   requestAnimationFrame(() => { readColors(); PAD = padChar(); setMoney(); });
@@ -3807,9 +3912,12 @@ async function loadChat() {  // after a reload: the conversation the brain still
   renderChat(); showRestore(c.previous);
 }
 // the start press: a fresh conversation whose first message is the greeting
+// another screen shows the hub already (a reloaded page, a screen started later): the brain joins this press to that
+// start (issue #443): its conversation, and no spoken greeting
 async function startChat() {
   const res = await fetch("/api/chat/start", { method: "POST" }).catch(() => null);
   S.greet = res?.ok ? await res.json() : null;
+  if (S.greet?.joined) await loadChat();
   return S.greet;
 }
 // full screen on the start press (browsers allow it only from a press; plain http works too). Esc then reaches
@@ -3821,6 +3929,17 @@ function goFull() {
       .then(() => navigator.keyboard?.lock?.(["Escape"]).catch(() => {}))
       .catch((e) => console.warn(`hub: no full screen (${e.message})`));
   }
+  navigator.wakeLock?.request("screen").catch(() => {});
+}
+// a start with no press here (another device, the brain's card reader): browsers refuse full screen without a
+// press, so the brain asks its own browser through the DevTools (only the brain's computer, in lab-os's own
+// window); elsewhere the next tap or key goes full screen. A screen started from its icon is full screen already.
+async function fullWithoutPress() {
+  const { isFull, brainWindow } = await import("/web/fullscreen.js");
+  if (isFull() || params.get("full") === "0" || screenPrefs().full === false) return;
+  refull = true;
+  const why = await brainWindow("fullscreen");
+  if (why) console.info(`hub: full screen at the next tap or key (${why})`);
   navigator.wakeLock?.request("screen").catch(() => {});
 }
 // Esc meant Back, but a browser without the Keyboard Lock (Firefox; Chrome-family ones only on some setups)
@@ -3841,7 +3960,13 @@ for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, (e) => {
   if (refull && e.key !== "Escape") { refull = false; goFull(); }
 }, true);
 // module pages (teleop, monitor) open inside the hub: no page load, so full screen stays
+let pageStop = null;  // the open page's STOP button, when the hub shows it in its strip
+$("#mod-stop").addEventListener("click", (e) => { e.stopPropagation(); pageStop?.click(); });
+let pageBack = null;  // the open page's Back button (issue #446): hidden there, Back closes the page as × does
+$("#mod-pback").addEventListener("click", (e) => { e.stopPropagation(); if (pageBack && !pageBack.hidden) pageBack.click(); else closeModule(); });
 function openPage(id) {
+  $("#mod-stop").hidden = true; pageStop = null;
+  $("#mod-pback").hidden = true; pageBack = null;
   const frame = document.createElement("iframe");
   const arg = S.pageArg; S.pageArg = "";  // Diagnostics for one device: ?show=
   frame.src = S.page[id] + (arg ? `?show=${encodeURIComponent(arg)}` : ""); frame.title = MODULES[id][0]; frame.allow = "xr-spatial-tracking; fullscreen";
@@ -3855,6 +3980,13 @@ function watchFrame(frame) {
     const w = frame.contentWindow, note = () => (S.lastInput = performance.now());
     for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) w.addEventListener(ev, note, { passive: true, capture: true });
     w.addEventListener("pointerdown", closeOpenOn, { capture: true });  // a tap on the page closes "Open on…"
+    // the page's STOP goes up into this strip (issue #448): the hub's STOP presses the page's own button
+    pageStop = w.document.querySelector("[data-hub-stop]");
+    if (pageStop) w.document.body.classList.add("stop-in-hub");
+    $("#mod-stop").hidden = !pageStop;
+    pageBack = w.document.querySelector("[data-hub-back]");
+    if (pageBack) w.document.body.classList.add("back-in-hub");
+    $("#mod-pback").hidden = !pageBack;
     w.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (w.document.pointerLockElement) { w.document.exitPointerLock(); return; }
@@ -3878,27 +4010,35 @@ $("#xr-btn").addEventListener("click", (e) => { e.stopPropagation(); location.hr
 // it's installed (lab-os quest-view --install); lit while the window is open
 // The button follows the window (quick job 49): closed with its own X, the window is gone at once, so the
 // page asks again when it gets the focus back, every second while the window is open, and before a press.
-let qvTimer = 0;
+// A press lights or darkens the button at once (issue #450: it waited for the brain's checks and the window);
+// the poll after the press corrects it.
+let qvTimer = 0, qvPending = false;
 async function pollQuestView() {
   const q = await getJSON("/api/quest-view"), b = $("#qv-btn");
   clearTimeout(qvTimer);
   qvTimer = setTimeout(pollQuestView, q?.running ? 1000 : 5000);
   b.hidden = !q?.here || !q.installed;
   if (b.hidden) return q;
-  b.setAttribute("aria-pressed", q.running);
+  if (!qvPending) b.setAttribute("aria-pressed", q.running);
   b.title = q.running ? `Close the view of ${q.headset}` : q.why_not || "Show what the Quest sees, in a window on this computer";
   return q;
 }
 $("#qv-btn").addEventListener("click", async (e) => {
   e.stopPropagation(); SFX.blip();
+  const b = $("#qv-btn"), shown = b.getAttribute("aria-pressed") === "true";
+  if (qvPending) return;
+  qvPending = true;
+  b.setAttribute("aria-pressed", String(!shown)); // at once
   const q = await pollQuestView(); // the window may have been closed with its own X just now
-  const on = q ? !!q.running : $("#qv-btn").getAttribute("aria-pressed") === "true";
+  const on = q ? !!q.running : shown;
+  b.setAttribute("aria-pressed", String(!on));
   try {
     const r = await (await fetch(`/api/quest-view/${on ? "stop" : "start"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
     if (!r.ok) voiceNote(r.message);
   } catch (err) {
     voiceNote(`The Quest's view didn't ${on ? "close" : "open"}: ${err.message}`);
   }
+  qvPending = false;
   pollQuestView();
 });
 pollQuestView();
@@ -4094,16 +4234,18 @@ import("/web/device.js").then((m) => {
   DM = m;
   D = m.connectDevice({
     state: () => ({
-      stage: S.booted ? "hub" : "start",
+      stage: S.started ? "hub" : "start",  // what this screen really shows: the unlock and the startup count as the hub
       showing: S.moduleOpen && !S.closing ? S.showing : null,  // a page, a details page or the conversation
       from: S.sentFrom?.from || "", from_window: S.sentFrom?.from_window || "",
     }),
     onOpen: (id, from, fromWindow) => openHere(id, { from, from_window: fromWindow }),
     onClose: () => { if (S.moduleOpen) closeModule(); },
     onLive: (list) => setLive(list),
-    onCard: () => { if ($("#ignite")) ignite("card", null, false); },  // the brain read the swipe (quick job 113)
-    onStart: (how, from) => { if ($("#ignite")) ignite(how, from); },  // started on another device (quick job 139)
-    onIdle: (from) => { if (!$("#ignite")) toStart(from || "the Command Center"); },  // quick job 168
+    // a start or Back that this screen can't follow now still tells the brain what the screen shows, so the
+    // Command Center's list stays right (issue #498; before, the brain changed the list anyway)
+    onCard: () => { if (atStart()) ignite("card", null, false); else D?.update(); },  // the brain read the swipe (quick job 113)
+    onStart: (how, from) => { if (atStart()) ignite(how, from); else D?.update(); },  // started on another device (quick job 139)
+    onIdle: (from) => { if (S.started) toStart(from || "the Command Center"); else D?.update(); },  // quick job 168
     onDevices: () => { if (DM.shouldRefill($("#open-on .in")) && S.moduleId) fillMenu(); if (S.showing === "system") drawSystem(); },
     onSettings: () => reapply(),
     onOff: () => V?.off(),
@@ -4122,15 +4264,25 @@ async function checkReset() {
 }
 function toStart(why) {
   console.info(`hub: back to the start screen (${why})`);
+  S.run++;  // the start in flight (unlock, startup, greeting) stops where it is (issue #443)
   if (S.moduleOpen) closeModule();
   hideDevice();
-  if (V) { dictateCancel(); VW?.cancel(); VW = null; V.cancel(); V.stopSpeaking(); endVoice(); VS.greeting = false; V.wake(false); renderWakeDot(); }
-  fetch("/api/chat/clear", { method: "POST" }).catch(() => {});
+  if (V) { dictateCancel(); VW?.cancel(); VW = null; V.cancel(); V.stopSpeaking(); V.dropHeld(); endVoice(); VS.greeting = false; V.wake(false); renderWakeDot(); }
+  // the brain puts the conversation aside only when no other screen shows the hub (issue #498)
+  fetch("/api/chat/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ window: D?.window?.() || "" }) }).catch(() => {});
+  remember(false);
   S.chat = []; renderChat();
   $("#reply").classList.remove("on");
   S.booted = false; S.booting = false; S.sleeping = false; body.classList.remove("sleep");
   S.errorUntil = 0;
   setState("idle");
+  // what a stopped startup left: the jump, the stars turning into the network, the video, the words in the middle
+  S.hyper = null; S.morph = null; stars = []; skip = false; endVideo();
+  for (const id of ["#flash", "#shock", "#flare"]) $(id).classList.remove("go", "crt");
+  S.fx = null; fxx.clearRect(0, 0, W, H);
+  $("#boot-title-wrap").style.display = "none"; $("#boot-title").classList.remove("on");
+  $("#boot-greet").textContent = ""; $("#boot-greet").className = ""; $("#bootlines").innerHTML = "";
+  $("#ignite")?.remove();  // a start screen still unlocking
   body.insertAdjacentHTML("beforeend", IGNITE_HTML);
   body.classList.add("waiting");
   $("#ignite").addEventListener("click", () => ignite());
@@ -4181,6 +4333,15 @@ S.readyP = init().then(() => {
   const view = params.get("view");
   if (view) openHere(view, null);
 });
+// the browser plays a page's sound only after a press on it (issue #442: a cover started from another screen);
+// any click or key on the page lets it play again
+for (const t of ["pointerdown", "keydown"]) {
+  addEventListener(t, () => {
+    if ($("#f-blocked").hidden) return;
+    $("#f-blocked").hidden = true;
+    audio(); V?.unlock();
+  }, true);
+}
 setInterval(pollStatus, 3000);
 setInterval(() => { if (S.booted && !S.sleeping) pollArm(); }, 250);
 setInterval(() => { if (S.booted) refreshFacts(); }, 60_000);

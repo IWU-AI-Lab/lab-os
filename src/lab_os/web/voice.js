@@ -16,6 +16,7 @@
 //                               something was held
 //   v.hold()                    a startup sent from another screen: keep the sound the brain sends (the
 //                               greeting may play here on a cover, quick job 166) until v.playHeld(), at most 15 s
+//   v.dropHeld()                back on the start screen: the kept greeting is dropped (issue #443)
 //   v.say()                     speak the brain's waiting line: a typed visitors' welcome (quick job 35)
 //   v.stopSpeaking()            cut the answer short
 //   v.wake(on)                  stream the microphone for the wake word (the brain listens for it, at
@@ -31,7 +32,8 @@
 // onEvent gets everything the brain sends (heard, state, text, tool, done, error, audio_end,
 // voice_error, stopped: a new question stopped this screen's answer, quick job 57), plus {type: "playing", seq, text, duration} as each spoken piece starts (so the page
 // can show the text as it's said: revealPacer), {type: "played"} once the last word has played and
-// {type: "mic_error", message} when the browser won't give the microphone, {type: "mic_stalled", on} when
+// {type: "mic_error", message} when the browser won't give the microphone, {type: "sound_blocked"} when
+// the browser keeps this page's sound off until a press on it (the piece is dropped; issue #442), {type: "mic_stalled", on} when
 // the microphone stops giving audio while the wake word is on (and when it's back). onLoud(0..1): the answer's loudness while
 // it plays (the core follows it). onLevel(0..1): the microphone's level while listening.
 // onChange(): the mic button should be shown or hidden (plugging, unplugging, the brain's status).
@@ -56,7 +58,8 @@ export function wakeSensitivity() {
 }
 
 // The assistant's languages, per device (Settings → This device → "Assistant language", quick job 33):
-// what speech-to-text expects and what it answers in; "" = any. Sent with every question.
+// what speech-to-text expects ("" = the lab's setting, which the brain keeps; "any" = no hint; quick job 453)
+// and what it answers in ("" = any). Sent with every question.
 export function assistantLanguage() {
   const p = prefs();
   return { hear: p.hear_in || "", answer: p.answer_in || "" };
@@ -139,6 +142,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     playEnd: 0,
     awaitingEnd: false, // audio of this turn may still come (until audio_end)
     holding: false, // the greeting: keep its audio until playHeld()
+    dropping: false, // dropHeld(): the rest of that greeting's audio is not played (until its audio_end)
     held: [],
     wakeWanted: false, // the page wants the wake word on (the brain may say no: wake_off)
     converse: false, // conversation mode is on (the brain says so: "converse")
@@ -152,6 +156,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     analyser: null,
     loudTimer: 0,
     lastReport: 0,
+    blockedSaid: false, // the brain was told that the browser blocks this page's sound
   };
 
   // ---------- can this screen talk? ----------
@@ -218,7 +223,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
       } catch {
         return;
       }
-      if (ev.type === "audio") play(ev);
+      if (ev.type === "audio") { if (!st.dropping) play(ev); }
       else if (ev.type === "audio_begin") st.awaitingEnd = true; // another screen's answer plays here
       else if (ev.type === "wake_on") st.wakeOn = true;
       else if (ev.type === "wake_off") st.wakeOn = false;
@@ -239,6 +244,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
       }
       else if (ev.type === "audio_end") {
         st.awaitingEnd = false;
+        st.dropping = false;
         st.decoding.then(checkPlayed);
       }
       onEvent(ev);
@@ -275,7 +281,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
   }
   function unlock() {
     try {
-      context().resume();
+      context().resume().then(() => { st.blockedSaid = false; }, () => {});
     } catch {
       // no WebAudio: no voice on this screen
     }
@@ -354,7 +360,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
   }
   // the wake word: the microphone stays open while it's on (the browser shows its recording sign)
   async function wake(on) {
-    const sens = wakeSensitivity(), pk = JSON.stringify([pages(), assistantLanguage()]);
+    const sens = wakeSensitivity(), pk = JSON.stringify([pages(), assistantLanguage(), prefs().mic]);  // mic: the Command Center turned it on again (quick job 174)
     if (on === st.wakeWanted && (!on || (sens === st.wakeSens && pk === st.pagesKey))) return true;
     st.pagesKey = pk;
     if (on && st.wakeWanted) { // only the sensitivity or the languages (This device) or the pages changed
@@ -478,6 +484,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     st.decoding = st.decoding.then(async () => {
       try {
         const ctx = context();
+        if (!(await soundRuns(ctx))) return blocked();
         const buf = await ctx.decodeAudioData(bytes.buffer);
         const src = ctx.createBufferSource();
         src.buffer = buf;
@@ -500,6 +507,19 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
         console.warn(`voice: can't play a piece (${e.message})`);
       }
     });
+  }
+  // The browser keeps a page's sound off until a press on that page (issue #442: a cover started from another
+  // screen). Its pieces never ended then, so the page said "speaking" for ever and played nothing. Now it drops
+  // them, says so (the page shows "Click for sound", the brain's log too) and tells the brain it is done.
+  async function soundRuns(ctx) {
+    if (ctx.state === "running") return true;
+    try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]); } catch { /* still off */ }
+    return ctx.state === "running";
+  }
+  function blocked() {
+    if (!st.blockedSaid) send({ type: "sound_blocked" });
+    st.blockedSaid = true;
+    onEvent({ type: "sound_blocked" });
   }
   function loudLoop() {
     if (st.loudTimer) return;
@@ -569,6 +589,13 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     st.decoding.then(checkPlayed);
     return any;
   }
+  // back on the start screen (issue #443): a greeting kept for the startup is dropped, not played later
+  function dropHeld() {
+    clearTimeout(st.holdTimer);
+    if (st.holding && st.awaitingEnd) st.dropping = true; // its pieces still on the way: not played either
+    st.holding = false;
+    st.held = [];
+  }
   function hold() {
     if (st.holding) return;
     st.holding = true;
@@ -600,6 +627,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     say,
     playHeld,
     hold,
+    dropHeld,
     stopSpeaking,
     speaking,
     wake,

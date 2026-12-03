@@ -205,7 +205,7 @@ def test_one_start_starts_every_start_screen():
     remote = fn.split("if (remote) {")[1].split("} else {")[0]
     assert "startChat" not in remote and "spokenGreeting" not in remote and "loadChat" in remote
     assert "if (tell) D?.started(how);" in fn
-    assert 'onStart: (how, from) => { if ($("#ignite")) ignite(how, from); }' in page
+    assert "onStart: (how, from) => { if (atStart()) ignite(how, from); else D?.update(); }" in page
     assert 'ignite("card", null, false)' in page
     # a click passes its event: never as `how` or `from`
     assert 'addEventListener("click", ignite)' not in page

@@ -32,7 +32,12 @@ greetings on its own speakers. A device may be muted (`sound: false`), soloed (`
 cover (`cover: true`) in its settings (the Command Center's M, S and C). Muted: nothing plays there,
 and its sound plays nowhere. Soloed: while a device is soloed, only the soloed devices play their
 own sounds, and the cover devices play them too (2026-11-28); the other devices are quiet. Muted
-and soloed (M + S): its sounds play only on the cover devices.
+and soloed (M + S): its sounds play only on the cover devices. Two pages on one computer under two
+device names share its speakers: a sound plays on one of them. When several screens hear the wake
+word, a screen whose answer can play answers (issue #442).
+Each device's microphone may be off (`mic: false`, the Command Center's microphone button, quick job
+174): it does not listen for the wake word, and TALK there says "Microphone off in the Command
+Center." The nearest-microphone choice stays for the microphones that are on.
 One greeting for every start: the screen where the person started greets. The Quest's own page
 keeps its own sound (`?own=1`): none of this changes it.
 """
@@ -59,9 +64,10 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
+from lab_os import config
 from lab_os.ai.assistant import Assistant
 from lab_os.ai.chat import Conversation
-from lab_os.ai.languages import LANGUAGES, clean_language
+from lab_os.ai.languages import LANGUAGES, clean_language, expected_language
 from lab_os.ai.speech import Hearing, VoiceError, hearing_for, speak_any, wav_seconds
 from lab_os.ai.turn import FINISHED, TurnModel, TurnWatch
 from lab_os.ai.voices import NoVoice, VoiceSetup, load_voices, pick_voice
@@ -131,6 +137,7 @@ NEAR_MISS = 0.05
 MISS_LOUD_DB = 10.0
 MISS_EVERY_S = 1.0
 AUDIO_GAP_S = 2.0  # a screen listening for the phrase sent no audio this long: logged
+MIC_OFF = "Microphone off in the Command Center."  # the Command Center's microphone (job 174)
 WORD_CHECK_S = 2.0  # how often a listening screen checks that the persona's wake word is the same
 TIMINGS_KEPT = 20
 HINTS = {  # how to talk to it, said after the greeting (by this screen's way in)
@@ -446,6 +453,10 @@ class VoiceDesk:
         sounds = self._sounds() if sounds is None else sounds
         return bool(link.key) and sounds.get(link.key, {}).get("sound") is False
 
+    def mic_off(self, link: "VoiceLink") -> bool:
+        """The device's microphone is off in the Command Center (quick job 174)."""
+        return bool(link.key) and self._sounds().get(link.key, {}).get("mic") is False
+
     @staticmethod
     def one_per_device(links) -> list["VoiceLink"]:
         """One page of each device, the one open longest: a device's monitors share its
@@ -489,7 +500,21 @@ class VoiceDesk:
             and sounds.get(lk.key, {}).get("cover") is True
             and not self.muted(lk, sounds)
         ]
-        return ([] if muted else [link]) + self.one_per_device(cover)
+        return self.one_per_computer(([] if muted else [link]) + self.one_per_device(cover))
+
+    @staticmethod
+    def one_per_computer(links: list["VoiceLink"]) -> list["VoiceLink"]:
+        """The first page of each computer: two pages on one computer under two device names
+        (issue #442: `win-76357` and `projector` on the projector's desktop) share its speakers,
+        so both would play the same words, a moment apart."""
+        seen, out = set(), []
+        for lk in links:
+            computer = getattr(lk, "address", "")
+            if computer and computer in seen:
+                continue
+            seen.add(computer)
+            out.append(lk)
+        return out
 
     # ---------- the wake word: several screens may hear it, one answers ----------
 
@@ -565,6 +590,9 @@ class VoiceDesk:
         heard = {lk: s for lk, s in heard.items() if lk in self.links and lk.wake_on}
         if not heard:
             return
+        # a screen whose answer can play wins over a muted or quiet one (issue #442: the muted
+        # page beside the soloed one on the same computer answered, and nothing played)
+        heard = {lk: s for lk, s in heard.items() if self.outputs(lk)} or heard
         winner = pick_nearest(heard)
         if len(heard) > 1:
             log.info(
@@ -827,6 +855,7 @@ class VoiceLink:
     ):
         self.desk, self.ws, self.device = desk, ws, device
         self.key = device  # mute and solo: its device name, else its address key (quick job 169)
+        self.address = ""  # its computer's address: one page of each plays a sound (issue #442)
         self.local = local  # the page runs on the brain's computer (visitor mode's tools)
         self.own = own  # the Quest's page: its own sound, never muted, soloed or sent to
         self.since = time.monotonic()
@@ -851,6 +880,8 @@ class VoiceLink:
         self._next_warm = 0.0
         self._second: list = [0.0, 0.0, 0.0, False]  # this second: start, best score, loudest, woke
         self._word_checked = 0.0
+        self._mic_checked = 0.0  # when the Command Center's microphone setting was read
+        self._mic_off = False  # that setting: off (quick job 174)
         self._rewaking: asyncio.Task | None = None
         self._turn_watch: TurnWatch | None = None  # the question after the wake word: finished yet?
         self.timing: TurnTiming | None = None  # this turn's steps
@@ -956,7 +987,7 @@ class VoiceLink:
         if isinstance(msg.get("pages"), dict):  # with listen and wake: what the page can show
             self.pages = msg["pages"]
         if isinstance(msg.get("lang"), dict):  # with listen and wake: "This device" → languages
-            self.hear_in = clean_language(msg["lang"].get("hear"))
+            self.hear_in = expected_language(msg["lang"].get("hear"), config.lab_hear_in())
             self.answer_in = clean_language(msg["lang"].get("answer"))
         if kind == "listen":
             await self.listen(str(msg.get("mode") or "ask"))
@@ -982,12 +1013,24 @@ class VoiceLink:
             if src.timing and msg.get("seq") == 0:
                 src.timing.mark("playing")
                 src._timing_done()
+        elif kind == "sound_blocked":  # the browser keeps the page's sound off (issue #442)
+            log.info(
+                "voice: %s can't play sound: its browser blocks it until a click on that page",
+                self.device or "a screen",
+            )
         elif kind == "wake_mic":  # the page's microphone stopped or came back (the Quest)
             why = msg.get("why") or "ok"
             log.info("voice: %s's microphone: %s", self.device or "a screen", why)
 
     def on_audio(self, pcm: bytes) -> None:
         now = time.monotonic()
+        if now - self._mic_checked > WORD_CHECK_S:  # the Command Center's microphone (job 174)
+            self._mic_checked = now
+            was, self._mic_off = self._mic_off, self.desk.mic_off(self)
+            if self._mic_off and not was:
+                self._mic_turned_off()
+        if self._mic_off:
+            return  # it hears nothing
         if self.hearing is not None:
             self.hearing.feed(pcm)
             if self._turn_watch is not None and self.from_wake and self._turn_watch.feed(pcm):
@@ -1035,6 +1078,23 @@ class VoiceLink:
                     self.detector.threshold,
                 )
             self.desk.wake_heard(self, score, self._snr_db())
+
+    def _mic_turned_off(self) -> None:
+        """The Command Center turned this device's microphone off: stop listening here."""
+        log.info("voice: %s: microphone off in the Command Center", self.device or "a screen")
+        if self.wake_on:
+            self.wake_on, self.detector = False, None
+            self.send({"type": "wake_off", "why": MIC_OFF})
+            self.desk.warm()
+
+        async def stop() -> None:
+            await self.converse_off(MIC_OFF)
+            if self.hearing is not None:
+                await self.cancel()
+                self.send({"type": "error", "message": MIC_OFF})
+
+        if self.converse or self.hearing is not None:
+            asyncio.get_running_loop().create_task(stop())
 
     def _log_second(self, now: float, score: float, rms: float, fired: bool) -> None:
         """Each second: if it didn't wake, its best score in the log (quick job 99: how close a
@@ -1084,7 +1144,7 @@ class VoiceLink:
             self.desk.warm()  # lets the warm hearing go when no screen listens
             return
         self.sensitivity = sensitivity_level(sensitivity)
-        why = self.desk.wake_why_not()
+        why = MIC_OFF if self.desk.mic_off(self) else self.desk.wake_why_not()
         if why:
             self.wake_on = False
             self.send({"type": "wake_off", "why": why})
@@ -1100,7 +1160,7 @@ class VoiceLink:
                 self.device or "a screen",
                 self.sensitivity,
             )
-        self.wake_on = True
+        self.wake_on, self._mic_checked = True, 0.0
         self.send({"type": "wake_on", "phrase": self.desk.wake_phrase()})
         self.desk.warm()
 
@@ -1150,7 +1210,7 @@ class VoiceLink:
 
     async def converse_on(self, how: str) -> None:
         """Keep listening and answering, no wake word, until it's ended."""
-        why = self.desk.why_not()
+        why = MIC_OFF if self.desk.mic_off(self) else self.desk.why_not()
         if why:
             self.send({"type": "converse", "on": False, "why": why})
             return
@@ -1247,6 +1307,10 @@ class VoiceLink:
             self.end()
 
     async def listen(self, mode: str, stop_others: bool = True) -> None:
+        if self.desk.mic_off(self):  # TALK on a device whose microphone is off (quick job 174)
+            self.send({"type": "error", "message": MIC_OFF})
+            return
+        self._mic_checked = 0.0  # its audio: read the setting again
         if mode != "dictate" and stop_others:  # a new question stops a spoken answer (job 57)
             await self.desk.stop_answers("a new question")
         if self.hearing is not None or (self.task and not self.task.done()):
@@ -1330,7 +1394,7 @@ class VoiceLink:
             return
         finally:
             self.desk.log_spend(setup, hearing.seconds, 0, "heard")
-        self._log_question(setup, text)
+        self._log_question(setup, text, hearing.level_words())
         if self.from_wake:
             self.from_wake = False
             text = strip_wake(text, self.desk.wake_phrase())
@@ -1362,17 +1426,19 @@ class VoiceLink:
             return
         await self._turn(text, setup)
 
-    def _log_question(self, setup: VoiceSetup, text: str) -> None:
-        """Each spoken question: the device's language settings and the transcriber, so a lab
-        check can say which setting a strange result had (quick job 46). Not the words."""
+    def _log_question(self, setup: VoiceSetup, text: str, level: str = "") -> None:
+        """Each spoken question: the device's language settings, the transcriber and the
+        microphone's level, so a lab check can say which setting a strange result had (quick jobs
+        46, 453). Not the words."""
         other = sorted({_script(c) for c in text if c.isalpha()} - {"Latin"})
         log.info(
-            "voice: question on %s: expects %s, answers %s, heard by %s (%s)%s",
+            "voice: question on %s: expects %s, answers %s, heard by %s (%s)%s%s",
             self.device or "a screen",
             LANGUAGES.get(self.hear_in or "", "any language"),
             LANGUAGES.get(self.answer_in or "", "any language"),
             setup.where,
             setup.hear,
+            f"; microphone {level}" if level else "",
             f"; letters not in English: {', '.join(other)}" if other else "",
         )
         if not text.strip():  # quick job 112: say so, the page shows "I didn't hear a question"
@@ -1413,7 +1479,10 @@ class VoiceLink:
                         self._played_on(speaker.outs),
                     )
                 elif not speaker.outs:
-                    log.info("voice: answer on %s not spoken: muted", self.device or "a screen")
+                    log.info(
+                        "voice: answer on %s not spoken: muted, or another device is soloed",
+                        self.device or "a screen",
+                    )
                 if speaker.sent:
                     self.desk.assistant.set("speaking", 0.5)
                 else:
@@ -1605,6 +1674,7 @@ async def voice_ws(request: web.Request, desk: VoiceDesk) -> web.WebSocketRespon
     own = request.query.get("own") == "1"  # the Quest's page: its own sound (quick job 166)
     link = VoiceLink(desk, ws, device, local=is_local(request), own=own)
     link.key = device or address_key(request.remote or "")  # its sound's key (quick job 169)
+    link.address = request.remote or ""
     desk.links.add(link)
     try:
         async for msg in ws:

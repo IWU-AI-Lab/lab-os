@@ -6,6 +6,42 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-02 — Two browser tests failed in GitHub's Google Chrome only (issue #507)
+**What:** GitHub's runner has no graphics card. Its Chrome draws the 3D pages in software, and with all 19 pages open in one browser, the System Map and Settings had no link to the brain even after 60 s. Also, Chrome clears `document.fullscreenElement` a moment before the `fullscreenchange` event, so the "exit full screen" icon was still visible when the test looked. With one page at a time, a third race showed: the test counted any open WebSocket, so on the Raspbot pages it shut down the brain before the link that hears `brain_off` was open. Playwright's own Chromium on the lab desktop hid all three. Seen again here with Playwright's full Chromium and `--use-angle=swiftshader --enable-unsafe-swiftshader`.
+**Fix:** `tests/test_off_every_page.py` checks each page alone, in its own browser and brain. It counts only the links that hear `brain_off` (`/ws`, `/ws/hub-device`), and it waits until the icon is hidden. A browser test must wait for a state, not check it once.
+
+### 2026-12-02 — The VR Cameras panel stayed empty when it opened a second time (issue #500)
+**What:** the VR hub keeps each module's object (`this.views[id]`) and calls `open()` and `close()` on it again. `CamerasModule.close()` emptied the camera list but kept the key of the last list. On the next open, `/api/cameras` gave the same key, so `_list()` returned early: no cameras, no words, an empty panel. Found with fake cameras in headless Chromium.
+**Fix:** `close()` forgets the key and says "Looking for cameras…" again; `open()` clears old timers first. `tests/test_xr_cameras.py` opens it three times with node. A module that the hub keeps must reset in `close()` all that `open()` checks.
+
+### 2026-12-02 — Eight pages never heard "lab-os is off" (issue #499)
+**What:** a page hears `brain_off` only through a WebSocket to the brain. Training, Cameras, Wake Word, Diagnostics, the System Map, Settings, All Pages and the VR hub in a desktop browser had none: they only read the brain's API. A headless test that opened every page found these eight. The fix could not wait for the page's `load` event: a camera's endless picture stream can keep it from firing.
+**Fix:** the design kit (`kit.js`, on every page except the hub at `/`) opens a watcher's link after the page's scripts ran, when the page has no link of its own. A page in full screen now stays in full screen, with an icon below the message that exits it. `tests/test_off_every_page.py` checks every page in `PAGES` (`uv run --with playwright pytest tests/test_off_every_page.py`; GitHub's tests skip it). Since issue #507, GitHub's tests run it too (`tests/headless.py`).
+
+### 2026-12-02 — The brain did not have time to spare: each /api/status read the config files (issue #454, part 2)
+**What:** the bench of "Lag with many screens: the brain had time to spare" (2026-12-02) had no hub pages. Every hub page asks for `/api/status` every 3 s, and the VR hub and the Phone Remote ask too. Each answer read and parsed the YAML files again (models.yaml, the persona, place.yaml): about 28 ms on the event loop, where the arm's 50 Hz loop runs too. With 10 hub pages, 8 watching pages, the VR hub, the Command Center, the Training page, the Phone Remote and a driving page (fake arm, after the fix below): the arm loop late by up to 54 ms, input to command up to 40 ms (normal: 21 ms). Also, the VR hub's own link got every arm message, next to Arm Control's link.
+**Fix:** the parsed YAML is kept by its text (`config.parse_yaml`): a changed file is parsed again. `/api/status` now takes about 3 ms. A page says what it uses (`watch`, `docs/dev/protocol.md`): the Command Center and the VR hub without an arm get no arm messages, the Phone Remote only the status. After: the arm loop late by at most 25 ms, input to command 21 ms. A tick more than 100 ms late writes "the arm loop was late by … ms" in the brain's log (`lab-os logs --at`).
+
+### 2026-12-02 — The Phone Remote's core looked the same in every state (issue #486)
+**What:** at the minimal look, and on a phone that asks for reduced motion, the core drew its rings flat in every state. Only the colour and the word changed, so listening, thinking and answering looked almost the same. Headless Chromium also drew the moving core at a full 30 frames a second with its processor 6 times slower, so a frame-rate check there does not show a slow phone.
+**Fix:** the still core now goes flat to listen and back to its 3D pose for the other states, then stops drawing. The moving core counts its frames on the phone: below 20 a second for 2 s, it drops the glow and the far halves of the rings, then it goes still.
+
+### 2026-12-02 — Back on all screens at once kept the conversation (issue #498)
+**What:** issue #498 makes Back keep the conversation while another screen shows the hub. The Command Center's Back for every screen sends `idle` to each page, and each page asks to clear the conversation at once. The brain changed its list only after every message went, so each page still saw the others on the hub, and no page cleared it.
+**Fix:** the brain marks the screens "start" before it sends `idle`. A page that cannot follow tells the brain what it really shows. A reload keeps "this tab was on the hub" in `sessionStorage`, as the window id already is.
+
+### 2026-12-02 — The greeting played again, and Back left a startup running (issue #443)
+**What:** the practice run on 2026-12-01. A reloaded hub page shows its start screen. A press there started a fresh conversation, so the greeting played again (also on a screen started later). The startup is a chain of timers and waits. Back to the start screen did not stop it: the old startup ended later on top of the start screen (the network, not the stars), and a new press ran a second startup over it. The brain's guard (one greeting in 10 s) hid the greeting part when the presses came close together.
+**Fix:** a start press joins the start that runs when another screen has shown the hub for 10 s or more: the same conversation, no spoken greeting. Each start has a number on the page, and Back adds one: an older start's timers then do nothing. `tests/test_start_many.py` starts, reloads and goes back on three headless pages at once. It needs Playwright and its browser (`uv run --with playwright pytest tests/test_start_many.py`), so GitHub's tests skip it. Since issue #507, GitHub's tests run it too (`tests/headless.py`).
+
+### 2026-12-02 — Solo and cover seemed not to work (issue #442)
+**What:** the practice run on 2026-12-01. Three causes were in the brain's log. (1) A browser plays a page's sound only after a click on that page. The projector's page was a cover, reloaded and started from another device. It got the greeting, but its sound stayed off: the pieces never ended, and the page said "speaking" for 97 s. (2) The projector's desktop had two hub pages, `win-76357` and `projector`. Both were covers, so the greeting played twice from the same speakers. (3) The muted `win-76357` page took the questions, so no answer played, while `projector` beside it was soloed.
+**Fix:** a page whose browser blocks its sound drops the piece, shows **Click for sound** and tells the brain (`voice: … can't play sound` in the log). A click or a key on the page lets the sound play. The brain plays a sound on one page of each computer (by its address). When several screens hear the wake word, a screen whose answer can play answers. M, S and C still belong to a device name: two names on one computer are two devices.
+
+### 2026-12-02 — A start from another device left the screens out of full screen, and the Command Center stayed on (issue 441)
+**What:** the practice run on 2026-12-01. **Start All** in the Command Center, the card reader and the Phone Remote started the screens, but no screen went full screen. A browser allows a page to go full screen only after a press on that page, and a remote start has none. A page's own full screen also ends at a reload, so after a brain restart the screens were windows again. The "Lab Hub" icon had `--start-fullscreen`, but a browser that runs already ignores the start flags: the icon then opened a normal window. The Command Center on its own tab had no link to the brain (it only reads the brain every 1.5 s), so it never got "lab-os is off".
+**Fix:** a start with no press asks the brain to put lab-os's own window in full screen through the DevTools (the brain's computer only). The "Lab Hub" icon (⚙ → This Device) now starts a browser of its own (its own profile folder), so `--start-fullscreen` always applies. This is the browser's full screen (as F11): it stays through a remote start, a reload and a brain restart. The icon also treats the hub's address as secure, because a new profile has no `chrome://flags` setting. Make the icon again on each screen. The Command Center on its own now watches the brain's link, as Arm Control does. On Linux with GNOME and two monitors, Brave with `--start-fullscreen` kept its title bar (the entry of 2026-11-20); lab step C.11 tells if this happens with the icon.
+
 ### 2026-11-29 — LeRobot 0.6.1 runs a trained policy with `lerobot-rollout`, not `lerobot-record`
 **What:** in LeRobot 0.6.1, `lerobot-rollout --strategy.type=base` runs a checkpoint with no dataset, so it writes nothing to LeRobot's cache. Three defaults surprised: it speaks its events aloud (`play_sounds`), it moves the arm back to its start pose at the end (`return_to_initial_position`), and it loads the model before it connects the arm. LeRobot prints no line at the first action; "Base strategy control loop started" comes just before it.
 **Fix:** the Training page's trained policy (quick job 172) sets `--play_sounds=false` and `--return_to_initial_position=false` (Stop goes limp, as in LeRobot Control). It shows "Running" at the control-loop line.
@@ -45,6 +81,14 @@ The reset also cleared both lists before the settings arrived. The page now read
 ### 2026-11-26 — The test brain gave a 500 for the camera pictures in a new worktree
 **What:** A new `git worktree` with a plain `uv sync` has no `cv2` (it comes with the `so101` extra). The Cameras page then showed "500 Internal Server Error" in each picture. No camera was opened.
 **Fix:** None needed for a test of the page layout. Run `uv sync --extra so101` in the worktree to see the pictures.
+
+### 2026-11-29 — A list item with the class "stop" looks like the STOP button
+**What:** `kit.css` styles every `.stop` as the red STOP button. The Phone Remote's activity row for a STOP press had the class `stop`, so the row became a red button.
+**Fix:** The row's class is `was-stop`. Do not give the class `stop` to anything that is not a STOP button.
+
+### 2026-11-29 — Headless Chrome turns its "screen" when a test makes the view shorter than it is wide
+**What:** A phone test made the view 375 × 367 to act as the open keyboard. With `is_mobile`, Chrome then also turned the emulated screen to landscape and sent `orientationchange`. The Phone Remote measures the tallest view for each way the phone is held, so it did not see a keyboard there.
+**Fix:** None needed on a real phone (the keyboard does not turn the screen). The page also has a CSS rule for any view under 520 px high, so it is compact also when it cannot tell.
 
 ### 2026-11-26 — Phone Remote could submit before its script loaded
 Chrome could show the question field before the page installed its submit handler. An early submit reloaded the page and cleared the question.
@@ -107,6 +151,7 @@ It happened again the same day with the reference pictures of quick job 160. A r
 ### 2026-11-26 — A screen started from another device has had no press (quick job 139)
 **What:** a browser allows full screen and sound only after a press on the page. A start screen that another device starts (a message from the brain) has had no press. Full screen fails, and Chrome keeps the page's sound off.
 **Fix:** that screen goes full screen at its next tap or key. lab-os's own browser (`lab-os serve --open`, the "Start lab-os" icon) and the "Lab Hub" icon from ⚙ → This Device start Chrome with `--autoplay-policy=no-user-gesture-required`, so the startup's sound plays. A "Lab Hub" icon made before 2026-11-26 does not have it: make it again. The flag works only when Chrome was not already open with the same profile. Lab step C.5 tells.
+Issue 441 (2026-12-02) replaced part of this fix: the "Lab Hub" icon starts a browser of its own, and the brain's own window goes full screen through the DevTools. See the entry of 2026-12-02.
 ### 2026-11-26 — All Pages could open before the hub knew its address
 **What:** With `#skip`, a press on **All Pages** during startup could open `/undefined`.
 **Fix:** Wait for the hub to load its page addresses before opening **All Pages**.
@@ -910,3 +955,62 @@ Then unplug and re-plug the xArm's USB.
 **What:** `smolvla_cube_v1` expects the cameras `camera1`, `camera2` (and `camera3`, `empty_camera_0`), not `stand` and `wrist`: its training used `--rename_map` (tower → camera1, wrist → camera2; "tower" is the stand camera). It was saved by LeRobot 0.6.2 from git, and lab-os's 0.6.1 refuses its `"dtype": null` and looks for its tokenizer folder in the current folder. `lerobot-rollout` also needs LeRobot's `dataset` extra, and SmolVLA the `smolvla` extra.
 **Fix:** lab-os reads the map from the checkpoint's `train_config.json` and passes `--rename_map` with lab-os's names. The rollout reads a fixed copy of the checkpoint (`readable_checkpoint`). The `so101` extra has `dataset` and `smolvla`.
 **Replaced the same day:** the rollout runs the training env's own `lerobot-rollout` (LeRobot 0.6.2), which reads the checkpoint as it is. The copy and the two extras are gone; the rename map stays.
+
+### 2026-12-02 — Lag with many screens: the brain had time to spare
+**What:** On 2026-12-01 the arms and Arm Control lagged with many screens open. A bench with the fake arm, four fake cameras and 16 test pages over HTTPS on the lab desktop showed no lag in the brain: the arm loop stayed at 48 ticks a second (the slowest tick 27 ms), the event loop's lag stayed under 8 ms and the brain used about 20 % of one core. But the brain sent every message to every page in turn, from one queue. A page that reads slowly (a weak computer, a busy Wi-Fi link) gets its messages later and later, and once its socket is full, the next page waits for it. Each page also got 58 messages a second and its camera pictures, about 170 kB/s. The VR Cameras panel drew its canvas again on every frame.
+**Fix:** Each page has its own queue with only the newest state, a page that only watches gets fewer arm messages, Arm Control asks for fewer pictures while it only watches and none in its own VR session, and the VR Cameras panel draws only on a change (issue #454). If the lag stays, look at the Wi-Fi (the livestream) and at the slow screen itself. Later the same day: the brain did have a stall, in `/api/status` ("The brain did not have time to spare", 2026-12-02).
+
+### 2026-12-02 — A hold button on the Pi touchscreen missed its release
+**What:** On `pi-touch`, a Raspbot drive button stayed pressed after the finger lifted (practice run, 2026-12-01). The page repeats the drive command every 100 ms, so the brain's freeze never started. The button listened only to its own `pointerup`, `pointercancel` and `lostpointercapture`. A touchscreen that loses those events (a long press opens a menu, or the touch driver ends the touch elsewhere) left the button held.
+**Fix:** `web/hold-pad.js` also lets go on `pointerup`, `pointercancel`, `touchend`, `touchcancel` and `contextmenu` anywhere on the page, with any pointer id (issue #448). Lab step R.21 checks it on the Pi.
+
+### 2026-12-02 — A stray `>>>>` line in the hub's CSS
+**What:** A line with only `>>>>` was left in `hub/web/design.html`, in the upright-phone rule. The browser joined it with the next selector, so it dropped the `#dock-say` rule on a narrow phone. No test looked for leftover merge markers in the page.
+**Fix:** The line is gone. `tests/test_raspbot.py` checks that the hub has no such line.
+
+### 2026-12-02 — The VR Monitor drew an SO-101 while no arm of its kind was connected
+**What:** The xArm Monitor in VR showed an SO-101 (practice run, 2026-12-01). Its hologram loads the model that the brain names for the arm, and fell back to `"so101"` while no xArm was connected. The desktop page showed no arm, so the mistake showed only in VR.
+**Fix:** The hologram falls back to the page's own kind (`KINDS[kind].models[0]`, issue #449). The SO-101 leader also has its own model now (`models/so101/so101_leader_new_calib.urdf`); before, the System Map drew it with the follower's jaws.
+
+### 2026-12-02 — Expects = English reached only one device
+**What:** On 2026-12-01 the projector, a Windows desktop and the phone heard Chinese words. The log said "expects any language" on each of them, and "expects English" only on `desk`. The language was a "This device" setting, so the builder's choice on one device did not reach the others. The projector's small USB microphone also gave weak wake word scores (0.12 to 0.31), and the log had no level for a question, only the wake word's "dB over the room".
+**Fix:** Expects is a lab setting now (⚙ → Assistant, place.yaml `hear_in`, English by default). A device's "" means the lab's setting; a device may choose English or Any (issue #453). The transcriber's hint also lists the lab's words, and each "question on" line gives the microphone's loudest and quietest level in dBFS. A transcript that is one of the hint's words ("The System Map.") is not taken for the hint's echo.
+
+### 2026-12-02 — The VR core turned white while it spoke
+**What:** In VR the core started white (practice run, 2026-12-01). The greeting speaks at the start, and the VR core took the speaking colour from `theme.yaml` (`assistant.speaking.color: hot`, white). The screen's hub ignores that colour: its core turns hot only in minimal (`design.html`, `q-minimal [data-state="speaking"]`).
+**Fix:** `xr/core.js` keeps the main colour while it speaks, and turns hot only in minimal, like the screen (issue #450).
+
+### 2026-12-02 — The open-vocabulary labels pick the nearest word
+**What:** In the practice run (2026-12-01), a person's headphones got "VR headset", and a thing that was not a book got "book". YOLOE gives each box the word with the best score, also when no word fits well. With 30 % as the lowest score and up to 8 objects, the picture had many labels, and they covered each other.
+**Fix:** The words have "headphones" (a better word for the headphones) and no "book" (issue #451). Only the 5 surest objects of 45 % or more show, and `drawLabels` puts each label where no other label is. After a change of `config/labels.yaml`, run `uv run lab-os labels build`.
+
+### 2026-12-02 — LeRobot's own warnings were not in the brain's log
+**What:** The trained policy showed one warning many times on the Training page (practice run, 2026-12-01), but the brain's log did not have it. `lerobot_teleop._read` logged only Rerun's form (" WARN ", " ERROR "), not Python's `WARNING` (LeRobot's logging) or `UserWarning:`. Also, lab-os sent `--duration=0`, so the policy never stopped by itself.
+**Fix:** Both forms go to the brain's log, each warning once, with "N times in all" when the program ends (issue #452). `trained_policy.duration` sets `--duration` (60 s by default). A likely warning is LeRobot's "Record loop is running slower … than the target FPS": with synchronous inference, SmolVLA's slow steps at each new action chunk make the loop late. The lab step A.7 checks which warning it is.
+
+**Update (2026-12-02, the builder):** the warning is that one: "Record loop is running slower (25.9) than the target FPS (30.0 Hz)" (2026-12-01 19:06:31). Lab step A.7 is removed.
+
+### 2026-12-02 — The xArm URDF faces +y and names its meshes by a ROS package
+**What:** `models/xarm/xarm.urdf` (issue #473) bends in its y-z plane and faces +y; the boxes model faced +x. Its meshes are `package://xarm_description/meshes/stls/…`, a ROS package path that a browser cannot read. It has no gripper (servo 1). Its `<transmission>` blocks have `<joint name=…>` elements too, so a parser that reads every `joint` element by name loses the real joints.
+**Fix:** `arm-model.js` turns the model -90° about z, maps lab-os's joints with signs (pan, lift, elbow and wrist_flex -1, wrist_roll +1, no zero offsets), and passes `packages: {xarm_description: "/models/xarm"}` to the URDF loader. The gripper is from boxes. `tests/test_xarm_model.py` reads only joints with a `type`.
+
+### 2026-12-02 — The wave was not smooth: it turned back at once at each end (issue #455)
+**What:** the practice run (2026-12-01, 18:33): "the wave in visitor mode is not smooth". The tool log shows the wave arrived with no problem. The wave was a list of poses, followed at one constant speed: at each end of a swing the commanded speed jumped from the top speed to the top speed the other way in one tick (20 ms). The servos then jerk. The screens do not draw the wave, so a slow screen does not cause it.
+**Fix:** the wave is a pendulum move (`Motion(pendulum=True)`): between two poses the position follows half a cosine in time, so each swing starts and ends at zero speed. The top speed, in the middle of a swing, is the old constant speed, so a swing takes π/2 (about 1.6) times as long. The other moves did not change.
+
+### 2026-12-02 — Over http, a wake-word screen said nothing about the microphone (issue #444)
+**What:** the practice run (2026-12-01): a hub opened over plain http in wake-word mode did not tell the person to open the https address. The brain keeps each device's way in under its name, so a device that chose the wake word on the https address or the "Lab hub" icon keeps it over http too. There the browser gives no microphone, so the wake word stays off. The hub gave no reason, and "Hold the mic while you talk" (the push-to-talk sentence) was the only hint.
+**Fix:** on a wake-word screen over http (`window.isSecureContext` false), the hub asks `/api/remote` for the https port. It shows **Open the https address** at the top (a link to the same page over https) and a note with the address once (`web/secure-address.js`). With no https port, it says to start the brain with `--host 0.0.0.0`.
+
+### 2026-12-02 — A redraw threw away the Command Center's Settings (issue #445)
+**What:** the practice run (2026-12-01): Settings opened slowly in the Command Center with many devices on. Each device's Settings waited for its own request (`/api/hub-devices/<name>/settings`). The page redraws the inspector and the ⤢ window when the device list changes, and with many devices it changes often. A redraw while the request waited threw the answer away, so Settings waited for the next redraw too. A bench with 20 hub pages, a change every 0.4 s and 300 ms of network delay: 320 to 570 ms. Without the delay, everything was fast (under 0.7 s, also at 6× slower CPU), so the lab's time came from the network and the busy brain.
+**Fix:** `GET /api/hub-devices` gives each named device's `settings`. The Command Center draws them at once from the list it polls, with no request of its own: 2 to 24 ms on the same bench.
+
+### 2026-12-02 — The grid's rows shrank every Diagnostics card (issue #446)
+**What:** each card on Diagnostics scrolled inside itself, also when the page had room. `kit.css` gives `.card` `min-height: 0`. In a grid with a fixed height (here `minmax(0, 1fr)`), auto rows then shrink to share that height, and each card scrolls.
+**Fix:** `#grid > .dev` sets `min-height: auto` and `max-height: clamp(18rem, 62vh, 52rem)`. A card is as tall as its content up to that height. The one-device view has no cap.
+
+### 2026-12-02 — A block's scrollWidth is never less than its own width (issue #506)
+**What:** the Devices list's headings set each column's least width from the heading's width (`scrollWidth`). The heading was `display: block`, so `scrollWidth` gave the column's width, not the text's: a column that a drag made wider could not become narrower again.
+**Fix:** the heading text is `display: inline-block; max-width: 100%`. Its `scrollWidth` is now the width of the text.
+**Replaced (issue #514, 2026-12-02):** the table and its headings were undone. The hand is now before the name.

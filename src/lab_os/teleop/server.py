@@ -23,6 +23,13 @@ other computers are watchers, so another screen can show the hub and the arm but
 Control stays with this computer (and the Quest over `adb reverse`, which arrives as localhost),
 plus the addresses in `drive_from` (`lab-os serve --drive-from pi01`: the builder's own screens).
 
+Sending (quick job 454): each page has its own queue and its own sender task, so a slow page (a
+weak computer, a busy Wi-Fi link) never holds up the other pages, and it never collects a backlog.
+A queued `status` or `arm_command` is replaced by a newer one of the same arm; `arm_stop`,
+`arm_resume` and the other messages stay in their order. A page that doesn't drive gets
+`arm_command` at most WATCH_HZ times a second (the newest one always arrives); the driving page
+gets every one.
+
 When the server stops (Ctrl+C, or the hub's "Shut down lab-os"), it closes every page's WebSocket
 at once (`close_sockets`), so the program doesn't wait for open pages (quick job 44: ~30 s before).
 """
@@ -31,6 +38,7 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from pathlib import Path
 
 from aiohttp import WSCloseCode, WSMsgType, web
@@ -46,6 +54,10 @@ WEB_DIR = Path(__file__).parent / "web"
 SHARED_WEB_DIR = Path(__file__).parents[1] / "web"
 MODELS_DIR = REPO_ROOT / "models"
 STATUS_HZ = 10
+WATCH_HZ = 25  # arm_command to a page that doesn't drive: at most this many a second (454)
+MAX_WAITING = 100  # one page's queued messages, at most (a page that reads nothing)
+NEWEST_ONLY = ("status", "arm_command")  # a queued one is replaced by a newer one of its arm
+ARM_MESSAGES = ("arm_command", "arm_stop", "arm_resume")  # a page with `"arm": false` gets none
 CLOSE_WAIT_S = 1.0  # at most this long for the pages to answer the close, when the server stops
 
 log = logging.getLogger(__name__)
@@ -54,6 +66,7 @@ LOOP = web.AppKey("loop", TeleopLoop)
 RECORDER = web.AppKey("recorder", Recorder | None)
 ACCEPT_INPUT = web.AppKey("accept_input", bool)
 CLIENTS = web.AppKey("clients", set)
+PAGES = web.AppKey("pages", dict)  # page's WebSocket → its PageQueue (quick job 454)
 INPUTS = web.AppKey("inputs", set)
 OUTBOX = web.AppKey("outbox", asyncio.Queue)
 # The one input WebSocket that currently drives the arm, or None. A dict so handlers can mutate it.
@@ -132,6 +145,73 @@ async def theme(_request: web.Request) -> web.Response:
     return web.json_response(load_theme(), headers={"Cache-Control": "no-store"})
 
 
+class PageQueue:
+    """One page's messages waiting to be sent (quick job 454). `put` never waits; `next` gives
+    the next message to send, or how long to wait for it."""
+
+    def __init__(self) -> None:
+        self.items: deque[tuple[tuple | None, str]] = deque()  # (newest-only key or None, text)
+        self.wake = asyncio.Event()
+        self.sent_t: dict = {}  # arm → when its last arm_command was sent (monotonic)
+        # what the page uses (its `watch` message); everything until it says
+        self.wants = {"status": True, "arm": True}
+
+    def wanted(self, kind: str) -> bool:
+        """Does the page use this kind of message? `brain_off` and errors: always."""
+        if kind == "status":
+            return self.wants["status"]
+        return self.wants["arm"] if kind in ARM_MESSAGES else True
+
+    def put(self, msg: dict, text: str) -> None:
+        if not self.wanted(msg.get("type", "")):
+            return
+        key = (msg["type"], msg.get("device")) if msg.get("type") in NEWEST_ONLY else None
+        if key is not None:
+            for i in range(len(self.items) - 1, -1, -1):
+                k = self.items[i][0]
+                if k is None:
+                    break  # an ordered message (arm_stop, …): the older one stays before it
+                if k == key:
+                    del self.items[i]
+                    break
+        self.items.append((key, text))
+        if len(self.items) > MAX_WAITING:
+            self.items.popleft()
+        self.wake.set()
+
+    def next(self, drives: bool, now: float) -> tuple[str | None, float]:
+        """(the text to send now, 0) or (None, seconds to wait: inf = until a `put`)."""
+        if not self.items:
+            return None, float("inf")
+        key, text = self.items[0]
+        if key is not None and key[0] == "arm_command":
+            if not drives:  # a page that watches: WATCH_HZ
+                wait = self.sent_t.get(key[1], -1e9) + 1 / WATCH_HZ - now
+                if wait > 0:
+                    return None, wait
+            self.sent_t[key[1]] = now
+        self.items.popleft()
+        return text, 0.0
+
+
+async def _page_sender(app: web.Application, ws, queue: PageQueue) -> None:
+    """Send one page its queued messages, at the page's own pace."""
+    while not ws.closed:
+        text, wait = queue.next(app[CONTROL].get("ws") is ws, time.monotonic())
+        if text is None:
+            queue.wake.clear()
+            try:
+                timeout = None if wait == float("inf") else wait
+                await asyncio.wait_for(queue.wake.wait(), timeout)
+            except TimeoutError:
+                pass
+            continue
+        try:
+            await ws.send_str(text)
+        except (ConnectionError, RuntimeError):  # the page went: its handler cleans up
+            return
+
+
 def _release_control(app: web.Application, ws) -> None:
     """The driving page let go (or vanished): freeze (dead-man) and free control for others."""
     if app[CONTROL].get("ws") is ws:
@@ -162,6 +242,14 @@ def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = Tr
                     "agent": str(raw.get("agent") or "")[:300],
                     "device": app[NAMES][ws],
                 }
+        return True
+    if kind == "watch":  # what this page uses (issue #454): a page that shows no arm gets none
+        queue = app[PAGES].get(ws) if ws is not None else None
+        if queue is not None:
+            queue.wants = {
+                "status": bool(raw.get("status", True)),
+                "arm": bool(raw.get("arm", True)),
+            }
         return True
     if not is_input:
         return True  # monitors can only stop
@@ -218,6 +306,8 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
         return ws
 
     app[CLIENTS].add(ws)
+    queue = app[PAGES][ws] = PageQueue()
+    sender = asyncio.create_task(_page_sender(app, ws, queue))
     app[LINKS][ws] = {"remote": request.remote or "", "agent": "", "device": ""}
     if is_input:
         app[INPUTS].add(ws)
@@ -241,7 +331,9 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
             elif accepted:
                 told_busy = False
     finally:
+        sender.cancel()
         app[CLIENTS].discard(ws)
+        app[PAGES].pop(ws, None)
         app[NAMES].pop(ws, None)
         app[LINKS].pop(ws, None)
         app[WATCHERS].pop(ws, None)
@@ -281,7 +373,8 @@ async def _close_pages(app: web.Application) -> None:
 
 
 async def _broadcaster(app: web.Application) -> None:
-    """The only task writing to clients: each driver command as it happens + status at 10 Hz."""
+    """Puts each driver command as it happens + status at 10 Hz into every page's queue; each
+    page's own sender sends them (quick job 454: before, one slow page held up every page)."""
     period = 1 / STATUS_HZ
     next_status = time.monotonic()
     while True:
@@ -300,8 +393,8 @@ async def _broadcaster(app: web.Application) -> None:
             continue
         text = json.dumps(msg)
         driver = app[CONTROL].get("ws")
-        for ws in list(app[CLIENTS]):
-            if ws.closed:
+        for ws, queue in list(app[PAGES].items()):
+            if ws.closed or not queue.wanted(msg["type"]):
                 continue
             if msg["type"] == "status":  # each page learns whether it is the one driving
                 if app[LOOP].motion_active:
@@ -313,9 +406,9 @@ async def _broadcaster(app: web.Application) -> None:
                 mine = {"control": control, "driver": who, "may_drive": ws in app[INPUTS]}
                 if ws in app[WATCHERS]:  # view-only as another computer: its address
                     mine["address"] = app[WATCHERS][ws]
-                await ws.send_str(json.dumps(msg | mine))
+                queue.put(msg, json.dumps(msg | mine))
             else:
-                await ws.send_str(text)
+                queue.put(msg, text)
 
 
 async def _background(app: web.Application):
@@ -347,6 +440,7 @@ def create_app(
     app[RECORDER] = recorder
     app[ACCEPT_INPUT] = accept_input
     app[CLIENTS] = set()
+    app[PAGES] = {}
     app[INPUTS] = set()
     app[OUTBOX] = asyncio.Queue()
     app[CONTROL] = {"ws": None}

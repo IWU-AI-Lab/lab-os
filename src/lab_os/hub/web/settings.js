@@ -20,7 +20,8 @@ const ico = (id) => `<svg class="ico" aria-hidden="true"><use href="${ICONS}#${i
 /* ---------- words: Title Case for what the page shows (the values saved stay as they are) ---------- */
 function showQuality(q) { return q[0].toUpperCase() + q.slice(1); }
 const NAMES = { theme: `Theme (${showQuality(theme.quality?.default || "full")})`, ai: "AI Control", design: "Designed Hub", plain: "Plain Hub", jarvis: "J.A.R.V.I.S.", "24h": "24-Hour", "12h": "12-Hour", "push-to-talk": "Push-to-Talk",
-  hey_jarvis: "Hey Jarvis", ok_computer: "OK Computer", tars: "TARS", hey_friday: "Hey Friday", none: "None" };  // the wake words (quick job 90)
+  hey_jarvis: "Hey Jarvis", ok_computer: "OK Computer", tars: "TARS", hey_friday: "Hey Friday", none: "None",  // the wake words (quick job 90)
+  en: "English", any: "Any" };  // the languages (lab_os/ai/languages.py)
 const SMALL = new Set(["a", "an", "and", "of", "the", "to", "on", "in", "for"]);
 function show(v) {
   const s = String(v);
@@ -387,28 +388,53 @@ const SENSITIVITY = { key: "wake_sensitivity", label: "Wake Word Sensitivity", k
   save: (v) => screenSet("wake_sensitivity", v === 5 ? "" : v) };
 
 /* ---------- the assistant's languages for this device (quick job 33): what it hears, what it answers in ---------- */
-const LANG_NAMES = { "": "Any", en: "English" };  // the brain's codes (lab_os/ai/languages.py) → words
+// the brain's codes (lab_os/ai/languages.py) → words. Expects: "" = the lab's setting (⚙ → Assistant, quick job 453)
+const LANG_NAMES = { hear_in: { "": "Lab Setting", en: "English", any: "Any" }, answer_in: { "": "Any", en: "English" } };
 function languageRow() {
   const pair = document.createElement("div");
   pair.className = "pair stack";  // Expects above Answers (quick job 82: side by side they touched the text)
-  const r = row("Assistant Language", `This device only${NAME ? ` (${displayName()})` : ""}. Expects: a hint to speech-to-text (OpenAI's voice only). It still hears other languages. Answers: the language of every answer, typed or spoken.`, pair);
+  const r = row("Assistant Language", `This device only${NAME ? ` (${displayName()})` : ""}. Expects: a hint to speech-to-text (OpenAI's voice only). It still hears other languages. Lab Setting: the one in Assistant. Answers: the language of every answer, typed or spoken.`, pair);
   // "Expects" was "Listens", which sounded like a filter (quick job 46)
   for (const [key, label] of [["hear_in", "Expects"], ["answer_in", "Answers"]]) {
-    const f = { key, label, kind: "choice", choices: Object.values(LANG_NAMES) };
+    const names = LANG_NAMES[key];
+    const f = { key, label, kind: "choice", choices: Object.values(names) };
     const line = pair.appendChild(Object.assign(document.createElement("div"), { className: "pair" }));
     line.append(Object.assign(document.createElement("span"), { className: "unit", textContent: label }));
-    line.append(control(f, LANG_NAMES[screenGet()[key] || ""] || "Any", async (v) => {
-      const res = await screenSet(key, Object.keys(LANG_NAMES).find((k) => LANG_NAMES[k] === v) ?? "");
+    line.append(control(f, names[screenGet()[key] || ""] || names[""], async (v) => {
+      const res = await screenSet(key, Object.keys(names).find((k) => names[k] === v) ?? "");
       said(r, res.ok, res.message);
       if (res.ok) { r.reset.changed = r.reset.prefs.some(isSet); syncResets(); }
       return res.ok;
     }, false));
   }
-  r.reset = { label: "Any", prefs: ["hear_in", "answer_in"], changed: ["hear_in", "answer_in"].some(isSet) };
+  r.reset = { label: "Expects Lab Setting, Answers Any", prefs: ["hear_in", "answer_in"], changed: ["hear_in", "answer_in"].some(isSet) };
   return r;
 }
 
 /* ---------- the "Lab hub" icon for this device: one tap opens the hub under its name ---------- */
+// The browser opens full screen (its own full screen, as F11), so a start from another device and a brain
+// restart keep it: a page may go full screen only from a press (issue 441). The icon starts a browser of its
+// own (its own profile folder), as "Start lab-os" does: a browser that runs already ignores the start flags.
+// The hub's address counts as secure in it, so the microphone works over plain http.
+const BROWSERS_LINUX = ["google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"];
+function iconFlags(url) {
+  return `--app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required --no-first-run ` +
+    `--no-default-browser-check --unsafely-treat-insecure-origin-as-secure=${location.origin}`;
+}
+// Linux: the first browser it finds (the lab desktops have Brave, the Pis Chromium). "\\$" is the
+// desktop file's way to write "$" inside quotes.
+function linuxIcon(url) {
+  const flags = `--user-data-dir=\\\\$HOME/.cache/lab-os/hub-browser ${iconFlags(url)}`;
+  const run = BROWSERS_LINUX.map((b) => `command -v ${b} >/dev/null && exec ${b} ${flags}`).join("; ");
+  return `[Desktop Entry]\nType=Application\nName=Lab hub (${NAME})\nComment=The lab's hub on this device, full screen\nExec=sh -c "${run}"\nIcon=applications-science\nCategories=Science;\n`;
+}
+// Windows: Chrome, else Edge
+function windowsIcon(url) {
+  const chrome = (pf) => `if exist "${pf}\\Google\\Chrome\\Application\\chrome.exe" (start "" "${pf}\\Google\\Chrome\\Application\\chrome.exe" %FLAGS% & exit /b)\r\n`;
+  return `@echo off\r\nrem The lab's hub on this device, full screen (lab-os: Settings, This Device)\r\n` +
+    `set FLAGS=--user-data-dir="%LOCALAPPDATA%\\lab-os\\hub-browser" ${iconFlags(url)}\r\n` +
+    chrome("%ProgramFiles%") + chrome("%ProgramFiles(x86)%") + `start "" msedge %FLAGS%\r\n`;
+}
 function iconRow() {
   const url = `${location.origin}/?device=${NAME || "<name>"}`;
   const two = document.createElement("div");
@@ -416,7 +442,7 @@ function iconRow() {
   const linux = btn("Linux"), windows = btn("Windows");
   linux.disabled = windows.disabled = !NAME;
   two.append(linux, windows);
-  const r = row('"Lab Hub" Icon', "One tap opens the hub on this device, full screen. Make it again if the brain's address changes.", two);
+  const r = row('"Lab Hub" Icon', "One tap opens the hub on this device, full screen. It stays full screen when another device starts it. Make it again if the brain's address changes.", two);
   const save = (name, text, type) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -424,12 +450,8 @@ function iconRow() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  linux.addEventListener("click", () => save(`lab-hub-${NAME}.desktop`,
-    `[Desktop Entry]\nType=Application\nName=Lab hub (${NAME})\nComment=The lab's hub on this device\nExec=sh -c "google-chrome --app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required || chromium --app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required || chromium-browser --app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required"\nIcon=applications-science\nCategories=Science;\n`,
-    "application/x-desktop"));
-  windows.addEventListener("click", () => save(`lab-hub-${NAME}.bat`,
-    `@echo off\r\nrem The lab's hub on this device (lab-os, docs/archive/guides-2026-11-25/hub.md -> Devices)\r\nstart "" chrome --app=${url} --start-fullscreen --autoplay-policy=no-user-gesture-required\r\n`,
-    "application/octet-stream"));
+  linux.addEventListener("click", () => save(`lab-hub-${NAME}.desktop`, linuxIcon(url), "application/x-desktop"));
+  windows.addEventListener("click", () => save(`lab-hub-${NAME}.bat`, windowsIcon(url), "application/octet-stream"));
   return r;
 }
 

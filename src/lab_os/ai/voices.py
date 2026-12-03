@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
-import yaml
-
 from lab_os import config
 
 log = logging.getLogger(__name__)
@@ -84,7 +82,7 @@ class NoVoice(LookupError):
 
 def load_voices(path: Path | None = None) -> dict[str, VoiceSetup]:
     path = path or config.shared_path("models.yaml")
-    raw = yaml.safe_load(path.read_text()) or {}
+    raw = config.parse_yaml(path.read_text()) or {}
     voices = {}
     for name, spec in (raw.get("voices") or {}).items():
         for key in set(spec) - VOICE_FIELDS:

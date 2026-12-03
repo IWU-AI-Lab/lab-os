@@ -115,6 +115,17 @@ async def test_screens_carry_their_size(aiohttp_client):
     await ws.close()
 
 
+async def test_the_listing_carries_each_devices_settings(aiohttp_client):
+    """Issue #445: the Command Center's Settings show at once, from the list it polls."""
+    client = await aiohttp_client(make_app())
+    ws, _ = await page(client, "newline")
+    assert (await client.post("/api/hub-devices/newline/settings", json={"quality": "minimal"})).ok
+    got = (await (await client.get("/api/hub-devices")).json())["devices"]
+    newline = next(d for d in got if d["name"] == "newline")
+    assert newline["settings"]["quality"] == "minimal"
+    await ws.close()
+
+
 def test_the_page_keeps_its_rules():
     """Highlight never opens the focus modal; real and workspace-only actions look different."""
     js = (SRC / "hub" / "web" / "command-center.js").read_text()
@@ -127,6 +138,9 @@ def test_the_page_keeps_its_rules():
     # quick job 148: one drag carrier for every kind of pointer; a drop opens the page there
     assert "const carry = {" in js and "start(view, x, y)" in js and "drop(x, y)" in js
     assert "function openPageOn(view, key)" in js and "function renderInspector(" in js
+    # issue #445: one May drive switch that keeps one size; the settings come with the list
+    assert 'kind: "drive"' in js and "DRIVE_WORDS" in js and "Allow driving" not in js
+    assert "/settings`)).settings" not in js  # no request of its own for each device's settings
 
 
 def test_a_page_opens_at_once_and_follows_other_devices():
@@ -144,8 +158,8 @@ def test_a_page_opens_at_once_and_follows_other_devices():
     assert f"const KEEP_OPEN = new Set({keep});" in js
     assert 'id="all-idle"' in html and "All to the Start Screen" in html  # quick job 168
     assert '"/api/hub-devices/idle"' in js
-    assert 'part(s ? `Sound (${esc(sd.title)})` : "Sound", soundBlock(sd))' in js
-    assert "${hasSound(d) ? `<h3>Sound</h3>${soundBlock(d)}`" in js
+    assert "part(s ? `${sw} (${esc(sd.title)})` : sw, soundBlock(sd))" in js  # job 174: + mic
+    assert '<h3>${hasSound(d) ? "Microphone and Sound" : "Microphone"}</h3>${soundBlock(d)}' in js
     assert ".fgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));" in html
     assert 'class="fscreens"' in js and "<h3>Modules</h3>" in js
 
@@ -258,3 +272,27 @@ def test_the_cards_and_the_panels():
     assert html.count('<span class="sizer" aria-hidden="true">Selecting multiple</span>') == 2
     hub = (SRC / "hub" / "web" / "design.html").read_text()
     assert 'id="f-muted"' in hub and '$("#f-muted").hidden = mine.sound !== false;' in hub
+
+
+def test_each_device_has_a_microphone_button():
+    """Quick job 174: a microphone on each card and each row, beside M, S and C (the Quest too);
+    the hub's top strip says "Mic off"; the hub page closes its microphone while it is off."""
+    js = (SRC / "hub" / "web" / "command-center.js").read_text()
+    hub = (SRC / "hub" / "web" / "design.html").read_text()
+    icons = (SRC / "web" / "design" / "icons.svg").read_text()
+    assert 'data-snd="mic"' in js and '{ mic: h.mic === false ? "" : false }' in js
+    assert 'const hasMic = (d) => d.kind === "hub" && !d.gone;' in js
+    assert 'id="i-mic"' in icons and 'id="i-mic-off"' in icons
+    assert "<span>Mic off</span>" in hub and '$("#f-mic-off").hidden = mine.mic !== false;' in hub
+    assert "screenPrefs().mic !== false && S.booted" in hub
+
+
+def test_the_hand_comes_before_a_long_name():
+    """Issue #514: in the Devices list, the "May drive" hand is before the name, so the "…" of a
+    long name cannot hide it; the list has no column headings (issue #506 was undone)."""
+    js = (SRC / "hub" / "web" / "command-center.js").read_text()
+    html = (SRC / "hub" / "web" / "command-center.html").read_text()
+    assert '<b class="dn" title="${esc(d.title)}">${drive}<span class="nm">' in js
+    assert ".row b.dn .drv { flex: none;" in html
+    assert "text-overflow: ellipsis" in html.split(".row b.dn .nm {")[1].split("}")[0]
+    assert "issue #506" not in html and "issue #506" not in js

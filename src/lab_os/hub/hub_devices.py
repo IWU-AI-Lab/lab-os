@@ -57,10 +57,11 @@ NAME_IN_LIST = re.compile(
 )  # a devices.yaml name (cameras_hidden)
 WINDOW_ID = re.compile(r"^[A-Za-z0-9_-]{4,40}$")
 STAGES = ("start", "hub")
+SAME_START_S = 10.0  # screens that leave their start screen this close together: one start
 FILE_NAME = "hub-devices.yaml"
 ADDRESS_PREFIX = "addr-"  # the key of a page with no name, from its address (`address_key`)
 # a page with no name keeps only its sound, under its address key (quick job 169)
-UNNAMED_SETTINGS = ("sound", "solo", "cover")
+UNNAMED_SETTINGS = ("sound", "solo", "cover", "mic")
 UNNAMED = "Unnamed device"  # a page with no device name, as people see it (quick jobs 153, 167)
 
 # "This device" settings: key → allowed values (None = a bool, list = a list of camera names). ""
@@ -71,11 +72,14 @@ SETTINGS = {
     "sound": None,  # false = muted: nothing plays there, answers too (quick job 166)
     "solo": None,  # true: only the soloed devices play their sounds (quick job 166)
     "cover": None,  # true: the soloed devices' answers and greetings play here too
+    "mic": None,  # false = microphone off: no wake word, no spoken question (quick job 174)
     "full": None,
     "startup_video": None,  # the designed hub's startup as a recording (quick job 34); off
     "voice": ("", "push-to-talk", "dictation", "wake word"),
     "wake_sensitivity": ("", *range(1, 10)),  # 1–9 (lab_os.ai.wake.SENSITIVITY); "" = 5
-    "hear_in": ("", "en"),  # the assistant's languages (lab_os.ai.languages); "" = any
+    # the assistant's languages (lab_os.ai.languages). hear_in: "" = the lab's setting (quick job
+    # 453), "any" = no hint; answer_in: "" = any
+    "hear_in": ("", "en", "any"),
     "answer_in": ("", "en"),
     "cameras_hidden": list,  # the Cameras page: the cameras this device doesn't show (quick job 93)
     "display_name": str,  # the name that is easy to read (quick job 132); "" = the device name
@@ -117,7 +121,7 @@ class DeviceSettings:
     def _raw(self) -> dict:
         p = self._path()
         try:
-            raw = yaml.safe_load(p.read_text()) if p.is_file() else None
+            raw = config.parse_yaml(p.read_text()) if p.is_file() else None
         except (OSError, yaml.YAMLError) as e:
             log.warning("%s: %s; starting from empty settings", p, e)
             raw = None
@@ -277,6 +281,12 @@ class Window:
     here: bool = False  # open on the brain's own computer (the card reader there starts it)
     reported: str | None = None  # what the page itself said it shows, for the activity list
     back_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
+    hub_since: float = 0.0  # when it last left its start screen (time.monotonic(); issue #443)
+
+    def set_stage(self, stage: str) -> None:
+        if stage == "hub" and self.stage != "hub":
+            self.hub_since = time.monotonic()
+        self.stage = stage
 
     @property
     def key(self) -> str:
@@ -377,6 +387,7 @@ class HubDevices:
                     "sound": sounds.get(name, {}).get("sound"),
                     "solo": sounds.get(name, {}).get("solo") is True,
                     "cover": sounds.get(name, {}).get("cover") is True,
+                    "mic": sounds.get(name, {}).get("mic") is not False,  # quick job 174
                     "windows": [
                         {
                             "id": w.id,
@@ -459,21 +470,38 @@ class HubDevices:
         sent = await asyncio.gather(*(self._send(w, msg) for w in targets))
         for w, ok in zip(targets, sent, strict=True):
             if ok:  # the page confirms when its startup ends; set here too, so the list is right
-                w.stage = "hub"
+                w.set_stage("hub")
         if targets:
             log.info("start: %d screen(s) from %s (%s)", sum(sent), sender or "the brain", how)
             await self.broadcast()
         return sum(sent)
+
+    def running(self) -> bool:
+        """A start is already running (issue #443): a hub page left its start screen more than
+        SAME_START_S ago and still shows the hub. A start press now joins it: the same
+        conversation, no second greeting. The screens of one start leave within that time."""
+        now = time.monotonic()
+        return any(
+            w.stage == "hub" and now - w.hub_since >= SAME_START_S for w in self.windows.values()
+        )
+
+    def on_hub(self, besides: str = "") -> bool:
+        """Another window (not `besides`) shows the hub (issue #498): Back on one screen then
+        keeps the room's conversation."""
+        return any(w.stage == "hub" and w.id != besides for w in self.windows.values())
 
     async def to_start(self, windows: list[str], sender: str = "the Command Center") -> int:
         """Put these windows back on their start screen (quick job 168): a window that has
         started gets `idle`; one on its start screen already does not change. Returns how many."""
         targets = [w for w in self.windows.values() if w.id in windows and w.stage != "start"]
         msg = {"type": "idle", "from": sender}
+        # set before the message goes (issue #498): each page asks to clear the conversation at
+        # once, and the others of this Back must not count as showing the hub. A page that can't
+        # follow sends what it shows.
+        for w in targets:
+            w.set_stage("start")
+            w.showing, w.sent_from, w.sent_from_window = None, "", ""
         sent = await asyncio.gather(*(self._send(w, msg) for w in targets))
-        for w, ok in zip(targets, sent, strict=True):
-            if ok:  # the page reports it too; set here, so the list is right at once
-                w.stage, w.showing, w.sent_from, w.sent_from_window = "start", None, "", ""
         if targets:
             log.info("to the start screen: %d screen(s) from %s", sum(sent), sender)
             await self.broadcast()
@@ -544,7 +572,7 @@ class HubDevices:
         # what it shows now (the page confirms with a state message; set here too, so the list
         # is right at once)
         target.showing, target.sent_from, target.sent_from_window = module, sender, sender_window
-        target.stage = "hub"
+        target.set_stage("hub")
         await self.broadcast()
         label = self.labels(device).get(target.id, "")
         shown = self.shown(device) if target.device else f"the {UNNAMED.lower()}"
@@ -572,7 +600,7 @@ class HubDevices:
     # ---------- the page's connection ----------
     def apply_state(self, w: Window, msg: dict) -> None:
         if msg.get("stage") in STAGES:
-            w.stage = msg["stage"]
+            w.set_stage(msg["stage"])
         if "showing" in msg:
             showing = msg.get("showing")
             w.showing = str(showing)[:40] if showing else None

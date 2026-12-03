@@ -91,7 +91,7 @@ def load_persona(persona_id: str | None = None, path: Path | None = None) -> Per
             f"no persona {persona_id!r} (personas/{persona_id}.yaml); "
             f"there are: {', '.join(persona_ids()) or 'none'}"
         )
-    raw = yaml.safe_load(path.read_text()) or {}
+    raw = config.parse_yaml(path.read_text()) or {}
     extra = {k: v for k, v in raw.items() if k not in KNOWN}
     for key in extra:
         _warn("%s: unknown field %r (kept, not used yet)", path, key)

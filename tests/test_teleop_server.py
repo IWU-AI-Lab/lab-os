@@ -1,8 +1,9 @@
 import asyncio
 
+from lab_os import REPO_ROOT
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.teleop.server import NAMES, create_app
+from lab_os.teleop.server import NAMES, OUTBOX, PAGES, WATCH_HZ, PageQueue, create_app
 
 FRAME = {
     "type": "xr_input",
@@ -122,6 +123,63 @@ async def test_commands_broadcast_to_monitors(aiohttp_client):
             assert m["joints"] == {"gripper": 12.5} and m["device"] == "fake-arm"
             return
     raise AssertionError("no arm_command received")
+
+
+def _texts(queue, drives=True, now=0.0):
+    out = []
+    while True:
+        text, _ = queue.next(drives, now)
+        if text is None:
+            return out
+        out.append(text)
+
+
+async def test_a_slow_page_gets_the_newest_state_not_a_backlog():
+    """Quick job 454: queued status and arm_command are replaced by newer ones of the same arm;
+    arm_stop and arm_resume keep their place and order."""
+    q = PageQueue()
+    for i in range(50):
+        q.put({"type": "arm_command", "device": "a"}, f"cmd{i}")
+        q.put({"type": "status"}, f"status{i}")
+    q.put({"type": "arm_command", "device": "b"}, "b0")  # another arm: its own newest
+    assert _texts(q) == ["cmd49", "status49", "b0"]
+    q.put({"type": "arm_command", "device": "a"}, "cmd-before")
+    q.put({"type": "arm_stop", "device": "a"}, "stop")
+    q.put({"type": "arm_command", "device": "a"}, "cmd-after1")
+    q.put({"type": "arm_command", "device": "a"}, "cmd-after2")
+    assert _texts(q) == ["cmd-before", "stop", "cmd-after2"]
+
+
+async def test_a_watching_page_gets_fewer_arm_commands_and_always_the_last():
+    q = PageQueue()
+    q.put({"type": "arm_command", "device": "a"}, "c1")
+    assert q.next(False, 10.0) == ("c1", 0.0)
+    q.put({"type": "arm_command", "device": "a"}, "c2")
+    q.put({"type": "status"}, "s")
+    text, wait = q.next(False, 10.0 + 0.01)  # too soon for a page that watches
+    assert text is None and 0 < wait <= 1 / WATCH_HZ
+    q.put({"type": "arm_command", "device": "a"}, "c3")  # replaces c2: the newest arrives
+    assert _texts(q, drives=False, now=10.0 + 1 / WATCH_HZ) == ["s", "c3"]
+    q.put({"type": "arm_command", "device": "a"}, "c4")  # the driving page: every one at once
+    assert q.next(True, 10.0 + 1 / WATCH_HZ + 0.001) == ("c4", 0.0)
+    assert q.next(True, 0.0) == (None, float("inf"))
+
+
+async def test_a_page_that_reads_nothing_holds_up_no_other_page(aiohttp_client):
+    app, loop = make_app()
+    client = await aiohttp_client(app)
+    stuck = await client.ws_connect("/ws?role=monitor")  # never reads
+    ws = await client.ws_connect("/ws?role=monitor")
+    for i in range(3000):  # ~3 MB: more than the sockets hold
+        loop._emit({"type": "arm_command", "joints": {"gripper": float(i)}, "x": "." * 1000})
+        if i % 100 == 0:
+            await asyncio.sleep(0)
+    last = None
+    while last != 2999.0:
+        m = await ws.receive_json(timeout=2)
+        if m["type"] == "arm_command":
+            last = m["joints"]["gripper"]
+    await stuck.close()
 
 
 async def test_theme_served_fresh(aiohttp_client):
@@ -369,3 +427,52 @@ def test_the_pages_grey_their_control_buttons():
         assert 'id="control-why"' in (web / page).read_text(), page
         js = (web / script).read_text()
         assert 'from "./control-gate.js"' in js and "device: deviceName()" in js, script
+
+
+def test_every_arm_urdf_has_its_meshes():
+    """Issue #449: the SO-101 leader has its own URDF (a handle and a trigger in place of the jaw).
+    Each URDF in models/ finds every mesh it names, and the 3D views load the leader's."""
+    import re
+
+    for urdf in sorted((REPO_ROOT / "models").glob("*/*.urdf")):
+        for mesh in re.findall(r'<mesh filename="([^"]+)"', urdf.read_text()):
+            mesh = re.sub(r"^package://[^/]+/", "", mesh)  # the xArm's package: its own folder
+            assert (urdf.parent / mesh).is_file(), f"{urdf.name}: {mesh}"
+    web = REPO_ROOT / "src/lab_os"
+    assert "so101_leader_new_calib.urdf" in (web / "teleop/web/arm/arm-model.js").read_text()
+    assert '"so101-leader": "so101-leader"' in (web / "hub/web/system-map-scene.js").read_text()
+    # the xArm Monitor in VR draws an xArm, not an SO-101, while no xArm is connected
+    assert "KINDS[this.feed.kind].models[0]" in (web / "hub/web/xr/modules.js").read_text()
+
+
+async def _drain(ws, seconds: float = 0.3) -> list[str]:
+    """The types of the messages this page gets in the next `seconds`."""
+    kinds, end = [], asyncio.get_running_loop().time() + seconds
+    while (left := end - asyncio.get_running_loop().time()) > 0:
+        try:
+            kinds.append((await ws.receive_json(timeout=left))["type"])
+        except TimeoutError:
+            break
+    return kinds
+
+
+async def test_a_page_gets_only_what_it_watches(aiohttp_client):
+    """Issue #454: a page that shows no arm (the Command Center, the VR hub) says so with `watch`
+    and gets no status and no arm_* messages; brain_off and errors still come."""
+    app, loop = make_app()
+    client = await aiohttp_client(app)
+    quiet = await client.ws_connect("/ws?role=monitor")
+    await quiet.send_json({"type": "watch", "status": False, "arm": False})
+    status_only = await client.ws_connect("/ws?role=monitor")
+    await status_only.send_json({"type": "watch", "status": True, "arm": False})
+    assert await wait_for(lambda: all(not o.wants["arm"] for o in app[PAGES].values()))
+    await _drain(quiet)  # a status that was on its way before the watch
+    await _drain(status_only)
+    loop._emit({"type": "arm_command", "joints": {"gripper": 1.0}, "speed_scale": 0.5})
+    loop._emit({"type": "arm_stop"})
+    await asyncio.sleep(0.25)  # two statuses
+    app[OUTBOX].put_nowait({"type": "brain_off", "from": "", "time_ms": 1})
+    assert await _drain(quiet) == ["brain_off"]
+    kinds = await _drain(status_only)
+    assert "status" in kinds and "brain_off" in kinds
+    assert not set(kinds) & {"arm_command", "arm_stop"}

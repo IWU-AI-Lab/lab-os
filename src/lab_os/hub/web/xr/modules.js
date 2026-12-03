@@ -41,7 +41,7 @@ export class ModuleButton {
   constructor(id) {
     this.id = id;
     [this.title, this.ico] = VR_MODULES[id];
-    this.w = 0.64; this.h = 0.2; // like the screen's: 3 rem of icon, the name, padding
+    this.w = 0.72; this.h = 0.2; // like the screen's: 3 rem of icon, the name, padding (wider: issue #450)
     this.p = new CanvasPlane(this.w + 0.06, this.h + 0.06, PX); // room for the brackets
     this.p.mesh.userData.hit = this;
     this.a = 0; this.hover = false; this.hoverK = 0;
@@ -135,7 +135,7 @@ export class StopButton {
   }
 }
 
-/* ---------- ⏻'s menu: back to the start screen, or Exit (leave VR or AR). Opens from ⏻ in the strip and from
+/* ---------- ⏻'s menu: back to the start screen, or Exit (leave VR or AR). Opens from ⏻ under the core and from
    ⏻ on a module's tab, so it's on every page of the hub in VR (the builder, 2026-11-20) ---------- */
 const PM = { pad: 0.05, title: 0.09, row: 0.11, notch: 0.025 }; // the power menu's sizes (metres)
 export class PowerMenu {
@@ -362,14 +362,16 @@ class HoloArm {
   load() {
     const kind = this.feed.modelKind;
     if (!kind && this.side === "left") return; // no left arm yet: step() loads it when it comes
-    if (this.loading && this.kind === (kind || "so101")) return;
-    this.kind = kind || "so101";
+    // no arm yet: the page's own kind (issue #449: the xArm Monitor drew an SO-101 while no xArm was connected)
+    const fallback = this.feed.kind ? KINDS[this.feed.kind].models[0] : "so101";
+    if (this.loading && this.kind === (kind || fallback)) return;
+    this.kind = kind || fallback;
     this.loading = this._load(this.kind);
   }
   async _load(kind) {
     let arm;
     try {
-      arm = await loadArmModel(kind, { style: kind === "so101" ? "mesh" : "boxes" });
+      arm = await loadArmModel(kind, { style: "mesh" });
     } catch {
       arm = await loadArmModel(kind, { style: "stick" });
     }

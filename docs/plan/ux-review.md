@@ -2,7 +2,7 @@
 
 Three reviewers checked every page on the maximal and minimal looks: Claude Opus (O), Codex/GPT (C) and Gemini (G, from the code and the others' screenshots). Their reports and screenshots are in `docs/archive/ux-review-2026-11-26/`. This list merges them. The planning session checked the claims against the code (`main` at `c945940` and later) and left out the wrong ones (at the end). **(B)** = the builder asked for it. Reduced and full are not reviewed: the fixes for minimal and maximal must also look right on them.
 
-The archive lists [completed jobs 153 to 159](../archive/quick-jobs-done-2026-11-27.md). The [backlog](quick-jobs.md#backlog-do-not-start-until-the-builder-says) lists the black hole background, formerly job 160. Each line names its job. After the fixes, the builder ticks each line in the real lab.
+The archive lists [completed jobs 153 to 159](../archive/quick-jobs-done-2026-11-27.md). The backlog (GitHub issues with the label `backlog`) lists the black hole background, formerly job 160. Each line names its job. After the fixes, the builder ticks each line in the real lab.
 
 How bad: **H** = text is lost, a control is too small to use, or a page misleads. **M** = it looks wrong or is unclear. **L** = polish.
 

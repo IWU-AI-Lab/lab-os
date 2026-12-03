@@ -11,7 +11,7 @@
 //            callouts unfold out from it; the strip, the log, the frame; the network drifts with pulses
 //            and the core shows the assistant's real state (/api/status)
 // The trigger (or a pinch) starts it and skips the startup while it plays; on the hub it presses what
-// the controller or hand points at (xr/pointer.js). ⏻ in the strip goes back to the start (and the
+// the controller or hand points at (xr/pointer.js). ⏻ under the core goes back to the start (and the
 // jump), B or Y closes a page. Units: metres; the stage (everything) is placed where your head is,
 // facing where you look, at the start and at each jump.
 // "Preview on this screen" runs the same scene without a headset (drag to look around, click to press).

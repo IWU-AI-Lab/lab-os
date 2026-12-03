@@ -33,7 +33,7 @@ Not ideas any more: agreed features, paused when the teleop focus closed (the de
 ### Core plumbing (waits for the lab router)
 From the first draft of the core focus (2026-10-30); the builder chose the hub first. Build when the router is here (Milestone 1):
 - **Map what exists** → `docs/architecture.md`: the `Arm` protocol + drivers (fake, xArm, SO-101), device registry with off-limits devices, venue profiles, the WebSocket server with control handover + STOP, `docs/dev/protocol.md`, the theme file; which slot each belongs to, what's still teleop-specific.
-- **Plug-in description:** name, slot, requirements (Python extra, OS, device in `devices.yaml`) and a read-only `check()` returning a short health report. Robot slot first.
+- **Plug-in description** (now issue #477, "Robots as plug-ins", 2026-12-02): name, slot, requirements (Python extra, OS, device in `devices.yaml`) and a read-only `check()` returning a short health report. Robot slot first.
 - **Roll call:** `lab-os roll-call` and in the hub: plugged in? requirements met? off limits? A table + a report file (seed of the troubleshooting suite). Missing robots are normal (decision 2026-10-28). **Read-only**: never moves anything, never opens an off-limits port or camera. Include the checks we already know (Quest plugged in, xArm answers); microphone, network, accounts later.
 - **Inputs as plug-ins:** Quest page, desktop control, replay picked in the page instead of command-line flags.
 - **Robots report in:** a stand-in "network robot" over a WebSocket on `localhost` first, then real ones over the router. **`xarm1` is the second robot through the core.**
@@ -43,6 +43,44 @@ From the first draft of the core focus (2026-10-30); the builder chose the hub f
 Was "Up next" after teleop (decision 2026-10-24); the builder chose the core first (2026-10-30). Its roll call / health checks start in the core focus; the rest waits here: microphone (level meter, noise, record + play back), cameras (live view, "is it sending images?"), robots (live joints; a test wiggle only with the builder's OK), network (reachable? delay?), accounts (API keys present and working, credits), Quest connected. Each check writes a **report file** humans and agents can read. *Why:* the roll call will find problems, and the builder, a future maintainer or an AI agent need an easy way to diagnose them.
 
 ---
+
+## Recent ideas (2026-12-02)
+
+### Redo the hub's chat with projects and workspaces (after the demo)
+- **What:** a full redo of how the hub's conversations work, together with projects and workspaces (see "Projects module"). Now the room has one conversation. Back on the last screen puts it aside, and "Bring back" returns it for 30 minutes.
+- **Why:** the builder, 2026-12-02: the rules now are hard to follow, but keep them until the redo, and keep any fix before it simple.
+
+## Recent ideas (2026-12-01)
+
+### Drive the Raspbot across campus from the brain (phone hotspot and Tailscale; after the demo)
+- **What:** the builder sits at the brain (in the lab, or wherever it runs) and drives raspbot1 from the Raspbot page on the desktop or the Quest. A phone rides on the car and gives it internet from its hotspot. **Tailscale** links the brain and raspbot1, so the car can be anywhere the phone has signal. The brain's own devices stay on the router as now. Only the link from the brain to raspbot1 goes through Tailscale. The pages do not change, because they get the picture and the commands through the brain.
+- **How, likely:** Tailscale on the brain desktop and on raspbot1 (installing it needs `sudo`). In `config/devices.yaml`, `raspbot1.host` becomes raspbot1's Tailscale name. The Wi-Fi service on raspbot1 (`docs/guides/raspbot.md` → "The Raspbot's Wi-Fi at start") tries the router first, then the phone's hotspot, then its own "Raspbot" hotspot. Later, a cellular modem on the Pi replaces the phone ("Cellular robots" in the table at the end).
+- **From anywhere:** a laptop or phone on the same Tailscale network can open the brain's pages from anywhere with internet, so the car can be driven from far away too. That device's Tailscale address must then be in `drive_from` (`config/place.yaml`). Delay grows with the distance.
+- **Not campus Wi-Fi** (the builder, 2026-12-01): it needs a login for each user or a registered device (IWU-AI-LAB already refused raspbot1, GOTCHAS 2026-11-10), it has little signal between buildings, and the car loses the connection for 1–3 s at each change of access point.
+- **Stop at drops with the line sensors:** the 4 infrared line sensors under the front of the car (`read_data_array(0x0a, 1)`, see "The Raspbot's board extras") get almost no light back over a drop, like a robot vacuum's stair sensors. The program on the car checks them on each loop and stops every move with a forward part, like the 20 cm front stop (quick job 127). The brain is too far away to react in time. The status strip shows "Drop ahead". Limits: dark ground (asphalt, dark carpet, black tape) reads as a drop; sunlight can give wrong readings; the sensors cover only the front; they are only a few centimeters ahead of the front wheels, so a lower top speed for remote driving helps; a ramp or a low curb may not trigger them. Test at a table edge with a box under it to catch the car first.
+- **Watch out:**
+  - **The freeze:** the brain stops the car when input stops for 0.3 s. Delay over the phone's internet often goes over 0.3 s, so remote driving needs a longer time that is still safe.
+  - **Delay:** Tailscale on a phone hotspot often goes through a relay server, about 50–150 ms more.
+  - **Phone data:** the video uses about 0.5–1 GB each hour (an estimate).
+  - **The phone:** it stays on the car with the hotspot on. iPhones turn the hotspot off after some minutes with no device on it.
+  - **Doors and elevators:** the car cannot open a door or press a button, and it is too low for most automatic door sensors. Drive outdoors on paths, or someone opens the doors.
+  - **Safety:** out of sight, people, steps and curbs are a risk. The log already says "remote mode = no motion by default; dead-man stop". At first, someone walks with the car.
+  - **Battery:** check how long raspbot1 runs on its own battery. Today it runs on wall power.
+  - **Permission:** a Tailscale tunnel out of the campus network needs a yes from the professor or IT first (like the router).
+- **Plugs into:** "Demo away from the lab with the brain still in the lab (Tailscale)", "Cellular robots", "The Raspbot's board extras", "AI Raspbot navigation and closed-loop visual servoing".
+
+---
+
+## Recent ideas (2026-11-30)
+
+### The assistant works in the engineers' programs: scan, model, print (after the demo)
+- **What:** lab-os connects to the programs engineers already use, as it connects to LeRobot for the VLA, and does not replace them. Three levels, the first one first:
+  1. **Files:** lab-os exports and imports the programs' files (STL, STEP, URDF, a KiCad project, a print's G-code), so a 3D model goes from lab-os to CAD, to the slicer and back.
+  2. **The programs' own APIs:** the assistant gets MCP tools that call the programs directly: Onshape (a web API), Fusion 360 and FreeCAD (Python scripts), KiCad (Python), Blender (Python), and a printer's status (OctoPrint, Bambu). This is the safe and exact way.
+  3. **Computer use:** where a program has no API, a small lab-os client on that computer lets the AI see the screen and click (as Claude's computer use does). It is slower and makes more mistakes, so use it only where levels 1 and 2 cannot work.
+- **The first use, "scan it into a model":** scan a real thing (for example the xArm) and get a 3D model in lab-os, then in CAD. Ways to scan, best first: photos or a phone video turned into a mesh (photogrammetry: COLMAP, Meshroom, or Polycam on a phone); the Quest 3's cameras (the passthrough camera API) used the same way; the Kinect (model 1414, 640×480 depth) with a depth fusion tool (for example Open3D), which gives a rough mesh of about 1 cm.
+- **Watch out:** a scan gives a mesh, not a CAD part with exact sizes: it is a good reference, a shape to show, or a model to print, but a part that must fit needs measured sizes. For a robot with a maker's model (the xArm 1S model of quick job 175, the SO-101's), use that model, and keep the scan for things that have none.
+- **Related:** "Hybrid 3D lab digital twin" below (the room scan); "The Starforge core … with the real 3D models" (the core builds any model).
 
 ## Recent ideas (2026-11-29)
 
@@ -497,7 +535,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 | Fix the Hiwonder glove: (A) re-flash if its firmware source exists, or (B) glove → computer → arm with the teleop logic | Only if fun or useful (low priority). | Inputs (glove plug-in) |
 | "Ways to teach a robot" demo (teleop, leader arm, glove, look-then-reach side by side) | Strong pitch / teaching story. | Teleop + demo |
 | Robot testing harness (not tied to the research paper for now) | Repeatable robot tests. | Tools |
-| ROS 2 bridge | — | Robots |
+| ROS 2 bridge (now issue #478, after #477) | — | Robots |
 | Air:bit drones module (much later; drones stay out of AI/voice/visitor control) | — | Robots (bridged via micro:bit radio) |
 
 ### Uses, reach, events
@@ -510,7 +548,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 | Full lab in a bag | — | Portability |
 | Live link to the lab (from a venue) | Show lab-only devices while traveling. | Remote access, network |
 | Remote GUI from home (via a private overlay network; ask IT first) | Use the system's GUI off-site. | Remote access, GUI |
-| Cellular robots | Robots across campus without the lab network. | Network/connection |
+| Cellular robots (a phone hotspot first: "Drive the Raspbot across campus", 2026-12-01) | Robots across campus without the lab network. | Network/connection |
 | Escape room (dropped 2026-10-15, still parked) | — | — |
 
 ## Far future (the builder, 2026-11-25)

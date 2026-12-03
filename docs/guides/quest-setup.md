@@ -14,7 +14,7 @@ Then open **http://localhost:8080/monitor/so101** to watch the fake arm.
 In VS Code, the Run and Debug panel has a button for each of these commands (`.vscode/launch.json`).
 
 ## What the page shows
-**The 3D view** (on the Arm Control and monitor pages) shows the joint angles that the arm's driver gets, for each command, without limits. Select the model in its list: SO-101 (the real meshes), SO-101 stick figure, or xArm 1S boxes. Drag to turn the view. Scroll to zoom. The view works offline (three.js and the model are in the repository).
+**The 3D view** (on the Arm Control and monitor pages) shows the joint angles that the arm's driver gets, for each command, without limits. Select the model in its list: SO-101 (the real meshes), SO-101 stick figure, xArm 1S (the real meshes) or xArm 1S stick figure. Drag to turn the view. Scroll to zoom. The view works offline (three.js and the model are in the repository).
 
 **The joint readout** is next to the 3D view (under it on a narrow screen). It has one row for each joint, always all joints, each row the same height, so the 3D view never changes size. A note on a row (accent color) shows a joint that the driver clamped, or a joint that the driver holds outside the arm's limits. Hover over a short note to see all of it. While the arm is frozen, it is dark red.
 

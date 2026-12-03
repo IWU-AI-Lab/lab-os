@@ -52,6 +52,9 @@
     .row .sndg { grid-column: 3; grid-row: 1 / span 2; }
     .row .eye { grid-column: 4; grid-row: 1 / span 2; }
     .row .sub { font-weight: 400; color: var(--text-dim); }
+    .row b.dn { display: flex; align-items: center; gap: 0.3rem; }  /* the hand first, then the name with its "…" (issue #514) */
+    .row b.dn .drv { flex: none; display: inline-flex; }
+    .row b.dn .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row small { grid-row: 2; }
     /* a device and its screens (quick job 161): compact rows, and a line from the device's icon to each screen's,
        so a screen reads as part of the device above it (before, it looked like one more device, indented) */
@@ -82,6 +85,11 @@
     .snd.m.quiet { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent); opacity: 0.75; }
     .snd.s.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
     .snd.c.on { background: var(--ok); border-color: var(--ok); color: var(--bg); }
+    /* the microphone (quick job 174): filled while on, struck through and dim red while off */
+    .snd.mic { margin-right: 2px; border-color: var(--c); color: var(--c); }
+    .snd.mic .ico { width: 0.85rem; height: 0.85rem; pointer-events: none; }
+    .snd.mic:not(.off) .ico rect { fill: currentColor; }
+    .snd.mic.off { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent); }
     .list-tools { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: start; padding: 0.1rem 0 0.4rem; }
     .empty { font: var(--w-lines) 0.85rem/1.4 var(--f-lines); color: var(--text-dim); padding: 0.4rem; }
 
@@ -170,6 +178,7 @@
     /* the menu (⋯) and the focus modal */
     .menu { position: fixed; z-index: 40; display: grid; gap: 0.35rem; min-width: 14rem; padding: 0.6rem; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: var(--surface); }
     .menu .btn { justify-content: flex-start; }
+    .menu .btn.icon-only { justify-self: start; justify-content: center; }
     .menu select { width: 100%; }
     .veil { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 78%, transparent); }
     .modal { width: min(70rem, 94vw); max-height: 90vh; }
@@ -202,6 +211,16 @@
     #multi .sizer, .side .multi .sizer { visibility: hidden; }
     #multi[aria-pressed="true"], .side .multi[aria-pressed="true"] { color: var(--bg); background: var(--hot); border-color: var(--hot); }
     #ws.multi-on { outline: 1px dashed var(--hot); outline-offset: -1px; }
+    /* issue #445: May drive, one switch; its three words share one cell, so it keeps one size */
+    .btn.drive .dw { display: inline-grid; }
+    .btn.drive .dw > span { grid-area: 1 / 1; text-align: left; }
+    .btn.drive .dw > .off { visibility: hidden; }
+    .btn.drive.on { color: var(--bg); background: var(--ok); border-color: var(--ok); }
+    .btn.drive.some { color: var(--ok); border-color: var(--ok); }
+    .btn.drive:disabled { opacity: 0.85; cursor: default; }
+    .drv { color: var(--ok); white-space: nowrap; }
+    .node .head .drv { font: 500 0.72rem/1 var(--f-ui); }
+    .node .head .drv.off { visibility: hidden; }
     .cc-tabs, .side .multi { display: none; }
     #pages { padding-bottom: .7rem; }
     #pages.more { mask-image: linear-gradient(to bottom, black calc(100% - .7rem), transparent); }
@@ -292,6 +311,7 @@
 <div id="module" hidden>
   <div class="top"><b id="module-title"></b>
     <button class="btn small virtual" id="module-own" type="button"><svg class="ico"><use href="/web/design/icons.svg#i-window"/></svg>Own window</button>
+    <button class="btn small" id="module-pback" type="button" title="Back one step on this page" hidden><svg class="ico"><use href="/web/design/icons.svg#i-back"/></svg>Back</button>
     <button class="btn small" id="module-back" type="button" aria-label="Close module">×</button>
   </div>
   <iframe id="module-frame" title="Module"></iframe>

@@ -84,7 +84,7 @@ def _wake_word_fields() -> tuple[Field, ...]:
     out = []
     for path in sorted((config.DEFAULT_DIR / "personas").glob("*.yaml")):
         try:
-            raw = yaml.safe_load(path.read_text()) or {}
+            raw = config.parse_yaml(path.read_text()) or {}
         except (OSError, yaml.YAMLError):
             continue
         name = str(raw.get("display_name") or path.stem)
@@ -166,6 +166,17 @@ SECTIONS: list[Section] = [
                 applies="restart",
             ),
             *_wake_word_fields(),
+            Field(
+                "place",
+                "hear_in",
+                "Assistant Language: Expects",
+                "choice",
+                "Every device: a hint to speech-to-text (OpenAI's voice only). It still hears "
+                "other languages. A device may choose its own in This Device.",
+                ("any", "en"),
+                default="en",
+                applies="next",
+            ),
             Field(
                 "place",
                 "assistant_full_access",
@@ -274,6 +285,19 @@ SECTIONS: list[Section] = [
                 "On: asked on this computer, it moves the arm to a named pose and hands over the "
                 "cube. In every venue.",
                 default=False,
+                applies="next",
+            ),
+            Field(
+                "place",
+                "trained_policy.duration",
+                "Trained Policy: Run For",
+                "number",
+                "Seconds. 0: until Stop. Also on the Training page.",
+                default=60,
+                min=0,
+                max=3600,
+                step=5,
+                unit="s",
                 applies="next",
             ),
             Field(

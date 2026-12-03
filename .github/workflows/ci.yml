@@ -27,5 +27,6 @@ jobs:
       - name: Format check
         run: uv run ruff format --check .
 
+      # The browser tests use the Google Chrome that the runner has (tests/headless.py): no download.
       - name: Tests (in parallel, one worker per CPU)
         run: uv run pytest -q -n auto

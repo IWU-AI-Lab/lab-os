@@ -6,10 +6,14 @@
 //     sent to another screen from the hub (`?screen=…`) goes full screen by itself unless Window was
 //     chosen: on the brain's computer the brain does it, elsewhere it asks for one press (quick job 74).
 //     Where full screen isn't possible, the button says why (/web/fullscreen.js);
-//   - on its own screen: ← Hub at the left of the bar, the way back to the hub (quick job 153);
+//   - on its own screen: ← Hub at the left of the bar, the way back to the hub (quick job 153); a page
+//     with <body data-hub-link="off"> has none (the Phone Remote, quick job 173: a phone has no hub);
 //   - the device's look (⚙ → Level of Detail) as a class on <html>: q-maximal | q-full | q-reduced |
 //     q-minimal. kit.css drops glow and motion in minimal (quick job 153: before, a page read only this
 //     browser's storage, so it showed the theme's default).
+//   - on its own screen: "lab-os is off" when the brain stops (issue #499: Cameras, Diagnostics, Settings, the
+//     System Map and others had no link to the brain, so they never heard it). A page with no link of its own
+//     after its scripts run opens a watcher's one (/static/link.js, `?role=monitor`: it gets only brain_off and errors);
 //   <script type="module" src="/web/design/kit.js"></script>
 import { brainWindow, fullscreenButton, goFullscreen, isFull } from "/web/fullscreen.js";
 import { theme } from "/web/theme.js";
@@ -66,7 +70,7 @@ toHub.hidden = true;
 toHub.href = deviceName() ? `/?device=${encodeURIComponent(deviceName())}` : "/";
 toHub.title = "Back to the hub";
 toHub.innerHTML = `<span aria-hidden="true">←</span>Hub`;
-if (!embedded) document.querySelector(".bar")?.prepend(toHub);
+if (!embedded && document.body.dataset.hubLink !== "off") document.querySelector(".bar")?.prepend(toHub);
 
 // the bar: the place's name and the brain's clock (pages under lab-os-teleop have neither endpoint)
 const place = document.querySelector(".bar .place");
@@ -97,14 +101,15 @@ tick();
 setInterval(tick, 1000);
 
 // full screen on its own screen: a button (shown while not full screen; says why when it can't), or
-// (sent here from the hub) a press anywhere
+// (sent here from the hub) a press anywhere. Both buttons are icons with no word (issue #447): the four
+// corners (as on the hub) fill the screen; the inward arrows make the page a window again.
 const params = new URLSearchParams(location.search);
 if (!embedded) {
   const btn = document.createElement("button");
   btn.id = "fs-btn";
   btn.type = "button";
-  btn.className = "btn small";
-  btn.innerHTML = `<svg class="ico"><use href="/web/design/icons.svg#i-open"/></svg>Full screen`;
+  btn.className = "btn small icon-only";
+  btn.innerHTML = `<svg class="ico"><use href="/web/design/icons.svg#i-full"/></svg>`;
   btn.setAttribute("aria-label", "Full screen");
   const spot = document.querySelector(".bar .clock");
   if (spot) spot.before(btn); else document.body.append(btn);  // in the bar, out of the content's way
@@ -116,9 +121,10 @@ if (!embedded) {
   const win = document.createElement("button");
   win.id = "win-btn";
   win.type = "button";
-  win.className = "btn small";
+  win.className = "btn small icon-only";
   win.title = "Show this page in a window, so that other pages fit beside it";
-  win.innerHTML = `<svg class="ico"><use href="/web/design/icons.svg#i-window"/></svg>Window`;
+  win.setAttribute("aria-label", "Window");
+  win.innerHTML = `<svg class="ico"><use href="/web/design/icons.svg#i-window"/></svg>`;
   btn.after(win);
   const showWin = () => (win.hidden = !isFull());
   for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, showWin);
@@ -155,4 +161,23 @@ const wake = () => document.visibilityState === "visible" && navigator.wakeLock?
 if (!embedded) {
   wake();
   document.addEventListener("visibilitychange", wake);
+}
+
+// "lab-os is off" on every page (issue #499): a page that talks to the brain already hears it through its
+// own link; any other page opens a watcher's link once its scripts have run (inside the hub, the hub says it).
+// Not on "load": a camera's endless picture stream can keep that from ever firing.
+if (!embedded) {
+  let looked = false;
+  const watchOff = async () => {
+    if (looked) return;
+    looked = true;
+    const { getLink, hasLink } = await import("/static/link.js");
+    if (!hasLink()) getLink("monitor");
+  };
+  // the page's other module scripts run before DOMContentLoaded ("load" only in case it was missed)
+  if (document.readyState === "complete") watchOff();
+  else {
+    document.addEventListener("DOMContentLoaded", watchOff);
+    addEventListener("load", watchOff);
+  }
 }

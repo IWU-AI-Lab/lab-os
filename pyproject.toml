@@ -31,6 +31,7 @@ so101 = [
 
 [dependency-groups]
 dev = [
+    "playwright>=1.65.3",
     "pytest>=8",
     "pytest-aiohttp>=1.1.1",
     "pytest-xdist>=3.8.0",

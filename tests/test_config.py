@@ -224,6 +224,14 @@ def test_unknown_place_fields_are_kept_with_a_warning(home, caplog):
     assert "favourite_color" in caplog.text
 
 
+def test_the_lab_place_yaml_has_no_unknown_fields():
+    """Every field of the lab's own place.yaml (in git) is known: no warning on any device."""
+    import yaml
+
+    raw = yaml.safe_load((config.REPO_ROOT / "config/place.yaml").read_text())
+    assert set(raw) <= config.PLACE_FIELDS
+
+
 def test_serve_with_another_config_folder(tmp_path, no_run, capsys):
     folder = tmp_path / "home-config"
     cli.main(["new-place", str(folder)])
@@ -345,3 +353,15 @@ def test_devices_that_may_drive_come_from_place_yaml(home, no_run, monkeypatch, 
     cli.main(["serve", "--config", str(home), "--drive-from", "10.0.0.9"])
     assert seen == [frozenset({"192.168.8.180", "10.0.0.9"})]
     assert "quest-off.lan is not found now" in capsys.readouterr().out
+
+
+def test_a_changed_yaml_file_is_read_again_and_each_caller_gets_its_own_copy(tmp_path):
+    """Issue #454: the parsed YAML is remembered by its text (/api/status read the same files for
+    every screen). A change to the file shows at once; a caller's change stays its own."""
+    f = tmp_path / "x.yaml"
+    f.write_text("a: 1\nb: [1, 2]\n")
+    first = config.read_yaml(f)
+    first["b"].append(3)
+    assert config.read_yaml(f) == {"a": 1, "b": [1, 2]}
+    f.write_text("a: 2\nb: [1, 2]\n")  # same size, same moment: still read again
+    assert config.read_yaml(f)["a"] == 2

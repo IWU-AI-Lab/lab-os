@@ -81,7 +81,7 @@ class HandOver:
 def load(file: Path | None = None) -> HandOver:
     file = file or config.shared_path(FILE)
     try:
-        raw = yaml.safe_load(file.read_text()) or {}
+        raw = config.parse_yaml(file.read_text()) or {}
         cube = raw["cube"]
         lo, hi = cube["hue_deg"]
         wrist = raw.get("wrist") or {}
