@@ -47,12 +47,15 @@ Do not open pages now: each screen shows only its start screen until the show.
 18. Plug the card reader into one of the other three Windows desktops (the card-reader desktop). Put the reader in the centre of the room.
 
 **Start the brain** (the lab desktop):
-1. Run `git switch --detach demo-2026-12-03` in `~/lab-os`.
-2. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3`.
-3. Open a second terminal. Run `uv run lab-os raspbot deploy`.
-4. Open Claude Code on monitor 3. Check that it has the brain's tools (`arm_status`).
-5. In the second terminal, run `ssh raspbot1 systemctl --user stop lab-os-raspbot`.
-6. Type `ssh raspbot1 systemctl --user start lab-os-raspbot`. Do not press Enter (Part 0, step 7).
+1. In `~/lab-os`, run `git fetch --tags`, then `git switch --detach demo-2026-12-03`. If the tag is not there yet, run `git switch main` and `git pull --ff-only`. (The planning session makes the tag after the short test, step 6 below.)
+2. Run `uv sync --extra so101`, then `uv run lab-os labels build` (the internet must be on; the labels changed in #504).
+3. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3`.
+4. Charge raspbot1's battery, and turn on its chassis switch. Open a second terminal. Run `ssh raspbot1 sh /home/pi/project_demo/raspbot/killprocess.sh` (it stops Yahboom's app program). Close every Yahboom notebook.
+5. Run `uv run lab-os raspbot deploy`. With the wheels off the floor, drive raspbot1 for a few seconds and let go. If one wheel keeps turning, leave out Part 5 (#532).
+6. Short test: start lab-os from the card reader, ask one question, drive one arm with Arm Control, and **Enter VR** on the Quest. If all work, tell the planning session to tag `main` as `demo-2026-12-03`. If something important breaks, run `git switch --detach demo-fallback-2026-12-01` and start the brain again (it has none of the fixes from 2026-12-01 to 2026-12-03).
+7. Open Claude Code on monitor 3. Check that it has the brain's tools (`arm_status`).
+8. In the second terminal, run `ssh raspbot1 systemctl --user stop lab-os-raspbot`.
+9. Type `ssh raspbot1 systemctl --user start lab-os-raspbot`. Do not press Enter (Part 0, step 6).
 
 **Open the start screen on each screen** (enter the address, then full screen):
 1. Open `?device=desk` on monitor 2. Open `/command-center` on monitor 1. In Chrome's site settings for the hub, select the webcam's microphone (C615) and the webcam.
@@ -72,7 +75,8 @@ Do not open pages now: each screen shows only its start screen until the show.
 2. Check: start a screen that is not the projector's. It makes no sound.
 3. If the projector's hub shows **Click for sound**, click its page once. Without a click, the browser keeps its sound off.
 4. Select `pi-touch`. In the inspector, press the game controller switch. It turns green.
-5. Press **Back to the start screen** in the Command Center.
+5. Select every device except the brain and the card-reader desktop. In the inspector, press the key switch (May start) once, so it turns off. Now only those two start lab-os.
+6. Press **Back to the start screen** in the Command Center.
 
 **Set the settings:**
 1. On the brain, select ⚙ → Assistant → Persona → J.A.R.V.I.S.
@@ -99,7 +103,7 @@ Do not open pages now: each screen shows only its start screen until the show.
 > - In use, it is clunky and unreliable: big gestures, the arm jumps, you choose a motor by counting bent fingers.
 
 2. Open `http://192.168.8.175:8888` in Chrome on the projector's desktop (the Jupyter password). Run all cells.
-3. Press the start button on the IR remote. Say "forward" very close to the car's microphone.
+3. Press the start button on the IR remote. Say "forward" very close to the car's microphone. If it does not record, press again (the remote was unreliable on 2026-12-01).
 4. Do it again with "left". If it fails: play the clip.
 5. In the notebook, select Kernel → Shut Down.
 6. Walk to the brain. Press Enter in its second terminal. Walk back.
