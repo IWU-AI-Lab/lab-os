@@ -14,6 +14,8 @@ from test_voice import key, voice_app  # noqa: F401 (key: the fixture, used belo
 
 QUEST = "quest1"
 SHOW = "window.__xrShow"
+# sound with no press, and WebGL with no graphics card (GitHub's runners): the software renderer
+ARGS = ("--autoplay-policy=no-user-gesture-required", "--enable-unsafe-swiftshader")
 # one clean state: the start screen with nothing of a startup or the hub on it, and no sound
 AT_START = f"""() => {{ const s = {SHOW}; return !!s && s.phase === 'ignite' && s.ign.group.visible
   && !s.core.group.visible && !s.hub.group.visible && s.greet.t0 == null && s.title.t0 == null
@@ -35,11 +37,19 @@ async def open_vr(browser, port):
 
 
 async def ready(page):
-    """The VR hub's start screen, with the brain's voice there."""
-    await page.wait_for_function(
-        f"!!{SHOW} && {SHOW}.phase === 'ignite' && !!{SHOW}.hub.ask.V && {SHOW}.hub.ask.V.can().ok",
-        timeout=20_000,
-    )
+    """The VR hub's start screen, with the brain's voice there (else the test says what is not)."""
+    try:
+        await page.wait_for_function(
+            f"!!{SHOW} && {SHOW}.phase === 'ignite' && !!{SHOW}.hub.ask.V"
+            f" && {SHOW}.hub.ask.V.can().ok",
+            timeout=20_000,
+        )
+    except Exception:
+        why = await page.evaluate(
+            f"JSON.stringify({{ show: !!{SHOW}, msg: document.querySelector('#msg')?.textContent,"
+            f" phase: {SHOW}?.phase, V: !!{SHOW}?.hub.ask.V, can: {SHOW}?.hub.ask.V?.can() }})"
+        )
+        pytest.fail(f"the VR hub did not start: {why}")
 
 
 async def press(page):
@@ -82,7 +92,7 @@ async def test_fast_starts_and_restarts_leave_one_clean_state(
     startup and one greeting."""
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     server = await aiohttp_server(app)
-    p, browser = await launch("--autoplay-policy=no-user-gesture-required")
+    p, browser = await launch(*ARGS)
     rnd = random.Random(505)
     try:
         page = await open_vr(browser, server.port)
@@ -125,7 +135,7 @@ async def test_a_restart_stops_the_greeting(
     restart then stops it: the start screen stays quiet, and the next start plays its own."""
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     server = await aiohttp_server(app)
-    p, browser = await launch("--autoplay-policy=no-user-gesture-required")
+    p, browser = await launch(*ARGS)
     played = f"({SHOW}.hub.ask.events || []).filter((e) => e === 'playing').length"
     try:
         page = await open_vr(browser, server.port)
@@ -161,7 +171,7 @@ async def test_no_greeting_when_another_screen_shows_the_hub(
     speaks no greeting."""
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     server = await aiohttp_server(app)
-    p, browser = await launch("--autoplay-policy=no-user-gesture-required")
+    p, browser = await launch(*ARGS)
     try:
         ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
         flat = await ctx.new_page()
@@ -194,7 +204,7 @@ async def test_a_reload_on_the_hub_starts_again_with_no_greeting(
     a restart, the next start greets again."""
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     server = await aiohttp_server(app)
-    p, browser = await launch("--autoplay-policy=no-user-gesture-required")
+    p, browser = await launch(*ARGS)
     try:
         page = await open_vr(browser, server.port)
         await press(page)
