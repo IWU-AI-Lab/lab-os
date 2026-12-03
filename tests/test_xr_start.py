@@ -1,7 +1,7 @@
 """The VR hub's start (issue #505), in a real browser (headless Chromium, the VR hub's "Preview on
 this screen"): fast presses, restarts and reloads leave one clean state, with one greeting for a
-start or none. The greeting follows the flat hub's rule: none when another screen already shows the
-hub and has the conversation. The browser: `headless.py`."""
+start. The VR hub is its own device (issue #529): every start greets, also when another screen
+shows the hub and after a reload. The browser: `headless.py`."""
 
 import asyncio
 import os
@@ -178,13 +178,13 @@ async def test_a_restart_stops_the_greeting(
 
 
 @pytest.mark.usefixtures("key")
-async def test_no_greeting_when_another_screen_shows_the_hub(
+async def test_a_greeting_when_another_screen_shows_the_hub(
     aiohttp_server,
     tmp_path,
     said,  # noqa: F811 (the fixture)
 ):
-    """The flat hub's rule: another screen has started and shows the hub, so the VR hub's start
-    speaks no greeting."""
+    """The VR hub is its own device (issue #529): another screen has started and shows the hub,
+    and the VR hub's start still speaks its own greeting, once."""
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     server = await aiohttp_server(app)
     p, browser = await launch(*ARGS)
@@ -203,21 +203,21 @@ async def test_no_greeting_when_another_screen_shows_the_hub(
         await vr_on_hub(page)
         await asyncio.sleep(3)
         assert await page.evaluate("window.ends") == 1
-        assert greetings(said) == ["pi01"]
+        assert await page.evaluate("window.asked") == 1
+        assert greetings(said) == ["pi01", QUEST]
     finally:
         await browser.close()
         await p.stop()
 
 
 @pytest.mark.usefixtures("key")
-async def test_a_reload_on_the_hub_starts_again_with_no_greeting(
+async def test_a_reload_on_the_hub_greets_again(
     aiohttp_server,
     tmp_path,
     said,  # noqa: F811 (the fixture)
 ):
-    """The flat hub's rule after a reload (issue #498): the VR hub was on the hub, the page is
-    reloaded (also during the startup), and the next start joins with no second greeting. After
-    a restart, the next start greets again."""
+    """Every start greets (issue #529): the VR hub was on the hub, the page is reloaded, and the
+    next start greets again, once."""
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     server = await aiohttp_server(app)
     p, browser = await launch(*ARGS)
@@ -229,20 +229,12 @@ async def test_a_reload_on_the_hub_starts_again_with_no_greeting(
         assert greetings(said) == [QUEST]
         await page.reload()  # on the hub
         await ready(page)
-        await press(page)
-        await asyncio.sleep(0.4)
-        await page.reload()  # during the start's unlock
-        await ready(page)
         await clean(page, 1_000)
+        await page.evaluate(COUNT)
         await press(page)
         await vr_on_hub(page)
         await asyncio.sleep(3)
-        assert greetings(said) == [QUEST]
-        await restart(page)  # a new start: its greeting
-        await clean(page)
-        await press(page)
-        await vr_on_hub(page)
-        await asyncio.sleep(2)
+        assert await page.evaluate("window.asked") == 1
         assert greetings(said) == [QUEST, QUEST]
     finally:
         await browser.close()

@@ -77,7 +77,7 @@ async def test_the_trigger_presses_what_you_point_at(aiohttp_client):
     hub = await (await client.get("/hub/xr-hub.js")).text()
     press = hub.split("press(now, hit) {", 1)[1].split("\n  }", 1)[0]
     # ⏻'s menu → "Back to the start screen"
-    assert 'r === "power") { remember(false); this.toIgnite(); }' in press
+    assert 'r === "power") this.toIgnite();' in press
     assert 'r === "exit") this.leave()' in press  # ⏻'s menu → Exit
     assert press.count("this.toIgnite()") == 1
     assert "e.inputSource.handedness" in hub  # each controller presses what its own ray is on
