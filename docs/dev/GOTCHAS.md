@@ -1014,3 +1014,7 @@ Then unplug and re-plug the xArm's USB.
 **What:** the Devices list's headings set each column's least width from the heading's width (`scrollWidth`). The heading was `display: block`, so `scrollWidth` gave the column's width, not the text's: a column that a drag made wider could not become narrower again.
 **Fix:** the heading text is `display: inline-block; max-width: 100%`. Its `scrollWidth` is now the width of the text.
 **Replaced (issue #514, 2026-12-02):** the table and its headings were undone. The hand is now before the name.
+
+### 2026-12-02 — A fixed table at 100 % gives its spare width to every column (issue #515)
+**What:** the hub's Devices window sets its column widths with `<col>` and `table-layout: fixed`. The table is `width: 100%`. When the columns' widths add up to less than the table, the browser shares the rest among all the columns, so one column set to 60 px did not get narrower. In the browser test, a press in the first 0.7 s after the window opens goes to the hub below it (`#module` unfolds with `clip-path`, and a clipped part takes no press).
+**Fix:** a drag gives width to one column and takes it from the columns to its right, so the sum stays the table's width. When the kept widths do not fill the table (a column came or went), the widest column gets the rest. The test waits until `#module`'s `clip-path` is `inset(0px)`.
