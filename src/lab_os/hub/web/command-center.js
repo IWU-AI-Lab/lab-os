@@ -263,10 +263,11 @@ function devRow(d) {
   r.className = `row${S.sel.has(d.key) ? " sel" : ""}${isHidden(d.key) ? " off" : ""}${d.gone ? " gone" : ""}${lit(d) ? " lit" : ""}`;
   r.tabIndex = 0;
   r.dataset.key = d.key;
-  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? ` <span class="drv" title="${DRIVE_WORDS.on}: a real arm">${ico("i-hand")}</span>` : "";
+  // the hand comes before the name, so the "…" of a long name cannot hide it (issue #514)
+  const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="drv" title="${DRIVE_WORDS.on}: a real arm">${ico("i-hand")}</span>` : "";
   // one line (quick job 166): the device name after a display name; ⤢ is on the card in the workspace
   r.title = KIND_WORD[d.kind];
-  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b title="${esc(d.title)}">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}${drive}</b>`
+  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b class="dn" title="${esc(d.title)}">${drive}<span class="nm">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}</span></b>`
     + soundButtons(d) + eye(d.key);
   return r;
 }

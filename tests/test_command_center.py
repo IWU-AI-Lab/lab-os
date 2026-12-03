@@ -285,3 +285,14 @@ def test_each_device_has_a_microphone_button():
     assert 'id="i-mic"' in icons and 'id="i-mic-off"' in icons
     assert "<span>Mic off</span>" in hub and '$("#f-mic-off").hidden = mine.mic !== false;' in hub
     assert "screenPrefs().mic !== false && S.booted" in hub
+
+
+def test_the_hand_comes_before_a_long_name():
+    """Issue #514: in the Devices list, the "May drive" hand is before the name, so the "…" of a
+    long name cannot hide it; the list has no column headings (issue #506 was undone)."""
+    js = (SRC / "hub" / "web" / "command-center.js").read_text()
+    html = (SRC / "hub" / "web" / "command-center.html").read_text()
+    assert '<b class="dn" title="${esc(d.title)}">${drive}<span class="nm">' in js
+    assert ".row b.dn .drv { flex: none;" in html
+    assert "text-overflow: ellipsis" in html.split(".row b.dn .nm {")[1].split("}")[0]
+    assert "issue #506" not in html and "issue #506" not in js
