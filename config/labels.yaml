@@ -2,7 +2,8 @@
 # The detector (YOLOE, src/lab_os/object_labels.py) finds any object that a word names, also
 # words outside the usual kinds: "blue cube", "LEGO brick". A short, plain name works best.
 # After a change, run `uv run lab-os labels build` on the brain's computer (it needs the internet
-# once), then start the brain again. Fewer words: fewer wrong labels.
+# once), then start the brain again. More words name more things (issue #504). Do not remove a
+# word to stop a wrong name: add a better word for that thing, as "headphones" (issue #451).
 version: 1
 
 words:
@@ -103,7 +104,7 @@ words:
   - toaster
   - sink
   - refrigerator
-  # "book" is out (issue #451: it named a thing that was not a book)
+  - book
   - clock
   - vase
   - scissors

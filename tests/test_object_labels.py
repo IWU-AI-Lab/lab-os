@@ -309,22 +309,25 @@ def test_the_vr_window_asks_the_brain_and_is_off_by_default():
 # ---- issue #451: fewer, smaller labels that never cover each other ----
 
 
-def test_only_the_five_surest_objects_of_45_percent_or_more():
+def test_every_object_of_30_percent_or_more_with_no_limit():
+    # issue #504 (before, issue #451: the 5 surest of 45 % or more)
     names = ["cup", "bowl"]
     out = np.zeros((4 + 2, 6300), dtype=np.float32)
     for i in range(8):  # eight cups, apart from each other
         out[:4, i] = (40 + i * 75, 240, 30, 30)
         out[4, i] = 0.5 + i * 0.05
     out[:4, 8] = (300, 50, 30, 30)
-    out[5, 8] = 0.4  # a bowl, not sure enough now (30 % was enough before)
+    out[5, 8] = 0.35  # a bowl, 35 % sure
+    out[:4, 9] = (500, 50, 30, 30)
+    out[5, 9] = 0.25  # not sure enough
     found = decode(out[None], names, 1.0, 0, 0, 640, 480)
-    assert len(found) == 5 and all(f["name"] == "cup" for f in found)
+    assert len(found) == 9 and [f["name"] for f in found].count("bowl") == 1
     assert [f["score"] for f in found] == sorted((f["score"] for f in found), reverse=True)
 
 
-def test_the_wrong_names_of_the_practice_run():
+def test_the_words_have_book_and_headphones():
     words = load_words()
-    assert "book" not in words and {"headphones", "VR headset"} <= set(words)
+    assert {"book", "headphones", "VR headset"} <= set(words)
 
 
 @needs_node
