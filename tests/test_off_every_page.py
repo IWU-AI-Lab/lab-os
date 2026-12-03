@@ -5,21 +5,24 @@ message exits it. The browser: `headless.py`."""
 import asyncio
 
 import aiohttp
+import pytest
 from headless import launch
-from playwright import async_api as pw
 from test_hub_server import make_app
 
 from lab_os.hub.server import PAGES
 
 OFF = """() => document.querySelector('#lab-os-off h1')?.textContent === 'lab-os is off'"""
 
-# counts the page's open WebSockets, so the test waits until each page can hear the brain
+# counts the page's open links that hear "brain_off" (/ws and /ws/hub-device, not /ws/raspbot and
+# the others), so the test waits until each page can hear the brain
 COUNT_SOCKETS = """(() => {
   const Real = window.WebSocket;
+  const HEARS_OFF = ["/ws", "/ws/hub-device"];
   window.__brainLinks = 0;
   window.WebSocket = function (...args) {
     const ws = new Real(...args);
-    ws.addEventListener("open", () => window.__brainLinks++);
+    const hears = HEARS_OFF.includes(new URL(args[0], location.href).pathname);
+    if (hears) ws.addEventListener("open", () => window.__brainLinks++);
     return ws;
   };
   window.WebSocket.prototype = Real.prototype;
@@ -31,21 +34,9 @@ def address(path: str) -> str:
     return "/?device=test&full=0" if path == "/" else path
 
 
-async def linked(page, timeout: float = 15_000) -> None:
+async def linked(page) -> None:
     """Wait until the page has a link to the brain."""
-    await page.wait_for_function("() => window.__brainLinks > 0", timeout=timeout)
-
-
-async def unready(pages: dict, wait, timeout: float) -> list[str]:
-    """Wait for every page at the same time; return the paths that did not get there in time."""
-    results = await asyncio.gather(
-        *(wait(page, timeout) for page in pages.values()), return_exceptions=True
-    )
-    return [path for path, r in zip(pages, results, strict=True) if isinstance(r, pw.TimeoutError)]
-
-
-async def says_off(page, timeout: float) -> None:
-    await page.wait_for_function(OFF, timeout=timeout)
+    await page.wait_for_function("() => window.__brainLinks > 0", timeout=15_000)
 
 
 async def shut_down(server) -> None:
@@ -55,23 +46,19 @@ async def shut_down(server) -> None:
         assert r.status == 200
 
 
-async def test_every_page_says_lab_os_is_off(aiohttp_server):
+# One page alone in the browser for each test: on GitHub, the browser has no graphics card, and
+# 19 pages open at once (with 3D pages drawn in software) kept the last ones from linking at all.
+@pytest.mark.parametrize("path", [path for path, _, _ in PAGES])
+async def test_every_page_says_lab_os_is_off(aiohttp_server, path):
     server = await aiohttp_server(make_app())
     p, browser = await launch()
     try:
-        ctx = await browser.new_context(viewport={"width": 1280, "height": 720})
-        await ctx.add_init_script(COUNT_SOCKETS)
-        pages = {}
-        for path, _, _ in PAGES:
-            page = await ctx.new_page()
-            await page.goto(f"http://127.0.0.1:{server.port}{address(path)}")
-            pages[path] = page
-        # long times: on GitHub, the 3D pages draw without a graphics card and slow the others down
-        unlinked = await unready(pages, linked, 60_000)
-        assert not unlinked, f"no link to the brain on {unlinked}"
+        page = await browser.new_page(viewport={"width": 1280, "height": 720})
+        await page.add_init_script(COUNT_SOCKETS)
+        await page.goto(f"http://127.0.0.1:{server.port}{address(path)}")
+        await linked(page)
         await shut_down(server)
-        missing = await unready(pages, says_off, 15_000)
-        assert not missing, f"no 'lab-os is off' on {missing}"
+        await page.wait_for_function(OFF, timeout=5_000)
     finally:
         await browser.close()
         await p.stop()
