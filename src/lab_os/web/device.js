@@ -145,7 +145,7 @@ export function connectDevice(h) {
     u.searchParams.set("device", name);
     history.replaceState(history.state, "", u);
   }
-  let ws = null, retry = 1000, list = [], up = false;
+  let ws = null, retry = 1000, list = [], up = false, mayStart = true;
   let wid = "";
   try { wid = sessionStorage.getItem("lab-os.window") || ""; } catch { /* none */ }
   const send = (m) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
@@ -189,6 +189,7 @@ export function connectDevice(h) {
           return;
         }
         retry = 1000; up = true;
+        mayStart = m.may_start !== false;  // issue #531
         send({ type: "hello", ...h.state(), screen: await screenInfo() });
         list = m.devices || [];
         h.onLink?.(true);
@@ -203,6 +204,7 @@ export function connectDevice(h) {
       else if (m.type === "close") h.onClose?.();
       else if (m.type === "card") h.onCard?.();
       else if (m.type === "start") h.onStart?.(m.how === "card" ? "card" : "tap", m.from || "");
+      else if (m.type === "may_start") mayStart = m.on !== false;  // the Command Center's key switch (issue #531)
       else if (m.type === "idle") h.onIdle?.(m.from || "");
       else if (m.type === "renamed" && m.device) reopenAs(m.device); // its other monitors too
       else if (m.type === "brain_off") {
@@ -224,6 +226,8 @@ export function connectDevice(h) {
     name,
     window: () => wid,
     up: () => up,
+    /** May a tap or a card swipe on this start screen start lab-os (issue #531)? */
+    mayStart: () => mayStart,
     devices: () => list,
     /** Tell the brain what this window shows now (after opening or closing a module, starting, resetting). */
     update: () => send({ type: "state", ...h.state() }),

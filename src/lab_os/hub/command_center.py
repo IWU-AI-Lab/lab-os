@@ -12,10 +12,13 @@ hub, each device's settings). Two things are its own:
   at start before this job). A change applies at once (the brain's set of addresses) and is kept in
   the place's `local/place.yaml`. A device's Arm Control or Raspbot Control page checks it when it
   connects.
+- **The start permission** (issue #531): which devices may start lab-os from their own start
+  screen. Every device may, unless its address is in `start_off` (the place's `local/place.yaml`).
+  A change applies at once: the brain tells that device's hub pages.
 
-Both endpoints answer only to the brain's own computer: another screen can't give itself the right
-to drive an arm. `GET /api/activity` (the Phone Remote's recent actions, quick job 173) is the one
-read-only list for any computer.
+The endpoints answer only to the brain's own computer: another screen can't give itself the right
+to drive an arm or to start lab-os. `GET /api/activity` (the Phone Remote's recent actions, quick
+job 173) is the one read-only list for any computer.
 """
 
 import asyncio
@@ -30,7 +33,7 @@ from aiohttp import web
 
 from lab_os import config, settings
 from lab_os.activity import ACTIVITY, public_text
-from lab_os.hub.hub_devices import on_this_computer
+from lab_os.hub.hub_devices import HUB_DEVICES, on_this_computer
 from lab_os.teleop.server import DRIVE_FROM
 
 log = logging.getLogger(__name__)
@@ -134,6 +137,31 @@ def set_drive_from(app: web.Application, address: str, allowed: bool) -> list[st
     return sorted(now)
 
 
+# ---------- the start permission (issue #531) ----------
+def place_start_off() -> list[str]:
+    """place.yaml's `start_off` as it is now (every layer): the addresses that may not start."""
+    try:
+        return list(config.load_place().start_off)
+    except (config.ConfigError, OSError):
+        return []
+
+
+def set_start_off(off: set[str], address: str, allowed: bool) -> list[str]:
+    """Let the device at `address` start lab-os from its start screen, or not: at once (`off`, the
+    brain's set) and kept (local/place.yaml). Returns the addresses that may not start now."""
+    listed = place_start_off()
+    if allowed:
+        off.discard(address)
+        keep = [n for n in listed if n != address]
+    else:
+        off.add(address)
+        keep = listed if address in listed else [*listed, address]
+    if keep != listed:
+        settings.write_value("place", "start_off", keep, flow=True)
+    log.info("command center: %s %s start lab-os", address, "may" if allowed else "may not")
+    return sorted(off)
+
+
 # ---------- the endpoints ----------
 STORE = web.AppKey("command_center_layout", LayoutStore)
 
@@ -148,11 +176,17 @@ def _brain_only(request: web.Request) -> web.Response | None:
 
 
 async def api_state(request: web.Request) -> web.Response:
-    """The layout and the addresses that may drive now."""
+    """The layout, the addresses that may drive now and the ones that may not start."""
     if (no := _brain_only(request)) is not None:
         return no
     layout = await asyncio.to_thread(request.app[STORE].read)
-    return web.json_response({"layout": layout, "drive_from": sorted(request.app[DRIVE_FROM])})
+    return web.json_response(
+        {
+            "layout": layout,
+            "drive_from": sorted(request.app[DRIVE_FROM]),
+            "start_off": sorted(request.app[HUB_DEVICES].start_off),
+        }
+    )
 
 
 async def api_layout(request: web.Request) -> web.Response:
@@ -171,10 +205,8 @@ async def api_layout(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "layout": layout})
 
 
-async def api_drive(request: web.Request) -> web.Response:
-    """{"addresses": [...], "allowed": bool}: those devices may (or may not) drive a real arm."""
-    if (no := _brain_only(request)) is not None:
-        return no
+async def _addresses_body(request: web.Request) -> tuple[list[str], bool] | web.Response:
+    """{"addresses": [...], "allowed": bool}, checked; a Response when no address is right."""
     try:
         body = await request.json()
     except ValueError:
@@ -184,12 +216,43 @@ async def api_drive(request: web.Request) -> web.Response:
     addresses = [str(a) for a in body.get("addresses") or [] if ADDRESS.match(str(a))]
     if not addresses:
         return web.json_response({"ok": False, "message": "No device address."}, status=400)
+    return addresses, body["allowed"]
+
+
+async def api_drive(request: web.Request) -> web.Response:
+    """{"addresses": [...], "allowed": bool}: those devices may (or may not) drive a real arm."""
+    if (no := _brain_only(request)) is not None:
+        return no
+    got = await _addresses_body(request)
+    if isinstance(got, web.Response):
+        return got
+    addresses, allowed = got
     try:
         for a in addresses:
-            now = await asyncio.to_thread(set_drive_from, request.app, a, body["allowed"])
+            now = await asyncio.to_thread(set_drive_from, request.app, a, allowed)
     except (config.ConfigError, OSError) as e:
         return web.json_response({"ok": False, "message": f"Couldn't save: {e}"}, status=500)
     return web.json_response({"ok": True, "drive_from": now})
+
+
+async def api_may_start(request: web.Request) -> web.Response:
+    """{"addresses": [...], "allowed": bool}: those devices may (or may not) start lab-os from
+    their own start screen (issue #531). Their hub pages hear it at once."""
+    if (no := _brain_only(request)) is not None:
+        return no
+    got = await _addresses_body(request)
+    if isinstance(got, web.Response):
+        return got
+    addresses, allowed = got
+    hub = request.app[HUB_DEVICES]
+    try:
+        for a in addresses:
+            now = await asyncio.to_thread(set_start_off, hub.start_off, a, allowed)
+    except (config.ConfigError, OSError) as e:
+        return web.json_response({"ok": False, "message": f"Couldn't save: {e}"}, status=500)
+    for a in addresses:
+        await hub.tell_address(a, {"type": "may_start", "on": allowed})
+    return web.json_response({"ok": True, "start_off": now})
 
 
 async def api_activity(request: web.Request) -> web.Response:
@@ -217,3 +280,4 @@ def add_routes(app: web.Application, store: LayoutStore | None = None) -> None:
     app.router.add_get("/api/activity", api_activity_public)
     app.router.add_post("/api/command-center/layout", api_layout)
     app.router.add_post("/api/command-center/drive", api_drive)
+    app.router.add_post("/api/command-center/start", api_may_start)

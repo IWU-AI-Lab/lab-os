@@ -23,6 +23,10 @@ after it closes: when the brain restarts, the pages reconnect and the list fills
   router reserves the addresses), and gives it to a page opened there without `?device=`. The
   browser remembers it too (/web/device.js). Not for the brain's own computer: pages there often
   use several names.
+- **May start** (issue #531): a device whose address is in `start_off` (place.yaml, set in the
+  Command Center) does not start lab-os from its own start screen: the brain refuses its `start`
+  message. It still follows a start from another device and the Command Center's Start All. The
+  brain's own computer always may start.
 - **Each device's settings** ("This device": level of detail, drawing resolution, sound, full
   screen, the way in to voice) are kept by the brain under the name, in the place's
   `local/hub-devices.yaml`, so every window of the device (and the next browser under that
@@ -303,8 +307,11 @@ class HubDevices:
         modules: Callable[[], dict[str, str]],
         store: DeviceSettings | None = None,
         activity: Activity | None = None,
+        start_off: set[str] | None = None,
     ):
         self.windows: dict[str, Window] = {}
+        # the addresses that may not start lab-os from their own start screen (issue #531)
+        self.start_off: set[str] = start_off if start_off is not None else set()
         self.modules = modules
         self.settings = store or DeviceSettings()
         self.activity = activity  # the Command Center's activity list (quick job 149)
@@ -444,6 +451,15 @@ class HubDevices:
     async def tell_here(self, msg: dict) -> None:
         """One message to every hub page on the brain's own computer (a swipe, quick job 113)."""
         await asyncio.gather(*(self._send(w, msg) for w in list(self.windows.values()) if w.here))
+
+    def may_start(self, w: Window) -> bool:
+        """May a tap or a card swipe on this window's start screen start lab-os (issue #531)?"""
+        return w.here or w.address not in self.start_off
+
+    async def tell_address(self, address: str, msg: dict) -> None:
+        """One message to every hub page from this address (not on the brain's own computer)."""
+        targets = [w for w in list(self.windows.values()) if w.address == address and not w.here]
+        await asyncio.gather(*(self._send(w, msg) for w in targets))
 
     # ---------- one start for every start screen (quick job 139) ----------
     async def start(
@@ -682,6 +698,7 @@ class HubDevices:
                 "found": bool(found),  # the name came from the brain, not the address
                 "display_name": self.shown(name) if name else "",
                 "window": wid,
+                "may_start": self.may_start(w),  # issue #531
                 "settings": settings,
                 "devices": self.listing(),
                 "why_no_name": "" if name or not raw_name else clean_name_error(raw_name),
@@ -699,6 +716,10 @@ class HubDevices:
                     self.apply_state(w, msg)
                     await self.broadcast()
                 elif isinstance(msg, dict) and msg.get("type") == "start":
+                    if not self.may_start(w):  # issue #531: a page cannot get around it
+                        log.info("start refused: %s may not start lab-os", w.address)
+                        await self._send(w, {"type": "may_start", "on": False})
+                        continue
                     # a person started this window: every other start screen starts too
                     who = self.shown(w.key) if w.device else w.address or "another device"
                     await self.start(str(msg.get("how", "tap")), sender=who, sender_window=wid)
@@ -711,6 +732,9 @@ class HubDevices:
                 self._note(w, "closed the hub")
             await self.broadcast()
         return ws
+
+
+HUB_DEVICES = web.AppKey("hub_devices", HubDevices)
 
 
 def on_this_computer(request: web.Request) -> bool:

@@ -110,6 +110,7 @@ from lab_os.hub.commits import commits_per_day, recent_commits
 from lab_os.hub.greeting import greeting
 from lab_os.hub.hub_devices import (
     ADDRESS_PREFIX,
+    HUB_DEVICES,
     UNNAMED_SETTINGS,
     DeviceError,
     DeviceSettings,
@@ -322,7 +323,6 @@ TOOLS_PROJECT = web.AppKey("tools_project", ProjectTools)
 # job 80); the first arm stays the default
 TOOLS_LEFT = web.AppKey("tools_left", object)
 MCP = web.AppKey("mcp", McpHttp | None)
-HUB_DEVICES = web.AppKey("hub_devices", HubDevices)
 WAVES = web.AppKey("waves", set)  # waves playing (kept so they aren't dropped half way)
 QUEST_VIEW = web.AppKey("quest_view", QuestView)
 HTTPS_PORT = web.AppKey("https_port", int)  # the hub over https too (phones; set by lab-os serve)
@@ -2198,6 +2198,7 @@ def create_brain_app(
         lambda: {vid: title for vid, (title, _) in DEVICE_VIEWS.items()},
         device_settings,
         activity=app[ACTIVITY],
+        start_off=set(place.start_off),  # issue #531: the Command Center changes it
     )
     app[QUEST_VIEW] = quest_view or QuestView()
     app[RESTART] = {"asked": False}

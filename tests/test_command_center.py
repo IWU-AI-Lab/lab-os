@@ -138,8 +138,9 @@ def test_the_page_keeps_its_rules():
     # quick job 148: one drag carrier for every kind of pointer; a drop opens the page there
     assert "const carry = {" in js and "start(view, x, y)" in js and "drop(x, y)" in js
     assert "function openPageOn(view, key)" in js and "function renderInspector(" in js
-    # issue #445: one May drive switch that keeps one size; the settings come with the list
-    assert 'kind: "drive"' in js and "DRIVE_WORDS" in js and "Allow driving" not in js
+    # issues #445, #531: May drive and May start, each one switch; the settings come with the list
+    assert '["drive", mayDrive, "i-pad"' in js and "DRIVE_WORDS" not in js
+    assert "Allow driving" not in js
     assert "/settings`)).settings" not in js  # no request of its own for each device's settings
 
 
@@ -311,3 +312,88 @@ def test_a_module_opens_in_a_new_window_with_the_pop_out_icon():
     assert "icons.svg#i-popout" in own and own.endswith("</svg>")
     lelab = training.split('id="open"')[1].split("</a>")[0]
     assert "icons.svg#i-popout" in lelab
+
+
+async def test_start_permission(aiohttp_client, monkeypatch):
+    """Issue #531: a device with "May start" off does not start lab-os from its own start screen;
+    the brain refuses its start message. Start All still starts it, and it still follows a start
+    from another device. Kept in local/place.yaml; the device's pages hear a change at once."""
+    from test_hub_devices import next_of
+
+    app = make_app()
+    client = await aiohttp_client(app)
+    hub = app[hub_devices.HUB_DEVICES]
+    # every page of the test comes from 127.0.0.1: as if from another computer
+    monkeypatch.setattr(hub_devices, "on_this_computer", lambda request: False)
+    newline, welcome = await page(client, "newline", stage="start")
+    assert welcome["may_start"] is True  # the default: every device may
+    r = await (
+        await client.post(
+            "/api/command-center/start", json={"addresses": ["127.0.0.1"], "allowed": False}
+        )
+    ).json()
+    assert r == {"ok": True, "start_off": ["127.0.0.1"]} and hub.start_off == {"127.0.0.1"}
+    assert list(config.load_place().start_off) == ["127.0.0.1"]
+    assert "start_off" in (config.local_dir() / "place.yaml").read_text()
+    assert await next_of(newline, "may_start") == {"type": "may_start", "on": False}
+    state = await (await client.get("/api/command-center")).json()
+    assert state["start_off"] == ["127.0.0.1"]
+    desk, welcome = await page(client, "desk", stage="start")
+    assert welcome["may_start"] is False
+    # a page that gets around its own check: the brain refuses, and no other screen starts
+    await newline.send_json({"type": "start", "how": "tap"})
+    assert await next_of(newline, "may_start") == {"type": "may_start", "on": False}
+    listed = (await (await client.get("/api/hub-devices")).json())["devices"]
+    assert {w["stage"] for d in listed for w in d["windows"]} == {"start"}
+    # Start All always works
+    r = await (await client.post("/api/hub-devices/start", json={})).json()
+    assert r["started"] == 2
+    assert (await next_of(desk, "start"))["from"] == "the Command Center"
+    # on again: at once, and out of local/place.yaml
+    r = await (
+        await client.post(
+            "/api/command-center/start", json={"addresses": ["127.0.0.1"], "allowed": True}
+        )
+    ).json()
+    assert r["start_off"] == [] and not hub.start_off
+    assert list(config.load_place().start_off) == []
+    assert await next_of(newline, "may_start") == {"type": "may_start", "on": True}
+    bad = {"addresses": ["not an address; rm"], "allowed": False}
+    assert (await client.post("/api/command-center/start", json=bad)).status == 400
+    for ws in (newline, desk):
+        await ws.close()
+
+
+async def test_start_permission_only_on_the_brains_computer(aiohttp_client, monkeypatch):
+    client = await aiohttp_client(make_app())
+    monkeypatch.setattr(command_center, "on_this_computer", lambda request: False)
+    off = {"addresses": ["192.168.8.50"], "allowed": False}
+    assert (await client.post("/api/command-center/start", json=off)).status == 403
+
+
+def test_the_brains_computer_always_may_start():
+    w = hub_devices.Window("w-test", "desk", None, "127.0.0.1", here=True)
+    other = hub_devices.Window("w-other", "newline", None, "192.168.8.50")
+    devices = hub_devices.HubDevices(dict, start_off={"127.0.0.1", "192.168.8.50"})
+    assert devices.may_start(w) and not devices.may_start(other)
+
+
+def test_the_two_switches_are_icons():
+    """Issue #531: May drive (a game controller) and May start (a key) are each an icon and an
+    on/off switch with no words; the tooltip and the screen reader label say what it is. The mark
+    in the Devices list and on the cards is the game controller. The start screen says where to
+    start when this device may not."""
+    js = (SRC / "hub" / "web" / "command-center.js").read_text()
+    html = (SRC / "hub" / "web" / "command-center.html").read_text()
+    hub = (SRC / "hub" / "web" / "design.html").read_text()
+    device = (SRC / "web" / "device.js").read_text()
+    icons = (SRC / "web" / "design" / "icons.svg").read_text()
+    assert '<symbol id="i-startkey"' in icons and '<symbol id="i-pad"' in icons
+    assert 'DRIVE_LABEL = "May drive a real robot", START_LABEL = "May start lab-os"' in js
+    assert 'b.setAttribute("aria-label", a.label);' in js and "b.title = a.label;" in js
+    assert '"/api/command-center/start"' in js and 'ico("i-hand")' not in js
+    assert ".btn.perm .sw {" in html
+    assert '$("#ign-what").textContent = "Start lab-os on the main screen.";' in hub
+    assert "if (!remote && tell && D && !D.mayStart()) { notHere(); return; }" in hub
+    assert "}, 3000);" in hub.split("function notHere()")[1].split("\n}")[0]
+    assert 'm.type === "may_start"' in device and "mayStart: () => mayStart," in device

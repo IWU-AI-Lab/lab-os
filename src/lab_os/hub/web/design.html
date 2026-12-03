@@ -3633,12 +3633,22 @@ async function pressChat() {
 }
 // the start screen waits for a start (not in the middle of its unlock)
 const atStart = () => { const ig = $("#ignite"); return !!ig && !ig.classList.contains("unlock"); };
+// this device may not start lab-os (issue #531): one line for 3 s, then the start screen's own words again
+let notHereTimer = 0;
+function notHere() {
+  $("#ign-what").textContent = "Start lab-os on the main screen.";
+  clearTimeout(notHereTimer);
+  notHereTimer = setTimeout(() => { if (atStart()) ignitionText(); }, 3000);
+}
 function ignite(how = "tap", from = null, tell = true) {
   const ig = $("#ignite"), remote = from !== null;
   if (!atStart()) return;
   // the 0.6 s guard after Back keeps the press that went back from starting again; a start from elsewhere (the
   // Command Center, another screen, the brain's card reader) always starts this screen (issue #498)
   if (!remote && tell && performance.now() < S.startGuardUntil) return;
+  // the Command Center's key switch is off for this device (issue #531): a tap or a swipe here does not start;
+  // a start from another device or Start All still does
+  if (!remote && tell && D && !D.mayStart()) { notHere(); return; }
   const card = how === "card", UNLOCK_MS = card ? CARD_MS : UNLOCK_MS_TAP;
   if (remote || !tell) fullWithoutPress(); else goFull();
   audio(); (card ? SFX.card : SFX.unlock)(); V?.unlock();
