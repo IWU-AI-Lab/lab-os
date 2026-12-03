@@ -9,8 +9,8 @@
 //   - another screen heard it (the desktop's microphone, its own wake word or push-to-talk): the brain's
 //     conversation (/api/chat) gets a new question and answer, and they show here too; the core follows
 //     the brain's state (/api/status). That screen speaks the answer;
-//   - the spoken greeting after the jump, like the screen's (asked for at the start press; none when another
-//     screen shows the hub, or after a reload on the hub: xr-hub.js → greetOrJoin, issue #505).
+//   - the spoken greeting after the jump, like the screen's (asked for at the start press). The VR hub is its own
+//     device: every start greets, also when another screen shows the hub (xr-hub.js → speakGreeting, issue #529).
 // No voice here (no microphone, not a secure page, no voice at the brain): the ask line says why.
 import { C, CanvasPlane, FONT, clamp, icon, rgba } from "./draw.js";
 import { wrap } from "./panels.js";

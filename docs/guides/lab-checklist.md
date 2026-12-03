@@ -89,7 +89,7 @@ Stop LeLab and any training run first. Plug in `so101-white` and `so101-green` (
 - **T.7** Issue #450. On the Quest, open the hub and **Enter VR**. → is the core blue while the greeting speaks, not white? (yes / no) → is there one **⏻**, under the core, and no lines across the module buttons? (yes / no) → do the module buttons have room, with no overlap? (yes / no)
 - **T.8** Issue #454. Open the hub on every screen in the room, with **Arm Control** or **Monitor** on most of them. On the Quest, open the hub, **Enter VR**, then **Arm Control**. Drive `so101-white` with the right grip for 1 minute. → does the arm follow your hand without lag? (yes / no: when did it lag) → do the 3D arms on the other screens follow it? (yes / no) If it lagged, write the time.
 - **T.9** Issue #500. On the Quest, open the hub and **Enter VR**. Open **Cameras**. Close it, then open it again. → do the pictures show? (yes / no)
-- **T.10** Issue #505. Close the hub on the other screens. On the Quest, open the hub, **Enter VR**, and start it. Select **⏻**, then **Back to the start screen**. Press the trigger again at once. → did it start once, with one greeting or none? (yes / no)
+- **T.10** Issue #529. Open the hub on the projector first. On the Quest, open the hub, **Enter VR**, and start it. → did the Quest play the greeting? (yes / no) Select **⏻**, then **Back to the start screen**, and start again. → did it greet once, not twice? (yes / no)
 
 ## R. The Raspbot (10 min)
 raspbot1 on the router's Wi-Fi, charged, with space around it. Steps: `docs/guides/raspbot.md`. Run `uv run lab-os raspbot deploy`, then `uv run lab-os serve`.
