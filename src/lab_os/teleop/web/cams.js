@@ -4,6 +4,9 @@
 // program has open (LeLab, a recording) gives the brain's sentence instead of a picture.
 // Quick job 454: 4 pictures a second while this page drives, 2 while it only watches, none while this
 // page's VR or AR session runs (the pictures are not seen then; the headset's Wi-Fi is for the arm).
+// Issue #463: each new picture is decoded off screen and then takes the old picture's place, so the
+// shown picture never goes blank. Before, the page set the shown picture's address to the new one,
+// and a slower device showed the empty frame while it decoded (a flicker, a few times a second).
 //   initCams(link)        the teleop page; does nothing where the brain has no cameras API (lab-os-teleop)
 //   pauseCams(true|false) the page's VR or AR session starts or ends
 
@@ -40,18 +43,29 @@ export function initCams(link, tries = 50) {
     for (const fig of box.querySelectorAll("figure")) loop(fig, run);
   }
   async function loop(fig, run) {
-    const img = fig.querySelector("img"), why = fig.querySelector(".cam-why");
+    let img = fig.querySelector("img");
+    const why = fig.querySelector(".cam-why");
     while (run === running && !document.hidden) {
       if (paused) { await new Promise((ok) => setTimeout(ok, PAUSED_MS)); continue; }
       let wait = drives ? EVERY_MS : WATCH_MS;
       try {
         const r = await fetch(`/api/camera-feed/${encodeURIComponent(fig.dataset.name)}`, { cache: "no-store" });
         if (r.ok) {
-          const url = URL.createObjectURL(await r.blob()), old = img.src;
-          img.src = url;
-          if (old.startsWith("blob:")) URL.revokeObjectURL(old);
-          why.hidden = true;
-          img.hidden = false;
+          const url = URL.createObjectURL(await r.blob()), next = new Image();
+          next.alt = img.alt;
+          next.src = url;
+          let shown = false;
+          try {
+            await next.decode(); // off screen: the old picture stays until the new one is ready
+            shown = run === running && img.isConnected;
+          } catch {} // a broken picture: keep the old one
+          if (shown) {
+            const old = img.src;
+            img.replaceWith(next);
+            img = next;
+            if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+            why.hidden = true;
+          } else URL.revokeObjectURL(url);
         } else {
           why.textContent = `No picture: ${await r.text()}`;
           why.hidden = false;
