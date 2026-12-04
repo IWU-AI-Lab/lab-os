@@ -8,12 +8,15 @@ import math
 import pytest
 
 from lab_os.robots.fake import FakeArm
+from lab_os.robots.profiles import profile_for
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.tools.robot import PICK_JAW_SIDE_CM, SO101_OPEN_DIR, Refused, RobotTools
+from lab_os.tools.robot import Refused, RobotTools
 from lab_os.venues import Venue
 
 FAST = {"deg_per_s": 900}
 SPOT = (20.0, 0.0)  # a cube 20 cm in front of the base
+GRIP = profile_for("so101").gripper  # the SO-101's pick numbers (config/robots/so101.yaml)
+PICK_JAW_SIDE_CM, SO101_OPEN_DIR = GRIP.jaw_side_cm, GRIP.open_dir
 
 
 class CubeInTheJaws(FakeArm):
@@ -117,16 +120,16 @@ async def test_stop_mid_pick_ends_it_there():
     assert len(r["steps"]) < 5
 
 
-async def test_the_jaws_close_as_deep_as_they_reach(monkeypatch):
+async def test_the_jaws_close_as_deep_as_they_reach():
     """Quick job 51 (lab check 3b.5): half the height held the cube with the jaw tips only. The
-    jaws now close PICK_JAW_DEPTH_CM below the top, never below the floor: the floor for a 3 cm
-    cube; with shorter jaws (here 1 cm, as for a tall object) above it, so the gripper's body
+    jaws now close the profile's jaw_depth_cm below the top, never below the floor: the floor for
+    a 3 cm cube; with shorter jaws (here 1 cm, as for a tall object) above it, so the gripper's body
     stays clear of the top. (Straight down reaches only a thin ring, so the cube stays small.)"""
-    from lab_os.tools import robot
+    from dataclasses import replace
 
-    for depth, want in ((robot.PICK_JAW_DEPTH_CM, None), (1.0, 2.0)):
-        monkeypatch.setattr(robot, "PICK_JAW_DEPTH_CM", depth)
+    for depth, want in ((GRIP.jaw_depth_cm, None), (1.0, 2.0)):
         tools, task = await make()
+        tools.profile = replace(tools.profile, gripper=replace(GRIP, jaw_depth_cm=depth))
         try:
             await near_the_spot(tools)
             n = len(tools.calls.entries)

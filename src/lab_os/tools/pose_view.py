@@ -1,6 +1,6 @@
 """`pose_view`: a picture of the arm's 3D model in a given pose, for an AI that can't see the arm
 (focus step 3, docs/guides/ai-control.md). No camera: the model is drawn from its URDF meshes
-(models/so101).
+(the robot profile's `urdf`, config/robots/; the SO-101's is models/so101).
 
 Two views side by side, both to the same scale, with a grid in cm:
 - **side**, in the arm's own plane (turned with shoulder_pan, so the arm is never seen end-on):
@@ -23,9 +23,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from lab_os.kinematics import SO101_URDF, Mat3, Vec3, _about, _mm, _mv, _rpy
+from lab_os import REPO_ROOT
+from lab_os.kinematics import Mat3, Vec3, _about, _mm, _mv, _rpy
 
-URDFS = {"so101": SO101_URDF}  # arm model → URDF with meshes
 CELL_M = 0.003  # meshes are simplified to a 3 mm grid (~300k triangles → a few thousand)
 PANEL_W, PANEL_H = 500, 470
 HEAD_H = 46
@@ -245,7 +245,7 @@ def _cross(d, xy, r, color, width=2) -> None:
 
 
 def render(
-    model: str,
+    urdf: Path,
     joints: dict[str, float],
     tip_cm: Vec3,
     tool_angle_deg: float,
@@ -253,10 +253,11 @@ def render(
     marks: list[dict] | None = None,
     table_z_cm: float = 0.0,
 ) -> bytes:
-    """The two views as a PNG. `marks`: [{"x_cm", "y_cm", "z_cm", "label"?, "size_cm"?}].
+    """The two views of the arm whose 3D model is `urdf` (from the repository's folder) as a PNG,
+    its joints named as the shared ones. `marks`: [{"x_cm", "y_cm", "z_cm", "label"?, "size_cm"?}].
     Heights are from the table: the arm is drawn `-table_z_cm` higher (it stands on a plate)."""
     lift = -table_z_cm
-    parts, urdf_joints, base = load_model(URDFS[model])
+    parts, urdf_joints, base = load_model(REPO_ROOT / urdf)
     frames = link_frames(urdf_joints, base, joints)
     pan = math.radians(joints.get("shoulder_pan", 0.0))
     u = (math.cos(pan), -math.sin(pan), 0.0)  # where the arm faces (+pan turns it to its right)

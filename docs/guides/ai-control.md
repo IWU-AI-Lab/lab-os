@@ -54,7 +54,7 @@ An arm on a plate has its table height in `config/devices.yaml` (`table_z_cm`; `
 
 | Tool | Tier | What it does |
 |---|---|---|
-| `arm_status` | read | The joints, the gripper's opening (%), the gripper's position (cm) and tool angle, the limits, who has control (`free`, `teleop`, `ai`), if it holds still, if the venue allows motion, the limits for each call |
+| `arm_status` | read | The joints, the gripper's opening (%), the gripper's position (cm) and tool angle, the limits, who has control (`free`, `teleop`, `ai`), if it holds still, if the venue allows motion, the limits for each call. Also the robot's profile: `robot`, `skills`, `reach_cm` and `cameras` (`docs/dev/robot-profiles.md`). A tool that is not in `skills` is refused |
 | `list_poses` | read | The named poses (`config/poses.yaml`). `ready`: the working pose, where Arm Control starts. `home`: the folded pose where the arm stays |
 | `pose_view` | read | A **picture** of the arm's 3D model in its pose now (side and top, a cm grid, the table, the gripper point, the last `move_to` target), with optional `marks` where the AI thinks things are. No camera ("Seeing the pose" below) |
 | `camera_snapshot` | read | One real picture from a camera. A camera with a table map gets the table's **cm grid** ("Table map" below). With `board: true`, the tic-tac-toe board too (`docs/archive/guides-2026-11-25/tic-tac-toe.md`) |
@@ -82,7 +82,7 @@ Each move gives back where the arm **really** stopped (joints, gripper %, positi
 
 ## Raspbot tools
 
-- `raspbot_status` reads the connection, control and front distance in millimetres.
+- `raspbot_status` reads the connection, control and front distance in millimetres, and the Raspbot's skills (`config/robots/raspbot.yaml`).
 - `raspbot_camera` reads one picture from the Raspbot camera.
 - `raspbot_drive` moves forward, back, left or right for up to one second.
 - `raspbot_approach` drives straight ahead to the 20 cm sensor threshold.

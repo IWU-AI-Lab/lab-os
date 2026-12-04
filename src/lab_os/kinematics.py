@@ -7,7 +7,8 @@ wrist_flex for a gripper position plus a "tool angle" (the gripper's tilt from v
 arm's plane, + = forward); wrist_roll and the gripper are passed through unchanged.
 
 The xArm 1S is modelled by hand (same dimensions as web/arm/arm-model.js); the SO-101 straight from
-its URDF (models/so101), whose joint names are already the shared ones.
+its URDF (models/so101), whose joint names are already the shared ones. Which arm uses which: its
+robot profile (config/robots/, lab_os.robots.profiles).
 """
 
 import functools
@@ -177,9 +178,6 @@ def so101_kinematics() -> UrdfKinematics:
     return UrdfKinematics(load_chain(SO101_URDF, "gripper_frame_link"), roll_sign=1.0)
 
 
-KINEMATICS = {"xarm1s": XArmKinematics, "so101": so101_kinematics}
-
-
 class OnTable:
     """An arm's kinematics with heights measured from the table, not from the bottom of its base
     (quick job 28). `table_z_m`: the table's z in the arm's own frame, negative for an arm on a
@@ -214,9 +212,11 @@ def on_table(kin: Kinematics | None, table_z_cm: float) -> Kinematics | None:
 
 
 def kinematics_for(model: str) -> Kinematics | None:
-    """The kinematics for an `Arm.model`, or None (teleop then falls back to joint space)."""
-    make = KINEMATICS.get(model)
-    return make() if make else None
+    """The kinematics for an `Arm.model`, from its robot profile (config/robots/), or None
+    (teleop then falls back to joint space)."""
+    from lab_os.robots.profiles import profile_for  # late: profiles builds these classes
+
+    return profile_for(model).make_kinematics()
 
 
 # Weight of the tool angle against position in the solver: 1 rad of tilt counts like 5 cm.

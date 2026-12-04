@@ -1,0 +1,11 @@
+# The Raspbot car's robot profile (docs/dev/robot-profiles.md). Its tools are the raspbot_* ones
+# (src/lab_os/tools/raspbot.py): each skill turns some of them on.
+title: Raspbot car
+kind: car
+models: [raspbot]
+cameras: [front]  # its own camera, on the pan-tilt head
+skills:
+  - drive  # raspbot_drive forward and back
+  - turn  # raspbot_drive left and right (turns on the spot)
+  - approach  # raspbot_approach: forward until the ultrasonic sensor's 20 cm threshold
+  - camera  # raspbot_camera

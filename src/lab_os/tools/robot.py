@@ -19,10 +19,13 @@ refuses; it never trusts the numbers it's given:
   (decision 2026-11-16, docs/dev/existing-work-teleop-ai.md).
 - **stop**: always allowed. STOP on any page also ends a move ("stopped").
 - **checked**: after a move, the motors' real position is compared with the target; further than
-  `SHORT_CM` / `SHORT_DEG` away = "stopped_short" with how far and which joints, never "arrived".
-  `SHORT_DEG` allows for so101-white's steady sag (2.3-3.5°, mostly the elbow), so a pose that
-  looks right says "arrived" (quick job 77); `SHORT_CM` is unchanged, so move_to still says when the
-  gripper point is off.
+  the robot profile's `short_cm` / `short_deg` away = "stopped_short" with how far and which
+  joints, never "arrived". `short_deg` allows for a joint's steady sag (so101-white: 2.3-3.5°,
+  mostly the elbow), so a pose that looks right says "arrived" (quick job 77).
+- **skills**: the robot profile (config/robots/, lab_os.robots.profiles, issue #565) says what the
+  robot is: its kinematics, 3D model, gripper and pick numbers, allowances and skills. A move or
+  draw tool the robot has no skill for is refused; arm_status lists the skills. Nothing here names
+  one robot.
 
 Positions: cm from the arm's base (origin on the table under the base's turning axis), x forward
 (where the arm faces at shoulder_pan 0), y to the arm's left, z up from the table: an arm standing
@@ -41,8 +44,9 @@ from pathlib import Path
 import yaml
 
 from lab_os import config
-from lab_os.kinematics import IK_JOINTS, kinematics_for, on_table, solve_ik
+from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
 from lab_os.robots.base import JointLimit
+from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
 from lab_os.teleop.mapping import soft_bounds
 from lab_os.tools import pose_view as pv
@@ -61,37 +65,9 @@ SUBSTEP_DEG = 5.0  # near full stretch 1 cm can need ~20° of joint motion: spli
 MAX_WAYPOINT_JUMP_DEG = 30.0  # more than this for 1 cm of path = a flip of the arm: refuse
 HOLD_S = 0.5  # after the last waypoint, keep sending it this long so trailing servos catch up
 SETTLE_S = 0.2  # after the hold and the freeze, before reading where the arm really is
-SHORT_CM = 0.5  # the gripper point ended further than this from the target: "stopped_short"
-# a joint ended further than this from its target: "stopped_short". so101-white's joints sag
-# 2.3-3.5° (elbow_flex, once shoulder_lift; GOTCHAS 2026-11-12): within this, a pose has arrived
-# (quick job 77; 2.0 before, so nearly every move warned)
-SHORT_DEG = 4.0
-PICK_ABOVE_CM = 6.0  # pick_at: the hover point is this far above the object's top
-PICK_OFF_CM = 1.5  # pick_at: a step that ends further off than this ends the pick
-PICK_HEIGHT_CM = (0.5, 8.0)  # objects pick_at takes (cm tall)
-# pick_at closes the jaws this far below the object's top, but never below the floor: as deep as
-# the jaws can go without the gripper's body touching the top (it is ~10 cm from the jaw tips on
-# the SO-101's model; 4 cm keeps clear). Half the height (before quick job 51) held a 3 cm cube
-# with the jaw tips only, the elbow's ~3° sag lifting them more (lab check 3b.5).
-PICK_JAW_DEPTH_CM = 4.0
-# Closed on nothing, the real so101-white read 7.8 % open (GOTCHAS 2026-11-12): more than this
-# after the lift = holding something. A guess between that and a 2.5 cm cube; lab check part 3.
-PICK_HELD_PCT = 15.0
-# On the SO-101 the gripper point (the model's gripper_frame_link) is on the fixed jaw's inner
-# face, not between the open jaws: aimed at an object's middle, the fixed jaw came down on its
-# top (quick job 106). pick_at puts the gripper point this far from the object's middle, away
-# from the moving jaw, so the fixed jaw comes down beside the object (a 3.2 cm Duplo piece: 0.4
-# cm clear) and the moving jaw pushes it against the fixed one.
-PICK_JAW_SIDE_CM = 2.0
-# The direction the moving jaw opens, in the gripper's own frame (the wrist_roll joint's frame
-# of the SO-101 model; from the jaws' meshes, models/so101).
-SO101_OPEN_DIR = (1.0, 0.0, 0.0)
+# The pick numbers (hover height, jaw depth, the jaws' side, tool angles, "holding"), the
+# allowances ("stopped short") and the skills are each robot's: its profile in config/robots/.
 DOWN_DEG = 180.0  # tool angle: pointing straight down
-# pick_at's tool angles, steepest first (quick job 117). Straight down reaches only ~13-24 cm from
-# so101-white's base, so a cube 25 cm out or to the side was "out of reach"; tilted up to 60° it
-# reaches ~4-38 cm. 120° at most: the gripper's body (~10 cm from the jaw tips) stays 5 cm above
-# them, clear of the object's top at PICK_JAW_DEPTH_CM.
-PICK_ANGLES_DEG = (180.0, 170.0, 160.0, 150.0, 140.0, 130.0, 120.0)
 SHORT_PCT = 5.0  # the gripper's opening ended further than this from the one asked for
 FLOOR_SAMPLES = 20  # points checked along a joint-space move
 
@@ -221,7 +197,8 @@ class RobotTools:
 
             table_z_cm = setting(self.arm.name)
         self.table_z_cm = table_z_cm
-        self.kin = on_table(kinematics_for(self.arm.model), table_z_cm)
+        self.profile = profile_for(self.arm.model)  # what this robot is and can do (#565)
+        self.kin = on_table(self.profile.make_kinematics(), table_z_cm)
         poses = load_poses() if self._poses is None else self._poses
         gestures = load_gestures() if self._gestures is None else self._gestures
         self.poses = poses.get(self.arm.model, {})
@@ -288,6 +265,33 @@ class RobotTools:
                 f"no arm called {arm!r} is connected; the connected arm is {self.arm.name!r}"
             )
 
+    def _need(self, skill: str) -> None:
+        """Refuse a tool this robot has no skill for (its profile, config/robots/)."""
+        if not self.profile.has(skill):
+            have = [s for s in self.profile.skills if s in ARM_SKILLS]
+            raise Refused(
+                f"{self.arm.name} ({self.profile.title}) has no {skill} skill; its skills are "
+                f"{', '.join(have) or 'none'}. Nothing moved."
+            )
+
+    @property
+    def grip(self) -> Gripper:
+        """The gripper's numbers from the profile (the defaults for a robot without one)."""
+        return self.profile.gripper or Gripper()
+
+    def cameras(self) -> list[str]:
+        """The cameras in devices.yaml for this robot's camera roles: <robot>-cam-<role>."""
+        from lab_os import devices
+
+        names = [f"{self.arm.name}-cam-{role}" for role in self.profile.cameras]
+        if not names:
+            return []
+        try:
+            known = devices.load_registry().devices
+        except Exception:  # no devices.yaml for this place: no cameras known
+            return []
+        return [n for n in names if n in known]
+
     def _disconnected(self) -> str | None:
         """Why the arm can't be reached (its USB was unplugged), or None."""
         if self.loop.arm_connected:
@@ -297,7 +301,11 @@ class RobotTools:
 
     async def arm_status(self, arm: str | None = None) -> dict:
         self._check_arm(arm)
-        status = {"arm": self.arm.name, "model": self.arm.model}
+        status = (
+            {"arm": self.arm.name, "model": self.arm.model}
+            | self.profile.summary()
+            | {"cameras": self.cameras()}
+        )
         if self._disconnected():
             return status | {"connected": False, "problem": self._disconnected()}
         try:
@@ -337,15 +345,18 @@ class RobotTools:
         """A picture of the arm's 3D model where the motors are now (side + top, grid in cm),
         with the last move_to target and the caller's `marks`. The PNG is under "image_png"."""
         self._check_arm(arm)
-        if self.arm.model not in pv.URDFS or not self.kin:
-            raise Refused(f"no 3D model to draw for the {self.arm.model} model")
+        if not self.profile.has("pose_view") or not self.kin:
+            raise Refused(
+                f"no 3D model to draw for the {self.arm.model} model ({self.arm.name} has no "
+                "pose_view skill)"
+            )
         marks = _check_marks(marks or [])
         joints = self._measured()
         where = self._where(joints)
         p = where["gripper_point_cm"]
         png = await asyncio.to_thread(  # ~0.2 s (~1 s the first time): keep the loop running
             pv.render,
-            self.arm.model,
+            self.profile.urdf,
             joints,
             (p["x"], p["y"], p["z"]),
             where["tool_angle_deg"],
@@ -562,7 +573,7 @@ class RobotTools:
         joint_short = {
             j: round(v - joints[j], 1)
             for j, v in target.items()
-            if j != "gripper" and j in joints and abs(v - joints[j]) > SHORT_DEG
+            if j != "gripper" and j in joints and abs(v - joints[j]) > self.profile.short_deg
         }
         if aim is not None and "gripper_point_cm" in where:
             (gx, gy, gz), angle = aim
@@ -573,7 +584,7 @@ class RobotTools:
                 "target_tool_angle_deg": round(angle, 1),
                 "off_by_cm": round(off_cm, 1),
             }
-            if off_cm > SHORT_CM:
+            if off_cm > self.profile.short_cm:
                 out["short"] = True
                 said.append(
                     f"stopped {off_cm:.1f} cm from the target ({gx:.1f}, {gy:.1f}, {gz:.1f}) cm: "
@@ -599,7 +610,7 @@ class RobotTools:
             why = (
                 ". Likely load, a joint near its limit, or something in the way. Check before "
                 "gripping or moving on."
-                if joint_short or out.get("off_by_cm", 0) > SHORT_CM
+                if joint_short or out.get("off_by_cm", 0) > self.profile.short_cm
                 else "."
             )
             out["message"] = "; ".join(said) + why
@@ -610,6 +621,8 @@ class RobotTools:
     async def move_joints(
         self, joints: dict[str, float], relative: bool = False, arm: str | None = None
     ) -> dict:
+        self._check_arm(arm)
+        self._need("move_joints")
         self._check_can_move(arm)
         if not joints:
             raise Refused("no joints given")
@@ -628,6 +641,8 @@ class RobotTools:
         return await self._run([target], notes)
 
     async def gripper(self, open_pct: float, arm: str | None = None) -> dict:
+        self._check_arm(arm)
+        self._need("gripper")
         self._check_can_move(arm)
         _finite(open_pct=open_pct)
         notes: list[str] = []
@@ -640,6 +655,8 @@ class RobotTools:
     async def go_to_pose(self, name: str, arm: str | None = None, one_move: bool = False) -> dict:
         """A named pose. `one_move`: all the way in one smooth move, without the per-call limit
         (the hub's chat only, quick job 118; the AI tools and programs keep the limit)."""
+        self._check_arm(arm)
+        self._need("go_to_pose")
         self._check_can_move(arm)
         if name not in self.poses:
             raise Refused(f"no pose called {name!r}; poses for this arm: {sorted(self.poses)}")
@@ -660,6 +677,8 @@ class RobotTools:
         tool_angle_deg: float | None = None,
         arm: str | None = None,
     ) -> dict:
+        self._check_arm(arm)
+        self._need("move_to")
         self._check_can_move(arm)
         if not self.kin:
             raise Refused(f"no kinematics for the {self.arm.model} model; use move_joints")
@@ -750,10 +769,12 @@ class RobotTools:
     def _fixed_jaw_beside(
         self, current: dict, x_cm: float, y_cm: float, z_cm: float, angle: float = DOWN_DEG
     ):
-        """Where the gripper point goes so the object at (x, y) stands between the open jaws:
-        PICK_JAW_SIDE_CM from it, against the moving jaw's opening direction, at tool angle
-        `angle`. Only arms whose kinematics have frames (the SO-101); others aim at (x, y)."""
-        if not hasattr(self.kin, "frames"):
+        """Where the gripper point goes so the object at (x, y) stands between the open jaws: the
+        profile's jaw_side_cm from it, against the moving jaw's opening direction (open_dir), at
+        tool angle `angle`. Only grippers with open_dir on kinematics with frames (the SO-101's
+        gripper point is on its fixed jaw); others aim at (x, y)."""
+        side, open_dir = self.grip.jaw_side_cm, self.grip.open_dir
+        if not hasattr(self.kin, "frames") or open_dir is None or not side:
             return x_cm, y_cm
         gx, gy = x_cm, y_cm
         for _ in range(3):  # the direction turns with shoulder_pan: settle it
@@ -761,27 +782,28 @@ class RobotTools:
             if q is None:
                 return gx, gy  # the checks below refuse it with their own sentence
             rot = self.kin.frames(q)["wrist_roll"][1]
-            dx, dy = (sum(rot[i][k] * SO101_OPEN_DIR[k] for k in range(3)) for i in range(2))
+            dx, dy = (sum(rot[i][k] * open_dir[k] for k in range(3)) for i in range(2))
             n = math.hypot(dx, dy)
             if n < 1e-6:
                 return gx, gy
-            gx = x_cm - PICK_JAW_SIDE_CM * dx / n
-            gy = y_cm - PICK_JAW_SIDE_CM * dy / n
+            gx = x_cm - side * dx / n
+            gy = y_cm - side * dy / n
         return gx, gy
 
     def pick_plan(
         self, x_cm: float, y_cm: float, height_cm: float, seed: dict | None = None
     ) -> tuple[float, tuple, tuple] | None:
         """How pick_at takes the object at (x, y), starting from the joints `seed` (default: where
-        the arm is): (tool angle, the point above it, the grip point), with the steepest angle of
-        PICK_ANGLES_DEG that reaches both points and keeps the arm above the floor. None: out of
-        reach (quick job 117)."""
+        the arm is): (tool angle, the point above it, the grip point), with the steepest of the
+        profile's pick_angles_deg that reaches both points and keeps the arm above the floor.
+        None: out of reach (quick job 117)."""
         current = seed or self.arm.read_joints()
-        for angle in PICK_ANGLES_DEG:
-            z_above = height_cm + PICK_ABOVE_CM
+        g = self.grip
+        for angle in g.pick_angles_deg:
+            z_above = height_cm + g.pick_above_cm
             gx, gy = self._fixed_jaw_beside(current, x_cm, y_cm, z_above, angle)
             above = (gx, gy, z_above)
-            grip = (gx, gy, max(height_cm - PICK_JAW_DEPTH_CM, self.limits.min_z_cm))
+            grip = (gx, gy, max(height_cm - g.jaw_depth_cm, self.limits.min_z_cm))
             q_above = self._reaches(current, above, angle)
             q_grip = q_above and self._reaches(q_above, grip, angle)
             if q_grip and self._lowest_z_cm(q_grip) >= self.limits.min_z_cm - REACH_TOLERANCE_CM:
@@ -798,24 +820,28 @@ class RobotTools:
     ) -> dict:
         """Pick up the object standing at (x, y) on the table: open, go above it pointing
         down (tilted up to 60° when straight down can't reach it: `pick_plan`), go straight
-        down as deep as the jaws reach (PICK_JAW_DEPTH_CM below its top, never below the
-        floor), close, lift. Every point is checked before anything moves; each step is logged
+        down as deep as the jaws reach (the profile's jaw_depth_cm below its top, never below
+        the floor), close, lift. Every point is checked before anything moves; each step is logged
         (and shown on AI Control) before it moves."""
+        self._check_arm(arm)
+        self._need("pick_at")
         self._check_can_move(arm)
         if not self.kin:
             raise Refused(f"no kinematics for the {self.arm.model} model; pick with move_joints")
         _finite(x_cm=x_cm, y_cm=y_cm, height_cm=height_cm, open_pct=open_pct)
-        lo_h, hi_h = PICK_HEIGHT_CM
+        g = self.grip
+        lo_h, hi_h = g.pick_height_cm
         if not lo_h <= height_cm <= hi_h:
             raise Refused(
                 f"height_cm {height_cm:g}: pick_at takes objects {lo_h:g}–{hi_h:g} cm tall"
             )
         plan = self.pick_plan(x_cm, y_cm, height_cm)
         if plan is None:
+            tilt = DOWN_DEG - min(g.pick_angles_deg)
             raise Refused(
                 f"can't reach ({x_cm:g}, {y_cm:g}) with the gripper pointing down or tilted up to "
-                f"{DOWN_DEG - PICK_ANGLES_DEG[-1]:g}°; nothing moved. Too near the base or too far "
-                "out: pick something else or move it."
+                f"{tilt:g}°; nothing moved. Too near the base or too far out: pick something else "
+                "or move it."
             )
         angle, above, grip = plan
         current = self.arm.read_joints()
@@ -850,7 +876,7 @@ class RobotTools:
             if r["result"] in ("stopped", "disconnected"):
                 why = f"{r['result']} at step {n}. Don't move again until the user says so."
                 return ended(why, r)
-            if r.get("off_by_cm", 0.0) > PICK_OFF_CM:
+            if r.get("off_by_cm", 0.0) > g.pick_off_cm:
                 return ended(
                     f"step {n} ended {r['off_by_cm']} cm off, so the pick stopped there with the "
                     "gripper open. Look (wrist camera), then move_to and pick_at again.",
@@ -863,7 +889,7 @@ class RobotTools:
         r = await step(5, "lift", "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
         if r["result"] in ("stopped", "disconnected"):
             return ended(f"{r['result']} at step 5. Don't move again until the user says so.", r)
-        held = r.get("gripper_open_pct", 0.0) > PICK_HELD_PCT
+        held = r.get("gripper_open_pct", 0.0) > g.held_pct
         out = ended(
             f"holding something: the gripper stopped at {r['gripper_open_pct']:.0f} % open. "
             "Check with the wrist camera."

@@ -35,7 +35,8 @@ INSTRUCTIONS = """\
 Tools for the lab's robot arm, through the lab-os brain. Call arm_status first: it gives the joint
 angles, the gripper's position (cm from the arm's base: x forward, y to the arm's left, z up, 0 =
 the table, also for an arm standing on a plate), the tool angle (0 = gripper pointing up, 90 =
-forward, 180 = straight down), who has control and the per-call limits. Moves are small on purpose:
+forward, 180 = straight down), who has control, the per-call limits, and the robot's skills
+(its profile): a tool that isn't in "skills" is refused. Moves are small on purpose:
 a call moves at most max_joint_change_deg per joint or max_move_cm (move_to) and says when it went
 only part of the way; call again to continue. Every move returns where the arm really ended up:
 check it before the next move. "result": "stopped_short" means the arm didn't get there (off_by_cm,
@@ -128,8 +129,9 @@ def create_mcp_server(
     async def arm_status(arm: str | None = None) -> dict:
         """The arm right now: connected?, joint angles (degrees), gripper opening (%), gripper
         position (cm) and tool angle, joint limits, who has control (free / teleop / ai), whether
-        it's held still, whether this venue allows motion, and the per-call limits. `arm`: the
-        lab-os name (default: the connected arm)."""
+        it's held still, whether this venue allows motion, the per-call limits, and the robot's
+        profile: "robot", "skills" (the move tools it has; others are refused), "reach_cm"
+        and "cameras". `arm`: the lab-os name (default: the connected arm)."""
         return await run("arm_status", arm=arm)
 
     @server.tool(annotations=READ)

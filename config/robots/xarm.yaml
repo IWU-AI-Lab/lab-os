@@ -1,0 +1,28 @@
+# The xArm 1S's robot profile (docs/dev/robot-profiles.md).
+title: xArm 1S arm
+kind: arm
+models: [xarm1s]  # lab_os.robots.xarm
+joints: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
+kinematics:
+  # Modelled by hand, with the same sizes, signs and zeros as the 3D view (web/arm/arm-model.js).
+  # models/xarm/xarm.urdf has other joint names, signs and zeros, and no gripper.
+  class: lab_os.kinematics:XArmKinematics
+urdf: models/xarm/xarm.urdf  # the 3D view's model; pose_view can't draw it (other joint names)
+# Worked out on its model with the default limits, not measured: pick_at reaches about 20-23 cm
+# out, tilted 40-50° from straight down (its 14.5 cm hand is long for pointing straight down).
+reach_cm: [15, 30]
+cameras: []
+allowances:
+  short_cm: 0.5
+  short_deg: 4.0  # a guess: no sag measured yet
+gripper:
+  # The gripper point is between the two fingers (both move): pick_at aims at the middle.
+  open_dir: null
+  jaw_side_cm: 0.0
+  jaw_depth_cm: 2.0  # a guess, for the lab check
+  held_pct: 15  # a guess, for the lab check
+  pick_above_cm: 6.0
+  pick_height_cm: [0.5, 6.0]
+  pick_off_cm: 1.5
+  pick_angles_deg: [180, 170, 160, 150, 140, 130, 120]
+skills: [move_joints, gripper, go_to_pose, move_to, pick_at]
