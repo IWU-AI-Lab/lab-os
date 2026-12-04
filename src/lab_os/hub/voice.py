@@ -1007,6 +1007,8 @@ class VoiceLink:
             await self.cancel()
         elif kind == "played":
             self.played(msg)
+        elif kind == "stop":  # the Phone Remote's stop button: this screen's answer ends now
+            await self.stop_answer("the page's stop button")
         elif kind == "greet":
             self.greet(str(msg.get("way") or "push_to_talk"))
         elif kind == "say":

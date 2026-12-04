@@ -19,6 +19,8 @@
 //   v.dropHeld()                back on the start screen: the kept greeting is dropped (issue #443)
 //   v.say()                     speak the brain's waiting line: a typed visitors' welcome (quick job 35)
 //   v.stopSpeaking()            cut the answer short
+//   v.stopAnswer()              stop this page's answer at the brain too (its words, the AI, the speech;
+//                               the Phone Remote's stop button, issue #543); "stopped" comes back
 //   v.wake(on)                  stream the microphone for the wake word (the brain listens for it, at
 //                               this device's sensitivity); on "wake", the brain hears the question:
 //                               v.finish() when it's said (silenceWatch), v.cancel() to drop it; the
@@ -582,6 +584,11 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     }
   }
   const speaking = () => st.playing.length > 0;
+  function stopAnswer() {
+    stopSpeaking();
+    st.awaitingEnd = false;
+    send({ type: "stop" });
+  }
 
   function greet(way = "push_to_talk") {
     if (!st.brain?.available || st.pressed) return false;
@@ -645,6 +652,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     hold,
     dropHeld,
     stopSpeaking,
+    stopAnswer,
     speaking,
     wake,
     converse,

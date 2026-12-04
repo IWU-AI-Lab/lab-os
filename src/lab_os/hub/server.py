@@ -82,6 +82,7 @@ The robot tools for AI tools run as an MCP server on their own port (lab_os.tool
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -1861,8 +1862,17 @@ async def api_chat_post(request: web.Request) -> web.StreamResponse:
         device or "a screen",
         LANGUAGES.get(answer_in or "", "any language"),
     )
-    async for event in chat.ask(text, pages, answer_in, local=is_local(request), device=device):
-        await resp.write((json.dumps(event) + "\n").encode())
+    # the page may stop the answer (the Phone Remote's stop button, issue #543): it closes the
+    # request, the next write fails, and the turn ends here
+    async with contextlib.aclosing(
+        chat.ask(text, pages, answer_in, local=is_local(request), device=device)
+    ) as events:
+        try:
+            async for event in events:
+                await resp.write((json.dumps(event) + "\n").encode())
+        except ConnectionResetError:
+            log.info("chat: %s stopped the answer", device or "a screen")
+            return resp
     await resp.write_eof()
     return resp
 
