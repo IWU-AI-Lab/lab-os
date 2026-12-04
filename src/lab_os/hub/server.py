@@ -1613,13 +1613,14 @@ def live_entries(
         )
     for screen in app[HUB_DEVICES].listing():
         n = len(screen["windows"])
+        opened = "The Phone Remote is open" if screen["remote"] else "The hub is open"  # #542
         out.append(
             {
                 "id": f"screen:{screen['name']}",
                 "name": screen["title"],  # its display name, else its name or address
                 "kind": "screen",
                 "known": screen["named"],
-                "what": f"The hub is open in {n} window{'s' if n != 1 else ''}"
+                "what": f"{opened} in {n} window{'s' if n != 1 else ''}"
                 + (
                     "." if screen["named"] else f", at {screen['address'] or 'an unknown address'}."
                 ),
@@ -2243,6 +2244,8 @@ def create_brain_app(
         RoomDesk(lambda: app[HUB_DEVICES]),
         ScreensDesk(lambda: app[HUB_DEVICES]),
     )
+    # what each screen shows, in every turn's instructions (issue #542)
+    chat.screens = lambda device: app[HUB_DEVICES].summary(device)
     voice = VoiceDesk(
         chat,
         assistant,

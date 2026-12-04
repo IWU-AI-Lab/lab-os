@@ -887,7 +887,7 @@ async function toStartScreen(targets) {
 // every screen that is not in use back to the start screen (quick jobs 167, 168): the hub and the pages that only
 // show information go; the pages that drive a robot and the Command Center itself stay
 const KEEP_OPEN = new Set(["teleop", "webcam", "raspbot", "ai", "training", "command"]);
-const toIdleAll = (scr) => scr.filter((s) => s.w.stage !== "start" && !KEEP_OPEN.has(s.w.showing?.id));
+const toIdleAll = (scr) => scr.filter((s) => s.w.stage !== "start" && !s.w.remote && !KEEP_OPEN.has(s.w.showing?.id));
 $("#all-idle").addEventListener("click", () => {
   const targets = toIdleAll(screens(devices()));
   if (targets.length) toStartScreen(targets);
@@ -918,7 +918,8 @@ function actionsFor(keys, devs, scr) {
   for (const k of keys) {
     const mine = screensOf(k, scr);
     if (!mine.length) allScreens = false;
-    for (const s of mine) if (!seen.has(s.key)) { seen.add(s.key); targets.push(s); }
+    // a Phone Remote shows no pages and has no start screen (issue #542): no page or start actions for it
+    for (const s of mine) if (!seen.has(s.key) && !s.w.remote) { seen.add(s.key); targets.push(s); }
   }
   if (allScreens && targets.length) {
     const one = targets.length === 1, n = plural(targets.length, "screen");

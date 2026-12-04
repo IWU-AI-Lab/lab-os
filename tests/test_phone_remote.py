@@ -162,6 +162,90 @@ async def test_the_assistant_opens_a_page_on_the_screen_named(aiohttp_client):
     await newline.close()
 
 
+# ---------- a device in the Command Center, the hub's assistant (issue #542) ----------
+
+
+async def remote(client, device: str):
+    """The Phone Remote's device connection (remote.js → connectDevice with kind "remote")."""
+    ws = await client.ws_connect(f"/ws/hub-device?device={device}&kind=remote")
+    welcome = await ws.receive_json(timeout=2)
+    assert welcome["type"] == "welcome"
+    # a page that says something else: the brain keeps it as the Phone Remote
+    await ws.send_json({"type": "hello", "stage": "start", "showing": "monitor"})
+    await settle(client)
+    return ws
+
+
+async def test_the_phone_remote_is_a_device_in_the_command_center(aiohttp_client, tmp_path):
+    from lab_os.hub.hub_devices import DeviceSettings
+
+    store = DeviceSettings(lambda: tmp_path / "hub-devices.yaml")
+    app = make_app(device_settings=store)
+    client = await aiohttp_client(app)
+    phone = await remote(client, "josh-phone")
+    desk, _ = await page(client, "desk", stage="start")
+    by = {d["name"]: d for d in (await (await client.get("/api/hub-devices")).json())["devices"]}
+    assert by["josh-phone"]["remote"] and not by["desk"]["remote"]
+    win = by["josh-phone"]["windows"][0]
+    assert win["remote"] and win["stage"] == "hub" and win["showing"]["id"] == "remote"
+    # its sound and microphone buttons, as on every device
+    r = await client.post(
+        "/api/hub-devices/josh-phone/settings", json={"plays_on": ["desk"], "mic": False}
+    )
+    assert (await r.json())["ok"]
+    by = {d["name"]: d for d in (await (await client.get("/api/hub-devices")).json())["devices"]}
+    assert by["josh-phone"]["plays_on"] == ["desk"] and by["josh-phone"]["mic"] is False
+    # it shows no pages: Open on, Back to the hub and the assistant's screens leave it out
+    r = await client.post(
+        "/api/hub-devices/open", json={"module": "monitor", "device": "josh-phone"}
+    )
+    assert r.status == 400 and "Phone Remote" in (await r.json())["message"]
+    r = await client.post(
+        "/api/hub-devices/close", json={"device": "josh-phone", "window": win["id"]}
+    )
+    assert r.status == 400
+    tool = next(t for t in app[BRAIN].chat.actions.tools(False) if t["function"]["name"] == SHOW)
+    assert "josh-phone" not in tool["function"]["description"]
+    said = await ScreensDesk(lambda: app[HUB_DEVICES]).show("monitor", "josh-phone")
+    assert said.startswith("Error") and "Phone Remote" in said
+    # no start screen: Start All and Back to the start screen leave it out, and it is not a start
+    # that runs (a start press on a hub still greets)
+    r = await client.post("/api/hub-devices/start", json={})
+    assert (await r.json())["started"] == 1  # the desk only
+    r = await client.post("/api/hub-devices/idle", json={"windows": [win["id"]]})
+    assert (await r.json())["idle"] == 0
+    assert not app[HUB_DEVICES].on_hub(besides=by["desk"]["windows"][0]["id"])
+    await phone.close()
+    await desk.close()
+
+
+async def test_the_assistant_knows_what_each_screen_shows(aiohttp_client):
+    """Issue #542: asked on the Phone Remote, the assistant did not know that rp-09 showed
+    Diagnostics. Every turn's instructions now list what each screen shows, and who asks."""
+    app = make_app()
+    client = await aiohttp_client(app)
+    rp, _ = await page(client, "rp-09", showing="diagnostics")
+    desk, _ = await page(client, "desk", stage="start")
+    phone = await remote(client, "josh-phone")
+    chat = app[BRAIN].chat
+    prompt = chat.system_prompt(None, None, "josh-phone")
+    assert "- rp-09: Diagnostics" in prompt
+    assert "- desk: the start screen" in prompt
+    assert "- josh-phone: the Phone Remote" in prompt
+    assert "The person asks from josh-phone." in prompt
+    # the same list for a question asked on a hub page
+    assert "- rp-09: Diagnostics" in chat.system_prompt({"monitor": "Monitor"}, None, "desk")
+    for ws in (rp, desk, phone):
+        await ws.close()
+
+
+def test_the_remote_page_connects_as_a_device():
+    js = (REPO_ROOT / "src/lab_os/hub/web/remote.js").read_text()
+    assert 'connectDevice({ kind: "remote"' in js
+    device = (REPO_ROOT / "src/lab_os/web/device.js").read_text()
+    assert "&kind=" in device and "!w.remote" in device  # never a place for Open on
+
+
 # ---------- the redesigned page (quick job 173) ----------
 
 
