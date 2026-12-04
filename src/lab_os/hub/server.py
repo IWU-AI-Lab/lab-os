@@ -190,6 +190,24 @@ MODULES = {
     "training": ("Training", "/training"),  # start so101-green + LeLab after a port check
     "cameras": ("Cameras", "/cameras"),  # every camera's picture (quick job 93)
     "system-map": ("System Map", "/system-map"),
+    # issue #556: every page in All Pages may be a button, except the hub itself, Settings and All
+    # Pages (their buttons are next to ⚙) and the VR Hub (it opens only in a headset)
+    "raspbot": ("Raspbot Control", "/raspbot"),  # quick job 72
+    "webcam": ("Webcam Control", "/webcam"),
+    "diagnostics": ("Diagnostics", "/diagnostics"),  # quick job 135: every device, or ?show=
+    "command": ("Command Center", "/command-center"),  # quick job 134: the brain's own computer
+    "wake-word": ("Wake Word", "/wake-word"),
+    "remote": ("Phone Remote", "/remote"),
+}
+
+# The panels beside the hub's core (issue #556): id (the panel's data-detail) → title. The theme's
+# hub.panels.left and .right pick them and their order (⚙ → Panels Beside the Core); a new panel is
+# one more entry here and its markup in design.html.
+PANELS = {
+    "project": "Current Project",
+    "spend": "AI Spend",
+    "commits": "Commits",
+    "devices": "Devices",
 }
 
 # Every page the brain serves: (address, name, one line). All Pages (`/pages`, a button in the hub's
@@ -255,7 +273,6 @@ PAGES = (
 # view of the designed hub itself: a details page, the system diagram, the conversation)
 DEVICE_VIEWS = {
     **{mid: (title, page) for mid, (title, page) in MODULES.items()},
-    "webcam": ("Webcam Control", "/webcam"),
     "settings": ("Settings", "/settings"),
     "pages": ("All Pages", "/pages"),
     "project": ("Current Project", ""),
@@ -264,13 +281,8 @@ DEVICE_VIEWS = {
     "devices": ("Devices", ""),
     "system": ("System Diagram", ""),
     "chat": ("The Conversation", ""),
-    "raspbot": ("Raspbot Control", "/raspbot"),  # quick job 72
-    # quick job 133: every page in All Pages opens as a module of the hub
-    "wake-word": ("Wake Word", "/wake-word"),
-    "remote": ("Phone Remote", "/remote"),
+    # quick job 133: every page in All Pages opens as a module of the hub (more in MODULES)
     "xr": ("VR Hub", "/xr"),  # only on a headset's browser
-    "command": ("Command Center", "/command-center"),  # quick job 134: the brain's own computer
-    "diagnostics": ("Diagnostics", "/diagnostics"),  # quick job 135: every device, or ?show=
 }
 
 DEFAULT_RESET_AFTER_S = 1800.0

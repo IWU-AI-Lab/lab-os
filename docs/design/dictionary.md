@@ -58,7 +58,8 @@ Page            has an address (/command-center); its name is in All Pages
 | **Core** | The assistant's picture: rings around a glowing center, in the middle of the hub. | orb, rings, assistant, reactor, the circle |
 | **Ask Line** | The line under the Core: the Ask Anything box, Send, TALK and History. | ask box, chat bar, input |
 | **Answer** | The last answer, under the Ask Line. It fades after about 14 seconds. | reply, subtitle |
-| **Module Buttons** | The framed buttons left and right of the Core. Each opens a module in a window. | page buttons, app buttons, launcher |
+| **Module Buttons** | The framed buttons left and right of the Core. Each opens a module in a window. ⚙ → Buttons Around the Core chooses them. A side with no panels can have a second column of them. | page buttons, app buttons, launcher |
+| **Recent Activity log** | The faded lines at the bottom left of the hub: the latest commits and the current step, typed out. It has no title on the page. | typed log, log lines, ticker |
 | **Docked Core** | The small Core in the bottom-right corner while a window is open. In VR it stays at the window's corner when you move the window; in VR Arm Control it stays at the lower right of your view. | mini orb, corner core, mini core |
 | **Grab Bar** | The thin bar under a window in VR. Hold the trigger or pinch on it to move the window. | handle, drag bar |
 | **Workspace** | The middle of the Command Center: a card for each device, with its screens. | canvas, stage, wall |
