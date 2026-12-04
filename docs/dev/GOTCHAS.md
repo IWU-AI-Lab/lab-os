@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-04 — raspbot1 runs both programs after each start; `pgrep -f` over ssh finds its own shell (issue #583)
+**What:** (1) At login, raspbot1 starts the Yahboom program (`~/.config/autostart/start_raspbot.desktop` → `raspbot_start.sh` → `python3 /home/pi/project_demo/raspbot/raspbot.pyc &` and `yb-discover.py &`), and the enabled user service `lab-os-raspbot` starts too. On 2026-12-04 both ran. (2) `ssh raspbot1 'pgrep -f /home/pi/…/raspbot.pyc'` also finds the `bash -c` that ssh starts, because that shell's command line holds the same path. A `pkill` the same way would end its own shell. (3) Yahboom's program runs in the desktop session, with `DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-1` and the folder `/home/pi`.
+**Fix:** the Raspbot Control page's Programs panel shows "Both programs" and Start stops the other one. The brain sends its commands as a script on stdin (`ssh raspbot1 bash -s <action>`), so the command line holds no path, and matches `^python3 <path>`. Start runs the same command with the same display and folder. Not tested on raspbot1 in issue #583: lab check R.27.
+
 ### 2026-12-04 — `find_object` finds only the words that the labels model was built with (issue #568)
 **What:** YOLOE is open-vocabulary, but `uv run lab-os labels build` puts the words of `config/labels.yaml` into the model file once. The ONNX file cannot take a new word while the brain runs. So `find_object("mug")` cannot find a mug when "mug" is not in the file, even though YOLOE could.
 **Fix:** a name with no word is refused, and the answer lists the words and the build command. A name that is part of some words matches all of them: "cube" finds "blue cube", "red cube", and the others.

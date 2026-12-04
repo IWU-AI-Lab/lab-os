@@ -18,12 +18,25 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - **Who may drive:** the same rule as the arm. A page on the brain's computer may drive. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`). The page says which address to add. On the brain's computer, the Command Center (`/command-center`) can also allow a device to drive.
 
 ## Set up the Raspbot (once)
-The Raspbot's own app program (Yahboom's "big program", started at login) also drives the motors and holds the camera. Stop it before you use the page.
+raspbot1 runs one of two programs: the Yahboom program (Yahboom's app program, started at login) or the lab-os program (the user service `lab-os-raspbot`). Both use the motors and the camera, so only one runs at a time.
 
-1. Run `ssh raspbot1 sh /home/pi/project_demo/raspbot/killprocess.sh`. This stops Yahboom's app program until the next start.
+Use the Programs panel on the Raspbot Control page, on the brain's computer:
+1. Open **All Pages** → **Raspbot** → **Open**.
+2. In the Programs panel, press **Deploy** beside **lab-os program**. It stops the Yahboom program, copies the brain's current lab-os program to the Raspbot and starts it. The car does not move.
+3. Read **Runs now**. It shows "lab-os program".
+
+The panel's other buttons:
+- **Start** stops the other program first, then starts this one. The page says what it did, for example "Stopped the Yahboom program. Started the lab-os program."
+- **Stop** stops this program.
+- **Runs now** shows "Yahboom program", "lab-os program", "Both programs" or "None". It updates every 5 seconds.
+
+Each button stops the car first. A page that only watches shows the buttons disabled. When raspbot1 does not answer, the panel says so.
+
+The commands are the backup, when the page does not work:
+1. Run `ssh raspbot1 sh /home/pi/project_demo/raspbot/killprocess.sh`. This stops the Yahboom program until the next start.
 2. On the desktop, in `~/lab-os`, run `uv run lab-os raspbot deploy`. It copies the program to `~/lab-os/` on the Raspbot and starts it as the user service `lab-os-raspbot`. The car does not move.
 
-Yahboom's app program starts again at the next start of the Raspbot. To stop it for good, remove `~/.config/autostart/start_raspbot.desktop` on the Raspbot. The builder decides this: the Yahboom phone app then does not work.
+The Yahboom program starts again at the next start of the Raspbot, and the lab-os program starts too. Then **Runs now** shows "Both programs": press **Start** beside the program you want. To stop the Yahboom program for good, remove `~/.config/autostart/start_raspbot.desktop` on the Raspbot. The builder decides this: the Yahboom phone app then does not work.
 
 ## The Raspbot's Wi-Fi at start
 Before, raspbot1 always started its own "Raspbot" hotspot at start, and stayed on it. A Wi-Fi in hotspot mode does not look for other networks. With lab-os's Wi-Fi service, raspbot1 looks for the router's Wi-Fi (GL-B7-5G) for up to 60 seconds at start. It joins the router when it finds it. It starts the "Raspbot" hotspot only when it does not find the router. Then connect to the hotspot to reach it (`docs/archive/guides-2026-11-25/network-setup-checklist.md`).
@@ -91,5 +104,5 @@ The hub assistant can drive from the brain’s computer when **Full Access** is 
 - raspbot1 stops (black screen, keyboard and mouse off): switch it off and on. Then run `ssh raspbot1 tail -n 20 lab-os/health.log`. The health log writes a line every 10 seconds: the power flags, the 5 V input, the core's current, the temperature, the Wi-Fi link, the load, free memory and free disk. The lines before the "--- start" line show the last minute before the stop. `throttled=0x0` means no power or temperature problem.
 - "raspbot1 does not answer": the Raspbot is off, or not on the router's Wi-Fi, or the program does not run. Run `ssh raspbot1 systemctl --user status lab-os-raspbot`.
 - The program's log: `ssh raspbot1 journalctl --user -u lab-os-raspbot -n 50`.
-- No camera picture: Yahboom's app program may hold the camera (step 1 above).
+- No camera picture: the Yahboom program may hold the camera. In the Programs panel, press **Start** beside **lab-os program**.
 - After a change to the program, run `uv run lab-os raspbot deploy` again. Never edit the program on the Raspbot.
