@@ -51,7 +51,11 @@ async def test_one_program_picks_up_the_cube_and_holds_it_out(desk):
     assert joints_near(desk, SETUP.pose)  # at the hand-over pose, the cube in the jaws
     assert desk.robot._gripper_pct(desk.robot.arm.read_joints()["gripper"]) > 15
     logged = [e["tool"] for e in desk.robot.calls.entries]  # every call on AI Control
-    assert logged[0] == "camera_snapshot" and "pick_at" in logged and "move_to" in logged
+    assert logged[1] == "camera_snapshot" and "pick_at" in logged and "move_to" in logged
+    # the program itself shows, at its start and its end, and each call shows under it (#566)
+    assert logged[0] == logged[-1] == "run_program"
+    assert {e.get("program") for e in desk.robot.calls.entries} == {1}
+    assert desk.robot.calls.entries[-1]["outcome"] == "ok"
     assert out["calls"][0]["call"] == "find_cube"
 
 

@@ -447,7 +447,14 @@ def test_unknown_ai_tools_settings_are_ignored_not_fatal(caplog):
 
 # ---------- MCP ----------
 
-READ_TOOLS = {"arm_status", "list_poses", "pose_view", "camera_snapshot", "table_point"}
+READ_TOOLS = {
+    "arm_status",
+    "list_poses",
+    "pose_view",
+    "camera_snapshot",
+    "table_point",
+    "preview_move",
+}
 MOVE_TOOLS = {"move_joints", "gripper", "move_to", "go_to_pose", "pick_at", "run_program"}
 
 

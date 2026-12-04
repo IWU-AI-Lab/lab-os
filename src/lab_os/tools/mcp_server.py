@@ -4,10 +4,11 @@
 Listens on this computer only (127.0.0.1), on its own port next to the hub (default 8081, path
 /mcp), in the brain's event loop, so the tools drive the same teleop loop as the pages. How to
 connect: docs/guides/ai-control.md. Permission tiers (docs/plan/log.md): arm_status,
-list_poses, pose_view, camera_snapshot and the project tools (project_status, list_docs, read_doc,
-search_docs, git_status, git_log, list_devices) are read; stop is always allowed; move_joints,
-gripper, move_to and go_to_pose are move (never allow-list them: each one should ask). The hub's
-buttons as tools (quick job 80) are added by lab_os.hub.system_tools.
+list_poses, pose_view, camera_snapshot, preview_move (nothing moves) and the project tools
+(project_status, list_docs, read_doc, search_docs, git_status, git_log, list_devices) are read;
+stop is always allowed; move_joints, gripper, move_to and go_to_pose are move (never allow-list
+them: each one should ask). The hub's buttons as tools (quick job 80)
+are added by lab_os.hub.system_tools.
 """
 
 import asyncio
@@ -20,7 +21,14 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramRunner
+from lab_os.tools.calllog import PROGRAM
+from lab_os.tools.program import (
+    DEFAULT_LIMIT_S,
+    SESSION,
+    ProgramRobot,
+    ProgramRunner,
+    ProgramSessions,
+)
 from lab_os.tools.project import NotFound, ProjectTools
 from lab_os.tools.robot import Refused, RobotTools
 
@@ -68,6 +76,10 @@ above, pick, carry), write one short Python program that calls the functions and
 call. It runs on the brain with no wait between the steps, so it is much faster than single
 calls. Use loops and ifs to check results (a move that went only part of the way says so in
 "clipped"; call it again). Prefer it over many single moves. Single calls are for looking first.
+The program's variables stay for the next program (its session): find the object in one program,
+check the pictures, then pick it in the next with the same variables. preview_move checks a move
+or a path with nothing moved (also inside a program): use it before a long or near-the-table path.
+Each move's before and after camera pictures are in the result's "pictures" (files).
 
 Two arms at once: arm_status lists "other_arms"; give a tool's `arm` to drive another one (the
 first arm is the default). The hub's buttons are tools too: hub_screens and open_on_device ("Open
@@ -96,18 +108,27 @@ def create_mcp_server(
     project: ProjectTools | None = None,
     other_arms: Callable[[], list[RobotTools]] = list,
     find_cube: Callable[[], Awaitable[tuple[float, float]]] | None = None,
+    more_robots: Callable[[], list[ProgramRobot]] = list,
+    sessions: ProgramSessions | None = None,
 ) -> MCPServer:
     """`tools`: the first arm's (the default); `other_arms`: the tools of every other connected
-    arm (two arms at once), reached by naming the arm (quick job 80)."""
+    arm (two arms at once), reached by naming the arm (quick job 80). `more_robots`: the other
+    robots a program may drive (the Raspbot); `sessions`: the program sessions (the AI Control
+    page shows them and ends them)."""
     server = MCPServer(name="lab-os", instructions=INSTRUCTIONS)
     if project:
         add_project_tools(server, project, tools.calls)
+    sessions = sessions if sessions is not None else ProgramSessions()
 
     def pick(arm: str | None) -> RobotTools:
         for t in other_arms():
             if arm and t.arm.name == arm:
                 return t
         return tools
+
+    def robots() -> list[ProgramRobot]:
+        """What a program may drive: the arms (the default first), then the other robots."""
+        return [tools, *other_arms(), *more_robots()]
 
     async def run(tool: str, **args) -> dict:
         args = {k: v for k, v in args.items() if v is not None}
@@ -244,29 +265,77 @@ def create_mcp_server(
         """Stop the arm now and hold it still. Always allowed, whoever has control."""
         return await run("stop", arm=arm)
 
+    @server.tool(annotations=READ)
+    async def preview_move(moves: list[dict], arm: str | None = None) -> dict:
+        """Check a move or a path of moves before it runs; nothing moves. `moves`: a list of
+        move tool calls, each {"tool": "move_to" | "pick_at" | "move_joints" | "gripper" |
+        "go_to_pose", and its arguments}, e.g. [{"tool": "move_to", "x_cm": 20, "y_cm": 0,
+        "z_cm": 9, "tool_angle_deg": 180}, {"tool": "pick_at", "x_cm": 22, "y_cm": 0}] (at most
+        20). Each move has the move tool's own checks (the soft limits, the floor, the reach,
+        a sudden big joint swing, the per-call limits), planned from where the move before it
+        would end. Returns each move's result ("would_arrive", "would_pick" or "refused" with
+        why), what would be clipped, where the arm would end, its lowest point (lowest_cm) and
+        its largest joint change, and whether the arm can move now. Stops at the first refusal.
+        A real move can still stop short (load, sag)."""
+        return await run("preview_move", moves=moves, arm=arm)
+
     @server.tool(annotations=MOVE)
-    async def run_program(code: str, time_limit_s: float = DEFAULT_LIMIT_S) -> dict:
+    async def run_program(
+        code: str,
+        time_limit_s: float = DEFAULT_LIMIT_S,
+        session: str = SESSION,
+        end_session: bool = False,
+    ) -> list:
         """Run one short Python program on the brain that calls the robot functions, with no
-        model call between the steps (much faster than single calls). Functions (each returns
-        the same dict as the tool of that name): arm_status(), list_poses(), find_cube() (the
-        blue cube on the stand camera: {"x_cm", "y_cm"}, or None), table_point(camera, x_px,
-        y_px), move_to(x_cm, y_cm, z_cm, tool_angle_deg=None), pick_at(x_cm, y_cm,
-        height_cm=2.5), gripper(open_pct), go_to_pose(name), move_joints(joints), wait(seconds);
-        each takes arm= for another arm. Also math.*, statistics.*, print() and plain builtins.
-        No imports, no files, no names starting with "_", no d[k] += x (write d[k] = d[k] + x).
-        Set `result` to return a value. A move goes at most max_move_cm or max_joint_change_deg
-        a call: loop until it's there (e.g. while "went" is in any of r["clipped"]). Every call
-        has the usual checks; a refusal, a stopped move, STOP or the time limit (default 120 s,
-        at most 300) ends the program. Returns what happened: "result" (done, stopped, time
-        limit, error), each call with its result, what it printed, and where it stopped
-        ("line")."""
-        runner = ProgramRunner(
-            lambda tool, **a: pick(a.get("arm")).call(tool, **a),
-            asyncio.get_running_loop(),
-            stops=lambda: tools.loop.stops,
-            find_cube=find_cube,
-        )
-        return await asyncio.to_thread(runner.run, code, time_limit_s)
+        model call between the steps (much faster than single calls). The program's variables,
+        functions and pictures stay for the next program in the same `session` (default
+        "main"): find something in one program, use it in the next. `end_session` true: forget
+        them after this program (code may be empty). Functions (each returns the same dict as
+        the tool of that name; only those of the robots' skills are there, "functions" lists
+        them): arm_status(), list_poses(), find_cube() (the blue cube on the stand camera:
+        {"x_cm", "y_cm"}, or None), table_point(camera, x_px, y_px), move_to(x_cm, y_cm, z_cm,
+        tool_angle_deg=None), pick_at(x_cm, y_cm, height_cm=2.5), gripper(open_pct),
+        go_to_pose(name), move_joints(joints), preview_move(moves) (nothing moves),
+        wait(seconds); each takes arm= for another arm. A car: drive(direction, seconds=0.5),
+        approach(); each takes robot= (its name). Pictures: snapshot(camera, width_px=640,
+        grid=True) (a camera's name, or a car's name for its own camera) gives {"picture": n,
+        "width_px", "height_px", ...}; crop(picture, x_px, y_px, w_px, h_px) gives a part of it
+        (in its pixels) as a new picture. The newest 4 pictures come back with the result. Also
+        math.*, statistics.*, print() and plain builtins. No imports, no files, no names
+        starting with "_", no d[k] += x (write d[k] = d[k] + x). Set `result` to return a
+        value. A move goes at most max_move_cm or max_joint_change_deg a call: loop until it's
+        there (e.g. while "went" is in any of r["clipped"]). Every call has the usual checks,
+        and each move's before and after pictures go in the AI tool log ("pictures"); a
+        refusal, a stopped move, STOP or the time limit (default 120 s, at most 300) ends the
+        program. Returns what happened: "result" (done, stopped, time limit, error), each call
+        with its result, what it printed, where it stopped ("line"), and what the session
+        keeps ("kept")."""
+        number = sessions.number()
+        token = PROGRAM.set(number)
+        try:
+            tools.calls.write("run_program", {"code": code, "session": session}, "next", "")
+            runner = ProgramRunner(
+                robots,
+                asyncio.get_running_loop(),
+                stops=lambda: tools.loop.stops,
+                find_cube=find_cube,
+                session=sessions.get(session),
+                number=number,
+            )
+            if code.strip():
+                out = await asyncio.to_thread(runner.run, code, time_limit_s)
+            else:
+                out = {"result": "done", "printed": [], "calls": [], "pictures": []}
+            images = runner.images(out)
+            if end_session:
+                sessions.end(session)
+                out |= {"kept": [], "message": f"the session {session!r} ended"}
+            outcome = {"done": "ok", "stopped": "stopped"}.get(out["result"], "error")
+            brief = {k: out[k] for k in ("result", "error", "line", "seconds", "kept") if k in out}
+            tools.calls.write("run_program", {"session": session}, outcome, brief)
+        finally:
+            PROGRAM.reset(token)
+        return [out, *(Image(data=j, format="jpeg") for j in images)]
 
     return server
 

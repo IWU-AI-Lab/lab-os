@@ -11,9 +11,17 @@ time) and shows on the AI Control page. The program ends:
 - at the time limit, or when STOP is pressed (a line tracer checks both, also in a loop that
   calls nothing), or when a move says it was stopped;
 - at a refusal, or at any error (the line is reported).
+
+A program session (issue #566) keeps the program's variables, functions and pictures for the next
+program, until the AI ends it (`end_session`) or the AI Control page's Forget button does. The
+functions come from the robots' profiles (config/robots/): each skill some robot has gives its
+function (move_to, pick_at, drive, ...), so a program runs on any robot with the same skills.
+`snapshot` and `crop` take camera pictures; the newest come back to the AI with the result. Each
+call shows on the AI Control page under the program's number.
 """
 
 import asyncio
+import io
 import logging
 import math
 import statistics
@@ -22,8 +30,9 @@ import threading
 import time
 import warnings
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from types import BuiltinFunctionType, FunctionType, SimpleNamespace
-from typing import Any
+from typing import Any, Protocol
 
 from RestrictedPython import compile_restricted, safe_builtins
 from RestrictedPython.Eval import default_guarded_getitem, default_guarded_getiter
@@ -34,6 +43,9 @@ from RestrictedPython.Guards import (
     safer_getattr,
 )
 
+from lab_os.robots.profiles import Profile
+from lab_os.tools.calllog import PROGRAM
+
 log = logging.getLogger(__name__)
 
 DEFAULT_LIMIT_S = 120.0
@@ -43,6 +55,10 @@ MAX_CODE_CHARS = 8000
 MAX_PRINTED = 60  # lines kept from print()
 MAX_CALLS_KEPT = 80  # calls listed in the result (all are on AI Control)
 WAIT_MAX_S = 30.0
+KEEP_PICTURES = 30  # pictures a session keeps (the newest), for crop
+SHOW_PICTURES = 4  # pictures a run sends back to the AI (its newest)
+SESSION = "main"  # the session a program uses when it names none
+MOVE_SKILLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at")
 # what a result keeps of a robot call's answer (the rest is long: joints, limits)
 KEEP = (
     "result",
@@ -147,6 +163,15 @@ def _compile(code: str):
         return compile_restricted(code, "<program>", "exec")
 
 
+OFFERED = "__offered__"  # a session's globals: the functions the last run offered (hidden)
+
+
+def variables(glb: dict) -> list[str]:
+    """The names a program made itself (its variables and functions), not what it was given."""
+    given = {*_globals({}, []), OFFERED, *glb.get(OFFERED, ())}
+    return sorted(k for k in glb if k not in given and not k.startswith("_"))
+
+
 def _globals(functions: dict[str, Callable], printed: list[str]) -> dict:
     return {
         "__builtins__": {**safe_builtins, **EXTRA_BUILTINS},
@@ -179,10 +204,13 @@ def run_restricted(
     functions: dict[str, Callable],
     time_limit_s: float,
     should_stop: Callable[[], bool] = lambda: False,
+    keep: dict | None = None,
 ) -> dict:
     """Run `code` in this thread with `functions`; returns {"result": "done" | "stopped" |
     "time limit" | "error", "printed", "value" (the program's `result` variable, if set),
-    "error", "line", "seconds"}. Call it from a worker thread: it sets that thread's tracer."""
+    "error", "line", "seconds"}. Call it from a worker thread: it sets that thread's tracer.
+    `keep`: a session's globals, used again (its variables and functions stay for the next
+    program; this run's functions replace the last run's, so a kept function calls the new ones)."""
     printed: list[str] = []
     t0 = time.monotonic()
     out: dict[str, Any] = {"printed": printed}
@@ -191,7 +219,12 @@ def run_restricted(
     except SyntaxError as e:
         return out | {"result": "error", "error": f"not a program it can run: {e}", "seconds": 0}
     deadline = t0 + time_limit_s
-    glb = _globals(functions, printed)
+    glb = keep if keep is not None else {}
+    glb.pop("result", None)  # each program's own answer
+    for name in glb.pop(OFFERED, ()):  # the last run's functions (a robot may have gone since)
+        glb.pop(name, None)
+    glb.update(_globals(functions, printed))
+    glb[OFFERED] = list(functions)
 
     def tracer(frame, event, arg):
         if time.monotonic() > deadline:
@@ -236,47 +269,296 @@ def _plain(v: Any, depth: int = 0) -> Any:
     return str(v)
 
 
+class ProgramRobot(Protocol):
+    """A robot a program drives: an arm's RobotTools, a car's RaspbotTools, a later robot's own.
+    `call(tool, **args)` runs one of its tools with every check, and logs it."""
+
+    name: str
+    profile: Profile
+
+    async def call(self, tool: str, **args) -> dict: ...
+
+
+@dataclass
+class ProgramSession:
+    """What a program keeps for the next one (issue #566): its variables and functions, and its
+    pictures. One per session name, until the AI or the AI Control page ends it."""
+
+    name: str
+    glb: dict = field(default_factory=dict)
+    pictures: dict[int, dict] = field(default_factory=dict)  # number: {jpeg, camera, ...}
+    next_picture: int = 1
+    runs: int = 0
+    started: float = field(default_factory=time.time)
+    used: float = field(default_factory=time.time)
+    busy: threading.Lock = field(default_factory=threading.Lock)
+
+    def keep_picture(self, jpeg: bytes, about: dict) -> dict:
+        """Keep a picture (at most KEEP_PICTURES, the newest); what the program gets for it."""
+        n = self.next_picture
+        self.next_picture += 1
+        h, w = _jpeg_size(jpeg)
+        about = {"picture": n} | about | {"width_px": w, "height_px": h}
+        self.pictures[n] = about | {"jpeg": jpeg}
+        while len(self.pictures) > KEEP_PICTURES:
+            self.pictures.pop(min(self.pictures))
+        return about
+
+    def summary(self) -> dict:
+        return {
+            "session": self.name,
+            "variables": variables(self.glb),
+            "pictures": len(self.pictures),
+            "runs": self.runs,
+            "started": round(self.started, 3),
+            "used": round(self.used, 3),
+        }
+
+
+class ProgramSessions:
+    """Every program session of this brain run (they end when the brain stops)."""
+
+    def __init__(self):
+        self._sessions: dict[str, ProgramSession] = {}
+        self._lock = threading.Lock()
+        self.programs = 0  # programs run so far: each one's number on the AI Control page
+
+    def get(self, name: str) -> ProgramSession:
+        with self._lock:
+            if name not in self._sessions:
+                self._sessions[name] = ProgramSession(name)
+            return self._sessions[name]
+
+    def end(self, name: str) -> bool:
+        """Forget a session's variables and pictures. False: there was none."""
+        with self._lock:
+            return self._sessions.pop(name, None) is not None
+
+    def number(self) -> int:
+        with self._lock:
+            self.programs += 1
+            return self.programs
+
+    def summary(self) -> list[dict]:
+        with self._lock:
+            return [s.summary() for s in self._sessions.values()]
+
+
+def _jpeg_size(jpeg: bytes) -> tuple[int, int]:
+    """A JPEG's (height, width) in pixels, or (0, 0)."""
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(jpeg)) as img:
+            return img.height, img.width
+    except OSError:
+        return 0, 0
+
+
+def _crop(jpeg: bytes, x: int, y: int, w: int, h: int) -> bytes:
+    """A part of a JPEG (its pixels), as a JPEG."""
+    from PIL import Image
+
+    out = io.BytesIO()
+    with Image.open(io.BytesIO(jpeg)) as img:
+        img.convert("RGB").crop((x, y, x + w, y + h)).save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
 class ProgramRunner:
-    """Runs a robot program for the MCP tool `run_program`. `call(tool, **args)`: the robot
-    tools' call (a coroutine, on `loop`); `find_cube()`: the cube finder (a coroutine returning
-    (x, y)); `stops()`: how many times STOP was pressed so far."""
+    """Runs a robot program for the MCP tool `run_program`. `robots()`: the robots it can drive
+    now, the default first; each offers the functions of its profile's skills (a program written
+    for one robot runs on any robot with the same skills). `find_cube()`: the cube finder (a
+    coroutine returning (x, y)); `stops()`: how many times STOP was pressed so far. `session`:
+    what the program keeps for the next one; `number`: the program's number in the call log."""
 
     def __init__(
         self,
-        call: Callable[..., Any],
+        robots: Callable[[], list[ProgramRobot]],
         loop: asyncio.AbstractEventLoop,
         stops: Callable[[], int],
         find_cube: Callable[[], Any] | None = None,
+        session: ProgramSession | None = None,
+        number: int | None = None,
     ):
-        self.call, self.loop, self.stops, self.find_cube = call, loop, stops, find_cube
+        self.robots, self.loop, self.stops, self.find_cube = robots, loop, stops, find_cube
+        self.session = session or ProgramSession("once")
+        self.number = number
+
+    def functions(self, use: Callable[..., dict], snapshot, crop, find_cube, wait) -> dict:
+        """The program's functions: those of the skills some robot has now, and the rest."""
+        robots = self.robots()
+        skills = {s for r in robots for s in r.profile.skills}
+        arms = any(r.profile.kind == "arm" for r in robots)
+        out: dict[str, Callable] = {"wait": wait, "snapshot": snapshot, "crop": crop}
+        if arms:
+            out |= {
+                "arm_status": lambda arm=None: use("arm_status", arm, "arm"),
+                "list_poses": lambda arm=None: use("list_poses", arm, "arm"),
+                "table_point": lambda camera, x_px, y_px, width_px=640, arm=None: use(
+                    "table_point",
+                    arm,
+                    "arm",
+                    camera=camera,
+                    x_px=x_px,
+                    y_px=y_px,
+                    width_px=width_px,
+                ),
+                "find_cube": find_cube,
+            }
+        each = {
+            "move_joints": lambda joints, relative=False, arm=None: use(
+                "move_joints", arm, "move_joints", joints=joints, relative=relative
+            ),
+            "gripper": lambda open_pct, arm=None: use("gripper", arm, "gripper", open_pct=open_pct),
+            "go_to_pose": lambda name, arm=None: use("go_to_pose", arm, "go_to_pose", name=name),
+            "move_to": lambda x_cm, y_cm, z_cm, tool_angle_deg=None, arm=None: use(
+                "move_to",
+                arm,
+                "move_to",
+                x_cm=x_cm,
+                y_cm=y_cm,
+                z_cm=z_cm,
+                tool_angle_deg=tool_angle_deg,
+            ),
+            "pick_at": lambda x_cm, y_cm, height_cm=2.5, open_pct=100.0, arm=None: use(
+                "pick_at",
+                arm,
+                "pick_at",
+                x_cm=x_cm,
+                y_cm=y_cm,
+                height_cm=height_cm,
+                open_pct=open_pct,
+            ),
+            "drive": lambda direction, seconds=0.5, robot=None: use(
+                "drive",
+                robot,
+                "turn" if direction in ("left", "right") else "drive",
+                direction=direction,
+                seconds=seconds,
+            ),
+            "approach": lambda robot=None: use("approach", robot, "approach"),
+        }
+        out |= {name: f for name, f in each.items() if name in skills or _turn(name, skills)}
+        if skills & set(MOVE_SKILLS) and arms:
+            out["preview_move"] = lambda moves, arm=None: use(
+                "preview_move", arm, "arm", moves=moves
+            )
+        return out
 
     def run(self, code: str, time_limit_s: float = DEFAULT_LIMIT_S) -> dict:
         """Blocking: run it from a worker thread (asyncio.to_thread)."""
+        session = self.session
+        if not session.busy.acquire(blocking=False):
+            return {
+                "result": "error",
+                "error": f"another program of the session {session.name!r} is still running",
+                "printed": [],
+                "calls": [],
+            }
+        try:
+            return self._run(code, time_limit_s)
+        finally:
+            session.runs += 1
+            session.used = time.time()
+            session.busy.release()
+
+    def _run(self, code: str, time_limit_s: float) -> dict:
         limit = max(1.0, min(float(time_limit_s), MAX_LIMIT_S))
         start_stops = self.stops()
         calls: list[dict] = []
+        shown: list[int] = []  # pictures this run made, for the AI
         stopped = threading.Event()
+        session = self.session
 
         def should_stop() -> bool:
             return stopped.is_set() or self.stops() != start_stops
 
-        def robot(tool: str, **args) -> dict:
+        def which(name: str | None, skill: str) -> ProgramRobot:
+            robots = self.robots()
+            if not robots:
+                raise ProgramError("no robot is connected")
+            if name:
+                for r in robots:
+                    if r.name == name:
+                        return r
+                names = ", ".join(r.name for r in robots)
+                raise ProgramError(f"no robot called {name!r}; the robots now: {names}")
+            for r in robots:  # the first robot with the skill (an arm, for the arm's reads)
+                if r.profile.has(skill) or (skill == "arm" and r.profile.kind == "arm"):
+                    return r
+            return robots[0]  # it refuses with its own sentence (it has no such skill)
+
+        def go(r: ProgramRobot, tool: str, args: dict) -> dict:
             if should_stop():
                 raise Stopped("STOP was pressed")
             args = {k: v for k, v in args.items() if v is not None}
-            fut = asyncio.run_coroutine_threadsafe(self.call(tool, **args), self.loop)
+            number = self.number
+
+            async def tagged():  # the call log shows the call under this program
+                PROGRAM.set(number)
+                return await r.call(tool, **args)
+
+            fut = asyncio.run_coroutine_threadsafe(tagged(), self.loop)
             try:
-                r = fut.result(CALL_TIMEOUT_S)
+                out = fut.result(CALL_TIMEOUT_S)
             except Exception as e:
                 calls.append({"call": tool, "args": args, "error": str(e)})
                 raise ProgramError(f"{tool} {e}") from None
+            return out
+
+        def use(tool: str, who: str | None, skill: str, /, **args) -> dict:
+            r = go(which(who, skill), tool, args)
             brief = {k: r[k] for k in KEEP if k in r}
             if len(calls) < MAX_CALLS_KEPT:
                 calls.append({"call": tool, "args": args, "result": brief})
             if r.get("result") == "stopped" and tool != "stop":
                 stopped.set()
                 raise Stopped(f"{tool} was stopped: {r.get('message', 'STOP')}")
+            if r.get("result") == "refused" and tool != "preview_move":  # said, not raised
+                raise ProgramError(f"{tool} refused: {r.get('message', '')}")
             return r
+
+        def snapshot(camera: str, width_px: int = 640, grid: bool = True) -> dict:
+            """A camera's picture (a camera's name), or a robot's own camera (the robot's name)."""
+            robots = {r.name: r for r in self.robots()}
+            if camera in robots:  # a robot with a camera of its own (a car)
+                r = go(robots[camera], "camera", {})
+                about = {"camera": camera}
+            else:
+                r = go(
+                    which(None, "arm"),
+                    "camera_snapshot",
+                    {"camera": camera, "width_px": width_px, "grid": grid},
+                )
+                about = {"camera": camera} | (
+                    {"table_grid": r["table_grid"]} if "table_grid" in r else {}
+                )
+            jpeg = r.get("image_jpeg")
+            if not jpeg:
+                raise ProgramError(f"snapshot: no picture from {camera}")
+            calls.append({"call": "snapshot", "args": {"camera": camera}})
+            picture = session.keep_picture(jpeg, about)
+            shown.append(picture["picture"])
+            return picture
+
+        def crop(picture, x_px: int, y_px: int, w_px: int, h_px: int) -> dict:
+            """A part of a picture this session took (its dict or its number), in its pixels."""
+            n = picture.get("picture") if isinstance(picture, dict) else picture
+            kept = session.pictures.get(n)
+            if kept is None:
+                raise ProgramError(f"crop: no picture {n!r} in this session")
+            x, y, w, h = (int(v) for v in (x_px, y_px, w_px, h_px))
+            x, y = max(0, x), max(0, y)
+            w, h = min(w, kept["width_px"] - x), min(h, kept["height_px"] - y)
+            if w < 8 or h < 8:
+                raise ProgramError(
+                    "crop: the part must be at least 8 × 8 pixels inside the picture"
+                )
+            about = {"camera": kept["camera"], "crop_of": n, "at_px": [x, y]}
+            part = session.keep_picture(_crop(kept["jpeg"], x, y, w, h), about)
+            shown.append(part["picture"])
+            return part
 
         def wait(seconds: float) -> None:
             end = time.monotonic() + max(0.0, min(float(seconds), WAIT_MAX_S))
@@ -294,33 +576,37 @@ class ProgramRunner:
             except Exception as e:
                 calls.append({"call": "find_cube", "error": str(e)})
                 return None
-            calls.append({"call": "find_cube", "result": {"x_cm": x, "y_cm": y}})
-            return {"x_cm": x, "y_cm": y}
+            found = {"x_cm": round(float(x), 1), "y_cm": round(float(y), 1)}  # no numpy numbers
+            calls.append({"call": "find_cube", "result": found})
+            return found
 
-        functions = {
-            "arm_status": lambda arm=None: robot("arm_status", arm=arm),
-            "list_poses": lambda arm=None: robot("list_poses", arm=arm),
-            "table_point": lambda camera, x_px, y_px, width_px=640: robot(
-                "table_point", camera=camera, x_px=x_px, y_px=y_px, width_px=width_px
-            ),
-            "move_to": lambda x_cm, y_cm, z_cm, tool_angle_deg=None, arm=None: robot(
-                "move_to", x_cm=x_cm, y_cm=y_cm, z_cm=z_cm, tool_angle_deg=tool_angle_deg, arm=arm
-            ),
-            "pick_at": lambda x_cm, y_cm, height_cm=2.5, open_pct=100.0, arm=None: robot(
-                "pick_at", x_cm=x_cm, y_cm=y_cm, height_cm=height_cm, open_pct=open_pct, arm=arm
-            ),
-            "gripper": lambda open_pct, arm=None: robot("gripper", open_pct=open_pct, arm=arm),
-            "go_to_pose": lambda name, arm=None: robot("go_to_pose", name=name, arm=arm),
-            "move_joints": lambda joints, relative=False, arm=None: robot(
-                "move_joints", joints=joints, relative=relative, arm=arm
-            ),
-            "find_cube": find_cube,
-            "wait": wait,
-        }
-        out = run_restricted(code, functions, limit, should_stop)
+        functions = self.functions(use, snapshot, crop, find_cube, wait)
+        out = run_restricted(code, functions, limit, should_stop, keep=session.glb)
         if out["result"] != "done":
             log.info("program: %s (%s)", out["result"], out.get("error"))
-        return out | {"calls": calls}
+        kept = variables(session.glb)
+        pictures = [
+            {k: v for k, v in session.pictures[n].items() if k != "jpeg"}
+            for n in shown
+            if n in session.pictures
+        ]
+        return out | {
+            "calls": calls,
+            "session": session.name,
+            "kept": kept,
+            "functions": sorted(functions),
+            "pictures": pictures,
+        }
+
+    def images(self, out: dict) -> list[bytes]:
+        """The JPEGs of the newest pictures this run made (at most SHOW_PICTURES), for the AI."""
+        numbers = [p["picture"] for p in out.get("pictures", [])][-SHOW_PICTURES:]
+        return [self.session.pictures[n]["jpeg"] for n in numbers if n in self.session.pictures]
+
+
+def _turn(name: str, skills: set[str]) -> bool:
+    """drive is offered to a robot that can only turn, too."""
+    return name == "drive" and "turn" in skills
 
 
 CALC_LIMIT_S = 5.0
