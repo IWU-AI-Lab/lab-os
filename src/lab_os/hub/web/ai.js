@@ -14,6 +14,7 @@ const TOOL = {
   camera_snapshot: "Took a picture", table_point: "Pixel → table", pose_view: "Drew the pose",
   run_program: "Program", preview_move: "Checked a move",
   ai_task: "Task", ai_says: "The AI said", // the brain's own loop (issue #567)
+  ai_check: "Checked the step", ai_memory: "Kept in memory", // its recovery and memory (issue #569)
   raspbot_status: "Read the Raspbot", raspbot_camera: "Took a picture", raspbot_drive: "Drive", raspbot_approach: "Approach",
 };
 const WHEN = { before: "Before", after: "After" };
@@ -145,7 +146,8 @@ async function pollTask() {
   const cost = typeof t.cost_usd === "number" ? `$${t.cost_usd.toFixed(4)}` : "";
   let line;
   if (d.running) {
-    line = `${t.text} Step ${t.rounds}, ${Math.round(t.seconds || 0)} s. Cost so far: ${cost}.`;
+    const tries = t.retries ? ` Tried again ${t.retries} ${t.retries === 1 ? "time" : "times"}.` : "";
+    line = `${t.text} Step ${t.rounds}, ${Math.round(t.seconds || 0)} s.${tries} Cost so far: ${cost}.`;
   } else if (t.result) {
     line = `${t.message ? `${t.message} ` : ""}Cost: ${cost} in ${Math.round(t.seconds || 0)} s (${t.robot}, ${t.setup}).`;
   } else if (!d.on) {
@@ -159,7 +161,38 @@ async function pollTask() {
   const state = d.running ? "running" : t.result;
   $("#task-state").textContent = state ? RESULT[state] || cap(state) : "";
   $("#task-start").disabled = d.running || !d.on || !d.may_start;
+  pollNotes();
 }
+
+/* ---------- the Memory list: the chosen robot's notes (issue #569) ---------- */
+let notesHtml = "";
+function showNotes(robot, d) {
+  const n = d.entries.length;
+  $("#notes-line").textContent = robot ? (n ? `Memory of ${robot}: ${n} ${n === 1 ? "note" : "notes"}.` : `Memory of ${robot}: No notes yet.`) : "";
+  const html = d.entries.map((e) => `<li><span>${e.kind === "program" ? "<b>Program</b>" : ""}${esc(e.text)}</span>`
+    + (d.may_delete ? `<button class="btn small" type="button" data-id="${esc(e.id)}" title="Delete this note: later tasks don't see it">Delete</button>` : "") + "</li>").join("");
+  if (html !== notesHtml) $("#notes-list").innerHTML = notesHtml = html;
+}
+async function pollNotes() {
+  const robot = $("#task-robot").value;
+  if (!robot) return showNotes("", { entries: [] });
+  try {
+    showNotes(robot, await (await fetch(`/api/ai-memory?robot=${encodeURIComponent(robot)}`, { cache: "no-store" })).json());
+  } catch {}
+}
+$("#task-robot").addEventListener("change", pollNotes);
+$("#notes-list").addEventListener("click", async (ev) => {
+  const id = ev.target.closest("button[data-id]")?.dataset.id;
+  if (!id) return;
+  const robot = $("#task-robot").value;
+  try {
+    const r = await fetch("/api/ai-memory/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ robot, id }) });
+    if (!r.ok) taskNote = (await r.json()).message || "The note was not deleted.";
+  } catch {
+    taskNote = "The brain is not reachable.";
+  }
+  pollNotes();
+});
 $("#task-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   taskNote = "";

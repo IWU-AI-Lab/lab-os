@@ -351,6 +351,7 @@ Issue #565. Plug in `so101-white` and `xarm1`, both with power. Keep one hand at
 ## AT. After the demo: the brain runs an AI task (15 min)
 Issue #567. Plug in `so101-white` with power. Put a cube in front of it, in reach. Keep one hand at **STOP**.
 - **AT.1** Run `uv run lab-os serve --arm so101-white`. Open Settings → Assistant and switch on **AI Tasks**. On AI Control, in the Task panel, type "Pick up the cube and put it down 10 cm to the left". Choose the robot `so101-white` and click **Start**. → did it do the task? (yes / no / partly) → what did it cost (the Task panel's number)?
+- **AT.2** Issue #569. On AI Control, delete every note in the Task panel's memory list for `so101-white`. Type "Pick up the cube and put it down 10 cm to the left". Click **Start**. Write the step number at the end. Put the cube back. Do the same task two more times. → did the later runs take fewer steps? (yes / no)
 
 ## FO. After the demo: find an object by its name (10 min)
 Issue #568. Plug in `so101-white` and its stand camera. The stand camera must have its table map (`docs/guides/ai-control.md` → "Table map"). Nothing moves in this step.

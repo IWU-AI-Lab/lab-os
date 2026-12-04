@@ -15,6 +15,12 @@ Control page; the loop's own steps (the task, what the AI said, the end) go in t
 Off by default (place.yaml → ai_tasks); each task has a time and a dollar limit, and its cost goes
 in the AI spend (kind "task"). STOP on any page ends the task at once: a model request is cut
 off; a running move or program ends on STOP by itself.
+
+Recovery and memory (issue #569): after each step the loop checks the result (the robot's own
+readings, and the model's camera check, `lab_os.ai.recovery`) and has the model try again in
+another way, a limited number of times. Each robot has its own memory (`lab_os.ai.robot_memory`):
+the loop gives the model the robot's notes at the start, and keeps the model's note and the last
+program that worked at the end.
 """
 
 import asyncio
@@ -27,8 +33,10 @@ from collections.abc import Callable
 import aiohttp
 
 from lab_os import config
+from lab_os.ai import recovery
 from lab_os.ai.client import AiError, Reply, Usage, estimate, stream_chat
 from lab_os.ai.models import NoSetup, Setup, load_setups, pick
+from lab_os.ai.robot_memory import RobotMemory
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.tools import ChatTools
 from lab_os.tools.calllog import CallLog
@@ -51,13 +59,18 @@ FINISH_TOOL = {
         "name": FINISH,
         "description": "End the task. result: done (the task is done, and you checked it), "
         "failed (you tried and can't do it), or cannot (the robot lacks a skill the task needs; "
-        "name it in missing_skill). summary: one sentence for the person.",
+        "name it in missing_skill). summary: one sentence for the person. note: one short "
+        "lesson for the next task on this robot (for example 'the grip needs 1 cm lower for "
+        "small bricks'), or leave it out. keep_program: true keeps the last program that worked, "
+        "for later tasks on this robot.",
         "parameters": {
             "type": "object",
             "properties": {
                 "result": {"type": "string", "enum": ["done", "failed", "cannot"]},
                 "summary": {"type": "string"},
                 "missing_skill": {"type": "string"},
+                "note": {"type": "string"},
+                "keep_program": {"type": "boolean"},
             },
             "required": ["result", "summary"],
         },
@@ -83,6 +96,16 @@ the skill in missing_skill.
 Each step costs money and time: this task ends after {minutes:g} minutes or ${dollars:.2f}. Prefer \
 one program for several moves. Write one short line before each move.
 
+After each move, check it: look at the after picture and the numbers, and call check_step (ok, or \
+the problem). The brain also checks the robot's own readings. After a failed step, try again in \
+another way. After {retries} tries again, the next failed step ends the task.
+
+What earlier tasks on this robot learned (its memory; newest first). Use it: a program that \
+worked can do the same task again in one step.
+{memory}
+At the end, give finish a short note for the next task, and keep_program true when a program did \
+the task.
+
 Notes on the tools (written for every AI tool; use only the tools you have):
 {notes}"""
 
@@ -102,12 +125,14 @@ class TaskLoop:
         sessions: ProgramSessions | None = None,
         settings: Callable[[], dict] = config.ai_tasks,
         setups: Callable[[], dict[str, Setup]] = load_setups,
+        memory: RobotMemory | None = None,
     ):
         """`tools`: the brain's MCP tools (only the robot's are offered). `robots()`: every robot
         a task may drive. `stops()`: a count that grows with each STOP on any page."""
         self.tools, self.robots, self.spend, self.calls = tools, robots, spend, calls
         self.stops, self.settings, self.setups = stops, settings, setups
         self.sessions = sessions if sessions is not None else ProgramSessions()
+        self.memory = memory if memory is not None else RobotMemory()
         self._task: asyncio.Task | None = None
         self._http: aiohttp.ClientSession | None = None
         self.state: dict = {}  # the running or last task, for the page
@@ -184,6 +209,7 @@ class TaskLoop:
             "message": "",
             "cost_usd": 0.0,
             "rounds": 0,
+            "retries": 0,
             "started": time.time(),
             "_t0": time.monotonic(),
         }
@@ -226,7 +252,8 @@ class TaskLoop:
             t["function"]["name"]: (t["function"]["parameters"] or {}).get("properties") or {}
             for t in offered
         }
-        tools = [*offered, FINISH_TOOL]
+        tools = [*offered, recovery.CHECK_TOOL, FINISH_TOOL]
+        look = set(getattr(robot, "look_tools", ()))
         program_arg = "robot" if robot.profile.kind == "car" else "arm"
         system = SYSTEM.format(
             name=robot.name,
@@ -236,6 +263,8 @@ class TaskLoop:
             minutes=settings["time_limit_min"],
             dollars=limit_usd,
             notes=INSTRUCTIONS,
+            retries=recovery.RETRIES,
+            memory=self._remembered(robot.name),
         )
         sent: list[dict] = [
             {"role": "system", "content": system},
@@ -245,6 +274,7 @@ class TaskLoop:
         self.calls.write("ai_task", args, "next", "")
         log.info("AI task started: %r on %s with %s/%s", text, robot.name, setup.name, setup.model)
         result, message, nudges = "", "", 0
+        failures, learned = 0, {"program": ""}
         try:
             while not result:
                 why = self._why_end(stops0, deadline, limit_usd)
@@ -281,14 +311,36 @@ class TaskLoop:
                         answer = "Error: not run: the task ended."
                     elif call.name == FINISH:
                         result, message = _finish(call.arguments)
+                        learned |= _lesson(call.arguments)
                         answer = "The task ended."
                     elif why := self._why_end(stops0, deadline, limit_usd):
                         answer = f"Error: not run: {why}."
                         result = result or why
                     else:
-                        remaining = deadline - time.monotonic()
-                        arguments = _arguments(call, robot, params, remaining)
-                        answer = await self.tools.call(call.name, arguments)
+                        if call.name == recovery.CHECK:
+                            problem = recovery.check_answer(call.arguments)
+                            seen = ("error", problem) if problem else ("ok", "It worked.")
+                            self.calls.write("ai_check", {}, *seen)
+                            answer = "" if problem else "Good. Go on."
+                        else:
+                            remaining = deadline - time.monotonic()
+                            arguments = _arguments(call, robot, params, remaining)
+                            answer = await self.tools.call(call.name, arguments)
+                            problem = recovery.problem_in(call.name, answer, look)
+                            if problem:
+                                self.calls.write("ai_check", {}, "error", problem)
+                            elif call.name == "run_program":
+                                learned["program"] = _program_that_ran(arguments, answer)
+                        if problem:
+                            failures += 1
+                            self.state["retries"] = min(failures, recovery.RETRIES)
+                            if failures > recovery.RETRIES:
+                                result, message = "failed", recovery.gave_up(problem)
+                                learned["auto"] = message
+                                tail = "The task ended: too many failed steps."
+                            else:
+                                tail = recovery.try_again(problem, failures)
+                            answer = f"{answer}\n\n{tail}" if answer else tail
                     sent.append({"role": "tool", "tool_call_id": call.id, "content": answer})
                 _add_pictures(sent, self.tools.take_images())
         except AiError as e:
@@ -301,6 +353,34 @@ class TaskLoop:
             result, message = "failed", f"The loop failed: {e!r}"
         finally:
             await self._end(robot, args, result, message, settings)
+            self._learn(robot.name, text, result or "failed", message, learned)
+
+    def _remembered(self, robot: str) -> str:
+        """The robot's memory for the model; the task runs on without it if it can't be read."""
+        try:
+            return self.memory.prompt(robot)
+        except (OSError, ValueError) as e:
+            log.warning("AI task: the memory of %s: %r", robot, e)
+            return "No notes (the memory can't be read)."
+
+    def _learn(self, robot: str, task: str, result: str, message: str, learned: dict) -> None:
+        """Keep what the task learned in the robot's memory: the last program that worked (when
+        the model asked to keep it and the task is done), else the model's note, or why it gave
+        up. A STOP or the service's error teaches the robot nothing."""
+        if result in ("stopped", "AI error"):
+            return
+        note = learned.get("note") or learned.get("auto") or ""
+        try:
+            if learned.get("keep") and learned["program"] and result == "done":
+                entry = self.memory.add_program(robot, learned["program"], note or message, task)
+            else:
+                entry = self.memory.add_note(robot, note, task) if note else None
+        except (OSError, ValueError) as e:
+            log.warning("AI task: keeping a note for %s: %r", robot, e)
+            return
+        if entry:
+            what = "A program" if entry["kind"] == "program" else "A note"
+            self.calls.write("ai_memory", {"robot": robot}, "ok", f"{what}: {entry['text']}")
 
     async def _ask(self, setup: Setup, sent: list[dict], reply: Reply, tools: list[dict]) -> None:
         async for _piece in stream_chat(self._http_(), setup, sent, reply, tools, QUIET_S):
@@ -399,6 +479,26 @@ def _finish(arguments: str) -> tuple[str, str]:
     if result == "cannot" and a.get("missing_skill"):
         summary = f"The robot has no {a['missing_skill']} skill. {summary}".strip()
     return result, summary
+
+
+def _lesson(arguments: str) -> dict:
+    """The finish call's note for the robot's memory, and whether to keep the last program."""
+    try:
+        a = json.loads(arguments or "{}")
+    except ValueError:
+        a = {}
+    a = a if isinstance(a, dict) else {}
+    return {"note": str(a.get("note") or "").strip(), "keep": a.get("keep_program") is True}
+
+
+def _program_that_ran(arguments: str, answer: str) -> str:
+    """A run_program call's code when the program ran to its end, else ""."""
+    try:
+        done = json.loads(answer).get("result") == "done"
+        code = json.loads(arguments).get("code")
+    except (ValueError, AttributeError):
+        return ""
+    return code if done and isinstance(code, str) else ""
 
 
 def _arguments(call, robot, params: dict, remaining_s: float) -> str:

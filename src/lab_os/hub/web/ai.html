@@ -45,6 +45,12 @@
     .task-row .btn, .task-row .stop { flex: 1 1 0; }
     .task-line { margin: 0.5rem 0 0; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text-dim); }
     .task-line:empty { display: none; }
+    .notes { margin: 0.7rem 0 0; padding-top: 0.6rem; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+    .notes p { margin: 0 0 0.4rem; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text-dim); }
+    .notes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; max-height: 14rem; overflow: auto; }
+    .notes li { display: flex; align-items: center; gap: 0.6rem; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text); }
+    .notes li span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+    .notes li b { font: 600 0.62rem/1 var(--f-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); margin-right: 0.4rem; }
     .moving .view { animation: moving 1.6s ease-in-out infinite; }
     @keyframes moving { 50% { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--c) 45%, transparent)); } }
   </style>
@@ -57,6 +63,8 @@
   "Forget" ends a program session (/api/ai-programs/end).
   The Task panel (issue #567): a task, a model and a robot; Start has the brain run the AI's loop
   itself (/api/ai-task/start), and its steps show in "What the AI did". STOP ends it.
+  Its Memory list (issue #569): the chosen robot's notes and programs from earlier tasks
+  (/api/ai-memory), each with Delete.
 -->
 <body class="ai">
 <div class="page">
@@ -99,6 +107,7 @@
           </div>
         </form>
         <p class="task-line" id="task-line"></p>
+        <div class="notes" id="notes"><p id="notes-line"></p><ul id="notes-list"></ul></div>
       </div></section>
       <section class="card grow-card"><div class="in">
         <h2><svg class="ico"><use href="/web/design/icons.svg#i-hist"/></svg>What the AI did <small id="n-calls"></small></h2>

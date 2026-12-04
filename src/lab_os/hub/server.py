@@ -45,6 +45,8 @@ GET /api/ai-task         AI Control's Task panel (issue #567): on or off, the li
                          and robots to choose from, the task now or the last one
 POST /api/ai-task/start  {"task", "model", "robot"}: the brain runs the AI's loop for the task
                          (this computer and drive_from only); STOP on any page ends it
+GET /api/ai-memory?robot=N  AI Control's Memory list (issue #569): the robot's notes and programs
+POST /api/ai-memory/delete  {"robot", "id"}: delete one (this computer and drive_from only)
 GET /api/settings        the settings (src/lab_os/settings.py) and their values
 POST /api/settings       {"key": "theme:clock", "value": "12h"}: change one (here only)
 POST /api/settings/reset {"keys": ["theme:clock", ...]}: back to their defaults (here only)
@@ -960,6 +962,40 @@ async def api_ai_task_start(request: web.Request) -> web.Response:
     except TaskRefused as e:
         return web.json_response({"ok": False, "message": str(e)}, status=409)
     return web.json_response({"ok": True} | status, dumps=lambda o: json.dumps(o, default=str))
+
+
+async def api_ai_memory(request: web.Request) -> web.Response:
+    """AI Control's Memory list (issue #569): the chosen robot's notes and programs, newest
+    first, and whether this page may delete one."""
+    robot = request.query.get("robot", "")
+    try:
+        entries = request.app[AI_TASK].memory.entries(robot)
+    except ValueError:
+        entries = []
+    out = {"robot": robot, "entries": entries, "may_delete": _may_start_task(request)}
+    return web.json_response(out)
+
+
+async def api_ai_memory_delete(request: web.Request) -> web.Response:
+    """{"robot", "id"}: delete one note or program from the robot's memory (Delete)."""
+    if not _may_start_task(request):
+        return web.json_response(
+            {"ok": False, "message": "Delete a note on the brain's computer."}, status=403
+        )
+    try:
+        body = await request.json()
+        body = body if isinstance(body, dict) else {}
+    except ValueError:
+        body = {}
+    robot, entry = str(body.get("robot") or ""), str(body.get("id") or "")
+    memory = request.app[AI_TASK].memory
+    try:
+        gone = memory.delete(robot, entry)
+    except ValueError:
+        gone = False
+    if not gone:
+        return web.json_response({"ok": False, "message": "There is no such note."}, status=404)
+    return web.json_response({"ok": True, "entries": memory.entries(robot)})
 
 
 VISITORS_SETTINGS = "Settings are hidden in visitor mode. Exit visitor mode to see them again."
@@ -2540,6 +2576,8 @@ def create_brain_app(
     )
     app.router.add_get("/api/ai-task", api_ai_task)
     app.router.add_post("/api/ai-task/start", api_ai_task_start)
+    app.router.add_get("/api/ai-memory", api_ai_memory)
+    app.router.add_post("/api/ai-memory/delete", api_ai_memory_delete)
     app.on_cleanup.append(lambda a: a[AI_TASK].close())
     app.router.add_static("/hub", HUB_WEB_DIR)
     app.cleanup_ctx.append(_internet_task)
