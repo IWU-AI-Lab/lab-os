@@ -226,15 +226,25 @@ def identify(
 
 
 SIMULATED_VIA = "Simulated"  # how a test mode device is connected (the cards' mark)
+SIMULATED_KINDS = (*ARM_KINDS, "raspbot", "camera")
+
+
+def simulated_devices(registry: Registry) -> list:
+    """The robots and cameras that the test mode simulates (devices.yaml's, not off limits)."""
+    return [d for d in registry.devices.values() if not d.off_limits and d.kind in SIMULATED_KINDS]
 
 
 def simulated(registry: Registry) -> list[dict]:
     """The test mode's devices (`lab-os serve --simulate`, issue #563): every robot and camera in
-    devices.yaml, connected and marked `simulated`. Nothing on the computer is looked at."""
+    devices.yaml, connected and marked `simulated`. Nothing on the computer is looked at. The ones
+    unplugged on the Simulation page (issue #564) are not connected: they are left out."""
+    from lab_os import simulation
+
     kinds = {k: "arm" for k in ARM_KINDS} | {"raspbot": "robot", "camera": "camera"}
     out = []
-    for d in registry.devices.values():
-        if d.off_limits or d.kind not in kinds:
+    unplugged = simulation.unplugged()
+    for d in simulated_devices(registry):
+        if d.name in unplugged:
             continue
         entry = {
             "id": d.name,

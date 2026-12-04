@@ -141,15 +141,18 @@ async function screenInfo() {
  */
 export function connectDevice(h) {
   const name = deviceName();
-  if (name) store.set(NAME_KEY, name);
+  // a fake screen of the Simulation page (issue #564): it connects as its own window (`?sim-window=`), and this
+  // browser keeps its own name
+  const sim = new URLSearchParams(location.search).get("sim-window") || "";
+  if (name && !sim) store.set(NAME_KEY, name);
   const u = new URL(location.href); // keep the name in the address: a reload, and the pages inside, see it
   if (name && u.searchParams.get("device") !== name) {
     u.searchParams.set("device", name);
     history.replaceState(history.state, "", u);
   }
   let ws = null, retry = 1000, list = [], up = false, mayStart = true;
-  let wid = "";
-  try { wid = sessionStorage.getItem("lab-os.window") || ""; } catch { /* none */ }
+  let wid = sim;
+  try { wid ||= sessionStorage.getItem("lab-os.window") || ""; } catch { /* none */ }
   const send = (m) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
   async function applySettings(values, first) {

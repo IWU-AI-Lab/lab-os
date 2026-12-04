@@ -341,6 +341,7 @@ Issue #465. Plug in the four arm cameras. Run the brain on the lab desktop. Turn
 ## SM. The test mode at home (5 min)
 Issue #563. Use the laptop at home. You need no robot and no camera.
 - **SM.1** Run `uv run lab-os serve --simulate`. Change one setting in ⚙ (for example **Name** in The Lab). Press Ctrl+C. Run `uv run lab-os serve`. → is the setting back to its real value? (yes / no)
+- **SM.2** Issue #564. Run `uv run lab-os serve --simulate`. Open **Simulation** in All Pages. Press **Add a device**. Give it two screens: **Newline, 1600 × 900** and **Pi touchscreen, 800 × 480**. Press **Open** on each screen. → does each tab show the hub at its size? (yes / no) Press the device's **Microphone** switch. → does its hub show no microphone? (yes / no)
 
 ## RP. After the demo: robot profiles (10 min)
 Issue #565. Plug in `so101-white` and `xarm1`, both with power. Keep one hand at **STOP**.

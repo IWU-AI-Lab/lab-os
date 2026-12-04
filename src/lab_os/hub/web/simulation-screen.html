@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulated screen</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/web/design/kit.css">
+  <style>
+    /* the hub at the fake screen's size; a bigger screen than the tab shrinks to fit, with the same layout */
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    #box { position: absolute; overflow: hidden; }
+    #box iframe { border: 0; display: block; transform-origin: 0 0; background: var(--bg); }
+    #gone { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; text-align: center;
+      font: var(--w-lines) 1rem/1.5 var(--f-lines); color: var(--text-dim); }
+  </style>
+</head>
+<!--
+  One fake screen of the Simulation page (issue #564): the hub as that device (`?device=`), at the screen's
+  size in CSS pixels. The hub page connects with the screen's window id (`sim-window`), so the brain knows that
+  this tab shows that screen. `LAB_OS_SIM` tells the hub inside (/web/sim-devices.js) whether the fake device's
+  microphone and speaker are plugged in; the Simulation page's switches change it while the tab is open.
+-->
+<body>
+<div id="box"></div>
+<p id="gone" hidden></p>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const q = new URLSearchParams(location.search);
+const name = q.get("device") || "", index = Math.max(1, Number(q.get("screen")) || 1);
+const sim = (window.LAB_OS_SIM = { mic: true, speaker: true, gains: new Set(), streams: new Set(), mediaDevices: new Set() });
+let size = null, frame = null;
+
+function fit() {
+  if (!size || !frame) return;
+  const scale = Math.min(1, innerWidth / size.width, innerHeight / size.height);
+  const w = size.width * scale, h = size.height * scale;
+  Object.assign($("#box").style, { width: `${w}px`, height: `${h}px`, left: `${(innerWidth - w) / 2}px`, top: `${(innerHeight - h) / 2}px` });
+  Object.assign(frame.style, { width: `${size.width}px`, height: `${size.height}px`, transform: `scale(${scale})` });
+}
+
+function gone(text) {
+  $("#gone").textContent = text;
+  $("#gone").hidden = false;
+  $("#box").replaceChildren();
+  frame = null;
+}
+
+function plug(mic, speaker) {
+  const micChanged = mic !== sim.mic;
+  sim.mic = mic;
+  sim.speaker = speaker;
+  for (const g of sim.gains) g.gain.value = speaker ? 1 : 0;
+  if (!micChanged) return;
+  if (!mic) for (const s of sim.streams) for (const t of s.getAudioTracks()) t.stop();  // the cable is out
+  for (const md of sim.mediaDevices) md.dispatchEvent(new Event("devicechange"));
+}
+
+async function look() {
+  let st;
+  try {
+    st = await (await fetch("/api/simulation", { cache: "no-store" })).json();
+  } catch {
+    return;  // the brain is away: try again
+  }
+  const dev = st.devices?.find((d) => d.name === name);
+  const s = dev?.screens?.[index - 1];
+  if (!s) return gone(`The Simulation page has no screen ${index} of ${name || "this device"}. Close this tab.`);
+  plug(dev.mic !== false, dev.speaker !== false);
+  if (!frame) {
+    frame = document.createElement("iframe");
+    frame.title = `The hub as ${name}`;
+    frame.allow = "microphone; autoplay; fullscreen";
+    const hub = new URLSearchParams({ device: name, "sim-window": `sim-${name}-${index}`, hub: "1", flat: "1" });
+    frame.src = `/?${hub}`;
+    $("#box").replaceChildren(frame);
+    $("#gone").hidden = true;
+  }
+  if (size?.width !== s.width || size?.height !== s.height) {
+    size = { width: s.width, height: s.height };
+    document.title = `${name}, screen ${index} (${s.width} × ${s.height})`;
+    fit();
+  }
+}
+
+addEventListener("resize", fit);
+await look();
+setInterval(look, 2000);
+</script>
+</body>
+</html>

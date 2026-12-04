@@ -104,8 +104,9 @@ function devices() {
     out.push({
       // the display name, with the device name under it; with no name, "Unnamed device" over its address key (quick job 169)
       key: `d:${d.name}`, kind: "hub", id: d.name, title: d.named ? (d.display_name || d.name) : d.title,
-      sub: !d.named ? d.name : d.display_name && d.display_name !== d.name ? d.name : "", named: d.named, address: d.address, here: d.here,
-      what: d.here ? "The brain's own computer." : `At ${d.address || "an unknown address"}.`, hub: d,
+      // a fake device of the Simulation page (issue #564) says "Simulated" under its name, as the robots do
+      sub: d.simulated ? "Simulated" : !d.named ? d.name : d.display_name && d.display_name !== d.name ? d.name : "", named: d.named, address: d.address, here: d.here,
+      what: d.simulated ? "A fake device of the Simulation page." : d.here ? "The brain's own computer." : `At ${d.address || "an unknown address"}.`, hub: d,
     });
   }
   for (const d of S.live) {
