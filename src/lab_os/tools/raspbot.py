@@ -25,6 +25,13 @@ DriveSeconds = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
 APPROACH_TIMEOUT_S = 10.0
 PICTURE_WAIT_S = 3.0  # a drive's before and after picture: left out after this long
 TOOLS = ("status", "camera", "drive", "approach", "stop")
+# each skill's MCP tool (config/robots/raspbot.yaml)
+SKILL_TOOLS = {
+    "camera": "raspbot_camera",
+    "drive": "raspbot_drive",
+    "turn": "raspbot_drive",
+    "approach": "raspbot_approach",
+}
 
 
 class Refused(Exception):
@@ -51,6 +58,17 @@ class RaspbotTools:
     @property
     def name(self) -> str:
         return self.desk.bot.name
+
+    robot_arg = None  # its MCP tools take no robot name: there is one car (issue #567)
+
+    def ai_tools(self) -> list[str]:
+        """The MCP tools for this car: its status, and one for each of its skills (its
+        profile). An AI task offers only these (stop is the person's: STOP)."""
+        out = ["raspbot_status"]
+        for skill, tool in SKILL_TOOLS.items():
+            if self.profile.has(skill) and tool not in out:
+                out.append(tool)
+        return out
 
     def _need(self, skill: str, tool: str, args: dict) -> None:
         """Refuse a tool the Raspbot has no skill for (its profile)."""

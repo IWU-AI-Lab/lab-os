@@ -39,15 +39,21 @@ class ChatTools:
         self._names: set[str] = set()
         self._images: list[dict] = []  # pictures from the last calls, for the model
 
-    async def openai_tools(self, skip: set[str] | frozenset = frozenset()) -> list[dict]:
-        """The tools for one question (`skip`: names the chat has its own tool for)."""
+    async def openai_tools(
+        self, skip: set[str] | frozenset = frozenset(), only: set[str] | None = None
+    ) -> list[dict]:
+        """The tools for one question (`skip`: names the chat has its own tool for). `only`:
+        exactly these tools, whatever Full Access says (an AI task's robot tools, issue #567)."""
         full = self.full_access()
         tools = []
         for t in await self.server.list_tools():
             ann = t.annotations
             if t.name in skip:
                 continue
-            if not full and (t.name in NEVER | NOT_FOR_CHAT or not (ann and ann.read_only_hint)):
+            if only is not None:
+                if t.name not in only:
+                    continue
+            elif not full and (t.name in NEVER | NOT_FOR_CHAT or not (ann and ann.read_only_hint)):
                 continue
             tools.append(
                 {

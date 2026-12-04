@@ -39,6 +39,7 @@ The loader checks the skills. `move_to` needs `kinematics`. `pick_at` needs `kin
 - `raspbot_status` adds `robot`, `robot_title` and `skills`.
 - A move or draw tool that the robot has no skill for is refused before anything moves: "fake-arm (Software robot) has no move_to skill; its skills are move_joints, gripper, go_to_pose. Nothing moved."
 - `run_program` (issue #566) offers a program only the functions of the skills that a connected robot has (`move_to`, `pick_at`, `drive`, `approach`, …), so a program runs on each robot with the same skills. A function goes to the robot named by `arm=` or `robot=`, else to the first robot with that skill. A new robot joins programs with a tools object that has `name`, `profile` and `call(tool, **args)` (`lab_os.tools.program.ProgramRobot`; the Raspbot's is `RaspbotTools`).
+- An AI task (issue #567, AI Control's Task panel) works on any robot whose tools object also has `ai_tools()` (the MCP tools of its skills) and `robot_arg` (the tools' argument that names it, or `None`). The model gets only those tools, `run_program` and `finish`, and the profile's skills; a task that needs another skill ends with "Can't do it".
 - The before and after pictures of a move come from the profile's `cameras` (the devices called `<robot>-cam-<role>`; the Raspbot: its own camera).
 - Every tool name and every answer that worked before stays the same.
 - Every move still goes through the same safety layer: STOP, the soft limits, the floor, the speed caps, one controller at a time. A profile cannot switch any of them off.

@@ -6,13 +6,15 @@ import { cap, jointLabel } from "/web/words.js";
 
 const $ = (s) => document.querySelector(s);
 const link = getLink("monitor");  // a watcher: it can only stop
-$("#stop").addEventListener("click", () => link.send({ type: "stop" }));
+for (const id of ["#stop", "#task-stop"]) $(id).addEventListener("click", () => link.send({ type: "stop" }));
 
 const TOOL = {
   arm_status: "Read the arm", list_poses: "Listed the poses", move_joints: "Move joints", gripper: "Gripper",
   move_to: "Move to", go_to_pose: "Go to pose", stop: "Stop", pick_at: "Pick",
   camera_snapshot: "Took a picture", table_point: "Pixel → table", pose_view: "Drew the pose",
   run_program: "Program", preview_move: "Checked a move",
+  ai_task: "Task", ai_says: "The AI said", // the brain's own loop (issue #567)
+  raspbot_status: "Read the Raspbot", raspbot_camera: "Took a picture", raspbot_drive: "Drive", raspbot_approach: "Approach",
 };
 const WHEN = { before: "Before", after: "After" };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -44,6 +46,7 @@ function summary(c) {
   if (r.poses) out.push(`Poses: ${Object.keys(r.poses).join(", ")}`);
   if (r.error) out.push(r.line ? `${r.error} (line ${r.line})` : r.error);
   if (Array.isArray(r.kept) && r.kept.length) out.push(`Kept for the next program: ${r.kept.join(", ")}`);
+  if (typeof r.cost_usd === "number") out.push(`Cost $${r.cost_usd.toFixed(4)} in ${Math.round(r.seconds || 0)} s`);
   return out.map((t) => cap(t)).join(". ");
 }
 // a move's before and after pictures, from the AI tool log (issue #566)
@@ -65,7 +68,7 @@ function addCall(c) {
   const time = new Date(c.t * 1000).toLocaleTimeString([], { hour12: false });
   const a = args(c.args), s = summary(c);
   const tool = c.tool === "run_program" ? `Program ${c.program}` : TOOL[c.tool] || c.tool;
-  const outcome = c.outcome === "next" && c.tool === "run_program" ? "Running" : cap(c.outcome);
+  const outcome = c.outcome === "next" && ["run_program", "ai_task"].includes(c.tool) ? "Running" : cap(c.outcome);
   li.innerHTML = `<span class="t">${time}</span><span class="tool">${esc(tool)}</span><span class="o">${esc(outcome)}</span>` +
     (inside ? `<span class="prog">In program ${esc(c.program)}</span>` : "") +
     (c.args?.code ? `<pre>${esc(c.args.code)}</pre>` : "") +
@@ -112,6 +115,63 @@ $("#forget").addEventListener("click", async () => {
   } catch {
     setPill("#c-tools", "Brain not reachable", "bad");
   }
+});
+
+/* ---------- the Task panel: the brain runs the AI's loop (issue #567) ---------- */
+const RESULT = {
+  running: "Running", done: "Done", failed: "Failed", cannot: "Can't do it", stopped: "Stopped",
+  "time limit": "Time limit", "cost limit": "Cost limit", "AI error": "AI error",
+};
+let taskNote = "";  // a refusal from Start, shown until the next Start
+function fill(select, items, value) {
+  const keep = select.value || value;
+  const html = items.map((i) => `<option value="${esc(i.value)}">${esc(i.label)}</option>`).join("");
+  if (select.dataset.html !== html) {
+    select.innerHTML = html;
+    select.dataset.html = html;
+    if (items.some((i) => i.value === keep)) select.value = keep;
+  }
+}
+async function pollTask() {
+  let d;
+  try {
+    d = await (await fetch("/api/ai-task", { cache: "no-store" })).json();
+  } catch {
+    return;
+  }
+  fill($("#task-model"), d.setups.map((s) => ({ value: s.name, label: s.usable ? `${s.name} (${s.where || s.model})` : `${s.name} (no key)` })), d.model);
+  fill($("#task-robot"), d.robots.map((r) => ({ value: r.name, label: r.name })), d.robots[0]?.name);
+  const t = d.task || {};
+  const cost = typeof t.cost_usd === "number" ? `$${t.cost_usd.toFixed(4)}` : "";
+  let line;
+  if (d.running) {
+    line = `${t.text} Step ${t.rounds}, ${Math.round(t.seconds || 0)} s. Cost so far: ${cost}.`;
+  } else if (t.result) {
+    line = `${t.message ? `${t.message} ` : ""}Cost: ${cost} in ${Math.round(t.seconds || 0)} s (${t.robot}, ${t.setup}).`;
+  } else if (!d.on) {
+    line = "AI tasks are off. Switch on Settings → Assistant → AI Tasks.";
+  } else if (!d.may_start) {
+    line = "Start a task on the brain's computer.";
+  } else {
+    line = `Each task stops after ${d.time_limit_min} min or $${d.cost_limit_usd.toFixed(2)}.`;
+  }
+  $("#task-line").textContent = taskNote || line;
+  const state = d.running ? "running" : t.result;
+  $("#task-state").textContent = state ? RESULT[state] || cap(state) : "";
+  $("#task-start").disabled = d.running || !d.on || !d.may_start;
+}
+$("#task-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  taskNote = "";
+  const body = { task: $("#task-text").value, model: $("#task-model").value, robot: $("#task-robot").value };
+  try {
+    const r = await fetch("/api/ai-task/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!d.ok) taskNote = d.message || "The task didn't start.";
+  } catch {
+    taskNote = "The brain is not reachable.";
+  }
+  pollTask();
 });
 
 /* ---------- the arm ---------- */
@@ -215,6 +275,8 @@ function draw() {
 
 pollArm();
 pollCalls();
+pollTask();
 setInterval(pollArm, 200);
 setInterval(pollCalls, 1000);
+setInterval(pollTask, 1000);
 requestAnimationFrame(draw);

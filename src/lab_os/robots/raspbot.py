@@ -275,6 +275,7 @@ class RaspbotDesk:
         self._wheels = STOPPED_WHEELS
         self._changed = asyncio.Event()  # set when the wheel speeds change (issue #460)
         self.stopped_by = ""  # the last STOP's page, for the status line
+        self.stops = 0  # STOPs so far
 
     def status(self, page=None) -> dict:
         control = "free" if self.driver is None else "you" if self.driver is page else "other"
@@ -405,6 +406,7 @@ class RaspbotDesk:
             self._blocked.add(self.driver)
         self.driver = None
         self.stopped_by = by
+        self.stops += 1  # an AI task watches it: STOP on any page ends the task (issue #567)
         log.info("raspbot: STOP pressed%s", f" ({by})" if by else "")
         await self._halt(always=True)
 

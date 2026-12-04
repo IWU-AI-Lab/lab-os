@@ -41,6 +41,10 @@ GET /api/ai-calls?after=T  the robot tools' calls (after time T), the MCP addres
                          the program sessions
 GET /api/ai-pictures/{name}  a move's before or after picture from the AI tool log (issue #566)
 POST /api/ai-programs/end    {"session": "main"}: forget a program session (AI Control's Forget)
+GET /api/ai-task         AI Control's Task panel (issue #567): on or off, the limits, the setups
+                         and robots to choose from, the task now or the last one
+POST /api/ai-task/start  {"task", "model", "robot"}: the brain runs the AI's loop for the task
+                         (this computer and drive_from only); STOP on any page ends it
 GET /api/settings        the settings (src/lab_os/settings.py) and their values
 POST /api/settings       {"key": "theme:clock", "value": "12h"}: change one (here only)
 POST /api/settings/reset {"keys": ["theme:clock", ...]}: back to their defaults (here only)
@@ -116,6 +120,7 @@ from lab_os.ai.history import ChatStore
 from lab_os.ai.languages import LANGUAGES, clean_language
 from lab_os.ai.speech import VoiceError
 from lab_os.ai.spend import SpendLog
+from lab_os.ai.task_loop import TaskLoop, TaskRefused
 from lab_os.ai.tools import ChatTools
 from lab_os.ai.voices import NoVoice, VoiceSetup, load_voices
 from lab_os.devices import Registry, load_registry, users_of
@@ -177,6 +182,7 @@ from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.recording import Recorder
 from lab_os.teleop.server import (
     CONTROL,
+    DRIVE_FROM,
     LINKS,
     LOOP,
     MONITOR_KINDS,
@@ -372,6 +378,7 @@ TOOLS_LEFT = web.AppKey("tools_left", object)
 MCP = web.AppKey("mcp", McpHttp | None)
 PROGRAMS = web.AppKey("programs", ProgramSessions)  # run_program's sessions (issue #566)
 RASPBOT_TOOLS = web.AppKey("raspbot_tools", RaspbotTools)
+AI_TASK = web.AppKey("ai_task", TaskLoop)  # AI Control's Task panel: the brain's own loop (#567)
 WAVES = web.AppKey("waves", set)  # waves playing (kept so they aren't dropped half way)
 QUEST_VIEW = web.AppKey("quest_view", QuestView)
 QUEST_WIFI = web.AppKey("quest_wifi", object)  # () → [(sentence, ready)] (tests replace it)
@@ -913,6 +920,47 @@ async def api_ai_programs_end(request: web.Request) -> web.Response:
         name = ""
     ended = request.app[PROGRAMS].end(name)
     return web.json_response({"ok": ended, "programs": request.app[PROGRAMS].summary()})
+
+
+async def api_ai_task(request: web.Request) -> web.Response:
+    """AI Control's Task panel (issue #567): on or off, the limits, the setups and robots, the
+    task now or the last one, and whether this page may start one."""
+    out = request.app[AI_TASK].status() | {"may_start": _may_start_task(request)}
+    return web.json_response(out, dumps=lambda o: json.dumps(o, default=str))
+
+
+def _stops(app: web.Application) -> int:
+    """Every STOP so far, on any page: the arms' (both) and the Raspbot's. An AI task ends when
+    it grows."""
+    loop = app[LOOP]
+    left = loop.left.stops if loop.left else 0
+    car = app.get(RASPBOT)
+    return loop.stops + left + (car.stops if car is not None else 0)
+
+
+def _may_start_task(request: web.Request) -> bool:
+    """A task moves a robot: only from this computer, or a device that may drive (drive_from)."""
+    return is_local(request) or (request.remote or "") in request.app[DRIVE_FROM]
+
+
+async def api_ai_task_start(request: web.Request) -> web.Response:
+    """{"task", "model", "robot"}: the brain runs the AI's loop for this task (Start)."""
+    if not _may_start_task(request):
+        return web.json_response(
+            {"ok": False, "message": "Start a task on the brain's computer."}, status=403
+        )
+    try:
+        body = await request.json()
+        body = body if isinstance(body, dict) else {}
+    except ValueError:
+        body = {}
+    try:
+        status = request.app[AI_TASK].start(
+            str(body.get("task") or ""), body.get("model") or None, str(body.get("robot") or "")
+        )
+    except TaskRefused as e:
+        return web.json_response({"ok": False, "message": str(e)}, status=409)
+    return web.json_response({"ok": True} | status, dumps=lambda o: json.dumps(o, default=str))
 
 
 VISITORS_SETTINGS = "Settings are hidden in visitor mode. Exit visitor mode to see them again."
@@ -2483,6 +2531,18 @@ def create_brain_app(
     app[RASPBOT_TOOLS] = add_raspbot_tools(
         server, app[RASPBOT], app[CAMERA].snapshot, calls, lambda: app[BRAIN].venue.motion_allowed
     )
+    # AI Control's Task panel (issue #567): its own tool list (the chat's ChatTools has its own)
+    app[AI_TASK] = TaskLoop(
+        ChatTools(server),
+        robots=lambda: [t for t in (app[TOOLS], app[TOOLS_LEFT], app[RASPBOT_TOOLS]) if t],
+        spend=chat.spend,
+        calls=calls,
+        stops=lambda: _stops(app),
+        sessions=app[PROGRAMS],
+    )
+    app.router.add_get("/api/ai-task", api_ai_task)
+    app.router.add_post("/api/ai-task/start", api_ai_task_start)
+    app.on_cleanup.append(lambda a: a[AI_TASK].close())
     app.router.add_static("/hub", HUB_WEB_DIR)
     app.cleanup_ctx.append(_internet_task)
     app.cleanup_ctx.append(_mcp_task)

@@ -304,6 +304,15 @@ class RobotTools:
                 f"{', '.join(have) or 'none'}. Nothing moved."
             )
 
+    # The AI tools (MCP names) that take this robot by the argument `arm` (issue #567)
+    robot_arg = "arm"
+
+    def ai_tools(self) -> list[str]:
+        """The MCP tools for this arm: the read tools, and one for each of its skills (its
+        profile). An AI task offers only these (stop is the person's: STOP)."""
+        read = ["arm_status", "list_poses", "camera_snapshot", "table_point", "preview_move"]
+        return read + [s for s in ARM_SKILLS if self.profile.has(s)]
+
     @property
     def grip(self) -> Gripper:
         """The gripper's numbers from the profile (the defaults for a robot without one)."""

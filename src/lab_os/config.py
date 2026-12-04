@@ -310,6 +310,7 @@ PLACE_FIELDS = {
     "start_off",
     "trained_policy",  # read by lab_os.trained_policy (quick job 172)
     "hear_in",  # read by lab_os.hub.voice: what every device expects (issue #453)
+    "ai_tasks",  # read by ai_tasks(): the AI Control page's tasks (issue #567)
 }
 
 
@@ -324,6 +325,29 @@ def assistant_full_access() -> bool:
     """place.yaml's `assistant_full_access` as it is now (⚙ → Assistant → Full Access, quick job
     80): the hub's assistant gets every tool of the brain. Off when left out."""
     return load_yaml("place.yaml").get("assistant_full_access") is True
+
+
+AI_TASKS_DEFAULTS = {"on": False, "model": "arm", "time_limit_min": 5.0, "cost_limit_usd": 1.0}
+
+
+def ai_tasks() -> dict:
+    """place.yaml's `ai_tasks` as it is now (⚙ → Assistant → AI Tasks, issue #567): whether the
+    AI Control page may start a task, the setup it offers first, and each task's limits (minutes
+    and US dollars). Off when left out."""
+    raw = load_yaml("place.yaml").get("ai_tasks")
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(AI_TASKS_DEFAULTS)
+    out["on"] = raw.get("on") is True
+    if raw.get("model"):
+        out["model"] = str(raw["model"])
+    for key in ("time_limit_min", "cost_limit_usd"):
+        try:
+            value = float(raw[key])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if value > 0:
+            out[key] = value
+    return out
 
 
 def lab_hear_in() -> str:
