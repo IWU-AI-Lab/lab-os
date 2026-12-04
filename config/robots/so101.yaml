@@ -1,0 +1,41 @@
+# The SO-101 arm's robot profile (docs/dev/robot-profiles.md): what it is and what it can do.
+# The AI tools (src/lab_os/tools/robot.py) read it; nothing in the shared code names the SO-101.
+title: SO-101 arm
+kind: arm
+models: [so101]  # the drivers' `model` (lab_os.robots.so101, and the fake arm by default)
+joints: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
+kinematics:  # straight from the URDF, whose joint names are the shared ones
+  urdf: models/so101/so101_new_calib.urdf
+  tip: gripper_frame_link  # at the fingertips, on the fixed jaw's inner face
+  roll_sign: 1
+urdf: models/so101/so101_new_calib.urdf  # the 3D model pose_view draws
+# Where the gripper point reaches on the table, cm from the base axis (so101-white, quick job 117:
+# straight down ~13-24 cm, tilted up to 60° ~4-38 cm). For the AI to read; IK decides each move.
+reach_cm: [4, 38]
+cameras: [stand, wrist]  # the devices called <arm>-cam-stand and <arm>-cam-wrist in devices.yaml
+allowances:
+  short_cm: 0.5  # the gripper point ended further than this from the target: "stopped_short"
+  # A joint ended further than this from its target: "stopped_short". so101-white's joints sag
+  # 2.3-3.5° (elbow_flex, once shoulder_lift; GOTCHAS 2026-11-12): within this, a pose has
+  # arrived (quick job 77; 2.0 before, so nearly every move warned).
+  short_deg: 4.0
+gripper:
+  # The direction the moving jaw opens, in the gripper's own frame (the wrist_roll joint's frame
+  # of the URDF; from the jaws' meshes). The gripper point is on the fixed jaw, so pick_at puts it
+  # jaw_side_cm from the object's middle, away from the moving jaw (quick job 106): the fixed jaw
+  # comes down beside the object (a 3.2 cm Duplo piece: 0.4 cm clear).
+  open_dir: [1, 0, 0]
+  jaw_side_cm: 2.0
+  # pick_at closes the jaws this far below the object's top, never below the floor: the gripper's
+  # body is ~10 cm from the jaw tips; 4 cm keeps clear (quick job 51, lab check 3b.5).
+  jaw_depth_cm: 4.0
+  # Closed on nothing, so101-white read 7.8 % open (GOTCHAS 2026-11-12): more than this after the
+  # lift = holding something.
+  held_pct: 15
+  pick_above_cm: 6.0  # the hover point is this far above the object's top
+  pick_height_cm: [0.5, 8.0]  # objects pick_at takes (cm tall)
+  pick_off_cm: 1.5  # a pick step that ends further off than this ends the pick
+  # Tool angles, steepest first (quick job 117): 120° at most, so the gripper's body stays 5 cm
+  # above the jaw tips, clear of the object's top.
+  pick_angles_deg: [180, 170, 160, 150, 140, 130, 120]
+skills: [move_joints, gripper, go_to_pose, move_to, pick_at, pose_view]

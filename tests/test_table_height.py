@@ -9,7 +9,7 @@ import pytest
 
 from lab_os.devices import load_registry, table_z_cm
 from lab_os.hub.server import side_view_cm
-from lab_os.kinematics import kinematics_for, on_table, solve_ik
+from lab_os.kinematics import SO101_URDF, kinematics_for, on_table, solve_ik
 from lab_os.robots.fake import SO101_READY, FakeArm
 from lab_os.teleop.cli import teleop_floor_m
 from lab_os.teleop.loop import InputState, TeleopLoop
@@ -106,5 +106,5 @@ def test_the_side_view_and_pose_view_put_the_arm_on_its_plate():
     kin = on_table(kinematics_for("so101"), PLATE)
     side = side_view_cm(kin, SO101_READY)
     assert side[0] == {"name": "base", "r": 0.0, "z": 1.6}
-    png = pv.render("so101", SO101_READY, (25.0, 0.0, 6.5), 120.0, table_z_cm=PLATE)
+    png = pv.render(SO101_URDF, SO101_READY, (25.0, 0.0, 6.5), 120.0, table_z_cm=PLATE)
     assert png.startswith(b"\x89PNG")

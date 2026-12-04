@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-04 — The xArm can't point straight down near the table (issue #565)
+**What:** with its profile, the xArm got `pick_at` through the same code as the SO-101. On its model, with the default limits, the gripper pointing straight down (tool angle 180) reaches no point 8.5 cm above the table from 12 to 24 cm out. Its hand is long (14.5 cm from the wrist axis to between the fingers), so pointing down puts the wrist high.
+**Fix:** none needed: `pick_at` already tries the tool angles 180 to 120 and takes the steepest that reaches. On the model the xArm picks at about 20 to 23 cm out, tilted 40 to 50°. Its pick numbers (`config/robots/xarm.yaml`) are guesses until a lab check.
+
 ### 2026-12-04 — The Phone Remote's wake word turn called a function that does not exist (issue #543)
 **What:** the Phone Remote called `voice.chime()` when the wake word was heard. `web/voice.js` has no `chime`, so the call threw. The page then did not show "Listening", and it started no silence watch, so the page never ended the question itself. Only the brain's own end of the question (a pause, or the turn model) ended it.
 **Fix:** the call is gone (the brain plays its own listening sound, as on the hub). `tests/test_phone_remote.py` checks that remote.js has no `chime`.
