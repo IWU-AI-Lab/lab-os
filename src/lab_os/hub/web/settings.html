@@ -79,6 +79,10 @@
     .row .st.on { opacity: 1; transition: opacity 0.15s; }
     .row .err { grid-column: 1 / -1; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--accent); }
     .row .err:empty { display: none; }
+    /* issue #556: a hub that has no room for a panel (Panels Beside the Core) */
+    .row .warn { grid-column: 2 / -1; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--accent); }
+    .row .warn:empty { display: none; }
+    .row .warn p { margin: 0.2rem 0 0; }
     .row .screens { grid-column: 1 / -1; margin: 0.2rem 0 0; padding-left: 1.1rem; font: var(--w-lines) 0.82rem/1.5 var(--f-lines); color: var(--text-dim); }
     .row .screens:empty { display: none; }
     .pair { display: flex; align-items: center; gap: 0.5rem; }
