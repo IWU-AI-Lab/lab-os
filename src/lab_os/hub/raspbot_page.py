@@ -18,6 +18,11 @@ the head and the other stick turn the camera ("look"). Both pages use "picture" 
 save the camera's picture on this computer (`RaspbotCamera`, in recordings/raspbot/, not in git).
 A recording ends as an .mp4 that every player and browser plays (`to_mp4`, quick job 122).
 
+Programs (issue #583): {"type": "program", "action": "start-yahboom" | "stop-yahboom" |
+"start-lab" | "stop-lab" | "deploy"} starts or stops a program on the Raspbot
+(`lab_os.robots.raspbot_programs`); the page gets {"type": "programs", "message": ...}, and the
+status says which program runs now ("programs").
+
 Who may drive: the same rule as the arm. A page on this computer, or from an address in
 `drive_from` (`--drive-from`, place.yaml), drives the real Raspbot; any other page watches and can
 STOP. The fake Raspbot (no Raspbot in devices.yaml) may be driven from anywhere.
@@ -39,6 +44,7 @@ from lab_os.activity import note
 from lab_os.config import recordings_dir
 from lab_os.object_labels import LabelFeed
 from lab_os.robots.raspbot import RaspbotDesk
+from lab_os.robots.raspbot_programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
 from lab_os.teleop.server import DRIVE_FROM, is_local
 
 log = logging.getLogger(__name__)
@@ -281,6 +287,7 @@ class RaspbotCamera:
 
 CAMERA = web.AppKey("raspbot_camera", RaspbotCamera)
 LABELS = web.AppKey("raspbot_labels", LabelFeed)
+PROGRAMS = web.AppKey("raspbot_programs", RaspbotPrograms)
 
 
 async def raspbot_page(_request: web.Request) -> web.FileResponse:
@@ -298,6 +305,7 @@ def may_drive(request: web.Request) -> bool:
 
 async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     desk, cam, labels = request.app[RASPBOT], request.app[CAMERA], request.app[LABELS]
+    programs = request.app[PROGRAMS]
     ws = web.WebSocketResponse(heartbeat=5.0)
     await ws.prepare(request)
     monitor = request.query.get("role") == "monitor"
@@ -308,6 +316,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     async def send_status():
         while not ws.closed:
             msg = desk.status(ws) | {"may_drive": drives} | cam.status()
+            msg["programs"] = programs.status()
             if not drives and not monitor:
                 msg["address"] = request.remote or ""
             await ws.send_json(msg)
@@ -317,8 +326,21 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
         with contextlib.suppress(ConnectionError, RuntimeError):  # the page closed meanwhile
             await ws.send_json(await _save(cam, ws, kind, raw))
 
+    async def program(action: str) -> None:
+        """A program button (issue #583): the car stops first, then the Raspbot's program changes.
+        It runs beside the page's messages, so STOP works while it runs."""
+        if programs.busy:
+            await ws.send_json({"type": "programs", "message": BUSY})
+            return
+        await desk.stop("program button")
+        said = await programs.act(action)
+        with contextlib.suppress(ConnectionError, RuntimeError):  # the page closed meanwhile
+            await ws.send_json({"type": "programs", "message": said})
+
     status = asyncio.create_task(send_status())
     saves: set[asyncio.Task] = set()
+    if not monitor:
+        programs.watchers += 1
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -360,6 +382,10 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                         await ws.send_json({"type": "error", "message": why})
                 elif kind == "labels":  # a page that only watches may see them too
                     await labels.want(ws, raw.get("on") is True, ws.send_json)
+                elif kind == "program" and drives and raw.get("action") in ACTIONS:
+                    task = asyncio.create_task(program(raw["action"]))
+                    saves.add(task)
+                    task.add_done_callback(saves.discard)
                 elif kind in ("picture", "record") and drives:  # a save never holds up a STOP
                     task = asyncio.create_task(reply_saved(kind, raw))
                     saves.add(task)
@@ -368,6 +394,8 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                 log.warning("raspbot page: ignored a bad message: %s", e)
     finally:
         status.cancel()
+        if not monitor:
+            programs.watchers -= 1
         await labels.want(ws, False, ws.send_json)
         await desk.release(ws)  # the driver's page closed: the car stops
         with contextlib.suppress(LookupError):
@@ -418,6 +446,7 @@ async def raspbot_camera(request: web.Request) -> web.StreamResponse:
 async def _desk_tasks(app: web.Application):
     desk = app[RASPBOT]
     tasks = [asyncio.create_task(desk.run()), asyncio.create_task(desk.bot.run())]
+    tasks.append(asyncio.create_task(app[PROGRAMS].run()))
     yield
     with contextlib.suppress(Exception):
         await desk.stop()
@@ -433,6 +462,7 @@ def add_raspbot(app: web.Application, desk: RaspbotDesk) -> None:
     app[RASPBOT] = desk
     app[CAMERA] = RaspbotCamera(desk)
     app[LABELS] = LabelFeed(app[CAMERA].stream)
+    app[PROGRAMS] = for_bot(desk.bot)
     app.router.add_get("/raspbot", raspbot_page)
     app.router.add_get("/monitor/raspbot", monitor_page)
     app.router.add_get("/ws/raspbot", raspbot_ws)
