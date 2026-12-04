@@ -92,7 +92,6 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The lab router:** the GL.iNet Beryl 7 (GL-MT3600BE) arrived on 2026-11-22 and works in the lab (2026-11-23): the hub is at `http://192.168.8.130:8080`. raspbot1 is on its 5 GHz Wi-Fi. The professor approved it, on the wall port too (2026-11-20). [Lab check part N](https://github.com/IWU-AI-Lab/lab-os/blob/2d80940b8c4a38affb4aa811b71378bf0f09a8be/docs/guides/lab-checklist.md) is done (2026-11-23). Then "Up next" below.
 
 ## Waiting on the builder
-- **Friday 2026-12-04, #532 (the Raspbot wheel):** after the morning class, the builder turns on raspbot1 (on wall power) and can start the brain. Then the planning session moves #532 from backlog to lane 1, and the lead runs it.
 - **#456 and #457 (for the showing on Friday 2026-12-04):** each agent proposes its design first. The lead gives the proposal to the builder word for word, and the agent builds only after the builder approves.
 
 ## Hacks to clean up
