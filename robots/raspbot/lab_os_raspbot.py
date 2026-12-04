@@ -73,10 +73,11 @@ class YahboomBoard:
         self._bot.Ctrl_Ulatist_Switch(1)
 
     def _watch_writes(self) -> None:
-        """Log each failed I2C write. Yahboom's write_array only prints an error and continues.
+        """Log each failed I2C write, and send a failed wheel write once more (issue #532).
 
-        This replaces write_array on this object only, with the same I2C call. Yahboom's files
-        stay as they are.
+        Yahboom's write_array only prints an error and continues: one lost wheel write leaves
+        that wheel at its old speed. This replaces write_array on this object only, with the same
+        I2C call. Yahboom's files stay as they are.
         """
         bot = self._bot
         device, addr = getattr(bot, "_device", None), getattr(bot, "_addr", None)
@@ -88,10 +89,14 @@ class YahboomBoard:
             try:
                 device.write_i2c_block_data(addr, reg, data)
             except Exception as e:  # the library catches every error too
-                if reg == MOTOR_REG and data:
-                    log.warning("motor %d write failed: %s", data[0], e)
-                else:
+                if not (reg == MOTOR_REG and data):
                     log.warning("I2C write to register 0x%02X failed: %s", reg, e)
+                    return
+                log.warning("motor %d write failed: %s", data[0], e)
+                try:
+                    device.write_i2c_block_data(addr, reg, data)
+                except Exception as e2:
+                    log.warning("motor %d write failed again: %s", data[0], e2)
 
         bot.write_array = write_array
 
