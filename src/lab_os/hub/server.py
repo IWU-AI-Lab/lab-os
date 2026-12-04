@@ -26,6 +26,7 @@ POST /api/restart        {"from": device}: the same, then the brain starts again
 GET /api/quest-view      what the Quest sees (scrcpy, quick job 36): installed, running, headsets
 POST /api/quest-view/start  {"headset"?}: open its view in a window here (the brain's computer)
 POST /api/quest-view/stop   close that window
+POST /api/quest-view/wifi   switch the headsets on USB to adb over Wi-Fi (issue #459): lines, ready
 POST /api/window-state   {"url", "state": "fullscreen" | "normal"}: a window of lab-os's own browser
                          full screen or back to a window (quick job 74). Brain's computer only
 GET /settings            the settings page (also opened from the hub's gear)
@@ -144,6 +145,7 @@ from lab_os.quest_view import (
     find_adb,
     find_scrcpy,
 )
+from lab_os.quest_view import wifi_results as quest_wifi_results
 from lab_os.robots.raspbot import FakeRaspbot, RaspbotDesk
 from lab_os.teleop.cli import LEFT_FAKE, teleop_floor_m
 from lab_os.teleop.loop import TeleopLoop
@@ -325,6 +327,7 @@ TOOLS_LEFT = web.AppKey("tools_left", object)
 MCP = web.AppKey("mcp", McpHttp | None)
 WAVES = web.AppKey("waves", set)  # waves playing (kept so they aren't dropped half way)
 QUEST_VIEW = web.AppKey("quest_view", QuestView)
+QUEST_WIFI = web.AppKey("quest_wifi", object)  # () → [(sentence, ready)] (tests replace it)
 HTTPS_PORT = web.AppKey("https_port", int)  # the hub over https too (phones; set by lab-os serve)
 FEEDS = web.AppKey("feeds", camera_feed.CameraFeeds)  # quick job 63: the cameras open for pages
 ADB_REVERSE = web.AppKey("adb_reverse", object)  # quick job 73: an AdbReverse, or None
@@ -1074,6 +1077,20 @@ async def quest_view_start(app: web.Application, headset: str | None = None) -> 
     except OSError as e:
         return 500, {"ok": False, "message": f"scrcpy didn't start: {e}"}
     return 200, {"ok": True, "headset": headset}
+
+
+async def api_quest_view_wifi(request: web.Request) -> web.Response:
+    """The Quest view menu's Connect on Wi-Fi (issue #459): `lab-os quest-view --wifi` from the
+    page. `ready`: a headset is on Wi-Fi now, so the cable can come out."""
+    if not is_local(request):
+        raise web.HTTPForbidden(text="Connect on Wi-Fi runs on the brain's computer, from there.")
+    try:
+        said = await asyncio.to_thread(request.app[QUEST_WIFI])
+    except QuestViewError as e:
+        return web.json_response({"ok": False, "lines": [str(e)], "ready": False}, status=400)
+    return web.json_response(
+        {"ok": True, "lines": [s for s, _ in said], "ready": any(r for _, r in said)}
+    )
 
 
 async def api_quest_view_stop(request: web.Request) -> web.Response:
@@ -2201,6 +2218,7 @@ def create_brain_app(
         start_off=set(place.start_off),  # issue #531: the Command Center changes it
     )
     app[QUEST_VIEW] = quest_view or QuestView()
+    app[QUEST_WIFI] = quest_wifi_results
     app[RESTART] = {"asked": False}
     app[FIND_ARM] = find_arm
     app[FEEDS] = camera_feed.FEEDS
@@ -2237,6 +2255,7 @@ def create_brain_app(
     app.router.add_get("/api/quest-view", api_quest_view)
     app.router.add_post("/api/quest-view/start", api_quest_view_start)
     app.router.add_post("/api/quest-view/stop", api_quest_view_stop)
+    app.router.add_post("/api/quest-view/wifi", api_quest_view_wifi)
     app.router.add_post("/api/window-state", api_window_state)
     app.router.add_get("/settings", settings_page)
     app.router.add_get("/pages", pages_page)

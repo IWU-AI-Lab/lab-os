@@ -9,7 +9,7 @@ import pytest
 from lab_os import quest_view as qv
 from lab_os.devices import Device, Registry, load_registry
 from lab_os.hub import server as hub_server
-from lab_os.hub.server import QUEST_VIEW, create_brain_app
+from lab_os.hub.server import QUEST_VIEW, QUEST_WIFI, create_brain_app
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import load_venue
@@ -357,7 +357,7 @@ def test_wifi_says_why_a_usb_headset_is_not_ready(scrcpy):
 
     said = wifi([], {"SERIAL_A": "unauthorized"})
     assert said == ['quest-a: adb sees it by USB, but as "unauthorized". Put the headset on and '
-                    "allow USB debugging. Then run this again."]  # fmt: skip
+                    "allow USB debugging. Then try again."]  # fmt: skip
     assert "Wait 5 s" in wifi([], {"SERIAL_A": "no permissions"})[0]
     assert wifi(["192.168.8.180:5555"], {}) == [
         "quest-a: already ready on Wi-Fi at 192.168.8.180:5555."
@@ -389,3 +389,62 @@ def test_adb_states_reads_each_state(monkeypatch):
 def test_the_lab_quest_has_its_wifi_address():
     d = load_registry().devices["quest-a"]
     assert d.host == "192.168.8.180"  # reserved in the router; config/place.yaml drive_from too
+
+
+# ---------- Connect on Wi-Fi from the hub (issue #459) ----------
+
+
+async def test_the_hub_connects_the_quest_on_wifi(aiohttp_client, scrcpy, monkeypatch):
+    """The Quest view menu's Connect on Wi-Fi runs `--wifi` on the brain; `ready` says the cable
+    can come out. Only from the brain's computer."""
+    v, _, _ = wifi_view(scrcpy)
+    app = make_app(v)
+    ready = "quest-a: ready on Wi-Fi at 192.168.8.180:5555. You can unplug the USB cable."
+    answers = {"said": [(ready, True), ("quest-b: no address in devices.yaml (host).", False)]}
+
+    def run():
+        if isinstance(answers["said"], Exception):
+            raise answers["said"]
+        return answers["said"]
+
+    app[QUEST_WIFI] = run
+    client = await aiohttp_client(app)
+    assert (await (await client.get("/api/quest-view")).json())["wifi_setup"]
+    r = await (await client.post("/api/quest-view/wifi")).json()
+    assert r["ok"] and r["ready"] and r["lines"][0] == ready
+    answers["said"] = [('quest-a: adb sees it by USB, but as "unauthorized".', False)]
+    assert not (await (await client.post("/api/quest-view/wifi")).json())["ready"]
+    answers["said"] = qv.QuestViewError("No headset is connected by USB. Connect it by USB first.")
+    r = await client.post("/api/quest-view/wifi")
+    assert r.status == 400 and "by USB first" in (await r.json())["lines"][0]
+    monkeypatch.setattr(hub_server, "is_local", lambda request: False)
+    assert (await client.post("/api/quest-view/wifi")).status == 403
+
+
+def test_wifi_results_say_when_the_cable_can_come_out(scrcpy):
+    class Done:
+        returncode, stdout, stderr = 0, "restarting in TCP mode port: 5555", ""
+
+    def results(answers):
+        return qv.wifi_results(registry=lambda: WIFI_REG, devices=lambda adb: ["SERIAL_A"],
+                               run=lambda cmd, **kw: Done(), connect=lambda adb, a: answers,
+                               wait=lambda s: None)  # fmt: skip
+
+    assert results(True) == [
+        ("quest-a: ready on Wi-Fi at 192.168.8.180:5555. You can unplug the USB cable.", True)
+    ]
+    assert results(False)[0][1] is False
+
+
+def test_no_headset_reached_opens_the_steps():
+    """Issue #459: where the press says no headset is reached, the hub shows a menu with the
+    steps and Connect on Wi-Fi (not a note that goes away)."""
+    from test_hub_server import SRC
+
+    src = (SRC / "hub" / "web" / "design.html").read_text()
+    click = src.split('$("#qv-btn").addEventListener("click"', 1)[1].split("\n});", 1)[0]
+    assert "q?.wifi_setup) questWifiMenu(r.message)" in click
+    menu = src.split("function questWifiMenu(", 1)[1].split("\n}\n", 1)[0]
+    for words in ("USB cable", "select Allow", "Press Connect on Wi-Fi", "You can unplug"):
+        assert words in menu, words
+    assert 'fetch("/api/quest-view/wifi"' in menu and "r.ready" in menu
