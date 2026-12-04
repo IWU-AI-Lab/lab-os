@@ -432,7 +432,7 @@ async def test_push_to_talk_turn(aiohttp_client, aiohttp_server, key, tmp_path):
         "setup": "test",
         "where": "Test voice",
         "service": "gemini",
-        "solo": [],  # no device soloed (quick job 166)
+        "quiet": [],  # every device plays its own sounds (issue #457)
     }
     ws = await client.ws_connect("/ws/voice")
     await ws.send_json({"type": "listen", "mode": "ask"})

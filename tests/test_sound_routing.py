@@ -1,5 +1,5 @@
-"""Where the sound plays (quick job 166, changed 2026-11-27): each device plays its own sounds;
-mute, solo and cover per device; one greeting for every start; the Quest keeps its own sound."""
+"""Where the sound plays (issue #457, it replaced mute, solo and cover): each device chooses where
+its sounds play; Mute all; one greeting for every start; the Quest keeps its own sound."""
 
 import asyncio
 from dataclasses import dataclass
@@ -46,68 +46,50 @@ def test_an_answer_plays_where_it_was_asked_unless_muted():
     assert d.outputs(phone) == []
 
 
-def test_solo_silences_the_other_devices():
-    phone, nl, desk1 = link("phone"), link("newline"), link("desk")
-    d = desk([phone, nl, desk1], {"newline": {"solo": True}})
-    assert d.outputs(nl) == [nl]  # its own sound
-    assert d.outputs(phone) == [] and d.outputs(desk1) == []  # not sent to the soloed device
-    d = desk([phone, nl, desk1], {"newline": {"solo": True}, "desk": {"solo": True}})
-    assert d.outputs(nl) == [nl] and d.outputs(desk1) == [desk1] and d.outputs(phone) == []
-    d = desk([phone, nl, desk1], {"newline": {"solo": True, "sound": False}})
-    assert d.outputs(nl) == [] and d.outputs(phone) == []  # M + S, no cover: quiet everywhere
+def test_a_device_plays_where_it_chose():
+    """The builder's example: A and B play through A's speakers, and C is silent."""
+    a, b, c = link("a"), link("b"), link("c")
+    sounds = {"b": {"plays_on": ["a"]}, "c": {"plays_on": []}}
+    d = desk([a, b, c], sounds)
+    assert d.outputs(a) == [a] and d.outputs(b) == [a] and d.outputs(c) == []
+    assert d.quiet() == ["b", "c"]
+    d = desk([a, b, c], {"b": {"plays_on": ["a", "b", "c"]}})
+    assert set(d.outputs(b)) == {a, b, c}  # several devices
+    assert d.quiet() == []
 
 
-def test_a_cover_plays_the_soloed_devices_sounds():
-    phone, nl1, nl2, desk1 = (
-        link("phone"),
-        link("newline", since=1),
-        link("newline", since=2),
-        link("desk"),
-    )
-    d = desk([phone, nl1, nl2, desk1], {"newline": {"cover": True}})
-    assert d.outputs(phone) == [phone] and d.outputs(desk1) == [desk1]  # no solo: own sound
-    assert d.outputs(nl1) == [nl1]
-    d = desk([phone, nl1, nl2, desk1], {"phone": {"solo": True}, "newline": {"cover": True}})
-    assert d.outputs(phone) == [phone, nl1]  # the cover's oldest page only: one set of speakers
-    assert d.outputs(nl1) == [] and d.outputs(desk1) == []  # its own sound is quiet
-    sounds = {"phone": {"solo": True}, "newline": {"cover": True}, "desk": {"cover": True}}
-    d = desk([phone, nl1, desk1], sounds)
-    assert set(d.outputs(phone)) == {phone, nl1, desk1}  # a few covers
-    sounds = {"phone": {"solo": True}, "newline": {"cover": True, "solo": True}}
-    d = desk([phone, nl1], sounds)
-    assert d.outputs(nl1) == [nl1] and d.outputs(phone) == [phone, nl1]  # soloed and a cover
-    sounds = {"phone": {"solo": True}, "newline": {"cover": True, "sound": False}}
-    d = desk([phone, nl1], sounds)
-    assert d.outputs(phone) == [phone]  # a muted cover plays nothing
+def test_a_chosen_device_that_is_not_there_gives_its_place_back():
+    phone, proj = link("phone"), link("projector")
+    d = desk([phone], {"phone": {"plays_on": ["projector"]}})
+    assert d.outputs(phone) == [phone] and d.quiet() == []  # on its own speakers again
+    d = desk([phone, proj], {"phone": {"plays_on": ["projector"]}})
+    assert d.outputs(phone) == [proj] and d.quiet() == ["phone"]
 
 
-def test_mute_and_solo_play_only_on_the_covers():
-    """M + S: the device's sounds play on the covers, not on the device itself."""
-    pi, phone, nl, desk1 = link("pi03"), link("phone"), link("newline"), link("desk")
-    sounds = {
-        "pi03": {"sound": False, "solo": True},
-        "phone": {"sound": False, "solo": True},
-        "newline": {"cover": True},
-    }
-    d = desk([pi, phone, nl, desk1], sounds)
-    assert d.outputs(pi) == [nl] and d.outputs(phone) == [nl]
-    assert d.outputs(desk1) == [] and d.outputs(nl) == []  # the others are quiet
-    assert {lk.key for lk in d.soloed()} == {"pi03", "phone"}
+def test_another_devices_page_plays_once():
+    phone, nl1, nl2 = link("phone"), link("newline", since=1), link("newline", since=2)
+    d = desk([phone, nl1, nl2], {"phone": {"plays_on": ["newline"]}})
+    assert d.outputs(phone) == [nl1]  # the page open longest: one set of speakers
 
 
-def test_mute_is_a_full_mute():
+def test_mute_all_is_a_full_mute():
+    """`sound: false` (Mute all): nothing plays there, and its own sounds play nowhere; the
+    choice comes back after Unmute all."""
     phone, nl = link("phone"), link("newline")
-    d = desk([phone, nl], {"phone": {"sound": False}, "newline": {"cover": True}})
-    assert d.outputs(phone) == []
+    sounds = {"phone": {"plays_on": ["newline"]}, "newline": {"sound": False}}
+    d = desk([phone, nl], sounds)
+    assert d.outputs(phone) == [] and d.outputs(nl) == []
+    sounds = {"phone": {"plays_on": ["newline"], "sound": False}}
+    assert desk([phone, nl], sounds).outputs(phone) == []
+    assert desk([phone, nl], {"phone": {"plays_on": ["newline"]}}).outputs(phone) == [nl]
 
 
 def test_the_quest_keeps_its_own_sound():
     quest, nl = link("quest", own=True), link("newline")
-    d = desk([quest, nl], {"newline": {"solo": True}, "quest": {"sound": False, "solo": True}})
+    d = desk([quest, nl], {"quest": {"sound": False, "plays_on": ["newline"]}})
     assert d.outputs(quest) == [quest]
-    assert d.soloed() == [nl]  # its solo doesn't count for the others
-    d = desk([quest, nl], {"newline": {"solo": True}, "quest": {"cover": True}})
-    assert d.outputs(nl) == [nl]  # and it is never a cover
+    d = desk([quest, nl], {"newline": {"plays_on": ["quest"]}})
+    assert d.outputs(nl) == [nl]  # never a place to play: it is not there for the others
 
 
 def test_each_window_plays_its_own_sound():
@@ -127,11 +109,10 @@ async def settings(client, name, body):
 
 
 @pytest.mark.usefixtures("key")
-async def test_a_soloed_phones_answer_plays_on_the_cover(aiohttp_client, aiohttp_server, tmp_path):
+async def test_a_phones_answer_plays_where_it_chose(aiohttp_client, aiohttp_server, tmp_path):
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     client = await aiohttp_client(app)
-    await settings(client, "newline", {"cover": True})
-    await settings(client, "phone", {"solo": True})
+    await settings(client, "phone", {"plays_on": ["phone", "newline"]})
     newline = await connect(client, "newline")
     phone = await connect(client, "phone")
     from lab_os.hub.server import BRAIN
@@ -199,12 +180,16 @@ async def test_one_greeting_on_the_screen_that_started(aiohttp_client, aiohttp_s
 
 
 @pytest.mark.usefixtures("key")
-async def test_the_command_center_sees_mute_and_solo(aiohttp_client, aiohttp_server, tmp_path):
+async def test_the_command_center_sees_where_sounds_play(aiohttp_client, aiohttp_server, tmp_path):
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     client = await aiohttp_client(app)
-    await settings(client, "newline", {"sound": False, "solo": True, "cover": True})
-    r = await client.post("/api/hub-devices/newline/settings", json={"solo": "yes"})
-    assert r.status == 400  # true or false
+    await settings(client, "newline", {"sound": False, "plays_on": ["desk", "desk", "newline"]})
+    await settings(client, "pi03", {"plays_on": []})  # nowhere: kept, not the default
+    for bad in ("desk", ["Not A Name"], [1]):
+        r = await client.post("/api/hub-devices/newline/settings", json={"plays_on": bad})
+        assert r.status == 400  # a list of device names
+    r = await client.post("/api/hub-devices/newline/settings", json={"solo": True})
+    assert r.status == 400  # gone (issue #457)
     quest = await client.ws_connect("/ws/voice?device=quest&own=1")
     hub = await client.ws_connect("/ws/hub-device?device=newline")
     await hub.receive_json()  # welcome
@@ -212,21 +197,23 @@ async def test_the_command_center_sees_mute_and_solo(aiohttp_client, aiohttp_ser
     await qhub.receive_json()
     listing = (await (await client.get("/api/hub-devices")).json())["devices"]
     by = {d["name"]: d for d in listing}
-    assert by["newline"]["sound"] is False and by["newline"]["solo"] is True
-    assert by["newline"]["cover"] is True
+    assert by["newline"]["sound"] is False and by["newline"]["plays_on"] == ["desk", "newline"]
+    assert (await (await client.get("/api/hub-devices/pi03/settings")).json())["settings"] == {
+        "plays_on": []
+    }
     assert not by["newline"]["own_sound"] and by["quest"]["own_sound"]
     for ws in (quest, hub, qhub):
         await ws.close()
 
 
-def test_a_page_with_no_name_is_muted_and_soloed_by_its_address():
+def test_a_page_with_no_name_has_its_sound_by_its_address():
     """Quick job 169: the key of a page with no name is its address key."""
     laptop, nl = link(address="addr-127-0-0-1"), link("newline")
     d = desk([laptop, nl], {"addr-127-0-0-1": {"sound": False}})
     assert d.outputs(laptop) == []
-    d = desk([laptop, nl], {"addr-127-0-0-1": {"solo": True}})
-    assert d.outputs(nl) == [] and d.outputs(laptop) == [laptop]
-    d = desk([laptop, nl], {"newline": {"solo": True}, "addr-127-0-0-1": {"cover": True}})
+    d = desk([laptop, nl], {"addr-127-0-0-1": {"plays_on": ["newline"]}})
+    assert d.outputs(laptop) == [nl]
+    d = desk([laptop, nl], {"newline": {"plays_on": ["newline", "addr-127-0-0-1"]}})
     assert d.outputs(nl) == [nl, laptop]
 
 
@@ -285,29 +272,28 @@ async def test_the_command_center_sees_the_microphone(aiohttp_client, aiohttp_se
 
 
 def test_two_names_on_one_computer_play_a_sound_once():
-    """Issue #442: `win-76357` and `projector` were two pages on the projector's desktop, both
-    covers. The greeting played on both, a moment apart, from the same speakers."""
+    """Issue #442: `win-76357` and `projector` were two pages on the projector's desktop. The
+    greeting played on both, a moment apart, from the same speakers."""
     card = link("win-76359")
     win, proj, nl = link("win-76357", since=1), link("projector", since=2), link("newline")
     win.address = proj.address = "192.168.8.211"
     card.address, nl.address = "192.168.8.109", "192.168.8.116"
-    sounds = {
-        "win-76359": {"solo": True, "sound": False},
-        "win-76357": {"cover": True},
-        "projector": {"cover": True},
-        "newline": {"cover": True},
-    }
-    d = desk([card, win, proj, nl], sounds)
+    chosen = {"win-76359": {"plays_on": ["win-76357", "projector", "newline"]}}
+    d = desk([card, win, proj, nl], chosen)
     outs = d.outputs(card)
     assert len(outs) == 2 and nl in outs and (win in outs) != (proj in outs)
-    # the soloed page plays its own; the other name on its computer adds nothing
-    sounds = {"projector": {"solo": True, "cover": True}, "win-76357": {"cover": True}}
-    d = desk([win, proj], sounds)
-    assert d.outputs(proj) == [proj]
+
+
+def test_two_pages_on_one_computer_each_play_their_own_answer():
+    """The builder, 2026-12-03: two pages on one computer, a question on each: both are heard."""
+    win, proj = link("win-76357", since=1), link("projector", since=2)
+    win.address = proj.address = "192.168.8.211"
+    d = desk([win, proj])
+    assert d.outputs(win) == [win] and d.outputs(proj) == [proj]
 
 
 async def test_the_wake_word_goes_to_a_screen_that_can_play_the_answer():
-    """Issue #442: the muted page beside the soloed one heard the wake word as well, answered,
+    """Issue #442: the muted page beside the other one heard the wake word as well, answered,
     and nothing played. A screen whose answer can play wins."""
     woken = []
 
@@ -322,7 +308,7 @@ async def test_the_wake_word_goes_to_a_screen_that_can_play_the_answer():
             pass
 
     win, proj = Listening("win-76357"), Listening("projector")
-    d = desk([win, proj], {"projector": {"solo": True}, "win-76357": {"sound": False}})
+    d = desk([win, proj], {"win-76357": {"sound": False}})
     d._wake_candidates = {win: (0.9, 30.0), proj: (0.6, 10.0)}  # the muted one heard it better
     d._wake_pick()
     await asyncio.sleep(0)
@@ -335,7 +321,7 @@ async def test_the_wake_word_goes_to_a_screen_that_can_play_the_answer():
 
 
 async def test_a_blocked_page_is_logged(aiohttp_client, aiohttp_server, tmp_path, caplog):
-    """Issue #442: the browser kept a cover's sound off (no press there); the page says so."""
+    """Issue #442: the browser kept a page's sound off (no press there); the page says so."""
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     client = await aiohttp_client(app)
     proj = await connect(client, "projector")
@@ -347,3 +333,32 @@ async def test_a_blocked_page_is_logged(aiohttp_client, aiohttp_server, tmp_path
             await asyncio.sleep(0.02)
     assert "projector can't play sound" in caplog.text
     await proj.close()
+
+
+async def test_the_command_center_sees_a_device_with_no_microphone(
+    aiohttp_client, aiohttp_server, tmp_path
+):
+    """Issue #457: the page says it has no microphone; the Command Center shows why."""
+    app, _, _ = await voice_app(aiohttp_server, tmp_path)
+    client = await aiohttp_client(app)
+    hub = await client.ws_connect("/ws/hub-device?device=pi03")
+    await hub.receive_json()  # welcome
+    pi = await connect(client, "pi03")
+    await pi.send_json({"type": "has_mic", "ok": False, "why": "No microphone is plugged in."})
+    for _ in range(50):
+        listing = (await (await client.get("/api/hub-devices")).json())["devices"]
+        by = {d["name"]: d for d in listing}
+        if by["pi03"]["no_mic"]:
+            break
+        await asyncio.sleep(0.02)
+    assert by["pi03"]["no_mic"] == "No microphone is plugged in."
+    await pi.send_json({"type": "has_mic", "ok": True})
+    for _ in range(50):
+        listing = (await (await client.get("/api/hub-devices")).json())["devices"]
+        by = {d["name"]: d for d in listing}
+        if not by["pi03"]["no_mic"]:
+            break
+        await asyncio.sleep(0.02)
+    assert by["pi03"]["no_mic"] is None
+    for ws in (hub, pi):
+        await ws.close()

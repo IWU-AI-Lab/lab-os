@@ -600,7 +600,7 @@ class VoiceDesk:
         if not heard:
             return
         # a screen whose answer can play wins over a muted one (issue #442: the muted page beside
-        # the soloed one on the same computer answered, and nothing played)
+        # the other one on the same computer answered, and nothing played)
         heard = {lk: s for lk, s in heard.items() if self.outputs(lk)} or heard
         winner = pick_nearest(heard)
         if len(heard) > 1:
@@ -863,7 +863,7 @@ class VoiceLink:
         own: bool = False,
     ):
         self.desk, self.ws, self.device = desk, ws, device
-        self.key = device  # where its sounds play: its device name, else its address key (quick job 169)
+        self.key = device  # its sound's key: its device name, else its address key (quick job 169)
         self.address = ""  # its computer's address: one page of each plays a sound (issue #442)
         self.local = local  # the page runs on the brain's computer (visitor mode's tools)
         self.own = own  # the Quest's page: its own sound, never muted or sent to

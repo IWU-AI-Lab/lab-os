@@ -61,10 +61,7 @@ This page lists the things to show at the demo (2026-12-03), grouped by feature.
   - Drag a page onto a screen.
   - Select a few screens to open one page on all of them.
   - **Back to the start screen** sends the screens back, and keeps the sound choices.
-- **The sound buttons on each card:**
-  - **M** (mute): nothing plays there.
-  - **S** (solo): only the soloed devices play their sounds.
-  - **C** (cover): it also plays the soloed devices' answers. For example, the laptop on the ceiling speakers plays the answers to every question in the room.
+- **The speaker button on each card** (issue #457; it replaced M, S and C): it opens the **Plays on** list. Turn on each device that plays this device's sounds. For example, the phone plays its answers on the projector.
 - **The microphone button on each card:** off, the device does not listen. The hub shows "Mic off".
 - **Devices:** the brain sees each device plugged in, within seconds.
   - Unplug an arm: Devices shows "No", and the arm freezes. Plug it in again: it connects by itself.

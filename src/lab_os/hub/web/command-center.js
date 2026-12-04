@@ -163,47 +163,104 @@ const mayStart = (d) => d.here || !(d.address && S.startOff.has(d.address));
 // the words of the two switches: each is only an icon and a switch, so its tooltip and screen reader label say it
 const DRIVE_LABEL = "May drive a real robot", START_LABEL = "May start lab-os";
 
-// ---------- mute, solo and cover (quick job 166), as on a mixing desk ----------
-// A speaker icon (only a label) with M, S and C, on each card and each row of the list. Each device plays its own
-// answers and greetings. M (red): nothing plays on that device, and its sounds play nowhere. S (amber): only the
-// soloed devices play their own sounds, and the others make no sound. C (green): the soloed devices' answers and
-// greetings play here too. M + S: the device's sounds play only on the covers. Kept in each device's settings. The Quest keeps its own sound: no buttons.
+// ---------- where each device's sounds play (issue #457; it replaces mute, solo and cover) ----------
+// Each card and each row of the list has a microphone button and a speaker button. The speaker button opens the
+// "Plays on" list: one switch for each device. The device's answers, greeting and start sounds play on each device
+// that is on. The icon says the choice with no words: a plain speaker (on itself), a speaker with an arrow (on
+// another device too), red and struck through (nowhere, or Mute all), grey (a chosen device is not there: its
+// sounds play on itself until it comes back). Kept in each device's settings. The Quest keeps its own sound.
 // a page with no name too, under its address key (quick job 169)
 const hasSound = (d) => d.kind === "hub" && !d.gone && !d.hub?.own_sound;
-// the microphone (quick job 174), beside M, S and C: on (filled), this device listens for the wake word and takes a
-// spoken question; off (struck through), it hears nothing, and TALK there says so. Every page of the hub, the Quest too.
+// the microphone (quick job 174): on (filled), this device listens for the wake word and takes a spoken question;
+// off (struck through), it hears nothing, and TALK there says so. Every page of the hub, the Quest too. A device with
+// no microphone (issue #457): dim and struck through, no press, and the tooltip says why.
 const hasMic = (d) => d.kind === "hub" && !d.gone;
 function micButton(d) {
-  const off = d.hub.mic === false;
-  const title = off ? "Microphone off: this device hears nothing. Press to turn it on." : "Microphone on: this device listens for the wake word. Press to turn it off.";
-  return `<button class="snd mic${off ? " off" : ""}" type="button" data-snd="mic" title="${title}" aria-label="Microphone" aria-pressed="${!off}"><svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#${off ? "i-mic-off" : "i-mic"}"/></svg></button>`;
+  const none = d.hub.no_mic, off = d.hub.mic === false;
+  const title = none ? `No microphone: ${none}` : off ? "Microphone off: this device hears nothing. Press to turn it on." : "Microphone on: this device listens for the wake word. Press to turn it off.";
+  const cls = none ? " none" : off ? " off" : "";
+  return `<button class="snd mic${cls}" type="button" data-snd="mic" title="${esc(title)}" aria-label="${none ? "No microphone" : "Microphone"}" aria-pressed="${!off && !none}"${none ? ' aria-disabled="true"' : ""}><svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#${none || off ? "i-mic-off" : "i-mic"}"/></svg></button>`;
 }
-const soloed = () => S.hub.filter((h) => h.solo && !h.own_sound).map((h) => h.name);  // M + S counts: its sounds go to the covers
+// the device names (keys) where its sounds play: its choice, else itself; [] = nowhere
+const playsOn = (h) => (Array.isArray(h.plays_on) ? h.plays_on : [h.name]);
+const soundNames = () => devices().filter(hasSound).map((d) => d.hub.name);
+const titleOf = (name) => devices().find((d) => d.hub?.name === name)?.title || name;
+// "own", "out", "none" (nowhere or muted) or "gone" (a chosen device is not there)
+function playState(h) {
+  const on = playsOn(h), there = soundNames();
+  if (h.sound === false || !on.length) return "none";
+  if (on.some((n) => n !== h.name && !there.includes(n))) return "gone";
+  return on.some((n) => n !== h.name) ? "out" : "own";
+}
+const PLAY_ICON = { own: "i-speaker", out: "i-speaker-out", none: "i-speaker-off", gone: "i-speaker-out" };
+function playTitle(d) {
+  const h = d.hub, st = playState(h), names = playsOn(h).map(titleOf).join(", ");
+  if (h.sound === false) return "Muted (Mute all): nothing plays here. Press to choose where its sounds play.";
+  if (st === "none") return "Plays nowhere. Press to choose where its sounds play.";
+  if (st === "gone") return `Plays on ${names}. A chosen device is not there: its sounds play here. Press to choose.`;
+  return `Plays on ${names}. Press to choose where its sounds play.`;
+}
 function soundButtons(d) {
   if (!hasMic(d)) return "";
   if (!hasSound(d)) return `<span class="sndg">${micButton(d)}</span>`;
-  const h = d.hub, solo = soloed(), muted = h.sound === false, quiet = !muted && solo.length && !h.solo && !h.cover;
-  const mTitle = muted ? "Muted: nothing plays here. Press to unmute." : quiet ? "Quiet: another device is soloed. Press to mute." : "Mute: nothing plays here";
-  const sTitle = h.solo ? "Soloed: only the soloed devices play their sounds. Press to let go." : "Solo: only this device (and the other soloed devices) plays its sounds";
-  const cTitle = h.cover ? "Cover: the soloed devices' answers and greetings play here too. Press to stop." : "Cover: the soloed devices' answers and greetings play here too";
-  return `<span class="sndg">${micButton(d)}<svg class="ico spk${muted || quiet ? " off" : ""}" aria-hidden="true"><use href="/web/design/icons.svg#i-speaker"/></svg>`
-    + `<button class="snd m${muted ? " on" : quiet ? " quiet" : ""}" type="button" data-snd="m" title="${mTitle}" aria-label="Mute" aria-pressed="${muted}">M</button>`
-    + `<button class="snd s${h.solo ? " on" : ""}" type="button" data-snd="s" title="${sTitle}" aria-label="Solo" aria-pressed="${!!h.solo}">S</button>`
-    + `<button class="snd c${h.cover ? " on" : ""}" type="button" data-snd="c" title="${cTitle}" aria-label="Cover" aria-pressed="${!!h.cover}">C</button></span>`;
+  const st = playState(d.hub);
+  return `<span class="sndg">${micButton(d)}<button class="snd out ${st}" type="button" data-snd="out" title="${esc(playTitle(d))}" aria-label="Plays on" aria-haspopup="true">`
+    + `<svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#${PLAY_ICON[st]}"/></svg></button></span>`;
 }
-// the inspector and the focus window: M, S and C, and what they mean now in words (quick job 167)
+// the inspector and the focus window: the buttons, and what they mean now in words (quick job 167)
 function soundWords(d) {
-  const mic = d.hub.mic === false ? " Microphone off: it hears nothing." : "";
+  const mic = d.hub.no_mic ? " No microphone." : d.hub.mic === false ? " Microphone off: it hears nothing." : "";
   return (hasSound(d) ? playWords(d) : "Keeps its own sound.") + mic;
 }
 function playWords(d) {
-  const h = d.hub;
-  if (h.sound === false) return h.solo ? "Muted and soloed: its sounds play only on the cover devices." : "Muted: nothing plays here.";
-  if (h.solo) return "Soloed: only the soloed devices play their sounds.";
-  if (h.cover) return soloed().length ? "Cover: plays the soloed devices' sounds." : "Cover: plays the soloed devices' sounds when a device is soloed.";
-  return soloed().length ? "Quiet: another device is soloed." : "Plays its own sounds.";
+  const h = d.hub, st = playState(h);
+  if (h.sound === false) return "Muted: nothing plays here.";
+  if (st === "none") return "Plays nowhere.";
+  if (st === "own") return "Plays its own sounds.";
+  return `Plays on ${playsOn(h).map(titleOf).join(", ")}.`;
 }
 const soundBlock = (d) => `<div class="sndrow" data-dev="${esc(d.key)}">${soundButtons(d)}<span class="hint">${soundWords(d)}</span></div>`;
+// the "Plays on" list: one switch for each device that is there, and for each chosen device that is not
+function openPlaysOn(key, btn) {
+  const d = devices().find((x) => x.key === key);
+  if (!d || !hasSound(d)) return;
+  const was = document.querySelector(".menu.plays");
+  closeMenu();
+  if (was?.dataset.dev === key) return;  // a second press closes it
+  const m = document.createElement("div");
+  m.className = "menu plays"; m.dataset.dev = key;
+  m.setAttribute("aria-label", `${d.title} plays on`);
+  const fill = () => {
+    const h = d.hub, on = playsOn(h), there = soundNames();
+    const names = [h.name, ...there.filter((n) => n !== h.name), ...on.filter((n) => n !== h.name && !there.includes(n))];  // itself first
+    m.innerHTML = "";
+    for (const name of names) {
+      const b = document.createElement("button"), sel = on.includes(name) && h.sound !== false, gone = !there.includes(name);
+      b.type = "button";
+      b.className = `btn small perm ${sel ? "on" : "off"}${gone ? " gone" : ""}`;
+      b.setAttribute("aria-pressed", String(sel));
+      b.title = gone ? `${titleOf(name)} is not there` : titleOf(name);
+      b.innerHTML = `<span class="pname">${esc(titleOf(name))}</span><span class="sw" aria-hidden="true"><span></span></span>`;
+      b.addEventListener("click", async () => {
+        const now = h.sound === false ? [] : playsOn(h);
+        const next = now.includes(name) ? now.filter((n) => n !== name) : [...now, name];
+        const own = next.length === 1 && next[0] === h.name;
+        const r = await postJSON(`/api/hub-devices/${encodeURIComponent(h.name)}/settings`, { plays_on: own ? "" : next, sound: "" });
+        if (!r.ok) return say(r.message, true);
+        h.sound = r.settings.sound; h.plays_on = r.settings.plays_on ?? null;  // at once; the next poll says the same
+        say(`${d.title}: ${playWords(d)}`);
+        fill();
+        render(true);
+      });
+      m.append(b);
+    }
+  };
+  fill();
+  document.body.append(m);
+  const r = btn.getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left))}px`;
+  m.style.top = `${Math.min(innerHeight - m.offsetHeight - 8, r.bottom + 4)}px`;
+}
 // the list's own buttons: mute or unmute every device, show or hide every item
 async function muteAll() {
   const hubs = devices().filter(hasSound);
@@ -227,25 +284,20 @@ function renderListTools() {
   const m = $("#mute-all"), e = $("#eye-all"), hidden = S.layout.hidden.length > 0;
   m.hidden = !hubs.length;
   m.querySelector("span").textContent = muted ? "Unmute all" : "Mute all";
-  m.title = muted ? "Let every device play sound again" : "Mute every computer and screen (not the Quest)";
+  m.title = muted ? "Let every device play sound again, where it played before" : "Mute every computer and screen (not the Quest)";
   e.querySelector("span").textContent = hidden ? "Show all" : "Hide all";
   e.querySelector("use").setAttribute("href", `/web/design/icons.svg#${hidden ? "i-eye" : "i-eye-off"}`);
   e.title = hidden ? "Show every item in the workspace" : "Hide every item from the workspace (the devices do not change)";
 }
-async function toggleSound(key, which) {
+async function toggleSound(key, which, btn) {
+  if (which === "out") return openPlaysOn(key, btn);
   const d = devices().find((x) => x.key === key);
-  if (!d || !(which === "mic" ? hasMic(d) : hasSound(d))) return;
-  const h = d.hub, body = which === "mic" ? { mic: h.mic === false ? "" : false } : which === "m" ? { sound: h.sound === false ? "" : false }
-    : which === "s" ? { solo: h.solo ? "" : true } : { cover: h.cover ? "" : true };
-  const r = await postJSON(`/api/hub-devices/${encodeURIComponent(h.name)}/settings`, body);
+  if (!d || which !== "mic" || !hasMic(d) || d.hub.no_mic) return;
+  const h = d.hub;
+  const r = await postJSON(`/api/hub-devices/${encodeURIComponent(h.name)}/settings`, { mic: h.mic === false ? "" : false });
   if (!r.ok) return say(r.message, true);
-  h.sound = r.settings.sound; h.solo = r.settings.solo === true; h.cover = r.settings.cover === true;  // at once; the next poll says the same
-  h.mic = r.settings.mic !== false;
-  const name = d.title;
-  say(which === "mic" ? (h.mic ? `${name}'s microphone is on.` : `${name}'s microphone is off: it hears nothing.`)
-    : which === "m" ? (h.sound === false ? `${name} is muted.` : `${name} is not muted.`)
-    : which === "s" ? (h.solo ? `${name} is soloed: only the soloed devices play their sounds.` : `${name} is not soloed.`)
-    : h.cover ? `${name} is a cover: the soloed devices' answers and greetings play there too.` : `${name} is not a cover.`);
+  h.mic = r.settings.mic !== false;  // at once; the next poll says the same
+  say(h.mic ? `${d.title}'s microphone is on.` : `${d.title}'s microphone is off: it hears nothing.`);
   render(true);
 }
 
@@ -754,7 +806,7 @@ $("#ws").addEventListener("click", (e) => {
   const node = e.target.closest(".node")?.dataset.key || key;
   if (b.classList.contains("foc")) focus(node);
   else if (b.classList.contains("more")) openMenu(node, b);
-  else if (b.dataset.snd) toggleSound(node, b.dataset.snd);
+  else if (b.dataset.snd) toggleSound(node, b.dataset.snd, b);
 });
 $("#devices").addEventListener("click", (e) => {
   const row = e.target.closest(".row");
@@ -762,7 +814,7 @@ $("#devices").addEventListener("click", (e) => {
   const key = row.dataset.key;
   if (e.target.closest(".eye")) return hide([key], !isHidden(key));
   const snd = e.target.closest(".snd");
-  if (snd) return toggleSound(key, snd.dataset.snd);
+  if (snd) return toggleSound(key, snd.dataset.snd, snd);
   pick(key, e.ctrlKey || e.metaKey || e.shiftKey);
 });
 $(".cc").addEventListener("keydown", (e) => {
@@ -1056,12 +1108,12 @@ function renderInspector(force = false) {
   else if (s) part("Details", factsHTML([["Shows", shows(s.w)], ["From", s.w.showing && s.w.from ? s.w.from : ""], ["Resolution", resolution(s.w)], ["Device", s.device.name]]));
   box.querySelector(".who .foc")?.addEventListener("click", () => focus(one));
 }
-// M and S in the inspector and the focus window
+// the microphone and the speaker in the inspector and the focus window
 for (const where of ["#insp", "body"]) {
   $(where).addEventListener("click", (e) => {
     const b = e.target.closest(".sndrow .snd");
     if (!b || (where === "body" && !b.closest(".veil"))) return;
-    toggleSound(b.closest("[data-dev]").dataset.dev, b.dataset.snd);
+    toggleSound(b.closest("[data-dev]").dataset.dev, b.dataset.snd, b);
   });
 }
 
@@ -1083,7 +1135,7 @@ function openMenu(key, btn) {
   m.style.left = `${Math.min(innerWidth - m.offsetWidth - 8, r.left)}px`;
   m.style.top = `${Math.min(innerHeight - m.offsetHeight - 8, r.bottom + 4)}px`;
 }
-document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".menu, .more")) closeMenu(); });
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".menu, .more, .snd.out")) closeMenu(); });
 
 // ---------- focus: one device in a modal ----------
 // Quick job 167: a grid. The screens on the top row, left to right, each with its controls on its right; under
