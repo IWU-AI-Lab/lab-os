@@ -52,8 +52,12 @@ class TestPicture:
         self.start = time.monotonic()
 
     def grab(self) -> bool:
+        """False while the Simulation page has the camera unplugged (issue #564), as a real
+        camera whose cable is out gives no picture."""
+        from lab_os import simulation
+
         time.sleep(1 / self.RATE)
-        return True
+        return self.name not in simulation.unplugged()
 
     def retrieve(self):
         """(True, the picture now as a BGR array), like OpenCV's."""

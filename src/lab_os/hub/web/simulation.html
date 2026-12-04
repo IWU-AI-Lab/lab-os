@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulation</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/web/design/kit.css">
+  <style>
+    main.one { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; max-width: 96rem; width: 100%; margin: 0 auto;
+      padding: 1rem; align-items: start; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+    main.one > .card > .in { height: auto; }
+    @media (max-width: 900px) { main.one { grid-template-columns: 1fr; } }
+    .hint { font: var(--w-lines) 0.82rem/1.45 var(--f-lines); color: var(--text-dim); margin: 0.4rem 0 0; }
+    .msg { font: var(--w-lines) 0.85rem/1.4 var(--f-lines); color: var(--text-dim); margin: 0.8rem 0 0; min-height: 1.2em; }
+    .msg.bad { color: var(--accent); }
+    /* one fake device: its name, its microphone and speaker, then a line for each screen */
+    .dev { border: 1px solid var(--line); padding: 0.8rem; margin-top: 0.8rem; display: grid; gap: 0.6rem; }
+    .dev .top, .scr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
+    .dev .top .grow { flex: 1; }
+    .scr b { font: 600 0.8rem/1 var(--f-ui); color: var(--text-dim); min-width: 4.5rem; }
+    input.name { width: 12rem; }
+    input.px { width: 5.5rem; }
+    input, select { background: var(--surface); color: var(--text); border: 1px solid var(--line); font: 500 0.9rem/1.2 var(--f-ui); padding: 0.45rem 0.55rem; min-height: 2.1rem; }
+    .times { color: var(--text-dim); }
+    .switch[aria-pressed="false"] { color: var(--text-dim); background: none; box-shadow: inset 0 0 0 1px var(--line); }
+    .switch .pill { pointer-events: none; }
+    .robots { display: grid; gap: 0.5rem; margin-top: 0.6rem; }
+    .robot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+    .robot span { font: var(--w-lines) 0.9rem/1.3 var(--f-lines); overflow-wrap: anywhere; }
+    .robot small { display: block; color: var(--text-dim); font-size: 0.75rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; margin-top: 1rem; }
+  </style>
+</head>
+<!--
+  The Simulation page (issue #564): only while the brain runs in the test mode (`lab-os serve --simulate`).
+  The fake devices with screens (each screen's size), their microphones and speakers, the simulated robots and
+  cameras (plugged in or not), Open for each screen (the hub as that device in a new tab, at its size), and Reset.
+  The brain keeps it all in the test mode's folder (lab_os.simulation; the endpoints: hub/simulation_page.py).
+-->
+<body class="simulation">
+<div class="page">
+  <header class="bar">
+    <div class="title"><svg class="ico"><use href="/web/design/icons.svg#i-test"/></svg><span>Simulation</span></div>
+    <span class="place"></span>
+    <span class="grow"></span>
+    <button id="reset" class="btn small" type="button" title="Delete every change of the test mode and start again from the real config">Reset</button>
+    <span class="clock"></span>
+  </header>
+  <main class="one">
+    <section class="card"><div class="in">
+      <h2><svg class="ico"><use href="/web/design/icons.svg#i-screen"/></svg>Fake devices</h2>
+      <p class="hint">Each fake device has the hub open on each of its screens, as a real one. The Command Center, the hub's Devices panel, Open on… and Set Up the Room show them. Open shows a screen in a new tab, at its size.</p>
+      <div id="devices"></div>
+      <div class="actions">
+        <button id="add" class="btn small" type="button">Add a device</button>
+      </div>
+      <p id="msg" class="msg" aria-live="polite"></p>
+    </div></section>
+
+    <section class="card"><div class="in">
+      <h2><svg class="ico"><use href="/web/design/icons.svg#i-arm"/></svg>Robots and cameras</h2>
+      <p class="hint">The simulated robots and cameras of devices.yaml. A switch unplugs one, or plugs it in again.</p>
+      <div id="robots" class="robots"></div>
+      <p id="robots-msg" class="msg" aria-live="polite"></p>
+    </div></section>
+  </main>
+</div>
+<script type="module" src="/web/design/kit.js"></script>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ico = (id) => `<svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#${id}"/></svg>`;
+const MAX_SCREENS = 4, MAX_DEVICES = 16;
+let S = { presets: [], devices: [], robots: [] };
+
+function say(text, bad = false, where = "#msg") {
+  $(where).textContent = text;
+  $(where).classList.toggle("bad", bad);
+}
+
+async function post(url, body) {
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const got = await r.json().catch(() => ({ ok: false, message: `The brain answered ${r.status}.` }));
+    return got;
+  } catch (e) {
+    return { ok: false, message: `The brain didn't answer (${e.message}).` };
+  }
+}
+
+function presetOf(s) {
+  return S.presets.find((p) => p.width === s.width && p.height === s.height)?.id || "other";
+}
+
+function sw(on, label, data, title) {
+  return `<button type="button" class="btn small switch" ${data} aria-pressed="${on}" title="${esc(title)}"><span class="pill ${on ? "on" : "off"}"></span>${esc(label)}</button>`;
+}
+
+function render() {
+  $("#devices").innerHTML = S.devices.map((d, i) => `
+    <div class="dev" data-dev="${i}">
+      <div class="top">
+        <input class="name" data-name value="${esc(d.name)}" aria-label="Device name" title="The device name: the ?device= in its hub's address" spellcheck="false">
+        ${sw(d.mic, d.mic ? "Microphone" : "No microphone", "data-mic", d.mic ? "Unplug the microphone" : "Plug in the microphone")}
+        ${sw(d.speaker, d.speaker ? "Speaker" : "No speaker", "data-speaker", d.speaker ? "Unplug the speaker" : "Plug in the speaker")}
+        <span class="grow"></span>
+        <button type="button" class="btn small" data-remove title="Remove this fake device">Remove</button>
+      </div>
+      ${d.screens.map((s, j) => `
+        <div class="scr" data-scr="${j}">
+          <b>Screen ${j + 1}</b>
+          <select data-preset aria-label="Screen ${j + 1} size">
+            ${S.presets.map((p) => `<option value="${esc(p.id)}"${presetOf(s) === p.id ? " selected" : ""}>${esc(p.title)}, ${p.width} × ${p.height}</option>`).join("")}
+            <option value="other"${presetOf(s) === "other" ? " selected" : ""}>Other size</option>
+          </select>
+          <input class="px" type="number" inputmode="numeric" min="200" max="7680" data-w value="${s.width}" aria-label="Width in pixels">
+          <span class="times">×</span>
+          <input class="px" type="number" inputmode="numeric" min="200" max="7680" data-h value="${s.height}" aria-label="Height in pixels">
+          <button type="button" class="btn small primary" data-open title="Show the hub as ${esc(d.name)} on this screen, in a new tab">${ico("i-popout")}Open</button>
+          ${d.screens.length > 1 ? `<button type="button" class="btn small" data-remove-screen title="Remove this screen">Remove</button>` : ""}
+        </div>`).join("")}
+      ${d.screens.length < MAX_SCREENS ? `<div class="scr"><button type="button" class="btn small" data-add-screen>Add a screen</button></div>` : ""}
+    </div>`).join("") || `<p class="hint">No fake devices. Add a device, or press Reset for the room's devices.</p>`;
+  $("#add").disabled = S.devices.length >= MAX_DEVICES;
+  $("#robots").innerHTML = S.robots.map((r) => `
+    <div class="robot"><span>${esc(r.name)}<small>${esc(r.kind)}</small></span>
+      ${sw(r.plugged, r.plugged ? "Plugged in" : "Unplugged", `data-plug="${esc(r.name)}"`, r.plugged ? "Unplug it" : "Plug it in")}</div>`).join("")
+    || `<p class="hint">devices.yaml has no robots or cameras.</p>`;
+}
+
+function take(got, where = "#msg") {
+  if (!got.ok) {
+    say(got.message || "It didn't change.", true, where);
+    load();  // show what the brain has
+    return false;
+  }
+  S = got;
+  render();
+  return true;
+}
+
+async function load() {
+  try {
+    S = await (await fetch("/api/simulation", { cache: "no-store" })).json();
+    render();
+  } catch (e) {
+    say(`The brain didn't answer (${e.message}).`, true);
+  }
+}
+
+async function save(text) {
+  const before = $("#msg").textContent;
+  if (take(await post("/api/simulation/devices", { devices: S.devices }))) say(text || (before && !$("#msg").classList.contains("bad") ? before : "Saved."));
+}
+
+function newName() {
+  for (let n = 1; ; n++) if (!S.devices.some((d) => d.name === `test-${n}`)) return `test-${n}`;
+}
+
+$("#add").addEventListener("click", () => {
+  const desktop = S.presets.find((p) => p.id === "desktop") || { width: 1920, height: 1080 };
+  S.devices.push({ name: newName(), screens: [{ width: desktop.width, height: desktop.height }], mic: true, speaker: true });
+  save("Added a fake device. Its hub is open now.");
+});
+
+$("#devices").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  const box = e.target.closest("[data-dev]");
+  if (!b || !box) return;
+  const d = S.devices[Number(box.dataset.dev)];
+  const j = Number(e.target.closest("[data-scr]")?.dataset.scr);
+  if (b.hasAttribute("data-mic")) { d.mic = !d.mic; return save(`${d.name}: ${d.mic ? "the microphone is plugged in" : "the microphone is unplugged"}.`); }
+  if (b.hasAttribute("data-speaker")) { d.speaker = !d.speaker; return save(`${d.name}: ${d.speaker ? "the speaker is plugged in" : "the speaker is unplugged"}.`); }
+  if (b.hasAttribute("data-remove")) { S.devices.splice(Number(box.dataset.dev), 1); return save(`Removed ${d.name}.`); }
+  if (b.hasAttribute("data-add-screen")) { d.screens.push({ ...d.screens.at(-1) }); return save(`${d.name} has ${d.screens.length} screens.`); }
+  if (b.hasAttribute("data-remove-screen")) { d.screens.splice(j, 1); return save(`${d.name} has ${d.screens.length} screen${d.screens.length > 1 ? "s" : ""}.`); }
+  if (b.hasAttribute("data-open")) {
+    const url = `/simulation/screen?${new URLSearchParams({ device: d.name, screen: String(j + 1) })}`;
+    if (!window.open(url, `lab-os-sim-${d.name}-${j + 1}`)) say("The browser blocked the new tab: press Open again.", true);
+  }
+});
+
+$("#devices").addEventListener("change", (e) => {
+  const box = e.target.closest("[data-dev]");
+  if (!box) return;
+  const d = S.devices[Number(box.dataset.dev)];
+  if (e.target.hasAttribute("data-name")) {
+    const was = d.name;
+    d.name = e.target.value.trim().toLowerCase();
+    return save(`${was} is now ${d.name}.`);
+  }
+  const s = d.screens[Number(e.target.closest("[data-scr]")?.dataset.scr)];
+  if (!s) return;
+  if (e.target.hasAttribute("data-preset")) {
+    const p = S.presets.find((x) => x.id === e.target.value);
+    if (!p) { e.target.closest(".scr").querySelector("[data-w]").focus(); return; }  // Other size: type it
+    Object.assign(s, { width: p.width, height: p.height });
+  } else if (e.target.hasAttribute("data-w")) s.width = Number(e.target.value);
+  else if (e.target.hasAttribute("data-h")) s.height = Number(e.target.value);
+  save(`${d.name}: the screen is ${s.width} × ${s.height}.`);
+});
+
+$("#robots").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-plug]");
+  if (!b) return;
+  const plugged = b.getAttribute("aria-pressed") !== "true";
+  if (take(await post("/api/simulation/plug", { name: b.dataset.plug, plugged }), "#robots-msg")) {
+    say(`${b.dataset.plug} is ${plugged ? "plugged in" : "unplugged"}.`, false, "#robots-msg");
+  }
+});
+
+$("#reset").addEventListener("click", async () => {
+  if (!confirm("Reset the test mode? This deletes every change saved in the test mode (settings, device names, fake devices) and starts again from the real config.")) return;
+  const got = await post("/api/simulation/reset", {});
+  if (take(got)) say(got.message);
+});
+
+load();
+</script>
+</body>
+</html>

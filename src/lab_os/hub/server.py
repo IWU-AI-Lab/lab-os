@@ -65,6 +65,8 @@ POST /api/hub-devices/close  {"device", "window"}: close the module on that scre
 POST /api/hub-devices/start  {"windows"?}: start every start screen, or those (quick job 139)
 POST /api/hub-devices/idle   {"windows"}: those back on their start screen (quick job 168)
 POST /api/room/setup     open each page of the room's layout on its device (room.yaml, quick job 71)
+GET /simulation          the Simulation page, only in the test mode (issue #564): its endpoints are
+                         in hub/simulation_page.py
 GET/POST /api/hub-devices/{name}/settings   a device's own settings ("This device")
 POST /api/hub-devices/{name}/rename         another device name for a device (quick job 132)
 GET /api/spend           this month's AI spend and budget (hidden on a public venue)
@@ -94,7 +96,16 @@ from pathlib import Path
 
 from aiohttp import web
 
-from lab_os import REPO_ROOT, camera_feed, config, green, lerobot_teleop, settings, trained_policy
+from lab_os import (
+    REPO_ROOT,
+    camera_feed,
+    config,
+    green,
+    lerobot_teleop,
+    settings,
+    simulation,
+    trained_policy,
+)
 from lab_os.activity import ACTIVITY, Activity
 from lab_os.ai.assistant import ASSISTANT_STATES, Assistant  # noqa: F401 (used by tests)
 from lab_os.ai.chat import Conversation
@@ -105,7 +116,15 @@ from lab_os.ai.spend import SpendLog
 from lab_os.ai.tools import ChatTools
 from lab_os.ai.voices import NoVoice, VoiceSetup, load_voices
 from lab_os.devices import Registry, load_registry, users_of
-from lab_os.hub import card_reader, command_center, diagnostics, launch, tls, wake_clips
+from lab_os.hub import (
+    card_reader,
+    command_center,
+    diagnostics,
+    launch,
+    simulation_page,
+    tls,
+    wake_clips,
+)
 from lab_os.hub.arm_desk import Actions, ArmDesk, locate_cube
 from lab_os.hub.arm_desk import load as load_handover
 from lab_os.hub.commits import commits_per_day, recent_commits
@@ -123,6 +142,7 @@ from lab_os.hub.hub_devices import (
 from lab_os.hub.internet import InternetCheck
 from lab_os.hub.live_devices import (
     ARM_KINDS,
+    SIMULATED_VIA,
     LiveDevices,
     SeenStore,
     identify,
@@ -268,6 +288,12 @@ PAGES = (
     ("/settings", "Settings", "⚙ on the hub."),
     ("/pages", "All Pages", "This list: the button next to ⚙ on the hub."),
 )
+
+
+def pages_now() -> tuple:
+    """PAGES, with the Simulation page while the brain runs in the test mode (issue #564)."""
+    return (*PAGES, simulation_page.PAGE) if config.simulating() else PAGES
+
 
 # Every view that "Open on…" and the room's layout can show on a device (the builder, 2026-11-21:
 # "all the pages should be able to open on a device"): id → (title, its page's address, or "" for a
@@ -1639,6 +1665,19 @@ def live_entries(
     for screen in app[HUB_DEVICES].listing():
         n = len(screen["windows"])
         opened = "The Phone Remote is open" if screen["remote"] else "The hub is open"  # #542
+        if screen.get("simulated"):  # the Simulation page's fake screens (issue #564)
+            out.append(
+                {
+                    "id": f"screen:{screen['name']}",
+                    "name": screen["title"],
+                    "kind": "screen",
+                    "known": True,
+                    "what": f"A simulated device with {n} screen{'s' if n != 1 else ''}.",
+                    "via": SIMULATED_VIA,
+                    "simulated": True,
+                }
+            )
+            continue
         out.append(
             {
                 "id": f"screen:{screen['name']}",
@@ -1776,7 +1815,7 @@ async def api_hub(request: web.Request) -> web.Response:
             "title": title,
             "modules": hub_modules(theme),
             "reset_after_s": reset_after_s(theme, request.app[BRAIN].venue),
-            "pages": [{"path": p, "title": t, "line": line} for p, t, line in PAGES],
+            "pages": [{"path": p, "title": t, "line": line} for p, t, line in pages_now()],
             "views": [{"id": v, "title": t, "page": pg} for v, (t, pg) in DEVICE_VIEWS.items()],
             "here": on_this_computer(
                 request
@@ -1936,6 +1975,8 @@ async def api_hub_devices(request: web.Request) -> web.Response:
         # no page of the device can use a microphone: why (issue #457), else None
         whys = [getattr(lk, "no_mic", None) for lk in links if lk.key == d["name"]]
         d["no_mic"] = whys[0] if whys and all(whys) else None
+        if d.get("simulated") and not simulation.mic_of(d["name"]):  # unplugged (issue #564)
+            d["no_mic"] = "No microphone is plugged in."
         # each named device's own settings, so the Command Center shows them with no wait
         # (issue #445: a second request for each device was late when many devices changed)
         d["settings"] = kept.get(d["name"], {}) if d["named"] else {}
@@ -2315,6 +2356,8 @@ def create_brain_app(
         device_settings,
         activity=app[ACTIVITY],
         start_off=set(place.start_off),  # issue #531: the Command Center changes it
+        # a simulated screen with no tab goes back to its start screen like a hub (issue #564)
+        idle_after_s=lambda: reset_after_s(load_theme(), app[BRAIN].venue),
     )
     app[QUEST_VIEW] = quest_view or QuestView()
     app[QUEST_WIFI] = quest_wifi_results
@@ -2405,6 +2448,8 @@ def create_brain_app(
     app.router.add_post("/api/hub-devices/{name}/settings", api_hub_device_settings_post)
     app.router.add_post("/api/hub-devices/{name}/rename", api_hub_device_rename)
     add_raspbot(app, raspbot or RaspbotDesk(FakeRaspbot()))
+    if config.simulating():  # the Simulation page: only in the test mode (issue #564)
+        simulation_page.add_routes(app, HUB_WEB_DIR, lambda: look_at_devices(app))
     add_raspbot_tools(
         server, app[RASPBOT], app[CAMERA].snapshot, calls, lambda: app[BRAIN].venue.motion_allowed
     )

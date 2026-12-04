@@ -31,6 +31,12 @@ after it closes: when the brain restarts, the pages reconnect and the list fills
   with `&kind=remote`, so the Command Center lists the phone with its sound and microphone
   buttons. It shows no pages: "Open on…", the assistant's screens, a start and Back leave it out,
   and it is always listed as showing the Phone Remote.
+- **Simulated screens** (issue #564, only in the test mode): the Simulation page's fake devices.
+  The brain keeps a window for each of their screens by itself (`simulate`), with the screen's
+  size, so they are listed, previewed and sent pages like a real hub. The page's Open button
+  shows the hub as that screen in a tab: the tab's page connects with the window's id and takes
+  the window over until it closes. With no tab, a started window goes back to its start screen
+  after the hub's reset time, as a hub nobody touches does.
 - **Each device's settings** ("This device": level of detail, drawing resolution, sound, full
   screen, the way in to voice) are kept by the brain under the name, in the place's
   `local/hub-devices.yaml`, so every window of the device (and the next browser under that
@@ -40,6 +46,7 @@ Not here (milestone 1, "Connected lab"): robots reporting in, one brain per netw
 """
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -301,6 +308,9 @@ class Window:
     # the hub's panels that have no room on this screen (issue #556: ⚙ warns about them)
     hidden_panels: list[str] = field(default_factory=list)
     remote: bool = False  # the Phone Remote (issue #542): no pages, no start screen
+    simulated: bool = False  # a screen of the Simulation page (issue #564): kept by the brain
+    tab: bool = False  # a simulated screen's tab is open: its page has the window now
+    idle_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
 
     def set_stage(self, stage: str) -> None:
         if stage == "hub" and self.stage != "hub":
@@ -313,6 +323,24 @@ class Window:
         return self.device or address_key(self.address)
 
 
+class NoPage:
+    """A simulated screen with no tab open (issue #564): what the brain sends it goes nowhere,
+    and the brain keeps what the window shows (as it does for a real page)."""
+
+    closed = True  # nothing to close when the brain stops
+
+    async def send_str(self, data: str) -> None:
+        return None
+
+    async def close(self, **kw) -> bool:
+        return False
+
+
+def sim_window_id(device: str, index: int) -> str:
+    """The window id of a simulated screen: its tab connects with it (`?window=`)."""
+    return f"sim-{device}-{index + 1}"
+
+
 class HubDevices:
     """The windows connected right now, by id. `modules()` gives the module ids and titles that may
     be opened (the hub's buttons)."""
@@ -323,8 +351,11 @@ class HubDevices:
         store: DeviceSettings | None = None,
         activity: Activity | None = None,
         start_off: set[str] | None = None,
+        idle_after_s: Callable[[], float] | None = None,
     ):
         self.windows: dict[str, Window] = {}
+        # a simulated screen with no tab: back to its start screen after this (the hub's reset)
+        self.idle_after_s = idle_after_s or (lambda: 1800.0)
         # the addresses that may not start lab-os from their own start screen (issue #531)
         self.start_off: set[str] = start_off if start_off is not None else set()
         self.modules = modules
@@ -414,6 +445,7 @@ class HubDevices:
                     "plays_on": sounds.get(name, {}).get("plays_on"),
                     "mic": sounds.get(name, {}).get("mic") is not False,  # quick job 174
                     "remote": all(w.remote for w in wins),  # only the Phone Remote (issue #542)
+                    "simulated": all(w.simulated for w in wins),  # the Simulation page (#564)
                     "windows": [
                         {
                             "id": w.id,
@@ -542,6 +574,7 @@ class HubDevices:
         for w, ok in zip(targets, sent, strict=True):
             if ok:  # the page confirms when its startup ends; set here too, so the list is right
                 w.set_stage("hub")
+                self._idle_later(w)
         if targets:
             log.info("start: %d screen(s) from %s (%s)", sum(sent), sender or "the brain", how)
             await self.broadcast()
@@ -654,6 +687,7 @@ class HubDevices:
         # is right at once)
         target.showing, target.sent_from, target.sent_from_window = module, sender, sender_window
         target.set_stage("hub")
+        self._idle_later(target)
         await self.broadcast()
         label = self.labels(device).get(target.id, "")
         shown = self.shown(device) if target.device else f"the {UNNAMED.lower()}"
@@ -680,6 +714,62 @@ class HubDevices:
         await self.broadcast()
         return {"ok": True, "device": device, "module": module}
 
+    # ---------- the Simulation page's screens (issue #564) ----------
+    def simulate(self, devices: list) -> None:
+        """Keep a window for each screen of the fake devices (`simulation.FakeDevice`): add the
+        new ones, change the sizes, remove the ones that are gone (a tab open on one closes)."""
+        want: dict[str, tuple[str, int, int, int]] = {}
+        for d in devices:
+            left = 0  # side by side, left to right, like a real device's monitors
+            for i, (width, height) in enumerate(d.screens):
+                want[sim_window_id(d.name, i)] = (d.name, width, height, left)
+                left += width
+        for wid, w in list(self.windows.items()):
+            if w.simulated and wid not in want:
+                self.windows.pop(wid)
+                if w.idle_timer is not None:
+                    w.idle_timer.cancel()
+                if w.tab:  # its tab closes (no event loop in a plain test)
+                    with contextlib.suppress(RuntimeError):
+                        asyncio.get_running_loop().create_task(w.ws.close())
+        for wid, (name, width, height, left) in want.items():
+            w = self.windows.get(wid)
+            if w is None or not w.simulated:
+                w = Window(wid, name, NoPage(), "", simulated=True)
+                self.windows[wid] = w
+            w.screen = {"label": "", "left": float(left), "top": 0.0, "width": float(width)}
+            w.screen |= {"height": float(height), "ratio": 1.0}
+
+    def _idle_later(self, w: Window) -> None:
+        """A simulated screen with no tab goes back to its start screen after the hub's reset
+        time, as a real hub that nobody touches does."""
+        if not w.simulated or w.tab:
+            return
+        if w.idle_timer is not None:
+            w.idle_timer.cancel()
+            w.idle_timer = None
+
+        def back() -> None:
+            w.idle_timer = None
+            if w.tab or self.windows.get(w.id) is not w:
+                return
+            w.set_stage("start")
+            w.showing, w.sent_from, w.sent_from_window = None, "", ""
+            asyncio.get_running_loop().create_task(self.broadcast())
+
+        with contextlib.suppress(RuntimeError):  # no event loop (a plain test): it stays
+            w.idle_timer = asyncio.get_running_loop().call_later(self.idle_after_s(), back)
+
+    async def _show_again(
+        self, w: Window, showing: str | None, sent_from: str, sent_window: str, stage: str
+    ) -> None:
+        """A simulated screen's tab opened: it shows what the screen showed before (issue #564)."""
+        if showing:
+            msg = {"type": "open", "module": showing, "from": sent_from, "from_window": sent_window}
+            await self._send(w, msg)
+        elif stage == "hub":
+            await self._send(w, {"type": "start", "how": "tap", "from": ""})
+
     # ---------- the page's connection ----------
     def apply_state(self, w: Window, msg: dict) -> None:
         if w.remote:  # always the Phone Remote (issue #542): only its monitor's size changes
@@ -694,7 +784,7 @@ class HubDevices:
             self._track(w)
         if isinstance(msg.get("hidden_panels"), list):
             w.hidden_panels = [str(p)[:40] for p in msg["hidden_panels"][:MAX_PANELS]]
-        if isinstance(msg.get("screen"), dict):
+        if isinstance(msg.get("screen"), dict) and not w.simulated:  # it keeps its size (#564)
             s = msg["screen"]
             w.screen = {
                 "label": str(s.get("label") or "")[:40],
@@ -744,14 +834,26 @@ class HubDevices:
         except (OSError, DeviceError) as e:
             log.warning("device names by address: %s", e)
         wid = request.query.get("window", "")
-        if not WINDOW_ID.match(wid) or wid in self.windows:  # a copied tab keeps the same id
-            wid = "w-" + secrets.token_urlsafe(6)
+        sim = self.windows.get(wid)  # a simulated screen's tab (issue #564): it takes it over
+        if sim is not None and not (sim.simulated and not sim.tab and sim.device == name):
+            sim = None
+        if sim is None and (not WINDOW_ID.match(wid) or wid in self.windows):
+            wid = "w-" + secrets.token_urlsafe(6)  # a copied tab keeps the same id
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
-        w = Window(wid, name, ws, address, here=here)
-        if request.query.get("kind") == REMOTE:  # the Phone Remote (issue #542)
-            w.remote, w.stage, w.showing = True, "hub", REMOTE
-        first = not self.of(w.key)
+        shown_before = None  # what the simulated screen showed: its tab shows it again
+        if sim is not None:
+            w, first = sim, False
+            w.ws, w.tab = ws, True
+            if w.idle_timer is not None:
+                w.idle_timer.cancel()
+                w.idle_timer = None
+            shown_before = (w.showing, w.sent_from, w.sent_from_window, w.stage)
+        else:
+            w = Window(wid, name, ws, address, here=here)
+            if request.query.get("kind") == REMOTE:  # the Phone Remote (issue #542)
+                w.remote, w.stage, w.showing = True, "hub", REMOTE
+            first = not self.of(w.key)
         self.windows[wid] = w
         log.info("device %s connected (%s, window %s)", name or "(no name)", w.address, wid)
         if first:
@@ -788,6 +890,9 @@ class HubDevices:
                 if isinstance(msg, dict) and msg.get("type") in ("hello", "state"):
                     self.apply_state(w, msg)
                     await self.broadcast()
+                    if shown_before is not None and msg.get("type") == "hello":
+                        await self._show_again(w, *shown_before)
+                        shown_before = None
                 elif isinstance(msg, dict) and msg.get("type") == "start":
                     if not self.may_start(w):  # issue #531: a page cannot get around it
                         log.info("start refused: %s may not start lab-os", w.address)
@@ -797,7 +902,12 @@ class HubDevices:
                     who = self.shown(w.key) if w.device else w.address or "another device"
                     await self.start(str(msg.get("how", "tap")), sender=who, sender_window=wid)
         finally:
-            self.windows.pop(wid, None)
+            if not w.simulated:
+                self.windows.pop(wid, None)
+            elif w.ws is ws:  # its tab closed: the brain keeps the screen (issue #564)
+                w.ws, w.tab = NoPage(), False
+                if w.stage == "hub":
+                    self._idle_later(w)
             if w.back_timer is not None:
                 w.back_timer.cancel()
             log.info("device %s left (window %s)", name or "(no name)", wid)
