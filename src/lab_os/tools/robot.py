@@ -310,6 +310,11 @@ class RobotTools:
 
     # The AI tools (MCP names) that take this robot by the argument `arm` (issue #567)
     robot_arg = "arm"
+    # The tools that only look (nothing moves): an AI task's recovery doesn't check them (#569)
+    look_tools = frozenset(
+        ("arm_status", "list_poses", "camera_snapshot", "table_point", "find_object")
+        + ("preview_move", "pose_view")
+    )
 
     def ai_tools(self) -> list[str]:
         """The MCP tools for this arm: the read tools, and one for each of its skills (its

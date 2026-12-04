@@ -64,6 +64,8 @@ class RaspbotTools:
         return self.desk.bot.name
 
     robot_arg = None  # its MCP tools take no robot name: there is one car (issue #567)
+    # The tools that only look (nothing moves): an AI task's recovery doesn't check them (#569)
+    look_tools = frozenset(("raspbot_status", "raspbot_camera", "raspbot_find_object"))
 
     def ai_tools(self) -> list[str]:
         """The MCP tools for this car: its status, and one for each of its skills (its
