@@ -1,6 +1,7 @@
 # ruff: noqa: F811 (`key` is a fixture from test_voice, used as an argument)
 """Quick job 99: the wake word's verifier (a small model trained on one speaker's tries of the
-word), the Wake Word page's clips and training, and the log of each missed second."""
+word), the Wake Word page's clips and training, and the log of the missed seconds (issue #584:
+each near miss, and the loud seconds summed up every 30 s)."""
 
 import asyncio
 import logging
@@ -12,6 +13,7 @@ from test_voice import key, voice_app  # noqa: F401 (key is a fixture)
 from test_wake import events_until, noisy, pcm, pieces, stream
 
 from lab_os.ai.wake import FEATURES, VERIFY_FROM, Verifier, WakeDetector, WakeModels
+from lab_os.hub import voice
 
 PAD = b"\x00\x00" * 16000  # a second of quiet: past the detector's warm-up
 
@@ -134,19 +136,80 @@ async def test_only_the_brains_computer_records(aiohttp_client, aiohttp_server, 
         wake_clips.is_local = orig
 
 
-async def test_a_missed_second_is_logged(aiohttp_client, aiohttp_server, key, tmp_path, caplog):
+async def test_a_loud_room_is_summed_up(
+    aiohttp_client, aiohttp_server, key, tmp_path, caplog, monkeypatch
+):
+    monkeypatch.setattr(voice, "MISS_SUMMARY_S", 1.5)  # 30 s in the brain
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     client = await aiohttp_client(app)
     ws = await client.ws_connect("/ws/voice?device=desk")
     await ws.send_json({"type": "wake", "on": True, "sensitivity": 1})  # takes 0.8
     await events_until(ws, {"wake_on"}, timeout=20)
+    want = 'desk heard no "hey Jarvis" in'
     with caplog.at_level(logging.INFO, logger="lab_os.hub.voice"):
-        # other talk, then quiet, sent over more than a second
+        # other talk, then quiet, sent over more than the summary's time
         await stream(ws, PAD + noisy("not_jarvis", 1.0, 30, 1))
         t0 = time.monotonic()
-        while 'desk missed "hey Jarvis"? best' not in caplog.text and time.monotonic() - t0 < 5:
+        while want not in caplog.text and time.monotonic() - t0 < 5:
             await ws.send_bytes(b"\x00\x00" * 800)
             await asyncio.sleep(0.05)
-    assert 'desk missed "hey Jarvis"? best' in caplog.text, caplog.text
-    assert "it takes 0.80 at sensitivity 1" in caplog.text
+    assert want in caplog.text, caplog.text
+    assert "(it takes 0.80 at sensitivity 1)" in caplog.text
+    assert "dB over the room, typical" in caplog.text
+    assert "in this second" not in caplog.text  # other talk is no near miss
     await ws.close()
+
+
+class Det:
+    def __init__(self, threshold=0.5, verifier=None):
+        self.threshold, self.sensitivity, self.verifier = threshold, 5, verifier
+
+
+def link(det: Det) -> voice.VoiceLink:
+    """A VoiceLink with only what the missed-seconds log needs."""
+    v = object.__new__(voice.VoiceLink)
+    v.device, v.detector, v._floor, v.playing_until = "quest-a", det, 100.0, 0.0
+    v._second, v._loud = [0.0, 0.0, 0.0, False], None
+    v.desk = type("Desk", (), {"wake_phrase": staticmethod(lambda: "hey Jarvis")})()
+    return v
+
+
+def seconds(v, scores_db, t0=1000.0):
+    """One `_log_second` call per second, each with its best score and dB over the room."""
+    for i, (score, db) in enumerate(scores_db):
+        v._log_second(t0 + i, score, 100.0 * 10 ** (db / 20), False)
+    v._log_second(t0 + len(scores_db), 0.0, 0.0, False)  # ends the last second
+
+
+def test_loud_seconds_give_one_line_every_30_s(caplog):
+    v = link(Det())
+    with caplog.at_level(logging.INFO, logger="lab_os.hub.voice"):
+        seconds(v, [(0.0, 26)] * 20 + [(0.07, 30)] + [(0.0, 20)] * 20 + [(0.0, 0)] * 40)
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 2, lines  # 81 seconds: two summaries, no line for each second
+    assert lines[0].startswith('voice: quest-a heard no "hey Jarvis" in 30 loud seconds since ')
+    assert "best 0.07 at " in lines[0] and "(it takes 0.50 at sensitivity 5)" in lines[0]
+    assert "loudest 30 dB over the room, typical 26 dB" in lines[0]
+    assert "in 11 loud seconds" in lines[1] and "best 0.00" in lines[1]
+
+
+def test_no_summary_when_nothing_was_loud(caplog):
+    with caplog.at_level(logging.INFO, logger="lab_os.hub.voice"):
+        seconds(link(Det()), [(0.01, 5)] * 70)
+    assert not caplog.records
+
+
+def test_a_near_miss_keeps_its_own_line(caplog):
+    with caplog.at_level(logging.INFO, logger="lab_os.hub.voice"):
+        seconds(link(Det()), [(0.0, 0), (0.24, 3), (0.25, 3), (0.0, 0)])
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == [
+        'voice: quest-a missed "hey Jarvis"? best 0.25 in this second '
+        "(it takes 0.50 at sensitivity 5; 3 dB over the room)"
+    ]
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="lab_os.hub.voice"):  # half of the verifier's 0.10
+        seconds(link(Det(verifier=object())), [(0.05, 0), (0.04, 0)])
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 1 and "best 0.05" in lines[0]
+    assert "or the verifier from 0.10" in lines[0]
