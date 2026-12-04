@@ -218,3 +218,55 @@ async def test_the_page_and_its_api(aiohttp_client, monkeypatch):
     assert (await client.post("/api/trained-policy/start")).status == 403
     assert (await client.post("/api/trained-policy/stop")).status == 403
     assert len(calls) == 1
+
+
+async def test_the_brain_lets_go_of_its_green_arm_and_takes_it_back(aiohttp_client, monkeypatch):
+    """Issue #541: the brain drives so101-green. Run the trained policy: the brain closes the arm
+    and the green cameras first, and opens them again once the policy's program has ended. Not
+    while someone drives the arm: then the page says who."""
+    from test_hub_server import VENUE
+
+    from lab_os.green import Check
+    from lab_os.hub import server as hub_server
+    from lab_os.robots.fake import FakeArm
+    from lab_os.teleop.loop import InputState, TeleopLoop
+    from lab_os.teleop.server import CONTROL, NAMES
+
+    arm = FakeArm(name="so101-green")
+    arm.connect()
+    loop = TeleopLoop(arm=arm, inputs=InputState())
+    app = hub_server.create_brain_app(loop, VENUE, internet=None)
+    feeds = app[hub_server.FEEDS]
+    lent = []
+    monkeypatch.setattr(feeds, "lend", lambda names, why: lent.append((tuple(names), why)))
+    monkeypatch.setattr(feeds, "take_back", lambda: lent.append("back"))
+    seen = []
+    monkeypatch.setattr(
+        tp, "check", lambda **kw: seen.append(kw) or (Check([(True, "fine")]), tp.Plan())
+    )
+    calls = []
+    monkeypatch.setattr(tp.RUNNER, "start", lambda plan: calls.append(plan) or "Loading")
+    client = await aiohttp_client(app)
+
+    page = object()  # Arm Control on "desk" drives the green arm: the brain keeps it
+    app[CONTROL]["ws"], app[NAMES][page] = page, "desk"
+    res = await (await client.post("/api/trained-policy/start")).json()
+    assert seen[-1]["brain_drives"] == "Arm Control on desk"
+    assert "so101-green" in seen[-1]["brain_uses"]
+    assert (
+        res["said"] == "Not started: Arm Control on desk has so101-green now. Stop it there first."
+    )
+    assert not calls and loop.arm_connected and not lent
+
+    app[CONTROL]["ws"] = None  # nobody drives it: the brain lets go, then the policy starts
+    await client.post("/api/trained-policy/start")
+    assert len(calls) == 1 and seen[-1]["brain_drives"] == ""
+    assert not loop.arm_connected and not arm.connected and loop.lent_to
+    assert lent == [(lt.CAMERAS, loop.lent_to)]
+    loop.check_link(1e9)
+    assert not loop.arm_connected  # lent: never reopened while the policy runs
+
+    tp.RUNNER.on_end()  # the policy's program ended (Stop, or by itself)
+    assert lent[-1] == "back"
+    loop.check_link(1e9 + 1)
+    assert loop.arm_connected and arm.connected
