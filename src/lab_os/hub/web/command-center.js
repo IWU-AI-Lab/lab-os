@@ -38,7 +38,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const ico = (id) => `<svg class="ico"><use href="/web/design/icons.svg#${id}"/></svg>`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const POLL_MS = 1500;
-const SHOT_W = 160, GAP = 24;  // workspace units (px at zoom 1)
+const SHOT_W = 320, GAP = 24;  // workspace units (px at zoom 1); issue #456: previews 320 px wide (before: 160)
+const FIT_MIN = 0.6;  // issue #456: Fit zooms out no further, so a preview stays at least 192 px wide; then pan
 const KIND_ICON = { hub: "i-pc", arm: "i-arm", leader: "i-leader", camera: "i-cam", robot: "i-pi", headset: "i-headset", usb: "i-chip" };
 const KIND_WORD = { hub: "Computer or screen", arm: "Arm", leader: "Leader arm", camera: "Camera", robot: "Robot", headset: "Headset", usb: "USB device" };
 // the modules that match a kind of device (examples from the spec; only views the brain has are shown)
@@ -459,26 +460,52 @@ function openPageOn(view, key) {
 }
 
 // ---------- the workspace ----------
+// Issue #456: a new item takes the first free spot (top row first, then left to right) and never covers
+// another item, or the place of a hidden one. A person may still drag an item onto another.
+const sizes = new Map();  // each item's last size in workspace units: [w, h]
+const hits = (a, b, gap = GAP) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+function boxOf(el) {
+  const [x, y] = S.layout.places[el.dataset.key] || [el.offsetLeft, el.offsetTop];
+  return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+}
+function freeSpot(w, h, others, rowWidth) {
+  const xs = [0, ...others.map((o) => o.x + o.w + GAP)], ys = [0, ...others.map((o) => o.y + o.h + GAP)];
+  const spots = [];
+  for (const y of ys) for (const x of xs) if (x === 0 || x + w <= rowWidth) spots.push({ x, y });
+  spots.sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const p of spots) if (!others.some((o) => hits({ ...p, w, h }, o))) return p;
+  return { x: 0, y: Math.max(0, ...others.map((o) => o.y + o.h + GAP)) };
+}
 function placeNew(els) {
-  const stage = $("#stage");
-  const active = [...stage.children].filter((el) => !el.classList.contains("gone"));
-  const placed = active.filter((el) => !els.includes(el));
-  const rowWidth = Math.max(340, $("#ws").clientWidth - 60);
-  let x = 0, y = placed.length ? Math.max(...placed.map((el) => el.offsetTop + el.offsetHeight)) + GAP : 0;
-  let height = 0;
-  function put(el) {
-    if (x && x + el.offsetWidth > rowWidth) { x = 0; y += height + GAP; height = 0; }
-    el.style.left = `${x}px`; el.style.top = `${y}px`;
-    S.layout.places[el.dataset.key] = [x, y];
-    x += el.offsetWidth + GAP;
-    height = Math.max(height, el.offsetHeight);
+  const rowWidth = Math.max(340, ($("#ws").clientWidth - 60) / Math.min(1, S.view.z));
+  const others = [...$("#stage").children].filter((el) => !els.includes(el)).map(boxOf);
+  for (const key of S.layout.hidden) {
+    const at = S.layout.places[key], size = sizes.get(key);
+    if (at && size) others.push({ x: at[0], y: at[1], w: size[0], h: size[1] });
   }
-  for (const el of active) if (els.includes(el)) put(el);
-  x = 0;
-  y = active.length ? Math.max(...active.map((el) => el.offsetTop + el.offsetHeight)) + GAP : 0;
-  height = 0;
-  for (const el of stage.querySelectorAll(".gone")) put(el);
+  for (const el of els) {
+    const w = el.offsetWidth, h = el.offsetHeight, p = freeSpot(w, h, others, rowWidth);
+    el.style.left = `${p.x}px`; el.style.top = `${p.y}px`;
+    S.layout.places[el.dataset.key] = [p.x, p.y];
+    others.push({ ...p, w, h });
+  }
   if (els.length) saveLayout();
+}
+// a card that grew by itself (a new screen under its device) moves the items it covers now to free spots
+function moveCovered() {
+  const els = [...$("#stage").children], covered = [];
+  for (const el of els) {
+    const was = sizes.get(el.dataset.key);
+    if (!was || (el.offsetWidth <= was[0] && el.offsetHeight <= was[1])) continue;
+    const now = boxOf(el), before = { ...now, w: was[0], h: was[1] };
+    for (const o of els) {
+      if (o === el || covered.includes(o)) continue;
+      const box = boxOf(o);
+      if (hits(now, box, 0) && !hits(before, box, 0)) covered.push(o);
+    }
+  }
+  placeNew(covered);
+  for (const el of els) sizes.set(el.dataset.key, [el.offsetWidth, el.offsetHeight]);
 }
 // screens' devices first, then screens on their own, then the other devices, then the ones off now (the
 // order new ones get places in, and the list's order)
@@ -531,6 +558,7 @@ function renderWorkspace(devs, scr) {
     put(el, d.key);
   }
   placeNew(fresh);
+  moveCovered();
   applyView();
 }
 function shotEl(s) {
@@ -544,7 +572,7 @@ function shotEl(s) {
 function applyView() {
   $("#stage").style.transform = `translate(${S.view.x}px, ${S.view.y}px) scale(${S.view.z})`;
 }
-function fit() {
+function fit(glide = false) {
   const nodes = [...$("#stage").children];
   if (!nodes.length || !$("#ws").clientWidth) return;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -555,17 +583,23 @@ function fit() {
   }
   const ws = $("#ws").getBoundingClientRect(), pad = 30;
   // Keep previews at their native size when the workspace has room.
-  const z = Math.max(0.02, Math.min(1, (ws.width - 2 * pad) / (x1 - x0), (ws.height - 2 * pad) / (y1 - y0)));
+  const z = Math.max(FIT_MIN, Math.min(1, (ws.width - 2 * pad) / (x1 - x0), (ws.height - 2 * pad) / (y1 - y0)));
   S.view = { z, x: pad - x0 * z + Math.max(0, (ws.width - 2 * pad - (x1 - x0) * z) / 2), y: pad - y0 * z + Math.max(0, (ws.height - 2 * pad - (y1 - y0) * z) / 2) };
+  if (glide) {  // issue #456: Fit glides there
+    const stage = $("#stage");
+    stage.classList.add("glide");
+    clearTimeout(fit.timer);
+    fit.timer = setTimeout(() => stage.classList.remove("glide"), 400);
+  }
   applyView();
 }
 // fit again when items come or go, or the workspace changes size, until a person pans or zooms
-function autoFit(force = false) {
+function autoFit(force = false, glide = false) {
   const r = $("#ws").getBoundingClientRect();
   const key = `${[...$("#stage").children].map((n) => n.dataset.key).join(" ")}|${Math.round(r.width)}x${Math.round(r.height)}`;
   if (!force && (!S.autoFit || key === S.fitKey)) return;
   S.fitKey = key;
-  fit();
+  fit(glide);
 }
 new ResizeObserver(() => autoFit()).observe($("#ws"));
 
@@ -605,8 +639,24 @@ function nodeUnder(e, not) {
   }
   return null;
 }
+// issue #456: a pan glides on after the release and slows down, so moving around feels light
+let glide = 0;
+function stopGlide() { cancelAnimationFrame(glide); glide = 0; $("#stage").classList.remove("glide"); }
+function glideOn(vx, vy) {
+  let last = performance.now();
+  const step = (now) => {
+    const dt = Math.min(48, now - last), slow = 0.94 ** (dt / 16);
+    last = now;
+    S.view.x += vx * dt; S.view.y += vy * dt;
+    vx *= slow; vy *= slow;
+    applyView();
+    glide = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+  };
+  glide = requestAnimationFrame(step);
+}
 $("#ws").addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || e.target.closest("button")) return;
+  stopGlide();
   const shot = e.target.closest(".shot"), node = e.target.closest(".node");
   const p = wsPoint(e);
   if (shot && !node?.classList.contains("lone")) {
@@ -615,7 +665,7 @@ $("#ws").addEventListener("pointerdown", (e) => {
     const [x, y] = S.layout.places[node.dataset.key] || [0, 0];
     S.drag = { kind: "node", key: node.dataset.key, sx: e.clientX, sy: e.clientY, ox: x - p.x, oy: y - p.y, moved: false, el: node, add: e.ctrlKey || e.metaKey || e.shiftKey, lone: node.classList.contains("lone") };
   } else {
-    S.drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: S.view.x, vy: S.view.y, moved: false };
+    S.drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: S.view.x, vy: S.view.y, moved: false, trail: [[e.timeStamp, e.clientX, e.clientY]] };
     $("#ws").classList.add("panning");
   }
   $("#ws").setPointerCapture(e.pointerId);
@@ -628,6 +678,8 @@ $("#ws").addEventListener("pointermove", (e) => {
   if (d.kind === "pan") {
     S.autoFit = false;
     S.view.x = d.vx + e.clientX - d.sx; S.view.y = d.vy + e.clientY - d.sy;
+    d.trail.push([e.timeStamp, e.clientX, e.clientY]);
+    if (d.trail.length > 6) d.trail.shift();
     applyView();
   } else if (d.kind === "node") {
     const p = wsPoint(e);
@@ -660,6 +712,11 @@ $("#ws").addEventListener("pointerup", (e) => {
     if (d.kind === "pan") { if (S.sel.size) { S.sel.clear(); S.msg = ""; render(true); } return; }
     return pick(d.key, d.add);
   }
+  if (d.kind === "pan") {  // the speed of the last moves (px per ms); none after a stop of 80 ms
+    const [t0, x0, y0] = d.trail[0], [t1, x1, y1] = d.trail.at(-1), dt = t1 - t0;
+    if (dt > 0 && e.timeStamp - t1 < 80) glideOn((x1 - x0) / dt, (y1 - y0) / dt);
+    return;
+  }
   if (d.kind === "node") {
     const target = d.lone ? nodeUnder(e, d.key) : null;
     if (target) groupUnder([d.key], target.dataset.key);
@@ -681,6 +738,7 @@ $("#ws").addEventListener("pointerup", (e) => {
 });
 $("#ws").addEventListener("wheel", (e) => {
   e.preventDefault();
+  stopGlide();
   const r = $("#ws").getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   S.autoFit = false;
   const z = Math.max(0.2, Math.min(2.6, S.view.z * Math.exp(-e.deltaY * 0.0015)));
@@ -716,7 +774,7 @@ $(".cc").addEventListener("keydown", (e) => {
   $(selector).querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
 });
 $("#search").addEventListener("input", (e) => { S.search = e.target.value; render(true); });
-$("#fit").addEventListener("click", () => { placeNew([...$("#stage").children]); S.autoFit = true; autoFit(true); });
+$("#fit").addEventListener("click", () => { stopGlide(); placeNew([...$("#stage").children]); S.autoFit = true; autoFit(true, true); });
 $("#eye-all").addEventListener("click", eyeAll);
 $("#mute-all").addEventListener("click", muteAll);
 
