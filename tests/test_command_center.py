@@ -277,7 +277,7 @@ def test_the_cards_and_the_panels():
 
 
 def test_each_device_has_a_microphone_button():
-    """Quick job 174: a microphone on each card and each row, beside M, S and C (the Quest too);
+    """Quick job 174: a microphone on each card and each row, beside the speaker (the Quest too);
     the hub's top strip says "Mic off"; the hub page closes its microphone while it is off."""
     js = (SRC / "hub" / "web" / "command-center.js").read_text()
     hub = (SRC / "hub" / "web" / "design.html").read_text()
@@ -287,6 +287,18 @@ def test_each_device_has_a_microphone_button():
     assert 'id="i-mic"' in icons and 'id="i-mic-off"' in icons
     assert "<span>Mic off</span>" in hub and '$("#f-mic-off").hidden = mine.mic !== false;' in hub
     assert "screenPrefs().mic !== false && S.booted" in hub
+
+
+def test_each_device_chooses_where_its_sounds_play():
+    """Issue #457: M, S and C are gone. The speaker button opens the "Plays on" list (one switch
+    for each device); its icon shows the choice with no words; no microphone: struck through, no
+    press, a tooltip that says why."""
+    js = (SRC / "hub" / "web" / "command-center.js").read_text()
+    icons = (SRC / "web" / "design" / "icons.svg").read_text()
+    assert 'data-snd="out"' in js and 'data-snd="m"' not in js and 'data-snd="s"' not in js
+    assert "function openPlaysOn(key, btn)" in js and 'plays_on: own ? "" : next' in js
+    assert 'id="i-speaker-off"' in icons and 'id="i-speaker-out"' in icons
+    assert "`No microphone: ${none}`" in js and "aria-disabled" in js
 
 
 def test_the_hand_comes_before_a_long_name():
