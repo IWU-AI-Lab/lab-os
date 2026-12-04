@@ -12,7 +12,7 @@ def _no_env_file_and_default_place(monkeypatch, tmp_path_factory):
     nowhere = tmp_path_factory.mktemp("no-env") / ".env"
     monkeypatch.setattr(config, "env_file", lambda: nowhere)
     lab_local = tmp_path_factory.mktemp("lab-local")  # the settings page's changes in the lab
-    real_local_dir = config.local_dir
+    real_local_dir = config.real_local_dir
 
     def local_dir(folder=None):
         folder = folder or config.active_dir()
@@ -22,7 +22,8 @@ def _no_env_file_and_default_place(monkeypatch, tmp_path_factory):
             else real_local_dir(folder)
         )
 
-    monkeypatch.setattr(config, "local_dir", local_dir)
+    monkeypatch.setattr(config, "real_local_dir", local_dir)  # local_dir() too, unless simulating
+    monkeypatch.setattr(config, "_simulating", False)
     monkeypatch.setattr(config, "_active", None)
     logs = tmp_path_factory.mktemp("logs")
     monkeypatch.setattr(config, "logs_dir", lambda: logs)

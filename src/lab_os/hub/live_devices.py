@@ -225,6 +225,35 @@ def identify(
     return out
 
 
+SIMULATED_VIA = "Simulated"  # how a test mode device is connected (the cards' mark)
+
+
+def simulated(registry: Registry) -> list[dict]:
+    """The test mode's devices (`lab-os serve --simulate`, issue #563): every robot and camera in
+    devices.yaml, connected and marked `simulated`. Nothing on the computer is looked at."""
+    kinds = {k: "arm" for k in ARM_KINDS} | {"raspbot": "robot", "camera": "camera"}
+    out = []
+    for d in registry.devices.values():
+        if d.off_limits or d.kind not in kinds:
+            continue
+        entry = {
+            "id": d.name,
+            "name": d.name,
+            "kind": kinds[d.kind],
+            "known": True,
+            "what": _first_line(d.notes) or d.kind,
+            "via": SIMULATED_VIA,
+            "borrowed": d.borrowed,
+            "simulated": True,
+        }
+        if d.kind == "camera":
+            entry["names"] = [d.name]
+        else:
+            entry |= {"leader": d.kind == "so101-leader", "model": d.kind}
+        out.append(entry)
+    return out
+
+
 def _first_line(text: str) -> str:
     text = " ".join((text or "").split())
     m = re.match(r"^(.{1,140}?[.!?])(\s|$)", text)

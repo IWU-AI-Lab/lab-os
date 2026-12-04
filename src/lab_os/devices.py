@@ -14,6 +14,10 @@ driven and used, with AGENTS.md's rules: no motor setup or calibration (lab_os.r
 refuses them), their training calibration read only from LeRobot's cache, and never a port or
 camera that another program has open (`check_not_in_use`, used for every device we open,
 borrowed or not).
+
+**The test mode** (`lab-os serve --simulate`, issue #563) opens no real device: `serial_port`,
+`find_usb_device` and `check_port_allowed` refuse every device, and a camera is a test picture
+(its path starts with `SIM_CAMERA`; lab_os.camera_feed draws it).
 """
 
 import logging
@@ -36,6 +40,15 @@ SYS_DIR = "/sys"  # Linux's device tree: which hub and USB controller a device i
 
 class PortNotAllowed(RuntimeError):
     """Raised when code tries to use a port it must not open."""
+
+
+SIM_CAMERA = "sim:"  # the test mode's camera paths: "sim:so101-white-cam-stand"
+SIMULATED = "the test mode (lab-os serve --simulate) opens no real device"
+
+
+def _refuse_in_simulation(name: str) -> None:
+    if config.simulating():
+        raise PortNotAllowed(f"{name}: {SIMULATED}")
 
 
 class InUse(PortNotAllowed):
@@ -235,6 +248,7 @@ def check_port_allowed(port: str, registry: Registry | None = None) -> None:
     Also compares resolved targets, so a by-id symlink that currently points at the same tty as a
     forbidden one is refused too.
     """
+    _refuse_in_simulation(port)
     registry = registry or load_registry()
     if not port.startswith(BY_ID_DIR):
         raise PortNotAllowed(
@@ -251,6 +265,7 @@ def check_port_allowed(port: str, registry: Registry | None = None) -> None:
 
 def serial_port(name: str, registry: Registry | None = None) -> str:
     """Return the by-id serial port for device `name`, after the safety checks."""
+    _refuse_in_simulation(name)
     registry = registry or load_registry()
     device = registry.devices.get(name)
     if device is None:
@@ -441,6 +456,8 @@ def camera_paths(
             f"{name} needs kind: camera and a socket (e.g. usb-0:7) or beside + hub_port "
             "in devices.yaml"
         )
+    if config.simulating():  # the test mode: a test picture, never a real camera
+        return [SIM_CAMERA + name]
     if device.beside:
         controller, chain = _beside_socket(device, registry, sys_dir)
         where = f"port {device.hub_port} of {device.beside}'s hub"
@@ -474,6 +491,8 @@ def camera_device(
     """The by-path name to open for camera `name`'s picture, after the checks: listed, not off
     limits, plugged in, and no other program using it (LeLab, a recording)."""
     paths = camera_paths(name, registry, by_path, sys_dir)
+    if paths[0].startswith(SIM_CAMERA):
+        return paths[0]
     check_not_in_use(name, paths, proc)
     return paths[0]
 
@@ -495,6 +514,7 @@ def find_usb_device(
     Refuses off-limits devices, and anything whose serial belongs to one. Works the same on Linux,
     Windows and macOS; `enumerate_fn` is replaceable for tests.
     """
+    _refuse_in_simulation(name)
     registry = registry or load_registry()
     device = registry.devices.get(name)
     if device is None:

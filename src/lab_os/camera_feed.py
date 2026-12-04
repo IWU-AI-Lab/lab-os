@@ -9,6 +9,10 @@ camera in the same program can fail: quick job 116). Cameras are keyed by their 
 names for one camera (the white set's and the green set's for one socket) share one reader, so the
 AI and the Cameras page see through one open camera.
 Other programs still get "in use" (`devices.InUse`).
+
+In the test mode (`lab-os serve --simulate`, issue #563) a camera is a `TestPicture`: a moving
+picture with the camera's name, drawn with Pillow (no OpenCV needed, as on a laptop with plain
+`uv sync`).
 """
 
 import logging
@@ -36,7 +40,47 @@ class CameraError(Exception):
     """Why there's no picture, as a sentence for the page."""
 
 
+class TestPicture:
+    """The test mode's camera (issue #563): the OpenCV capture's grab / retrieve / release, with
+    a moving test picture: a bar that sweeps across, the camera's name and the time."""
+
+    SIZE = (640, 480)
+    RATE = 15.0  # pictures a second, like a slow camera
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.start = time.monotonic()
+
+    def grab(self) -> bool:
+        time.sleep(1 / self.RATE)
+        return True
+
+    def retrieve(self):
+        """(True, the picture now as a BGR array), like OpenCV's."""
+        import numpy as np
+        from PIL import Image, ImageDraw, ImageFont
+
+        w, h = self.SIZE
+        t = time.monotonic() - self.start
+        picture = Image.new("RGB", (w, h), (52, 58, 66))
+        draw = ImageDraw.Draw(picture)
+        for i in range(8):  # the grid of a test card
+            draw.line([(i * w // 8, 0), (i * w // 8, h)], fill=(70, 78, 88))
+            draw.line([(0, i * h // 8), (w, i * h // 8)], fill=(70, 78, 88))
+        x = int((t * 120) % (w + 80)) - 80  # the bar sweeps across in about 6 s
+        draw.rectangle([x, 0, x + 80, h], fill=(41, 160, 200))
+        font = ImageFont.load_default(size=26)
+        draw.text((16, 16), f"Simulated: {self.name}", fill=(240, 240, 240), font=font)
+        draw.text((16, h - 42), time.strftime("%H:%M:%S"), fill=(240, 240, 240), font=font)
+        return True, np.asarray(picture)[:, :, ::-1].copy()  # RGB → BGR, as a camera gives
+
+    def release(self) -> None:
+        pass
+
+
 def _open_capture(path: str):
+    if path.startswith(devices.SIM_CAMERA):  # the test mode: never a real camera
+        return TestPicture(path.removeprefix(devices.SIM_CAMERA))
     import cv2  # headless OpenCV, imported late
 
     cap = cv2.VideoCapture(path, cv2.CAP_V4L2)
@@ -62,8 +106,26 @@ def _locate(name: str) -> str:
     return devices.camera_paths(name)[0]
 
 
+def pil_jpeg(frame, width_px: int, quality: int = JPEG_QUALITY) -> bytes:
+    """A BGR frame as a JPEG at most `width_px` wide, with Pillow: where OpenCV isn't installed
+    (the test mode on a laptop with plain `uv sync`, issue #563)."""
+    import io
+
+    from PIL import Image
+
+    picture = Image.fromarray(frame[:, :, ::-1])  # BGR → RGB
+    if picture.width > width_px:
+        picture = picture.resize((width_px, round(picture.height * width_px / picture.width)))
+    out = io.BytesIO()
+    picture.save(out, "JPEG", quality=quality)
+    return out.getvalue()
+
+
 def _encode(frame, width_px: int) -> bytes:
-    import cv2
+    try:
+        import cv2
+    except ImportError:
+        return pil_jpeg(frame, width_px)
 
     h, w = frame.shape[:2]
     if w > width_px:

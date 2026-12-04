@@ -143,6 +143,7 @@ http://127.0.0.1:8081/mcp · `docs/guides/ai-control.md`
 | Feature | Status | Notes |
 |---|---|---|
 | Places: run at home or in another lab with its own config folder (`--config`, `lab-os new-place`) | ✅ | `docs/dev/places.md` |
+| The test mode (`lab-os serve --simulate`, issue #563): every robot and camera in `devices.yaml` is simulated (both SO-101 sets, the xArm, raspbot1; each camera a moving test picture), no real device opens, and every change is saved in `simulation/` beside `local/` (the real files never change). The Status Strip and each device's card say "Simulated". | ✅ | Part 1 of 2. The brain drives two arms at once: so101-white and so101-green (`--arm xarm1` for the xArm). The Training page starts nothing. `docs/dev/places.md` → "The test mode". Lab: check SM.1. |
 | Venues (lab, visit-day) set the speed limits, the persona and what the hub hides | ✅ | `config/venues/`. visit-day is the venue for visitor mode. |
 | Works offline: every web library and font is in the repository | ✅ | |
 | A one-line install on a new Linux computer (`scripts/install.sh`): it checks each part the brain needs, installs what needs no sudo, and prints the sudo commands to paste (`uv run lab-os setup`, quick job 150) | ✅ | `docs/dev/dev-setup.md` → "A new brain computer". Lab: check M.13. |

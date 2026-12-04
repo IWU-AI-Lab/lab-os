@@ -973,7 +973,12 @@ def _grab_jpeg(path: str, width_px: int, camera: str) -> bytes:
 
 def _frame_jpeg(frame, width_px: int) -> bytes:
     """A frame as a JPEG `width_px` wide (at most its own width)."""
-    import cv2  # headless OpenCV, imported late
+    try:
+        import cv2  # headless OpenCV, imported late
+    except ImportError:  # the test mode on a laptop (issue #563): Pillow does it
+        from lab_os.camera_feed import pil_jpeg
+
+        return pil_jpeg(frame, width_px)
 
     h, w = frame.shape[:2]
     if w > width_px:
