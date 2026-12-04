@@ -57,7 +57,7 @@ class ScreensDesk:
 
     def tools(self, local: bool) -> list[dict]:
         d: HubDevices = self.devices()
-        names = sorted({w.key for w in d.windows.values()})
+        names = sorted({w.key for w in d.windows.values() if not w.remote})  # issue #542
         return [tool(d.modules(), names)]
 
     async def call(self, name: str, local: bool, arguments: str = "{}") -> tuple[str, list[dict]]:
@@ -79,17 +79,20 @@ class ScreensDesk:
     def _windows(self, screen: str) -> tuple[str, list[Window]]:
         d: HubDevices = self.devices()
         if screen.strip().lower() in (BRAIN, "the brain"):
-            here = sorted((w for w in d.windows.values() if w.here), key=lambda w: w.since)
-            return "the brain's computer", d.of(here[0].key) if here else []
+            here = [w for w in d.windows.values() if w.here and not w.remote]
+            here.sort(key=lambda w: w.since)
+            return "the brain's computer", d.pages_of(here[0].key) if here else []
         name = clean_name(screen)
-        return name, d.of(name)
+        if d.of(name) and not d.pages_of(name):
+            raise DeviceError("it is a Phone Remote: it shows no pages")
+        return name, d.pages_of(name)
 
     async def show(self, page: str, screen: str) -> str:
         """Open `page` on one screen (its first free monitor, else its leftmost). A sentence."""
         d: HubDevices = self.devices()
         titles = d.modules()
         try:
-            where, wins = self._windows(screen)
+            where, wins = self._windows(screen)  # DeviceError: a Phone Remote
             if not wins:
                 raise DeviceError("its hub isn't open")
             if page == HUB:

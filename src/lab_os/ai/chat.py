@@ -12,6 +12,9 @@ With `actions` (the hub's visitor mode, lab_os.hub.visitors; the arm, lab_os.hub
 model also gets the tools that start and exit visitor mode and wave the arm, and (when Settings
 allows it) move the arm to a pose and hand over the cube, when the question comes from the brain's
 own computer.
+With `screens` (the brain's HubDevices.summary) the instructions of every turn say what each screen
+shows now and which device asks (issue #542: the Phone Remote's assistant did not know that `rp-09`
+showed Diagnostics), so every page that asks gets the same knowledge.
 With a `store` (lab_os.ai.history) the conversation is kept for a short while: saved after every
 answer, put aside by a reset, brought back with `restore()`.
 """
@@ -197,6 +200,13 @@ goal, the step and its "done when", anything to watch out for. Put it after a li
 plain text; it may be longer than your usual answers."""
 
 
+# what each screen shows now (issue #542), in the instructions of every turn
+SCREENS_RULES = """\
+The screens with the hub open now, and what each shows (a device name, its display name in quotes):
+{screens}
+For "what does a screen show?", answer from this list; hub_screens has the details."""
+
+
 def _page_arg(arguments: str, pages: dict[str, str]) -> str | None:
     try:
         page = json.loads(arguments or "{}").get("page")
@@ -260,6 +270,8 @@ class Conversation:
         self._setups = setups
         self.store = store
         self.actions = actions
+        # what each screen shows, for the device that asks (issue #542); None = not known here
+        self.screens: Callable[[str], str] | None = None
         self.say_next: str | None = None  # a welcome a typed turn's page asks to hear (`say`)
         # what's on screen: {"role": "user"|"assistant", ...}; after a restart, the one kept last
         self.messages: list[dict] = store.load() if store else []
@@ -414,7 +426,7 @@ class Conversation:
     # ---------- a turn ----------
 
     def system_prompt(
-        self, pages: dict[str, str] | None = None, answer_in: str | None = None
+        self, pages: dict[str, str] | None = None, answer_in: str | None = None, device: str = ""
     ) -> str:
         self._refresh()
         now = datetime.now().strftime("%A %Y-%m-%d, %H:%M")
@@ -427,6 +439,11 @@ class Conversation:
                 from lab_os.tools.mcp_server import INSTRUCTIONS
 
                 rules = f"{rules}\n\n{FULL_RULES}{INSTRUCTIONS}"
+        if self.screens:
+            try:
+                rules = f"{rules}\n\n{SCREENS_RULES.format(screens=self.screens(device))}"
+            except Exception as e:  # never stops a turn
+                log.warning("chat: no list of the screens (%r)", e)
         if pages:
             listed = ", ".join(f"{title} ({pid})" for pid, title in pages.items())
             rules = f"{rules}\n\n{PAGE_RULES.format(pages=listed)}"
@@ -499,7 +516,7 @@ class Conversation:
         setup = self.setup()
         self.busy = True
         self.messages.append({"role": "user", "content": text})
-        system = self.system_prompt(pages, answer_in)
+        system = self.system_prompt(pages, answer_in, device)
         sent = [{"role": "system", "content": system}, *self.messages[-MAX_HISTORY:]]
         if clean_language(answer_in):
             # the system prompt alone wasn't enough: a typed Spanish question got a Spanish answer

@@ -319,6 +319,11 @@ Issue #457 (it replaced M, S and C). Open the hub on the lab desktop, the projec
 - **SR.6** Open two hub windows on the laptop. Ask a question by voice in each, one after the other. → did you hear both answers? (yes / no)
 - **SR.7** Issue #442. Reload the projector's hub page. Do not click it. Ask on the phone. → did the projector page show **Click for sound**? (yes / no) Click it once and ask again. → did the answer play there? (yes / no)
 - **SR.8** In the Quest, open the hub and say (wake word) "hello". → did the Quest say the answer itself? (yes / no) Set every device back to play on itself.
+
+## PR. The Phone Remote as a device (10 min)
+Issue #542. Open the hub on the projector's Windows desktop and on `rp-09`. Open **Diagnostics** on `rp-09`. Open the Command Center on the lab desktop.
+- **PR.1** On your phone, open the Phone Remote. → does the phone show in the Command Center, with a microphone button and a speaker button? (yes / no) Press the phone's speaker button. Turn on the projector. Turn off the phone. Hold **TALK** and ask "what time is it". → did the answer play only on the projector? (yes / no) Ask "what does rp-09 show?". → was the answer right? (yes / no)
+
 ## LG. The expected language on every device (10 min)
 Issue #453. Open the hub on the lab desktop, the projector's Windows desktop and your phone. Do not change **Assistant Language** in ⚙ → This device.
 - **LG.1** On each device, ask "what time is it?" once by voice. Run `uv run lab-os logs`. → does each "question on" line say "expects English"? (yes / no: which device did not) Copy the "microphone" part of the projector's line.
