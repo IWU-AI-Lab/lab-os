@@ -126,6 +126,7 @@ from lab_os.hub.live_devices import (
     LiveDevices,
     SeenStore,
     identify,
+    simulated,
     usb_devices,
     video_cameras,
 )
@@ -540,6 +541,8 @@ async def green_start() -> dict:
     """The Training page's Start (and the MCP tool `training_lelab`, quick job 80): check the
     green ports again, then open a terminal here that starts LeLab."""
     c = await asyncio.to_thread(green.check)
+    if config.simulating():  # the test mode opens no green port (issue #563)
+        return c.as_dict() | {"here": True, "started": False, "said": NOT_IN_TEST_MODE}
     if c.ok and not c.running:
         green.remember(c)
         green.open_terminal()
@@ -559,6 +562,9 @@ async def green_stop() -> dict:
     log.info("green launcher: %s", said)
     c = await asyncio.to_thread(green.check)
     return c.as_dict() | {"here": True, "said": said}
+
+
+NOT_IN_TEST_MODE = "Not started: the test mode (lab-os serve --simulate) opens no green arm."
 
 
 # ---------- LeRobot's own teleop for the green set (quick job 91) ----------
@@ -614,6 +620,8 @@ async def _start_on_green(
     app: web.Application, runner: lerobot_teleop.Runner, check, names: tuple[str, ...], busy: str
 ) -> str:
     """Check, let go of the brain's green devices, then start `runner`. Returns what to say."""
+    if config.simulating():  # the test mode opens no green port (issue #563)
+        return NOT_IN_TEST_MODE
     driver = green_driver(app, names)
     c, plan = await asyncio.to_thread(
         check, brain_uses=_brain_uses(app), busy=busy, brain_drives=driver
@@ -1256,6 +1264,7 @@ async def api_status(request: web.Request) -> web.Response:
             if loop.left is None
             else {"name": loop.left.arm.name, "connected": loop.left.arm_connected},
             "in_use": in_use(app),
+            "simulated": config.simulating(),  # the test mode: the Status Strip says so (#563)
             "time_ms": int(time.time() * 1000),
         }
     )
@@ -1333,6 +1342,8 @@ def lab_status(app: web.Application) -> dict:
         warnings.append(f"AI: {ai['problem']}")
     if out["internet"] is False:
         warnings.append("no internet")
+    if config.simulating():  # the test mode (issue #563): say it, so no one thinks it is real
+        out["simulated"] = "the test mode: every robot and camera is simulated"
     out["warnings"] = warnings
     return out
 
@@ -1564,7 +1575,8 @@ def live_entries(
         arm = camera.split("-cam-")[0]
         return 0 if arm in driving else 1 if arm in plugged else 2
 
-    out = identify(registry, usb, cams, rank)
+    # the test mode (issue #563): the simulated devices, never what is plugged in
+    out = simulated(registry) if config.simulating() else identify(registry, usb, cams, rank)
     have = {d["id"] for d in out}
     for name, each in driven.items():  # an arm the brain drives, also where /sys isn't there
         dev = registry.devices.get(name)
@@ -1715,7 +1727,7 @@ async def _card_reader_task(app: web.Application):
     """The card swipe without the page in focus (quick job 113): on Linux, the brain reads its own
     card reader and starts the hub pages on this computer (quick job 139: every start screen)."""
     task = None
-    if sys.platform == "linux":
+    if sys.platform == "linux" and not config.simulating():  # the test mode opens no device
         task = asyncio.create_task(card_reader.run(load_registry(), app[HUB_DEVICES].swipe))
     yield
     if task:
@@ -2312,7 +2324,10 @@ def create_brain_app(
     app[ADB_REVERSE] = adb_reverse
     app[LIVE] = LiveDevices(seen_devices or SeenStore(), activity=app[ACTIVITY])
     project.live = app[LIVE].listing  # the assistant's list_devices: what is connected now
-    app[LIVE_SCAN] = live_scan or (lambda: scan_system())  # looked up each time (tests)
+    # looked up each time (tests); the test mode looks at nothing on the computer (issue #563)
+    app[LIVE_SCAN] = live_scan or (
+        (lambda: ([], [], [])) if config.simulating() else (lambda: scan_system())
+    )
     app.router.add_get("/", hub_page)
     app.router.add_get("/design", design_page)
     app.router.add_get("/ai", ai_page)

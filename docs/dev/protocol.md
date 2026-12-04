@@ -204,6 +204,7 @@ Polled every 3 s by the hub.
   "arm": {"name": "fake-arm", "connected": true, "control": "free"},
   "left_arm": null,
   "in_use": [],
+  "simulated": false,
   "time_ms": 1794264745533
 }
 ```
@@ -218,6 +219,7 @@ Polled every 3 s by the hub.
 - `arm.control`: `taken` while an Arm Control page (in the hub or on the Quest) drives the arm, `ai` while an AI tool's move runs, else `free`.
 - `left_arm`: `null`, or with two arms at once `{"name", "connected"}` of the second arm (Arm Control only).
 - `in_use`: what's in use right now (`"teleop"`, `"ai"`, `"chat"` while an answer streams, `"voice"` from a mic press until the answer's last spoken word); the hub never goes back to the start screen while it isn't empty.
+- `simulated`: `true` in the test mode (`lab-os serve --simulate`, issue #563): the hub's Status Strip shows "Simulated". The live device list (`/api/live-devices`) then has every robot and camera of `devices.yaml`, each with `"simulated": true` and `"via": "Simulated"`.
 - `time_ms`: the brain's clock (ms since 1970), so every screen shows the same time.
 
 ### `/api/project`

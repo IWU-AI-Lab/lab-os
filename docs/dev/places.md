@@ -11,6 +11,13 @@ The files in a config folder are the **defaults**. What a place changes itself g
 - **So a new field in the repo reaches every place.** A place that changed other values in the same file keeps its changes.
 - **To go back to the default,** delete the line in the `local/` file (or delete the file). A `local/` file keeps its comments when the page changes a value.
 - **Also in `local/`:** `hub-devices.yaml` (each device's settings, "Devices" below) and `table-maps/` (`docs/guides/ai-control.md`).
+
+## The test mode: `simulation/`
+`uv run lab-os serve --simulate` (issue #563) is the test mode: test every page with a laptop and a phone, as if the lab's devices were connected.
+- **Every robot and camera in `devices.yaml` is simulated.** The brain drives the two SO-101 followers (`so101-white`, and `so101-green` as the left arm; `--arm xarm1` drives a simulated xArm instead). raspbot1 is a simulated Raspbot. Each camera gives a moving test picture. They go through the same safety layer as the real ones.
+- **No real device opens,** also when one is plugged in: no serial port, no USB device, no camera, no Raspbot, no card reader, no adb. The green arms' rules stay: no green port opens and no training calibration file is read. The Training page starts nothing.
+- **Every change goes to `simulation/`, beside `local/`** (`config/simulation/` in the lab; not in git): the settings from ⚙, the device names, the room's layout, the logs, the AI spend and the chats. `local/` is read as the start point and never written. A setting in `simulation/` wins over `local/`; "Reset to default" goes back to the real value. On its first start, the test mode copies the device names, the Command Center's layout, the secure address's certificate and the wake word clips from `local/`. Delete `simulation/` to start again from the real version.
+- **The pages say it:** "Simulated" in the hub's Status Strip, and on each device's card (the hub's Devices panel, the Command Center, Monitor).
 - **To change a default for every place,** edit the file in `config/` and commit it.
 
 Since 2026-11-20. Before, the settings page wrote into the files in `config/` (the lab's changes showed in `git diff config/`), and a place got a full copy of `theme.yaml` on its first change. That copy did not get new fields. A full copy still works: it is merged like any other layer.

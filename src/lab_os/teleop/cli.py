@@ -90,17 +90,43 @@ SOFTWARE_ARMS = ("fake", "fake-xarm1")  # built in, at every place
 DRIVERS = {"so101": "SO-101 (LeRobot: uv sync --extra so101)", "xarm1s": "xArm 1S (USB HID)"}
 
 
+def _fake_xarm(name: str = "fake-xarm1") -> FakeArm:
+    """A software xArm: the same model, limits and IK as the real one."""
+    from lab_os.robots.xarm import XArm
+
+    x = XArm()
+    home = dict.fromkeys(x.joint_names, 0.0) | {"elbow_flex": 70.0, "wrist_flex": 30.0}
+    return FakeArm(name=name, model=x.model, limits=x.limits, joints=home | {"gripper": 30.0})
+
+
+def simulated_arm(name: str) -> FakeArm:
+    """The test mode (`lab-os serve --simulate`, issue #563): a software arm with the name of an
+    arm in devices.yaml. It opens no port and reads no calibration file (the green arms' rules)."""
+    registry = load_registry()
+    device = registry.devices.get(name)
+    if device is None or device.off_limits or device.kind not in DRIVERS:
+        arms = [d.name for d in registry.devices.values() if d.kind in DRIVERS and not d.off_limits]
+        raise SystemExit(
+            f"--arm {name}: not an arm in devices.yaml. Choose {', '.join(SOFTWARE_ARMS)} "
+            f"or a simulated arm: {', '.join(arms) or 'none listed'}"
+        )
+    return _fake_xarm(name) if device.kind == "xarm1s" else FakeArm(name=name)
+
+
+def simulated_arms() -> list[str]:
+    """The arms the test mode drives without --arm: the SO-101 followers in devices.yaml, the
+    not-borrowed ones first (so101-white drives, so101-green is the left arm)."""
+    devs = [d for d in load_registry().devices.values() if d.kind == "so101" and not d.off_limits]
+    return [d.name for d in sorted(devs, key=lambda d: d.borrowed)]
+
+
 def _make_arm(name: str, venue) -> Arm:
     if name == "fake":
         return FakeArm()
     if name == "fake-xarm1":  # software xArm: same model, limits and IK as the real one
-        from lab_os.robots.xarm import XArm
-
-        x = XArm()
-        home = dict.fromkeys(x.joint_names, 0.0) | {"elbow_flex": 70.0, "wrist_flex": 30.0}
-        return FakeArm(
-            name="fake-xarm1", model=x.model, limits=x.limits, joints=home | {"gripper": 30.0}
-        )
+        return _fake_xarm()
+    if config.simulating():  # never a real arm in the test mode, even one plugged in
+        return simulated_arm(name)
     device = load_registry().devices.get(name)
     if device is None or device.off_limits or device.kind not in DRIVERS:
         usable = [  # a borrowed arm (the lab's green one, at every place) only where it's active
@@ -195,6 +221,16 @@ def make_loop(args) -> TeleopLoop:
     args.auto_arm = (
         args.arm is None
     )  # no --arm: an arm plugged in later is taken too (quick job 73)
+    if config.simulating():  # the test mode looks for no arm: it drives the simulated ones
+        args.auto_arm = False
+        if args.arm is None:
+            try:
+                names = simulated_arms()
+            except config.ConfigError:
+                names = []
+            args.arm = names[0] if names else "fake"
+            if len(names) > 1 and not getattr(args, "left_arm", None):
+                args.left_arm = names[1]
     found = _find_arms(args, venue) if args.auto_arm else set()
     left_name = getattr(args, "left_arm", None)
     if left_name and left_name == args.arm and not args.arm.startswith("fake"):
@@ -310,7 +346,9 @@ def close_arms(loop: TeleopLoop) -> None:
 
 
 def any_real_arm(args) -> bool:
-    """--arm or --left-arm is a real arm (not a software one)."""
+    """--arm or --left-arm is a real arm (not a software one; none in the test mode)."""
+    if config.simulating():
+        return False
     names = [args.arm, getattr(args, "left_arm", None)]
     return any(n and not n.startswith("fake") for n in names)
 

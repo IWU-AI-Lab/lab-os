@@ -1080,3 +1080,8 @@ The VR Raspbot window moved only when you held the grip. On the Quest, a tracked
 ### 2026-12-04 — The Module Buttons could not get smaller: their sizes were in rem (issue #556)
 **What:** every size in a Module Button (`.mod`, its icon, its name, the visitor cards) was in `rem`. `rem` follows the page's root font size only, so one button could not be made smaller without changing the whole hub. The Devices panel's "List all" also moved the right side with `alignSelf` and a margin, and it named `.side.right`: a Devices panel on the left broke it.
 **Fix:** the button sizes are in `em`, and `.mod` has `font-size: calc(var(--ms) * 1rem)`. `layoutMods()` sets `--ms` on `#mods` (1 down to 0.6). The panels now stack from the top of their side, so "List all" needs no margin; it uses the side the panel is on, and the panels under it step aside while the list is open. The layout reads offsets in the hub, not screen rectangles: the folded hub is scaled while a page is open. Test: `tests/test_hub_layout.py`.
+
+### 2026-12-04 — A plain `uv sync` has no OpenCV, so a laptop could make no camera picture (issue #563)
+**What:** the camera pictures (`camera_feed._encode`, `camera_snapshot`) use OpenCV. OpenCV comes only with the `so101` extra (LeRobot), so on a laptop with a plain `uv sync` the test mode's cameras failed.
+**Fix:** the test mode draws its test picture with Pillow (a base dependency), and both encoders fall back to Pillow when OpenCV is missing. A table map's grid still needs OpenCV; the test mode copies no table maps.
+**Also:** the tests' `conftest.py` now replaces `config.real_local_dir` (not `local_dir`): `local_dir()` is `real_local_dir()` unless the test mode is on, and the layers read both.
