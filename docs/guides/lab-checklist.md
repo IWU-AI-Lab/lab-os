@@ -129,6 +129,7 @@ The plan for the demo: `docs/plan/current-focus.md` → item 10. Each computer m
 - **M.14** Issue #443. Start all screens. Wait until each screen shows the hub. Reload the hub on one screen, then tap its start screen. → did the greeting play again? (yes / no) Does the conversation on that screen show the same greeting as before? (yes / no)
 - **M.16** Issue #499. Open the **Cameras** page in its own tab. Press its full screen icon. Press ⏻ → **Shut down lab-os** in the Command Center. → does the page stay full screen and say "lab-os is off"? (yes / no) Press the icon below the message. → did the page leave full screen? (yes / no)
 - **M.17** Issue #515. Open the hub's **Devices** window (press the hexagons). Drag the line between "Device" and "Connected" to the right. Reload the page and open the window again. → did it keep the width? (yes / no) Double-click the line. → did the column go back? (yes / no)
+- **M.18** Issue #464. Use the slowest screen (the Pi or the Newline's own Chrome). Start the hub and watch the stars of the startup. Press ⏻ → **Back to the start screen**. Reload the page, then start the hub again. → did the stars stutter at the first start? (yes / no) Did they stutter after the reload? (yes / no) Which other animation stuttered the first time only? (a sentence, or "none")
 
 ## C. The Command Center (10 min)
 Quick jobs 134, 148, 149, 140 and 135. Open the hub on two or more other computers first (part M). The Command Center opens only on the lab desktop.
