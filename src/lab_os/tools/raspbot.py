@@ -1,4 +1,6 @@
-"""AI tools for the Raspbot, through the same controller and camera as the Raspbot Control page."""
+"""AI tools for the Raspbot, through the same controller and camera as the Raspbot Control page.
+They read the Raspbot's robot profile (config/robots/raspbot.yaml, issue #565): raspbot_status
+lists its skills, and a tool it has no skill for is refused."""
 
 import asyncio
 import time
@@ -9,6 +11,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from lab_os.robots.profiles import profile_for
 from lab_os.robots.raspbot import RaspbotDesk
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import MOVE, READ, STOP
@@ -26,6 +29,17 @@ def add_raspbot_tools(
     may_move: Callable[[], bool],
 ) -> None:
     """Register tools that share the page's controller and stream."""
+    profile = profile_for(getattr(desk.bot, "model", "raspbot"))
+
+    def need(skill: str, tool: str, args: dict) -> None:
+        """Refuse a tool the Raspbot has no skill for (its profile)."""
+        if not profile.has(skill):
+            why = (
+                f"{desk.bot.name} ({profile.title}) has no {skill} skill; its skills are "
+                f"{', '.join(profile.skills) or 'none'}."
+            )
+            calls.write(tool, args, "refused", why)
+            raise ToolError(f"Refused: {why}")
 
     async def move(direction: Direction, seconds: float, *, approach: bool = False) -> dict:
         owner = object()
@@ -74,12 +88,15 @@ def add_raspbot_tools(
 
     @server.tool(annotations=READ)
     def raspbot_status() -> dict:
-        """Read the Raspbot's connection, control, motion, camera and front distance in mm."""
-        return calls.write("raspbot_status", {}, "ok", desk.status())["result"]
+        """Read the Raspbot's connection, control, motion, camera and front distance in mm,
+        and its skills (drive, turn, approach, camera): a tool it has no skill for is refused."""
+        status = desk.status() | profile.summary()
+        return calls.write("raspbot_status", {}, "ok", status)["result"]
 
     @server.tool(annotations=READ)
     async def raspbot_camera() -> Image:
         """See one JPEG picture from the Raspbot's camera. Keep the robot still while looking."""
+        need("camera", "raspbot_camera", {})
         try:
             jpeg = await snapshot()
         except LookupError as e:
@@ -92,6 +109,8 @@ def add_raspbot_tools(
     async def raspbot_drive(direction: Direction, seconds: DriveSeconds = 0.5) -> dict:
         """Drive forward, back, left or right for up to one second, then stop.
         Check the camera and distance first. Back and turns need a person to check clearance."""
+        args = {"direction": direction, "seconds": seconds}
+        need("turn" if direction in ("left", "right") else "drive", "raspbot_drive", args)
         out = await move(direction, seconds)
         calls.write(
             "raspbot_drive", {"direction": direction, "seconds": seconds}, out["result"], out
@@ -103,6 +122,7 @@ def add_raspbot_tools(
         """Drive straight toward an object already aligned ahead. Stop at the front sensor's
         20 cm threshold, on loss of the reading, or after at most 10 seconds. Inspect the camera
         first. An obstacle result means the sensor saw an object, which may be a different one."""
+        need("approach", "raspbot_approach", {})
         out = await move("forward", APPROACH_TIMEOUT_S, approach=True)
         calls.write("raspbot_approach", {}, out["result"], out)
         return out

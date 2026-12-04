@@ -10,7 +10,7 @@ from PIL import Image
 from test_hub_server import make_app  # same folder (pytest puts it on the path)
 from test_robot_tools import venue
 
-from lab_os.kinematics import so101_kinematics
+from lab_os.kinematics import SO101_URDF, so101_kinematics
 from lab_os.robots.fake import SO101_READY, FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools import pose_view as pv
@@ -40,7 +40,7 @@ def red_pixels(data: bytes) -> list[tuple[int, int]]:
 
 
 def test_the_meshes_load_and_shrink():
-    parts, joints, base = pv.load_model(pv.URDFS["so101"])
+    parts, joints, base = pv.load_model(SO101_URDF)
     assert base == "base_link"
     assert {p.link for p in parts} >= {"base_link", "upper_arm_link", "moving_jaw_so101_v1_link"}
     assert 3_000 < sum(len(p.tris) for p in parts) < 60_000  # simplified, not ~300k
@@ -49,7 +49,7 @@ def test_the_meshes_load_and_shrink():
 
 def test_link_frames_agree_with_the_ik_model():
     """The picture and the move tools must agree on where the gripper point is."""
-    _, joints, base = pv.load_model(pv.URDFS["so101"])
+    _, joints, base = pv.load_model(SO101_URDF)
     q = dict(SO101_READY) | {"shoulder_pan": 30, "elbow_flex": 20}
     tip_link = pv.link_frames(joints, base, q)["gripper_frame_link"][0]
     tip_ik = so101_kinematics().fk(q)[0]
@@ -62,7 +62,7 @@ def test_the_red_dot_moves_with_the_gripper():
 
     def dot(q):
         (x, y, z), a = kin.fk(q)
-        reds = red_pixels(pv.render("so101", q, (x * 100, y * 100, z * 100), a))
+        reds = red_pixels(pv.render(SO101_URDF, q, (x * 100, y * 100, z * 100), a))
         side = [p for p in reds if p[0] < pv.PANEL_W]
         return sum(p[0] for p in side) / len(side), sum(p[1] for p in side) / len(side)
 
@@ -111,7 +111,8 @@ async def test_bad_marks_are_refused(rig, marks, words):
 
 
 async def test_an_arm_without_a_3d_model_is_refused(rig):
-    rig.arm.model = "xarm1s"
+    rig.arm.model = "xarm1s"  # its profile has a 3D model, but no pose_view skill
+    rig.use_arm()
     with pytest.raises(Refused, match="no 3D model"):
         await rig.call("pose_view")
 

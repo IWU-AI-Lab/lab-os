@@ -205,7 +205,7 @@ def test_upright_start_does_not_snap():
 
 def test_both_arms_have_kinematics():
     assert isinstance(kinematics_for("xarm1s"), XArmKinematics)
-    assert kinematics_for("so101") is SO101
+    assert kinematics_for("so101") == SO101  # from its profile (config/robots/so101.yaml)
     assert kinematics_for("something-else") is None  # → joint space
 
 

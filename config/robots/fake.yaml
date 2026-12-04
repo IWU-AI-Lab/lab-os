@@ -1,0 +1,10 @@
+# A bare software robot (docs/dev/robot-profiles.md): six joints, a gripper, and nothing else.
+# No kinematics and no 3D model, so it moves joints and goes to named poses only. It is the
+# smallest profile: the template for a new robot, and the tests' robot with few skills. The fake
+# arm (lab_os.robots.fake) takes the profile of the model it plays: so101 by default.
+title: Software robot
+kind: arm
+models: [fake]
+joints: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
+gripper: {}
+skills: [move_joints, gripper, go_to_pose]

@@ -342,6 +342,10 @@ Issue #465. Plug in the four arm cameras. Run the brain on the lab desktop. Turn
 Issue #563. Use the laptop at home. You need no robot and no camera.
 - **SM.1** Run `uv run lab-os serve --simulate`. Change one setting in ⚙ (for example **Name** in The Lab). Press Ctrl+C. Run `uv run lab-os serve`. → is the setting back to its real value? (yes / no)
 
+## RP. After the demo: robot profiles (10 min)
+Issue #565. Plug in `so101-white` and `xarm1`, both with power. Keep one hand at **STOP**.
+- **RP.1** Run `uv run lab-os serve --arm so101-white --left-arm xarm1`. In Claude Code, ask "move so101-white to home". Then ask "move xarm1 to home". → did both move? (yes / no)
+
 ## DR. Moved from the demo run (2026-11-27)
 These steps were in `docs/guides/lab-checklist.md`. The builder cut the demo run to the main checks (2026-11-27). Each keeps its tag and the setup of its part.
 
