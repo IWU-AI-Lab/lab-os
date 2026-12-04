@@ -148,7 +148,39 @@ class CameraFeeds:
         self.locate, self.level = locate, level
         self.feeds: dict[str, _Feed] = {}  # by device file
         self.paths: dict[str, str] = {}  # camera name → its device file, once opened
+        self.lent: dict[str, str] = {}  # device file → why: another program of the brain's has it
         self.lock = threading.Lock()
+
+    def lend(self, names: list[str] | tuple[str, ...], why: str) -> None:
+        """Close these cameras and open none of them until take_back(): another program the
+        brain starts uses them (the trained policy, issue #541). `why`: what a page is told."""
+        closing = []
+        with self.lock:
+            for name in names:
+                try:
+                    path = self.locate(name)
+                except (KeyError, LookupError, devices.PortNotAllowed):
+                    continue  # not plugged in: nothing to close or keep closed
+                self.lent[path] = why
+                feed = self.feeds.get(path)
+                if feed is not None and not feed.done:
+                    feed.done = True
+                    closing.append(feed)
+        for feed in closing:  # its reader releases the camera when it stops
+            feed.thread.join(timeout=2.0)
+
+    def take_back(self) -> None:
+        """The other program has ended: a page's next picture opens the cameras again."""
+        with self.lock:
+            self.lent.clear()
+
+    def _lent_why(self, name: str) -> str:
+        if not self.lent:
+            return ""
+        try:
+            return self.lent.get(self.locate(name), "")
+        except (KeyError, LookupError, devices.PortNotAllowed):
+            return ""
 
     def _path_if_open(self, name: str, find: bool = False) -> str | None:
         """`name`'s device file while it's open here. `find`: also when it's open under another
@@ -181,6 +213,8 @@ class CameraFeeds:
         """The newest picture of camera `name`, opening it if needed (blocks up to FIRST_WAIT_S).
         Raises CameraError with the reason (not listed, unplugged, in use by another program)."""
         with self.lock:
+            if why := self._lent_why(name):
+                raise CameraError(why)
             path = self._path_if_open(name, find=True)
             if path is None:
                 try:
@@ -208,6 +242,8 @@ class CameraFeeds:
         has it). It stays open IDLE_S after, so a page that asks shares it. Blocks up to
         SETTLE_S + FIRST_WAIT_S. Raises CameraError."""
         with self.lock:
+            if path in self.lent:
+                raise CameraError(self.lent[path])
             feed = self._open(name, path, "the AI")
         end = time.monotonic() + SETTLE_S + FIRST_WAIT_S
         while not feed.settled.wait(0.5):

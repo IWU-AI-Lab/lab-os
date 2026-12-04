@@ -171,6 +171,9 @@ class TeleopLoop:
     link_check_s: float = 0.5
     reconnect_s: float = 1.0
     _link_t: float = 0.0
+    # Another program of the brain's has the arm's port (the trained policy, issue #541): why, or
+    # None. The port is closed and check_link doesn't reopen it until take_back().
+    lent_to: str | None = None
     _last_joints: dict[str, float] = field(default_factory=dict)
     # Two arms at once (see the module docstring): the left controller's arm, and on that loop,
     # True (pose input only).
@@ -334,7 +337,7 @@ class TeleopLoop:
         `force`: check now (a step just failed), not only every link_check_s. Not while shutting
         down: a reconnect switches the torque on."""
         present = getattr(self.arm, "port_present", None)
-        if present is None or self.shutting_down:
+        if present is None or self.shutting_down or self.lent_to:
             return
         wait = self.link_check_s if self.arm_connected else self.reconnect_s
         if not force and now - self._link_t < wait:
@@ -355,6 +358,31 @@ class TeleopLoop:
         except Exception as e:
             log.warning("%s: letting go of the port: %s", self.arm.name, e)
         log.warning("%s disconnected (%s); reconnecting when it's back", self.arm.name, why)
+
+    def lend(self, why: str) -> None:
+        """Let go of the arm for another program (the trained policy, issue #541): freeze, then
+        close the port without writing, so the torque stays on and the arm holds where it is until
+        the other program takes it. Not reopened until take_back(). `why`: what the pages show."""
+        if not self.arm_connected:
+            return
+        self.lent_to = why  # first: check_link must not reopen it
+        self.arm_connected = False
+        self.arm_problem = why
+        self._freeze("disconnected")
+        try:
+            getattr(self.arm, "drop", self.arm.close)()
+        except Exception as e:
+            log.warning("%s: letting go of the port: %s", self.arm.name, e)
+        log.info("%s: port closed for another program (%s)", self.arm.name, why)
+
+    def take_back(self) -> None:
+        """The other program has ended: check_link reopens the port (as after a replug) within
+        `reconnect_s`, with the startup's checks (nobody else has it)."""
+        if self.lent_to is None:
+            return
+        self.lent_to = None
+        self.arm_problem = "Opening it again."
+        self._link_t = 0.0
 
     def _reconnect_arm(self) -> None:
         try:
