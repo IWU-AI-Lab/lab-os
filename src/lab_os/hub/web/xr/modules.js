@@ -12,7 +12,8 @@
 //     brain's status); AI Control adds the robot-tool calls as they happen (/api/ai-calls). Both have STOP,
 //     like their pages (it works from any screen). With two arms, Monitor shows both, each on its own grid
 //     (quick job 119).
-//   - ModuleTab: the open module's title with ⏻, EXIT and × (xr/way.js), floating at the left.
+//   - ModuleTab: the open module's title with ⏻, EXIT and × (xr/way.js), at the window's top left; it moves with the window
+//     (issue #458: xr/grab.js moves the module windows).
 //   - ExitButton: leaves VR or AR (quick job 78), under the hub on every page and on the off card.
 //   - RaspbotModule (xr/raspbot.js, quick job 107): drive raspbot1 with its camera as your eyes.
 //   - CamerasModule (xr/cameras.js, quick job 157): every camera's picture, as the Cameras page.
@@ -27,6 +28,7 @@ import { deviceName } from "/web/device.js";
 import { jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
+import { GrabBar } from "./grab.js";
 import { cutRect, drawWay, wayAt, wayWidth } from "./way.js";
 import { wrap } from "./panels.js";
 import { TeleopBar, TeleopOptions } from "./teleop-panel.js";
@@ -256,6 +258,13 @@ export class ArmHologram {
     this.status = new CanvasPlane(1.0, 0.1, PX);
     this.status.mesh.position.set(0, -0.32, 0.02);
     this.group.add(this.status.mesh);
+    // the grab bar under the state line moves the window (xr/grab.js); the docked core sits at its right
+    this.grabBar = new GrabBar();
+    this.grabBar.mesh.position.set(0, -0.42, 0.03);
+    this.group.add(this.grabBar.mesh);
+    this.coreDock = new THREE.Object3D();
+    this.coreDock.position.set(0.62, -0.36, 0.06);
+    this.group.add(this.coreDock);
     if (id === "ai") {
       this.calls = []; this.after = 0;
       this.log = new CanvasPlane(1.1, 1.0, PX);
@@ -266,7 +275,7 @@ export class ArmHologram {
     }
     this.t0 = 0;
   }
-  targets() { return [this.stop.mesh]; }
+  targets() { return [this.stop.mesh, this.grabBar.mesh]; }
   open(now) {
     this.t0 = now;
     for (const u of this.units) u.load();
@@ -296,6 +305,8 @@ export class ArmHologram {
     }
     this.stop.hover = hits.some((h) => h.what.kind === "stop");
     this.stop.paint();
+    this.grabBar.hover = hits.some((h) => h.obj === this.grabBar.mesh);
+    this.grabBar.paint();
     // the state under the arm: who has control (each arm's own state is under that arm with two)
     const s = this.units[0].feed.status;
     const who = { free: "Free", ai: "The AI tools" }[s?.control] || (s ? "An input page" : "");
@@ -456,7 +467,7 @@ class HoloArm {
 }
 
 /** A round floor grid: rings and spokes, with faint scan rings running outward. */
-function floorGrid() {
+export function floorGrid() {
   const g = new THREE.Group(), mat = new THREE.LineBasicMaterial({ color: new THREE.Color(C.line), transparent: true, opacity: 0.9 });
   const pts = [];
   for (const r of [0.15, 0.3, 0.45, 0.6]) for (let i = 0; i < 64; i++) {

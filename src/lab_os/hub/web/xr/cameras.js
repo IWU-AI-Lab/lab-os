@@ -6,6 +6,7 @@
 // or the words change (a stream: at most 10 times a second), not on every frame (quick job 454).
 import * as THREE from "three";
 import { C, CanvasPlane, FONT, icon, rgba } from "./draw.js";
+import { GrabBar } from "./grab.js";
 
 const PX = 900; // canvas pixels per metre
 const W = 1.3, H = 0.82; // the panel, metres
@@ -20,11 +21,18 @@ export class CamerasModule {
     this.panel.mesh.position.set(0, 0.5, -0.3); // under the tab (the group is 0.62 m below eye height)
     this.panel.mesh.userData.hit = { hit: () => ({ kind: "page" }) };
     this.group.add(this.panel.mesh);
+    // the grab bar under the panel moves the window (xr/grab.js); the docked core sits at its bottom-right corner
+    this.grabBar = new GrabBar();
+    this.grabBar.mesh.position.set(0, 0.5 - H / 2 - 0.04, -0.3);
+    this.group.add(this.grabBar.mesh);
+    this.coreDock = new THREE.Object3D();
+    this.coreDock.position.set(W / 2 - 0.02, 0.5 - H / 2 - 0.04, -0.27);
+    this.group.add(this.coreDock);
     this.cams = []; // {id, title, img, ok, busy, stream}
     this.seq = 0; // counts the pictures that came (and failed): the panel is drawn again on a change
     this.said = "Looking for cameras…";
   }
-  targets() { return [this.panel.mesh]; }
+  targets() { return [this.panel.mesh, this.grabBar.mesh]; }
   open() {
     clearInterval(this.listTimer); clearInterval(this.picTimer); // never two sets of timers
     this.closed = false;
@@ -72,8 +80,10 @@ export class CamerasModule {
     }
   }
 
-  step() {
+  step(dt, now, cameraPos, hits = []) {
     this.group.scale.setScalar(1);
+    this.grabBar.hover = hits.some((h) => h.obj === this.grabBar.mesh);
+    this.grabBar.paint();
     // a new picture, other cameras or other words: draw again (a stream changes without a load event)
     const stream = this.cams.some((c) => c.stream) ? Math.floor(performance.now() / 100) : 0;
     this.panel.paint((g, w, h) => this._draw(g, w, h), `${this.seq}|${this.key}|${this.said}|${stream}`);

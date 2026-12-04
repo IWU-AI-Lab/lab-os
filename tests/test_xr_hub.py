@@ -193,7 +193,7 @@ async def test_settings_in_vr_and_a_larger_hub(aiohttp_client):
     hub = await (await client.get("/hub/xr/hub.js")).text()
     assert "export const HUB_SCALE = 1.15" in hub and "this.group.scale.setScalar(HUB_SCALE)" in hub
     assert 'kind: "settings"' in hub and "this.openSettings(now)" in hub
-    assert 'if (this.mode === "settings") return [this.settings.mesh]' in hub
+    assert 'if (this.mode === "settings") return [this.settings.mesh, this.setBar.mesh]' in hub
     assert 'else if (this.mode === "settings") this.closeSettings(now)' in hub  # B
     graph = await _module_graph(client, "/hub/xr-hub.js")
     assert "/hub/xr/settings.js" in graph
@@ -211,7 +211,8 @@ async def test_power_opens_a_menu_with_exit_on_every_page(aiohttp_client):
     client = await aiohttp_client(make_app())
     hub = await (await client.get("/hub/xr/hub.js")).text()
     assert "if (this.menu.mesh.visible) return [this.menu.mesh]" in hub
-    assert "return [this.page.mesh]" in hub and "return [this.settings.mesh]" in hub
+    assert "return [this.page.mesh, this.pageBar.mesh]" in hub
+    assert "return [this.settings.mesh, this.setBar.mesh]" in hub
     assert "this.power" not in hub and "i-power" not in hub  # the strip has no ⏻
     show = await (await client.get("/hub/xr-hub.js")).text()
     assert "[...this.hub.targets(), this.exit.mesh]" in show  # the way out on every hub page
@@ -409,7 +410,8 @@ async def test_the_way_out_of_vr_teleop_is_beside_its_status_box(aiohttp_client)
     assert "this.link = link" in module  # STOP on the bar
     assert "this.tele.xrScene.setStyle(" in module and "this.tele.putBack()" in module
     hub = graph["/hub/xr/hub.js"]
-    assert 'this.tab.mesh.visible = inModule && this.module?.id !== "teleop"' in hub
+    assert "this.tab.mesh.visible = inModule && this._hasTab()" in hub
+    assert 'this.module.id !== "teleop" && this.module.id !== "raspbot"' in hub
     assert 'if (w.kind === "tele" || w.kind === "rasp")' in hub
     main = graph["/hub/xr-hub.js"]
     # a module: the way out is on its tab
@@ -461,3 +463,41 @@ async def test_the_vr_hub_core_the_buttons_and_no_traces(aiohttp_client):
     assert "traces.setModules" not in hub
     page = (SRC / "hub" / "web" / "design.html").read_text()
     assert 'b.setAttribute("aria-pressed", String(!shown)); // at once' in page
+
+
+async def test_the_vr_raspbot_window_and_windows_you_can_move(aiohttp_client):
+    """Issue #458: the VR Raspbot window has the camera's picture in the middle, the Raspbot's 3D
+    model on the left wing and large controls on the right wing (STOP first), with the way out on
+    its own window bar. The grip, or the trigger or a pinch on a grab bar, moves every hub window
+    but Arm Control's room. In Arm Control the docked core follows your view; on a window it stays
+    at the window's corner."""
+    client = await aiohttp_client(make_app())
+    graph = await _module_graph(client, "/hub/xr-hub.js")
+    for url in ("/hub/xr/grab.js", "/hub/xr/raspbot-holo.js", "/web/raspbot-model.js"):
+        assert url in graph
+    rasp = graph["/hub/xr/raspbot.js"]
+    assert "new RaspbotHolo()" in rasp and "this.holo.step(dt, now, this.status)" in rasp
+    assert "new GrabBar()" in rasp and "this.coreDock" in rasp
+    assert "wayAt(" in rasp and "drawWay(" in rasp  # ⏻, EXIT and × on its window bar
+    assert 'return { kind: "stop" }' in rasp  # STOP over the full width of the right wing
+    assert 'this.link.send({ type: "stop" })' in rasp  # A / X still stop the car
+    assert "moveWindow" not in rasp  # one way to move windows: xr/grab.js
+    holo = graph["/hub/xr/raspbot-holo.js"]
+    assert 'setJointValue("arm1_Joint"' in holo and 'setJointValue("arm2_Joint"' in holo
+    assert "status.wheel_speeds" in holo and "floorGrid()" in holo  # the SO-101 hologram's grid
+    grab = graph["/hub/xr/grab.js"]
+    assert "export class Grab" in grab and "export class GrabBar" in grab
+    assert 'r.hit?.what.kind === "grab"' in grab  # the trigger or a pinch: only on the grab bar
+    hub = graph["/hub/xr/hub.js"]
+    assert 'this.module.id !== "teleop" && v?.group' in hub  # every module window but Arm Control
+    assert "return { place: this.pagePlace" in hub  # a details page and Settings
+    assert "this.pagePlace.position, k)" in hub  # they open where you put them
+    assert "dock ? { pos: local(dock), scale: 0.12 } : this._followView()" in hub
+    assert 'w.kind === "grab") return null' in hub  # a press on the grab bar does nothing else
+    show = graph["/hub/xr-hub.js"]
+    assert "this.hub.moveWindows(dt, this.rays, head)" in show
+    assert "show.pinch[key] = true" in show
+    assert "show.pinch[e.inputSource.handedness] = false" in show
+    mods = graph["/hub/xr/modules.js"]
+    assert "this.grabBar = new GrabBar()" in mods and "export function floorGrid()" in mods
+    assert "this.grabBar = new GrabBar()" in graph["/hub/xr/cameras.js"]

@@ -11,6 +11,11 @@
 // Pointing and pressing (xr/pointer.js): a callout opens its details page (it unfolds from the callout,
 // the core docks in its corner, Back closes it); its own controls work (7d / 14d / 30d, List all, a
 // device opens its card).
+// Moving windows (issue #458, xr/grab.js): a details page, Settings and every module window except Arm Control
+// move with the grip (anywhere on the window) or the trigger or a pinch on the grab bar under it. A details
+// page and Settings share one place, kept until you leave VR or AR. The docked core stays at the window's
+// bottom-right corner. Arm Control has no window (the arm's room is around you): there the docked core
+// follows your view, a little to the lower right, and catches up when you look far away.
 // Units: metres in the stage's space (you at the origin, -z ahead).
 import * as THREE from "three";
 import { C, GLOW, CanvasPlane, FONT, arrive, clamp, glowText, icon, rgba, spaced } from "./draw.js";
@@ -20,6 +25,7 @@ import { Ask } from "./ask.js";
 import { RaspbotModule } from "./raspbot.js";
 import { CamerasModule } from "./cameras.js";
 import { ArmHologram, ModuleButton, ModuleTab, PowerMenu, TeleopModule, VR_MODULES } from "./modules.js";
+import { Grab, GrabBar, within } from "./grab.js";
 import { Callout, DetailsPage, DeviceCard, REM_M, devicesFrom } from "./panels.js";
 import { SettingsPage } from "./settings.js";
 
@@ -43,6 +49,13 @@ const CALLOUT_GAP = 1.9 * REM_M;
 // moved back toward you so the core stays at its distance: the panels grow and spread a little wider.
 export const HUB_SCALE = 1.15;
 const CORE_AHEAD = 0.3 / HUB_SCALE; // metres in front of the panels, in the hub's own space
+// the docked core in Arm Control (issue #458): where it floats in your view, in metres from your eyes
+// (right, up, ahead), and how far you may look away (degrees) before it catches up
+const FOLLOW = { right: 0.3, up: -0.24, ahead: 1.05, yaw: 24, pitch: 18, scale: 0.11 };
+const PAGE_AT = new THREE.Vector3(0, 0.02, -2.2); // where a details page and Settings open first
+const TAB_IN_MODULE = { pos: new THREE.Vector3(-0.62, 1.04, 0.2), turn: 0.4 }; // the tab, in a module window's space
+const TAB_ON_STAGE = { pos: new THREE.Vector3(-0.62, 0.42, -1.35), turn: 0.4 };
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Put `obj` on the curve at azimuth `az` (degrees, + = right), height y, facing you. */
 export function onCurve(obj, az, y, r = R) {
@@ -116,12 +129,23 @@ export class HubView {
     this.page = new DetailsPage(2.7, 1.6);
     this.page.mesh.visible = false;
     this.group.add(this.page.mesh);
+    // where a details page and Settings stand; the grab moves it (xr/grab.js), the pages unfold to it
+    this.pagePlace = new THREE.Object3D();
+    this.pagePlace.position.copy(PAGE_AT);
+    this.group.add(this.pagePlace);
+    this.grab = new Grab();
+    this.pageBar = new GrabBar(0.44, 0.065);
+    this.pageBar.mesh.position.set(0, -0.8 - 0.06, 0.002);
+    this.page.mesh.add(this.pageBar.mesh);
     this.pageFrom = new THREE.Vector3();
     this.pageAt = -1e9; this.pageClosing = false;
     // Settings (quick job 60): unfolds from ⚙ where the details pages open
     this.settings = new SettingsPage(2.7, 1.6);
     this.settings.mesh.visible = false;
     this.group.add(this.settings.mesh);
+    this.setBar = new GrabBar(0.44, 0.065);
+    this.setBar.mesh.position.set(0, -0.8 - 0.06, 0.002);
+    this.settings.mesh.add(this.setBar.mesh);
     this.setFrom = new THREE.Vector3();
     this.setAt = -1e9; this.setClosing = false;
     this.hovered = [];
@@ -129,8 +153,8 @@ export class HubView {
     this.buttons = [];
     this.tab = new ModuleTab();
     this.tab.mesh.visible = false;
-    this.tab.mesh.position.set(-0.62, 0.42, -1.35); // the stage adds it (it stays when the hub hides)
-    this.tab.mesh.rotation.y = 0.4;
+    this.tab.mesh.position.copy(TAB_ON_STAGE.pos); // the stage adds it (it stays when the hub hides)
+    this.tab.mesh.rotation.y = TAB_ON_STAGE.turn;
     this.menu = new PowerMenu(); // ⏻'s menu: the stage adds it (it shows over a module too)
     this.module = null; // {id, view}
     this.views = {};
@@ -174,10 +198,11 @@ export class HubView {
   /** What the pointer can land on. */
   targets() {
     if (this.menu.mesh.visible) return [this.menu.mesh]; // ⏻'s menu: choose, or press beside it
-    if (this.mode === "details") return [this.page.mesh];
-    if (this.mode === "settings") return [this.settings.mesh];
-    // Arm Control has its own Back and Exit beside its status box (quick job 102), so no tab
-    if (this.mode === "module") return [...(this.module?.id === "teleop" ? [] : [this.tab.mesh]), ...(this.module?.view.targets?.() || [])];
+    if (this.mode === "details") return [this.page.mesh, this.pageBar.mesh];
+    if (this.mode === "settings") return [this.settings.mesh, this.setBar.mesh];
+    // Arm Control has its own Back and Exit beside its status box (quick job 102), and Raspbot Control on its
+    // window bar (issue #458), so no tab
+    if (this.mode === "module") return [...(this._hasTab() ? [this.tab.mesh] : []), ...(this.module?.view.targets?.() || [])];
     return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.gear.mesh, this.card.mesh, this.ask.mesh];
   }
 
@@ -248,7 +273,7 @@ export class HubView {
     if (w.kind === "next-page") { this.page.nextPage(); this.sfx.blip(); return null; }
     if (w.kind === "tele" || w.kind === "rasp") { this.sfx.blip(); this.module?.view.press?.(w); return null; } // Arm Control's options, the Raspbot's bar
     if (w.kind === "stop") { this.module?.view.link?.send({ type: "stop" }); this.sfx.error(); return null; }
-    if (w.kind === "tab" || w.kind === "ask") return null; // the ask line is held, not pressed
+    if (w.kind === "tab" || w.kind === "ask" || w.kind === "grab") return null; // the ask line is held, the grab bar dragged
     if (w.kind === "page" || w.kind === "card") return null;
     const c = hit.obj.userData.hit;
     if (w.kind === "control" && c.id === "commits") { c.days = +w.id.slice(4); this.sfx.blip(); return null; }
@@ -307,11 +332,11 @@ export class HubView {
       this.scene.add(scene);
     } else {
       view = this.views[id] ||= id === "raspbot" ? new RaspbotModule() : id === "cameras" ? new CamerasModule() : new ArmHologram(id);
-      if (id === "raspbot") {
-        view.group.add(this.tab.mesh);
-        this.tab.mesh.position.set(0, 0.46, 0);
-        this.tab.mesh.rotation.y = 0;
-      } else view.group.position.set(0, -0.62, -1.55);
+      if (id !== "raspbot") { // the Raspbot window places itself in front of you (xr/raspbot.js)
+        view.group.position.set(0, -0.62, -1.55);
+        view.group.rotation.set(0, 0, 0);
+        this._putTab(view.group); // the tab moves with the window
+      }
       this.group.parent.add(view.group);
       view.open(now);
       this.module = { id, view, at: now };
@@ -323,11 +348,9 @@ export class HubView {
     this.module = null;
     this.mode = "hub";
     if (m.scene) this.scene.remove(m.scene);
-    if (m.id === "raspbot") {
-      this.group.parent.add(this.tab.mesh);
-      this.tab.mesh.position.set(-0.62, 0.42, -1.35);
-      this.tab.mesh.rotation.y = 0.4;
-    }
+    this._putTab(null);
+    this.grab.reset();
+    this.follow = null;
     if (m.view.group) m.view.group.parent?.remove(m.view.group);
     m.view.close();
     this.sfx.close();
@@ -341,13 +364,63 @@ export class HubView {
     else this.closeDetails(now);
   }
 
-  /** Where the core should be: in the middle, docked in the open page's corner, or small beside a module. */
+  /** The tab on a module window (`holder`), or back on the stage (null). */
+  _putTab(holder) {
+    const at = holder ? TAB_IN_MODULE : TAB_ON_STAGE;
+    (holder || this.group.parent)?.add(this.tab.mesh);
+    this.tab.mesh.position.copy(at.pos);
+    this.tab.mesh.rotation.set(0, at.turn, 0);
+  }
+  _hasTab() { return !!this.module && this.module.id !== "teleop" && this.module.id !== "raspbot"; }
+
+  /** The window that a grab moves now: {place, on(hit)}, or null (xr/grab.js). */
+  movable() {
+    if (this.menu.mesh.visible) return null;
+    if (this.mode === "details" || this.mode === "settings") {
+      const mesh = this.mode === "details" ? this.page.mesh : this.settings.mesh;
+      return { place: this.pagePlace, on: (h) => within(h.obj, mesh) };
+    }
+    const v = this.module?.view;
+    if (this.mode === "module" && this.module.id !== "teleop" && v?.group) return { place: v.group, on: (h) => within(h.obj, v.group) };
+    return null;
+  }
+  /** Each frame (xr-hub.js): the grip, or a held trigger or pinch on a grab bar, moves the open window. */
+  moveWindows(dt, rays, head) {
+    const m = this.movable();
+    if (!m) { this.grab.reset(); return false; }
+    const held = this.grab.update(dt, m.place, rays, head, m.on);
+    this.pageBar.held = this.setBar.held = held && m.place === this.pagePlace;
+    if (this.module?.view.grabBar) this.module.view.grabBar.held = held && m.place !== this.pagePlace;
+    return held;
+  }
+
+  /** Arm Control: the docked core floats at the lower right of your view. It stays put while you look
+   *  around a little, and glides back when you look farther away than FOLLOW.yaw or FOLLOW.pitch. */
+  _followView() {
+    const cam = this.cameraPos, q = this.cameraQuat;
+    if (!cam || !q) return { pos: new THREE.Vector3(FOLLOW.right, FOLLOW.up, -FOLLOW.ahead), scale: FOLLOW.scale };
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    const yaw = Math.atan2(-f.x, -f.z), pitch = clamp(Math.asin(clamp(f.y, -1, 1)), -40 * DEG, 10 * DEG);
+    const far = !this.follow || Math.abs(wrapPi(yaw - this.follow.yaw)) > FOLLOW.yaw * DEG || Math.abs(pitch - this.follow.pitch) > FOLLOW.pitch * DEG;
+    if (far) this.follow = { yaw, pitch };
+    const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.follow.pitch, this.follow.yaw, 0, "YXZ"));
+    return { pos: new THREE.Vector3(FOLLOW.right, FOLLOW.up, -FOLLOW.ahead).applyQuaternion(look).add(cam), scale: FOLLOW.scale };
+  }
+
+  /** Where the core should be: in the middle, docked at the open window's corner, or following your view in Arm Control. */
   coreTarget() {
-    if (this.mode === "module") return { pos: new THREE.Vector3(0.62, -0.42, -1.3), scale: 0.13 };
+    const stage = this.group.parent;
+    const local = (obj, at = new THREE.Vector3()) => { obj.updateWorldMatrix(true, false); return stage.worldToLocal(obj.localToWorld(at)); };
+    if (this.mode === "module") {
+      const dock = this.module?.view.coreDock;
+      return dock ? { pos: local(dock), scale: 0.12 } : this._followView();
+    }
     const open = (this.page.mesh.visible && !this.pageClosing) || (this.settings.mesh.visible && !this.setClosing);
+    // the open window's bottom-right corner, where the window is now (you may have moved it)
+    if (open) return { pos: local(this.pagePlace, new THREE.Vector3(1.18, -0.68, 0.03)), scale: 0.26 * HUB_SCALE };
     // on the hub the core floats about 0.3 m in front of the panels, at the same size to the eye (quick job 158)
     const near = (this.D - CORE_AHEAD) / this.D;
-    const t = open ? { pos: new THREE.Vector3(1.18, -0.66, -2.17), scale: 0.26 } : { pos: new THREE.Vector3(0, 0, -this.D * near), scale: near };
+    const t = { pos: new THREE.Vector3(0, 0, -this.D * near), scale: near };
     // in the hub's own space, which is HUB_SCALE larger (quick job 60): the same place on the page
     t.pos.multiplyScalar(HUB_SCALE); t.pos.z += this.D * (HUB_SCALE - 1);
     t.scale *= HUB_SCALE;
@@ -384,7 +457,7 @@ export class HubView {
     // a module: the hub steps back (hidden), the module's view and its tab come forward
     if (this.menu.mesh.visible) this.menu.paint();
     const inModule = this.mode === "module";
-    this.tab.mesh.visible = inModule && this.module?.id !== "teleop";
+    this.tab.mesh.visible = inModule && this._hasTab();
     if (inModule) {
       this.tab.paint();
       const v = this.module?.view;
@@ -429,9 +502,11 @@ export class HubView {
     // the details page: unfolds from its callout (0.6 s), closes back toward it quickly (0.25 s)
     if (this.page.mesh.visible) {
       const k = this.pageClosing ? (minimal() ? 0 : 1 - clamp((now - this.pageAt) / 250, 0, 1)) : minimal() ? 1 : arrive((now - this.pageAt) / 600);
-      const at = new THREE.Vector3(0, 0.02, -2.2);
-      this.page.mesh.position.lerpVectors(this.pageFrom, at, k);
+      this.page.mesh.position.lerpVectors(this.pageFrom, this.pagePlace.position, k);
+      this.page.mesh.rotation.set(0, this.pagePlace.rotation.y * k, 0);
       this.page.mesh.scale.setScalar(Math.max(0.01, 0.2 + 0.8 * k));
+      this.pageBar.hover = hits.some((h) => h.obj === this.pageBar.mesh);
+      this.pageBar.paint();
       this.page.p.opacity = this.pageClosing ? k : clamp(k * 1.6, 0, 1);
       this.page.paint(this.page.id, { ...f, devices: devicesFrom(f.devices?.devices) }, this.page.title || "", now);
       if (this.pageClosing && k <= 0) { this.page.mesh.visible = false; this.pageClosing = false; }
@@ -439,8 +514,11 @@ export class HubView {
     // Settings: the same unfolding, from ⚙
     if (this.settings.mesh.visible) {
       const k = this.setClosing ? (minimal() ? 0 : 1 - clamp((now - this.setAt) / 250, 0, 1)) : minimal() ? 1 : arrive((now - this.setAt) / 600);
-      this.settings.mesh.position.lerpVectors(this.setFrom, new THREE.Vector3(0, 0.02, -2.2), k);
+      this.settings.mesh.position.lerpVectors(this.setFrom, this.pagePlace.position, k);
+      this.settings.mesh.rotation.set(0, this.pagePlace.rotation.y * k, 0);
       this.settings.mesh.scale.setScalar(Math.max(0.01, 0.2 + 0.8 * k));
+      this.setBar.hover = hits.some((h) => h.obj === this.setBar.mesh);
+      this.setBar.paint();
       this.settings.p.opacity = this.setClosing ? k : clamp(k * 1.6, 0, 1);
       this.settings.paint(now);
       if (this.setClosing && k <= 0) { this.settings.mesh.visible = false; this.setClosing = false; }

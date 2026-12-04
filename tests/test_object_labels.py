@@ -296,7 +296,7 @@ def test_the_raspbot_page_and_the_monitor_have_the_switch_off_by_default():
 
 def test_the_vr_window_asks_the_brain_and_is_off_by_default():
     js = (REPO_ROOT / "src/lab_os/hub/web/xr/raspbot.js").read_text()
-    assert '{ kind: "rasp", op: "labels", label: "LABELS", ico: "i-eye" }' in js
+    assert '{ kind: "rasp", op: "labels", label: "LABELS", ico: "i-eye", toggle: true }' in js
     opened = js.split("  open(now) {")[1].split("\n  }\n")[0]
     assert "this.labels = { on: false" in opened
     assert 'this._send({ type: "labels", on })' in js
