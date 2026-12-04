@@ -304,6 +304,11 @@ Issue #458. Use the Quest, with raspbot1 on.
 - **XR.2** Point at the thin bar under the window. Hold the trigger and move the controller. Then point at the picture, hold the grip and move it. → Does the window follow and turn to face you each time? (yes / no) Do the same on **Monitor**, **Cameras** and the **Devices** window. → Do they move too? (yes / no: name the one that does not) Put the controllers down. Pinch the thin bar with a bare hand and move your hand. → Does the window move? (yes / no)
 - **XR.3** Open **Arm Control**. Look left, right and down at the arm. → Does the small core stay at the lower right of your view, and come back when you look far away? (yes / no) Open **Raspbot Control** and move the window. → Does the small core stay at the window's bottom-right corner? (yes / no) What do you want to change? (a sentence)
 
+## QW. The Quest view on Wi-Fi from the hub (10 min)
+Issue #459. Use the lab desktop and the Quest on the router's Wi-Fi. Restart the Quest first, and do not connect the USB cable.
+- **QW.1** On the desktop's hub, press the Quest view button. → Does a menu open under the button, with a warning, four steps and a **Connect on Wi-Fi** button? (yes / no) Are the steps clear? (yes / no: which step is not clear)
+- **QW.2** Do the four steps. → Does the menu say "You can unplug the USB cable"? (yes / no: what it says) Unplug the cable. Press the Quest view button. → Does the window show what the Quest sees? (yes / no)
+
 ## SR. Mute, solo and cover (15 min)
 Quick job 166, changed 2026-11-27. Open the hub on the lab desktop, the Newline and a Pi touchscreen. Put each on its start screen. Open the Command Center on the lab desktop. Keep your phone near, with **Phone Remote** open.
 - **SR.1** Tap the Pi's start screen. → did all three start? (yes / no) How many greetings did you hear? (1 / 2 / 3) Where did it play? (Pi / Newline / desktop)
