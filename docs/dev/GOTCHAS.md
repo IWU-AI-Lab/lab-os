@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-04 — `find_object` finds only the words that the labels model was built with (issue #568)
+**What:** YOLOE is open-vocabulary, but `uv run lab-os labels build` puts the words of `config/labels.yaml` into the model file once. The ONNX file cannot take a new word while the brain runs. So `find_object("mug")` cannot find a mug when "mug" is not in the file, even though YOLOE could.
+**Fix:** a name with no word is refused, and the answer lists the words and the build command. A name that is part of some words matches all of them: "cube" finds "blue cube", "red cube", and the others.
+
 ### 2026-12-04 — A `ChatTools` remembers the last tool list it gave: one for each user (issue #567)
 **What:** `ChatTools.call` runs only the tools that its last `openai_tools()` listed. The hub's chat lists its tools again for each question. If the AI task loop used the chat's `ChatTools`, a question on the hub during a task would change the tools that the task may call (or the task would change the chat's).
 **Fix:** the task loop has its own `ChatTools` on the same MCP server, and `openai_tools(only=...)` lists exactly the robot's tools.

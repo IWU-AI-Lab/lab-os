@@ -453,6 +453,7 @@ READ_TOOLS = {
     "pose_view",
     "camera_snapshot",
     "table_point",
+    "find_object",
     "preview_move",
 }
 MOVE_TOOLS = {"move_joints", "gripper", "move_to", "go_to_pose", "pick_at", "run_program"}

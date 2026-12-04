@@ -213,8 +213,8 @@ def _after_ready(robot: RobotTools) -> dict:
 
 async def locate_cube(robot: RobotTools, s: HandOver) -> tuple[float, float]:
     """Where the blue cube stands (x, y cm), from the stand camera's picture and its table map,
-    checked to be within the arm's reach for a pick (preview 4; also `find_cube` in a program,
-    quick job 81). Nothing moves. Raises NoCube with the reason."""
+    checked to be within the arm's reach for a pick (preview 4; a program's `find_cube` uses the
+    object detector since issue #568). Nothing moves. Raises NoCube with the reason."""
     m = table_map.load(s.camera)
     if m is None:
         raise NoCube(f"{s.camera} has no table map, so the brain can't find the cube.")

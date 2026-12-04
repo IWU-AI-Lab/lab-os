@@ -1,4 +1,5 @@
-# The words the Raspbot's labels look for (the LABELS button in the VR and AR Raspbot window).
+# The words the Raspbot's labels look for (the LABELS button in the VR and AR Raspbot window),
+# and the names `find_object` can find (the AI tools, issue #568).
 # The detector (YOLOE, src/lab_os/object_labels.py) finds any object that a word names, also
 # words outside the usual kinds: "blue cube", "LEGO brick". A short, plain name works best.
 # After a change, run `uv run lab-os labels build` on the brain's computer (it needs the internet

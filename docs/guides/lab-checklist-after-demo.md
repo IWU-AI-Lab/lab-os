@@ -352,6 +352,10 @@ Issue #565. Plug in `so101-white` and `xarm1`, both with power. Keep one hand at
 Issue #567. Plug in `so101-white` with power. Put a cube in front of it, in reach. Keep one hand at **STOP**.
 - **AT.1** Run `uv run lab-os serve --arm so101-white`. Open Settings → Assistant and switch on **AI Tasks**. On AI Control, in the Task panel, type "Pick up the cube and put it down 10 cm to the left". Choose the robot `so101-white` and click **Start**. → did it do the task? (yes / no / partly) → what did it cost (the Task panel's number)?
 
+## FO. After the demo: find an object by its name (10 min)
+Issue #568. Plug in `so101-white` and its stand camera. The stand camera must have its table map (`docs/guides/ai-control.md` → "Table map"). Nothing moves in this step.
+- **FO.1** Run `uv run lab-os serve --arm so101-white`. Put a cube, a cup and a pen on the table in front of the arm. Lay the pen from left to right. In Claude Code, ask "Use find_object to find the cube, the cup and the pen. Then show me the stand camera's picture with the grid." Compare each `table_cm` with the grid in the picture. → did it find each one within about 1 cm? (yes / no, which ones)
+
 ## DR. Moved from the demo run (2026-11-27)
 These steps were in `docs/guides/lab-checklist.md`. The builder cut the demo run to the main checks (2026-11-27). Each keeps its tag and the setup of its part.
 

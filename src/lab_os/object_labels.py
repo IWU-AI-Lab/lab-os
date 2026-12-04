@@ -20,6 +20,7 @@ import contextlib
 import io
 import logging
 import os
+import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -193,6 +194,19 @@ class Detector:
         return decode(out, self.names, scale, px, py, *img.size, min_score=self.min_score)
 
 
+_SHARED: list[Detector] = []
+_SHARED_LOCK = threading.Lock()
+
+
+def shared_detector() -> Detector:
+    """The brain's one detector, loaded at the first call (the Raspbot's labels and
+    `find_object` use the same model). FileNotFoundError: the model is not built."""
+    with _SHARED_LOCK:
+        if not _SHARED:
+            _SHARED.append(Detector())
+        return _SHARED[0]
+
+
 Send = Callable[[dict], Awaitable[None]]
 
 
@@ -204,7 +218,7 @@ class LabelFeed:
     def __init__(
         self,
         frames: Callable[[], AsyncIterator[bytes]],
-        detector: Callable[[], Detector] = Detector,
+        detector: Callable[[], Detector] = shared_detector,
         words: Callable[[], list[str]] = load_words,
     ) -> None:
         self.frames = frames  # () → the camera's JPEGs; LookupError: no camera
