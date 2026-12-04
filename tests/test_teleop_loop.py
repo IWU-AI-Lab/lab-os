@@ -2,7 +2,7 @@ import math
 from pathlib import Path
 
 from lab_os.robots.fake import FakeArm
-from lab_os.teleop.loop import InputState, TeleopLoop
+from lab_os.teleop.loop import InputState, Motion, TeleopLoop
 from lab_os.teleop.messages import parse_frame
 from lab_os.teleop.recording import Recorder, read_recording
 
@@ -311,6 +311,30 @@ def test_a_port_taken_meanwhile_is_not_reopened():
     taken[0] = False  # LeLab let go: the next try reopens it
     loop.check_link(3.0)
     assert loop.arm_connected
+
+
+def test_an_arm_lent_to_another_program_stays_closed_until_taken_back():
+    """Issue #541: the trained policy gets the arm's port. The brain closes it without writing (the
+    torque stays on), never reopens it while lent, and reopens it after take_back()."""
+    loop, arm = make_loop()
+    feed(loop, msg(grip=1.0), now=0.0)
+    loop.lend("The trained policy has it now.")
+    assert not loop.arm_connected and not arm.connected and loop.frozen
+    s = loop.status()
+    assert s["arm"]["connected"] is False and s["arm"]["problem"].startswith("The trained policy")
+    for t in (5.0, 10.0, 15.0):  # plugged in, but lent: never reopened
+        loop.check_link(t)
+    assert not loop.arm_connected
+    try:
+        loop.start_motion(Motion(path=[{"shoulder_pan": 0.0}]))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("a move started on a lent arm")
+    loop.take_back()
+    loop.check_link(15.1)
+    assert loop.arm_connected and arm.connected and loop.arm_problem is None
+    assert loop.frozen  # held where it is until a fresh grab
 
 
 def test_an_ai_move_ends_disconnected():

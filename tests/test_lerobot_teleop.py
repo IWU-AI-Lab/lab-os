@@ -74,11 +74,20 @@ def test_refusals(tmp_path, monkeypatch):
     assert not lt.check(**world(tmp_path / "b", files=False))[0].ok
     w = world(tmp_path / "c")
     assert not lt.check(**w | {"is_installed": lambda: False})[0].ok
-    c, _ = lt.check(**w, brain_uses=("so101-green",))  # lab-os itself drives the follower
-    assert not c.ok and any("lab-os itself" in t for ok, t in c.lines if not ok)
+    c, _ = lt.check(**w, brain_uses=("so101-green",), brain_drives="Arm Control on desk")
+    assert not c.ok  # someone drives the brain's green arm: the brain doesn't let go
+    assert any("Arm Control on desk has so101-green now" in t for ok, t in c.lines if not ok)
     monkeypatch.setattr(lt, "_answers", lambda port: port == lt.LELAB_PORT)
     c, _ = lt.check(**w)
     assert not c.ok and any("LeLab is running" in t for ok, t in c.lines if not ok)
+
+
+def test_the_brain_lets_go_of_a_green_device_nobody_drives(tmp_path):
+    """Issue #541: the brain's own open green arm and camera don't refuse the start: the brain
+    lets go of them at the start, and opens them again after Stop."""
+    c, _ = lt.check(**world(tmp_path), brain_uses=("so101-green", "so101-green-cam-stand"))
+    assert c.ok, c.lines
+    assert any("lets go at the start" in t and "them again" in t for ok, t in c.lines if ok)
 
 
 def test_a_port_open_in_another_program_refuses(tmp_path):
@@ -206,6 +215,23 @@ def test_stop_is_like_ctrl_c(tmp_path):
     assert "limp" in said and not runner.running()
     assert wait_for(lambda: "disconnected: torque off" in runner.lines)  # it got SIGINT
     assert runner.stop() == "LeRobot Control isn't running."
+
+
+def test_the_brain_hears_when_the_program_ends(tmp_path):
+    """Issue #541: `on_end` runs once LeRobot's program has ended (by Stop or by itself), so the
+    brain opens the green arm again only after the port is free."""
+    for mode, stop in (("run", True), ("calibrate", False)):
+        (tmp_path / mode).mkdir()
+        runner, _ = fake_runner(tmp_path / mode, mode)
+        ended = []
+        runner.on_end = lambda r=runner, e=ended: e.append(r.proc.poll())
+        started(tmp_path / mode, runner)
+        assert wait_for(lambda r=runner: "connecting" in r.lines)
+        if stop:
+            assert not ended  # still running
+            runner.stop()
+        assert wait_for(lambda e=ended: e, s=5.0)
+        assert len(ended) == 1 and ended[0] is not None  # the program had ended
 
 
 def test_a_window_that_keeps_the_pipe_open_does_not_hide_the_end(tmp_path):

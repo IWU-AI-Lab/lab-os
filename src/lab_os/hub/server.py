@@ -155,6 +155,7 @@ from lab_os.teleop.server import (
     LINKS,
     LOOP,
     MONITOR_KINDS,
+    NAMES,
     OFF_TELL_S,
     OFF_TOLD,
     OUTBOX,
@@ -555,6 +556,68 @@ def _brain_uses(app: web.Application) -> tuple[str, ...]:
     return (*arms, *app[FEEDS].open_names())
 
 
+# ---------- the brain lets go of the green set for LeRobot's programs (issue #541) ----------
+def _green_loops(app: web.Application, names: tuple[str, ...]) -> list[TeleopLoop]:
+    loop = app[LOOP]
+    return [x for x in (loop, loop.left) if x is not None and x.arm.name in names]
+
+
+def green_driver(app: web.Application, names: tuple[str, ...]) -> str:
+    """Who drives the brain's green arm now ("Arm Control on desk", "AI Control"), else "": then
+    the brain may let go of it."""
+    loops = [x for x in _green_loops(app, names) if x.arm_connected]
+    if not loops:
+        return ""
+    if any(x.motion_active for x in loops):
+        return "AI Control"
+    ws = app[CONTROL].get("ws")
+    if ws is None:
+        return ""
+    who = app[NAMES].get(ws, "")
+    return f"Arm Control on {who}" if who else "Arm Control"
+
+
+async def lend_green(app: web.Application, names: tuple[str, ...], title: str) -> None:
+    """Close the brain's green arm(s) in `names` and the green cameras for `title`'s program: the
+    brain opens none of them until `take_back_green` (one program per port)."""
+    why = f"{title} has it now. lab-os opens it again when that program ends."
+    for each in _green_loops(app, names):
+        if each.arm_connected:
+            each.lend(why)
+            log.info("%s: lab-os let go of %s", title, each.arm.name)
+    await asyncio.to_thread(app[FEEDS].lend, lerobot_teleop.CAMERAS, why)
+
+
+def take_back_green(app: web.Application) -> None:
+    """LeRobot's program has ended: the brain opens the green arm again (its loop reconnects
+    within a second, with the startup's checks) and the pages' next picture opens the cameras.
+    Called from the program's waiting thread: it only clears flags."""
+    for each in _green_loops(app, green.GREEN):
+        each.take_back()
+    app[FEEDS].take_back()
+
+
+async def _start_on_green(
+    app: web.Application, runner: lerobot_teleop.Runner, check, names: tuple[str, ...], busy: str
+) -> str:
+    """Check, let go of the brain's green devices, then start `runner`. Returns what to say."""
+    driver = green_driver(app, names)
+    c, plan = await asyncio.to_thread(
+        check, brain_uses=_brain_uses(app), busy=busy, brain_drives=driver
+    )
+    if not c.ok:
+        return "Not started: fix the lines marked with a warning."
+    if driver := green_driver(app, names):  # someone started to drive it meanwhile
+        return f"Not started: {driver} has {names[0]} now. Stop it there first."
+    await lend_green(app, names, runner.title)
+    try:
+        return await asyncio.to_thread(runner.start, plan)
+    except Exception as e:
+        take_back_green(app)
+        log.exception("%s: not started", runner.title)
+        return f"Not started: {e}"
+
+
 async def _lerobot_state(request: web.Request, said: str = "") -> web.Response:
     return web.json_response(await lerobot_state(request.app, is_local(request), said))
 
@@ -566,6 +629,7 @@ async def lerobot_state(app: web.Application, here: bool = True, said: str = "")
         brain_uses=_brain_uses(app),
         own_group=runner.group(),
         busy=_policy_busy(),
+        brain_drives=green_driver(app, green.GREEN),
     )
     out = c.as_dict() | runner.state() | {"here": here, "duration_s": trained_policy.duration()}
     if said:
@@ -589,12 +653,7 @@ async def lerobot_start(app: web.Application) -> dict:
     runner = lerobot_teleop.RUNNER
     if runner.running():
         return await lerobot_state(app)
-    c, plan = await asyncio.to_thread(
-        lerobot_teleop.check, brain_uses=_brain_uses(app), busy=_policy_busy()
-    )
-    if not c.ok:
-        return await lerobot_state(app, said="Not started: fix the lines marked with a warning.")
-    said = await asyncio.to_thread(runner.start, plan)
+    said = await _start_on_green(app, runner, lerobot_teleop.check, green.GREEN, _policy_busy())
     log.info("LeRobot teleop: %s", said)
     return await lerobot_state(app, said=said)
 
@@ -614,7 +673,11 @@ async def lerobot_stop(app: web.Application) -> dict:
 
 
 async def _lerobot_teleop_task(app: web.Application):
+    for runner in (lerobot_teleop.RUNNER, trained_policy.RUNNER):  # issue #541
+        runner.on_end = lambda: take_back_green(app)
     yield
+    for runner in (lerobot_teleop.RUNNER, trained_policy.RUNNER):
+        runner.on_end = None  # the brain stops: it opens nothing again
     if lerobot_teleop.RUNNER.running():  # the brain stops: so does LeRobot's teleop (limp)
         log.warning(
             "stopping LeRobot's teleop: %s", await asyncio.to_thread(lerobot_teleop.RUNNER.stop)
@@ -641,6 +704,7 @@ async def policy_state(app: web.Application, here: bool = True, said: str = "") 
         brain_uses=_brain_uses(app),
         own_group=runner.group(),
         busy=_teleop_busy(),
+        brain_drives=green_driver(app, green.GREEN[:1]),
     )
     out = c.as_dict() | runner.state() | {"here": here}
     if said:
@@ -659,13 +723,7 @@ async def api_policy_start(request: web.Request) -> web.Response:
     app, runner = request.app, trained_policy.RUNNER
     if runner.running():
         return web.json_response(await policy_state(app))
-    c, plan = await asyncio.to_thread(
-        trained_policy.check, brain_uses=_brain_uses(app), busy=_teleop_busy()
-    )
-    if not c.ok:
-        said = "Not started: fix the lines marked with a warning."
-        return web.json_response(await policy_state(app, said=said))
-    said = await asyncio.to_thread(runner.start, plan)
+    said = await _start_on_green(app, runner, trained_policy.check, green.GREEN[:1], _teleop_busy())
     log.info("trained policy: %s", said)
     return web.json_response(await policy_state(app, said=said))
 

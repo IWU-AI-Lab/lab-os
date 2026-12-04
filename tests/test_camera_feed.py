@@ -327,3 +327,19 @@ async def test_the_shown_picture_never_goes_blank():
     finally:
         await browser.close()
         await p.stop()
+
+
+def test_cameras_lent_to_another_program_stay_closed_until_taken_back(feeds):
+    """Issue #541: the brain closes the green cameras for the trained policy and opens none of
+    them (for a page or the AI) until the policy's program has ended."""
+    feeds.jpeg("green-cam-stand")
+    feeds.lend(["green-cam-stand", "unplugged"], "The trained policy has it now.")
+    assert feeds.opened[0].released and feeds.open_names() == []
+    with pytest.raises(CameraError, match="The trained policy has it now"):
+        feeds.jpeg("white-cam-stand")  # another name for the same socket
+    with pytest.raises(CameraError, match="The trained policy has it now"):
+        feeds.grab("white-cam-stand", "/dev/v4l/by-path/usb-0:8")
+    assert len(feeds.opened) == 1
+    feeds.take_back()
+    assert feeds.jpeg("green-cam-stand").startswith(b"frame")
+    assert len(feeds.opened) == 2
