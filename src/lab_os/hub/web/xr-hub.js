@@ -99,6 +99,8 @@ class Show {
     this.exit.mesh.visible = false;
     this.stage.add(this.exit.mesh);
     this.leave = () => {}; // start() sets it: end the VR or AR session, or close the preview
+    this.rays = {}; // each pointer this frame, for moving windows: {key: {origin, dir, grip, pinch, hit}}
+    this.pinch = {}; // a trigger or pinch held now, per hand (select start to select end)
     this.facts = { title: "Lab", greeting: "", status: null, arm: null, display: "" };
     this.seenAt = Date.now(); this.misses = 0; // the brain's last answer, and the failed reads since (quick job 78)
     this.phase = "ignite";
@@ -123,6 +125,7 @@ class Show {
     this.phase = "ignite";
     this.ign.reset(); this.ign.group.visible = true;
     this.core.group.visible = false;
+    this.core.group.rotation.set(0, 0, 0);
     this.hub.hide();
     this.flyAt = null;
     this.title.reset(); this.greet.reset(); this.checks.reset();
@@ -344,8 +347,12 @@ class Show {
     this.exit.hover = this.pointer.all().find((h) => h.obj === this.exit.mesh)?.what || null;
     if (this.exit.mesh.visible) this.exit.paint();
     this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh] : []);
-    camera.getWorldPosition(this.hub.cameraPos ||= new THREE.Vector3());
-    this.stage.worldToLocal(this.hub.cameraPos);
+    const head = camera.getWorldPosition(new THREE.Vector3());
+    this.hub.cameraPos = this.stage.worldToLocal(head.clone());
+    // the head's turn in the stage's space: the docked core follows it in Arm Control (issue #458)
+    this.hub.cameraQuat = this.stage.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(camera.getWorldQuaternion(new THREE.Quaternion()));
+    // the grip, or a held trigger or pinch on a grab bar, moves the open window (xr/grab.js, issue #458)
+    if (P === "hub") this.hub.moveWindows(dt, this.rays, head);
     // teleop's own room replaces the far layer while it's open
     const teleop = this.hub.module?.id === "teleop";
     this.net.group.visible = !teleop;
@@ -376,6 +383,11 @@ class Show {
     const cur = this.core.group.scale.x;
     this.core.group.scale.setScalar(now - this.flyAt < 1000 ? s : cur + (s - cur) * Math.min(1, dt * 6));
     this.core.group.position.lerp(tgt.pos, Math.min(1, dt * 6));
+    // docked beside a module (issue #458): the small core turns to face you; on the hub it faces ahead
+    const c = this.hub.cameraPos, at = this.core.group.position;
+    const turn = this.hub.mode === "module" && c ? Math.atan2(c.x - at.x, c.z - at.z) : 0;
+    const r = this.core.group.rotation;
+    r.set(0, r.y + Math.atan2(Math.sin(turn - r.y), Math.cos(turn - r.y)) * Math.min(1, dt * 6), 0);
   }
   clock() {
     const d = new Date(Date.now() + (this.facts.offset || 0));
@@ -435,6 +447,7 @@ function xrPointers(show, frame, r, now) {
   // 102), its beam drawn only while it is on one, so it isn't in the way (its trigger or pinch only grips while
   // the clutch is held)
   if (teleop) show.hub.module.view.frame(performance.now(), frame, ref);
+  show.rays = {};
   for (const src of frame.session.inputSources) {
     const key = src.handedness;
     if (key !== "left" && key !== "right") continue;
@@ -442,13 +455,16 @@ function xrPointers(show, frame, r, now) {
     if (!pose || !on || (teleop && key === "left")) { show.pointer.hide(key); continue; }
     const p = pose.transform.position, o = pose.transform.orientation;
     FWD.set(0, 0, -1).applyQuaternion(new THREE.Quaternion(o.x, o.y, o.z, o.w));
-    show.pointer.update(key, new THREE.Vector3(p.x, p.y, p.z), FWD.clone(), teleop ? "on-hit" : true);
+    const origin = new THREE.Vector3(p.x, p.y, p.z), dir = FWD.clone();
+    const hit = show.pointer.update(key, origin, dir, teleop ? "on-hit" : true);
+    // for moving windows (xr/grab.js): the grip (the side button), and a held trigger or pinch
+    show.rays[key] = { origin, dir, hit, grip: (src.gamepad?.buttons[1]?.value ?? 0) > 0.6, pinch: !!show.pinch[key] };
     const b = !!src.gamepad?.buttons[5]?.pressed; // B (right) / Y (left)
     if (b && !backWas[key]) show.back(now, key);
     backWas[key] = b;
   }
   if (on && !show.off && show.hub.module?.id === "raspbot") {
-    show.hub.module.view.input(frame, ref, now, (key) => show.pointer.hitOf(key));
+    show.hub.module.view.input(frame, ref, now);
   }
 }
 
@@ -502,16 +518,20 @@ async function start(mode) {
     const size = () => { r.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
     size(); addEventListener("resize", size);
     // drag to look around; a click without a drag presses what the mouse is on
-    let drag = null, yaw = 0, pitch = 0, holding = false;
+    let drag = null, yaw = 0, pitch = 0, holding = false, moving = false;
     const mouse = new THREE.Vector2(), rc = new THREE.Raycaster();
     const aim = (e) => {
       mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       rc.setFromCamera(mouse, camera);
-      show.pointer.update("mouse", rc.ray.origin, rc.ray.direction, false);
+      const hit = show.pointer.update("mouse", rc.ray.origin, rc.ray.direction, false);
+      // a drag on a grab bar moves its window (xr/grab.js), as a held trigger does in the headset
+      show.rays = { mouse: { origin: rc.ray.origin.clone(), dir: rc.ray.direction.clone(), hit, grip: false, pinch: moving } };
     };
     r.domElement.addEventListener("pointerdown", (e) => {
       aim(e);
-      if (show.phase === "hub" && show.pointer.hitOf("mouse")?.what.kind === "ask") { holding = true; show.hub.ask.pressStart(clockNow()); return; }
+      const kind = show.phase === "hub" ? show.pointer.hitOf("mouse")?.what.kind : null;
+      if (kind === "ask") { holding = true; show.hub.ask.pressStart(clockNow()); return; }
+      if (kind === "grab") { moving = true; aim(e); return; }
       drag = { x: e.clientX, y: e.clientY, yaw, pitch, moved: false };
     });
     addEventListener("pointermove", (e) => {
@@ -522,7 +542,7 @@ async function start(mode) {
       yaw = drag.yaw + dx * 0.004; pitch = clamp(drag.pitch + dy * 0.004, -1.2, 1.2);
       camera.rotation.set(pitch, yaw, 0, "YXZ");
     });
-    addEventListener("pointerup", (e) => { if (holding) { holding = false; show.hub.ask.pressEnd(); return; } if (drag && !drag.moved) { aim(e); show.press(clockNow(), show.pointer.hitOf("mouse")); } drag = null; });
+    addEventListener("pointerup", (e) => { if (moving) { moving = false; aim(e); return; } if (holding) { holding = false; show.hub.ask.pressEnd(); return; } if (drag && !drag.moved) { aim(e); show.press(clockNow(), show.pointer.hitOf("mouse")); } drag = null; });
     addEventListener("keydown", (e) => {
       if (e.key === "Escape") return show.hub.mode !== "hub" || show.hub.menu.mesh.visible ? show.back(clockNow(), "right") : location.reload();
       if (show.phase !== "hub") show.press(clockNow());
@@ -550,9 +570,13 @@ async function start(mode) {
   const holds = new Set();
   session.addEventListener("selectstart", (e) => {
     const key = e.inputSource.handedness;
+    show.pinch[key] = true; // held on a grab bar, it moves the window (xr/grab.js)
     if (show.phase === "hub" && show.hub.mode === "hub" && show.pointer.hitOf(key)?.what.kind === "ask") { holds.add(key); show.hub.ask.pressStart(clockNow()); }
   });
-  session.addEventListener("selectend", (e) => { if (holds.delete(e.inputSource.handedness)) show.hub.ask.pressEnd(); });
+  session.addEventListener("selectend", (e) => {
+    show.pinch[e.inputSource.handedness] = false;
+    if (holds.delete(e.inputSource.handedness)) show.hub.ask.pressEnd();
+  });
   session.addEventListener("select", (e) => {
     const key = e.inputSource.handedness;
     if (show.hub.module?.id === "teleop" && key === "left") return; // the left hand is teleop's clutch

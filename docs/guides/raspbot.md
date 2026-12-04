@@ -60,16 +60,18 @@ On the Raspbot Control page or on **Raspbot Monitor**, press **Labels off** unde
 The detector runs on the brain's computer, once for all pages. It looks for the words in `config/labels.yaml`, for example "blue cube" and "LEGO brick". Before the first use, and after you change the words, run `uv run lab-os labels build` on the brain's computer. It needs the internet and takes some minutes. Then start the brain again.
 
 ## Drive it from the Quest
-In the hub in VR or AR, the **Raspbot** button opens the Raspbot with its camera as your eyes. It uses the same brain path, STOP, freeze and Speed as the Raspbot Control page. The Quest's address must be in `drive_from`, as for Arm Control.
+In the hub in VR or AR, the **Raspbot Control** button opens the Raspbot with its camera as your eyes. It uses the same brain path, STOP, freeze and Speed as the Raspbot Control page. The Quest's address must be in `drive_from`, as for Arm Control.
+
+The window opens in front of you. The camera's picture is in the middle, with the status line under it. The left side shows the Raspbot in 3D: its camera head and its wheels move as the real car's do. Under the 3D Raspbot are the camera's angles, the distance in front, the motion and who has control. The right side has the controls: **STOP**, then two in each row. Each control shows its state (**On** or **Off**).
 - **Left stick:** push it to drive forward, back, sideways or diagonally.
 - **Right stick:** push it left or right to turn the Raspbot. Release both sticks to stop.
 - **Your head:** turn your head to turn the camera the same way. This control is on when you open **Raspbot**.
-- **Head:** select **Head on** to turn head control off. Select **Head off** to turn it on again.
-- **Legacy:** select **Legacy off** to use the earlier controls. The left stick drives forward and back and turns the Raspbot. The right stick turns the camera. Select **Legacy on** to return to the default controls.
+- **Head:** select **HEAD** to turn head control off or on.
+- **Legacy:** select **LEGACY** to use the earlier controls. The left stick drives forward and back and turns the Raspbot. The right stick turns the camera. Select **LEGACY** again to return to the default controls. Under the controls, the window shows what each stick does now.
 - **Centre:** select **Centre** or press the right stick to centre the camera. If head control is on, the direction you look becomes the new centre.
-- **Labels:** select **Labels off** to put a thin outline with corner brackets and a label on each object in the picture: its name and how sure the detector is. The object in front of the car also shows the ultrasonic distance, when the camera looks ahead. Select **Labels on** to remove them. Labels are off each time you open **Raspbot**. To set up the detector, see [Labels on the picture](#labels-on-the-picture).
-- **Window:** point at the picture or its controls. Hold the grip and move or turn your controller. Release the grip to leave the window in its new position.
-- **STOP** (or A / X) stops the car. Press **B**, **Y**, **Back** or **Exit** to close the module. The car stops when the module closes.
+- **Labels:** select **LABELS** to put a thin outline with corner brackets and a label on each object in the picture: its name and how sure the detector is. The object in front of the car also shows the ultrasonic distance, when the camera looks ahead. Select **LABELS** again to remove them. Labels are off each time you open **Raspbot**. To set up the detector, see [Labels on the picture](#labels-on-the-picture).
+- **Window:** point at the window and hold the grip. Or point at the thin bar under the window and hold the trigger (with a bare hand, pinch). Move your controller or hand. Release to leave the window in its new position. The window turns to face you. Bring your hand nearer to pull the window nearer.
+- **STOP** (or A / X) stops the car. Press **B**, **Y**, **×** or **EXIT** on the window's top bar to close the module. The car stops when the module closes.
 
 The camera's mount has two servos: servo 1 turns left and right (0° to 180°, centre 90°), servo 2 up and down (0° to 110°, centre 25°). These are the numbers in Yahboom's own code. The program on the Raspbot keeps each servo inside these limits. If a servo turns the wrong way, change `PAN_SIGN` or `TILT_SIGN` in `robots/raspbot/lab_os_raspbot.py`, then run `uv run lab-os raspbot deploy`.
 
