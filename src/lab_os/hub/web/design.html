@@ -1570,8 +1570,25 @@ function newStar(far) {
   const spot = () => (mid ? (Math.random() + Math.random() + Math.random() - 1.5) * 0.2 : rand(-0.56, 0.56));
   return { x: spot() * W * f, y: spot() * H * f, z, w: rand(0.3, 1), ph: rand(0, TAU), age: 0 };
 }
-// reduced detail starts with half the stars; a slow screen lowers starCap during a jump (drawStars)
-let starCap = Infinity, starDt = 0;
+// reduced detail starts with half the stars; a slow screen lowers starCap during a jump (drawStars).
+// This browser keeps starCap (issue #464; the computer and the browser set the speed): each page load used to
+// start at 3000 stars and learn the count again during its first jump, so the first jumps after a load stuttered.
+const STARS_KEY = "lab-os.hyper-stars";
+let starCap = (() => { try { const n = parseInt(localStorage.getItem(STARS_KEY), 10); return n > 0 ? n : Infinity; } catch { return Infinity; } })();
+let starDt = 0, starWorst = 0, starDropped = false;
+function keepStarCap() {
+  try { if (starCap < HYPER.stars) localStorage.setItem(STARS_KEY, String(starCap)); else localStorage.removeItem(STARS_KEY); } catch { /* a private window: this visit only */ }
+}
+// at the end of a jump: a jump at full speed (over ~52 frames a second all through) gets a quarter more stars,
+// at most 3000 (too few to fall under the 40 frames that drop them again), so one slow moment (a training run
+// on the same computer) does not keep the count low for good
+function starsLearned() {
+  if (!starDropped && starWorst && starWorst < 0.019 && starCap < HYPER.stars) {
+    starCap = Math.round(starCap * 1.25);
+    if (starCap >= HYPER.stars) starCap = Infinity;
+    keepStarCap();
+  }
+}
 const starCount = () => Math.min(starCap, S.quality === "reduced" ? HYPER.stars / 2 : HYPER.stars);
 function seedStars(shown) { stars = Array.from({ length: starCount() }, () => Object.assign(newStar(false), { age: shown ? 1 : 0 })); }
 // 0 at the start, 1 at full speed: a low power, so it builds steadily rather than all at once
@@ -1592,11 +1609,14 @@ function drawStars(dt, now, mode, fade = 1) {
   const p = jump ? clamp(ms / HYPER.ramp, 0, 1) : 0;
   if (jump) {
     // under ~40 frames a second (e.g. Firefox on Linux drawing the canvas without the graphics card):
-    // a fifth fewer stars until it keeps up, kept for the next jump. Lost while racing, so nobody notices.
+    // fewer stars until it keeps up, kept for the next jump and the next page load. Lost while racing.
     starDt = (starDt || 1 / 60) * 0.85 + dt * 0.15;  // starts at 60 fps: one slow first frame is no reason
+    if (ms > HYPER.ramp) starWorst = Math.max(starWorst, starDt);  // full speed: the long lines cost the most
     if (starDt > 0.025 && stars.length > 1000) {  // fewer than ~1000 thins it and saves little (the rest of the page costs too)
-      stars.length = starCap = Math.floor(stars.length * 0.8);
-      starDt = 0;
+      // as many fewer as it is too slow (at 30 frames a second about half), so the first jump learns in a few frames
+      stars.length = starCap = Math.max(1000, Math.floor(stars.length * clamp(0.017 / Math.max(starDt, dt), 0.5, 0.8)));
+      starDt = 0.02; starDropped = true;  // near the limit, not 60 fps: still too slow shows in a few frames
+      keepStarCap();
       console.info(`hub: hyperspace too slow here, down to ${starCap} stars`);
     }
   }
@@ -3382,10 +3402,12 @@ async function boot(run = S.run) {
   if (hyper) {
     // hyperspace jump: stars stream out, a flash, then everything arrives
     SFX.hyper();
+    starDt = 0; starWorst = 0; starDropped = false;
     S.hyper = { phase: "jump", t0: performance.now() };
     await pause(HYPER.total);
     if (run !== S.run) return;
     if (skip) return finishBoot();
+    starsLearned();
     if (S.impact) {
       // impact frame: the last streaks, frozen and inverted for a few frames, right before the flash
       flashFx("impact"); await pause(80);

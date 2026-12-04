@@ -132,6 +132,25 @@ def test_the_startup_builds_nothing_big_as_the_core_arrives():
     assert "lastLines" not in html  # the impact frame reads the kept batch
 
 
+def test_a_slow_screen_keeps_its_star_count_after_a_reload():
+    """Issue #464 (headless Chrome, 2026-12-03): every page load started the jump at 3000 stars
+    and learned the count again in the first jump (35 slow frames, then smooth). The browser now
+    keeps the count, the first jump learns it in fewer frames, and a fast jump gives stars back."""
+    html = DESIGN.read_text()
+    load = html.split("let starCap = ", 1)[1].split("\n", 1)[0]
+    assert "localStorage.getItem(STARS_KEY)" in load and "catch { return Infinity; }" in load
+    stars = html.split("function drawStars(", 1)[1].split("\n}\n", 1)[0]
+    drop = stars.split("if (starDt > 0.025", 1)[1].split("\n    }\n", 1)[0]
+    assert "keepStarCap();" in drop and "starDropped = true" in drop
+    assert "Math.max(1000," in drop and "clamp(0.017 / Math.max(starDt, dt), 0.5, 0.8)" in drop
+    learned = html.split("function starsLearned()", 1)[1].split("\n}\n", 1)[0]
+    assert "!starDropped" in learned and "starWorst < 0.019" in learned
+    assert "keepStarCap();" in learned
+    jump = html.split('S.hyper = { phase: "jump"', 1)
+    assert "starDt = 0; starWorst = 0; starDropped = false;" in jump[0][-200:]
+    assert jump[1].index("starsLearned();") < jump[1].index('S.hyper = { phase: "arrive"')
+
+
 # ---------- the startup as a video (quick job 34) ----------
 MEDIA = SRC / "hub" / "web" / "media"
 
