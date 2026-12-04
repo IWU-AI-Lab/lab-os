@@ -1,12 +1,14 @@
-// The Phone Remote (quick job 124, a new page in quick job 173; remote.html says what it is). The same voice as
-// the hub (/web/voice.js: hold TALK, or the wake word) and the same conversation (/api/chat). It sends no
-// pages: the phone shows none, so the assistant opens a page on the screen the person names, else on the brain's
-// own computer (show_on_screens, lab_os/hub/screens.py). Also: the core (remote-core.js), the brain's recent
-// actions (/api/activity), STOP for the arms (/ws?role=monitor), and the page kept above the phone's keyboard.
+// The Phone Remote (quick job 124, a new page in quick job 173, a new look like the ChatGPT app in issue #543;
+// remote.html says what it is). The same voice as the hub (/web/voice.js: hold the mic to dictate, the wake word,
+// conversation mode) and the same conversation (/api/chat). It sends no pages: the phone shows none, so the
+// assistant opens a page on the screen the person names, else on the brain's own computer (show_on_screens,
+// lab_os/hub/screens.py). Also: the core (remote-core.js), the brain's recent actions (/api/activity), STOP for the
+// arms (/ws?role=monitor), and the page kept above the phone's keyboard.
 // The phone is a device in the Command Center (issue #542): it connects like a hub page (/ws/hub-device, as a
 // remote), so its sound and microphone buttons work there, and its answers play where they say (voice.py → outputs).
 
 import { connectDevice, deviceName } from "/web/device.js";
+import { fsElement, goFullscreen, isFull } from "/web/fullscreen.js";
 import { WAKE_QUIET_MS, assistantLanguage, createVoice, silenceWatch } from "/web/voice.js";
 import { createCore } from "/hub/remote-core.js";
 
@@ -18,21 +20,27 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* not kept */ } },
 };
 
-// asking: a question of this phone is being answered; turn: a spoken one; live: this phone's turn in the
-// conversation ({q, a}) until the brain's copy has it
-const S = { asking: false, status: null, misses: 0, turn: false, watch: null, chat: [], chatSig: "", live: null, offset: 0, seen: 0 };
+// asking: a typed question of this phone is being answered (ctrl: its request, to stop it); turn: a spoken one
+// (the wake word, conversation mode); dict: the mic is held for dictation; playing: an answer plays here; live:
+// this phone's turn in the conversation ({q, a}) until the brain's copy has it (stopped: kept until the next one)
+const S = { asking: false, ctrl: null, status: null, misses: 0, turn: false, dict: null, playing: false, watch: null,
+  chat: [], chatSig: "", live: null, seen: 0 };
 const core = createCore($("#core"));
-// the conversation's scroll
+// the conversation window's scroll
 const box = $("#log-box");
 const atBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 48;
 let stick = true; // the person has not scrolled up: new lines keep the newest in view
 box.addEventListener("scroll", () => (stick = atBottom()), { passive: true });
-function keepBottom() { if (stick) box.scrollTop = box.scrollHeight; }
-new ResizeObserver(keepBottom).observe(box); // the list got shorter (the keyboard, a note): the newest stays in view
+function keepBottom() {
+  if (stick) box.scrollTop = box.scrollHeight;
+  const last = $("#last");
+  last.scrollTop = last.scrollHeight; // under the core: the newest words in view
+}
+new ResizeObserver(keepBottom).observe(box);
 
 /* ---------- the keyboard: the page fits what the phone shows ---------- */
 // Android resizes the page itself (interactive-widget=resizes-content); an iPhone does not, so the page
-// follows the visual viewport: its height, and where it is when Safari scrolls to the ask line.
+// follows the visual viewport: its height, and where it is when Safari scrolls to the text box.
 const tallest = {}; // the tallest view seen, for each way the phone is held: shorter by a fifth = the keyboard
 function fit() {
   const vv = window.visualViewport, h = vv ? vv.height : innerHeight;
@@ -52,27 +60,23 @@ $("#ask").addEventListener("focus", () => setTimeout(fit, 50));
 $("#ask").addEventListener("blur", () => setTimeout(fit, 50));
 fit();
 
-/* ---------- what the assistant does: the core and the words beside it ---------- */
-const WORDS = { idle: "Ready", listening: "Listening", thinking: "Thinking", speaking: "Answering", offline: "Offline" };
-const TOOL_WORDS = { show_on_screens: "Showing it on a screen", set_up_room: "Setting up the room" };
-let mine = "", words = ""; // this phone's own state ("": none, so the brain's assistant state shows) and its words
-function show(state, said) {
+/* ---------- what the assistant does: the core's look (no word: issue #543) ---------- */
+let mine = ""; // this phone's own state ("": none, so the brain's assistant state shows)
+function show(state) {
   if (state !== undefined) mine = state;
-  if (said !== undefined) words = said;
   // no turn here: what the assistant does on any screen (it is the same assistant), or offline
   const brain = S.status?.assistant?.state;
   const now = mine || (S.polled && !S.status ? "offline" : ["listening", "thinking", "speaking"].includes(brain) ? brain : "idle");
   core.setState(now);
   body.dataset.state = now;
-  $("#state").textContent = (mine && words) || WORDS[now];
+  renderSend();
 }
-function heard(text) { $("#heard").textContent = text || ""; }
 function showError(m, detail = "") {
   $("#msg").textContent = m || "";
   $("#msg").title = detail || ""; // the keys and the file of "Add an AI key…" (quick job 153)
 }
 
-/* ---------- the conversation: the hub's, newest at the bottom ---------- */
+/* ---------- the conversation: the last question and answer under the core; all of it in its window ---------- */
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 function richText(s) {  // as the hub: `code`, **bold**, new lines
   const ticks = (s.match(/`/g) || []).length;
@@ -92,6 +96,27 @@ function addMsg(role, text) {
   $("#log").append(m);
   return m;
 }
+// the last question and the answer after it (this phone's turn first, while it runs)
+function lastPair() {
+  if (S.live) return { q: S.live.q || "", a: S.live.a, typing: !S.live.a && !S.live.stopped };
+  for (let i = S.chat.length - 1; i >= 0; i--) {
+    if (S.chat[i].role !== "user") continue;
+    const a = S.chat.slice(i + 1).find((m) => m.role === "assistant");
+    return { q: S.chat[i].content, a: a?.content || "", typing: false };
+  }
+  const a = [...S.chat].reverse().find((m) => m.role === "assistant"); // only the greeting so far
+  return { q: "", a: a?.content || "", typing: false };
+}
+const noneYet = () => (body.classList.contains("no-talk") ? "Type a question below." : "Hold the mic and talk, or type below.");
+function renderLast(heardText) {
+  const p = lastPair();
+  $("#last .q").textContent = heardText ?? p.q;
+  const a = $("#last .a");
+  a.innerHTML = heardText !== undefined ? "" : richText(p.a);
+  a.classList.toggle("typing", heardText === undefined && p.typing);
+  $("#last-none").textContent = heardText === undefined && !p.q && !p.a && !p.typing ? noneYet() : "";
+  keepBottom();
+}
 let liveEl = null;
 function renderLog() {
   const was = stick;
@@ -101,13 +126,13 @@ function renderLog() {
   if (S.live) {
     if (S.live.q) addMsg("user", S.live.q);
     liveEl = addMsg("assistant", S.live.a);
-    liveEl.classList.toggle("typing", !S.live.a);
+    liveEl.classList.toggle("typing", !S.live.a && !S.live.stopped);
   }
   const n = S.chat.filter((m) => m.role === "user").length + (S.live?.q ? 1 : 0);
   $("#conv-n").textContent = n ? String(n) : "";
-  $("#log-none").textContent = $("#log").children.length ? "" : (body.classList.contains("no-talk") ? "Type a question below." : "Hold TALK and ask, or type below.");
+  $("#log-none").textContent = $("#log").children.length ? "" : noneYet();
   stick = was;
-  keepBottom();
+  renderLast();
 }
 function liveText(t) {
   if (!S.live) return;
@@ -115,7 +140,7 @@ function liveText(t) {
   if (!liveEl) return renderLog();
   liveEl.classList.remove("typing");
   liveEl.querySelector(".body").innerHTML = richText(S.live.a);
-  keepBottom();
+  renderLast();
 }
 async function loadChat() {
   try {
@@ -126,34 +151,71 @@ async function loadChat() {
     const last = msgs[msgs.length - 1];
     const sig = `${msgs.length}:${last?.content.length || 0}`;
     if (sig === S.chatSig && !S.liveDone) return;
+    // the stopped question: the brain drops it when its turn ends (at the next piece of the answer)
+    if (S.live?.stopped && last?.role === "user" && last.content === S.live.q) return;
     S.chat = msgs;
     S.chatSig = sig;
-    if (S.liveDone) { S.live = null; S.liveDone = false; }
+    if (S.liveDone || S.live?.stopped) { S.live = null; S.liveDone = false; } // a stopped turn: until the chat changes
     renderLog();
   } catch { /* the next poll */ }
 }
-// a turn of this phone ended: the brain has it now
+// a turn of this phone ended: the brain has it now (a stopped one stays as it was, until the next question)
 function endLive() {
-  if (!S.live) return;
+  if (!S.live || S.live.stopped) return;
   S.liveDone = true;
   loadChat();
+}
+function startLive(q) {
+  S.live = { q, a: "" };
+  S.liveDone = false;
+  stick = true;
+  renderLog();
 }
 
 // one event of an answer (typed or spoken): the words, what it does, an error
 function onAnswer(ev) {
-  if (ev.type === "state") show(ev.state === "thinking" ? "thinking" : ev.state === "speaking" ? "speaking" : "", "");
-  else if (ev.type === "tool") show("thinking", TOOL_WORDS[ev.name] || "Looking it up");
+  if (ev.type === "state") show(ev.state === "thinking" ? "thinking" : ev.state === "speaking" ? "speaking" : "");
+  else if (ev.type === "tool") show("thinking");
   else if (ev.type === "text") {
-    if (mine !== "speaking") show("speaking", "");
+    if (mine !== "speaking") show("speaking");
     liveText(ev.text);
   } else if (ev.type === "error") {
     showError(ev.message, ev.detail);
-    show("", "");
+    show("");
     endLive();
   } else if (ev.type === "done") {
-    if (!S.turn) show("", "");
+    if (!S.turn) show("");
     endLive();
   }
+}
+
+/* ---------- the send button: send when the box has text, stop while an answer runs ---------- */
+const answering = () => S.asking || (S.turn && !S.listening) || S.playing;
+function renderSend() {
+  const btn = $("#send"), stop = answering(), text = !!$("#ask").value.trim();
+  btn.hidden = !stop && !text;
+  btn.classList.toggle("stopping", stop);
+  btn.type = stop ? "button" : "submit";
+  btn.setAttribute("aria-label", stop ? "Stop the answer" : "Send");
+  btn.title = stop ? "Stop the answer" : "Send";
+  btn.querySelector("use").setAttribute("href", `/web/design/icons.svg#${stop ? "i-square" : "i-send"}`);
+}
+$("#ask").addEventListener("input", renderSend);
+$("#send").addEventListener("click", (e) => {
+  if (!answering()) return; // a send: the form's submit
+  e.preventDefault();
+  stopAnswer();
+});
+function stopAnswer() {
+  if (S.live && !S.liveDone) S.live.stopped = true;
+  S.ctrl?.abort(); // a typed answer: the brain ends the turn when the request closes
+  if (S.turn || S.playing) voice.stopAnswer(); // a spoken one: at the brain too
+  S.playing = false;
+  S.watch?.cancel();
+  S.watch = null;
+  if (voice.wakeTurn) voice.cancel();
+  endTurn();
+  renderLog();
 }
 
 /* ---------- typing ---------- */
@@ -161,20 +223,18 @@ async function ask(text) {
   text = text.trim();
   if (!text || S.asking) return;
   S.asking = true;
+  const ctrl = (S.ctrl = new AbortController());
   voice.stopSpeaking();
   showError(null);
-  heard("");
-  S.live = { q: text, a: "" };
-  S.liveDone = false;
-  stick = true;
-  renderLog();
-  show("thinking", "");
+  startLive(text);
+  show("thinking");
   let complete = false, failed = false;
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, pages: null, lang: assistantLanguage(), device: deviceName() }),
+      signal: ctrl.signal,
     });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     const reader = res.body.getReader(), decoder = new TextDecoder();
@@ -196,24 +256,31 @@ async function ask(text) {
     if (!complete && !failed) throw new Error("Incomplete answer");
   } catch (e) {
     failed = true;
-    onAnswer({ type: "error", message: "The brain didn't answer. Please try again." });
-    console.warn(`remote: chat failed (${e.message})`);
+    if (!ctrl.signal.aborted) {
+      onAnswer({ type: "error", message: "The brain didn't answer. Please try again." });
+      console.warn(`remote: chat failed (${e.message})`);
+    }
   }
-  show("", "");
+  if (S.ctrl === ctrl) S.ctrl = null;
   S.asking = false;
-  return complete && !failed;
+  show("");
+  return ctrl.signal.aborted || (complete && !failed);
 }
 $("#ask-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (answering() || S.dict) return;
   const line = $("#ask");
   const sent = line.value;
-  if (!await ask(sent) || line.value !== sent) return;
-  line.value = "";
+  if (!sent.trim()) return;
   line.blur(); // the phone's keyboard goes away, so the answer is in view
+  line.value = "";
+  renderSend();
+  if (!(await ask(sent)) && !line.value) line.value = sent; // not answered: the words stay for another try
+  renderSend();
 });
 $("#ask-form").inert = false;
 
-/* ---------- voice: hold TALK, or the wake word ---------- */
+/* ---------- voice: hold the mic to dictate, the wake word, conversation mode ---------- */
 const voice = createVoice({
   pages: () => null,
   onEvent: onVoiceEvent,
@@ -224,36 +291,38 @@ const voice = createVoice({
 
 function endTurn() {
   S.turn = false;
-  S.asking = false;
-  $("#talk").classList.remove("on");
-  show("", "");
+  S.listening = false;
+  if (!S.ctrl) S.asking = false;
+  show("");
 }
 function onVoiceEvent(ev) {
-  if (ev.type === "wake") return wakeTurn();
+  if (S.dict && (ev.type === "heard" || ev.type === "error" || ev.type === "mic_error")) return dictEvent(ev);
+  if (ev.type === "wake") return wakeTurn(ev);
+  if (ev.type === "converse") return showConverse(ev);
   if (ev.type === "ended") {
     S.watch?.cancel();
     S.watch = null;
-    return show("thinking", "");
+    S.listening = false;
+    return show("thinking");
   }
   if (ev.type === "wake_on" || ev.type === "wake_off" || ev.type === "wake_elsewhere") {
     if (ev.type === "wake_off" && wantWake()) showError(ev.why);
     return render();
   }
+  if (ev.type === "playing") { S.playing = true; if (!S.turn && !S.asking) show("speaking"); return renderSend(); }
   if (ev.type === "heard") {
+    if (!S.turn) return;
     S.watch?.words();
-    heard(ev.text ? ev.text + (ev.final ? "" : " …") : "");
-    if (!ev.final) return;
-    heard("");
+    if (!ev.final) return renderLast(ev.text ? `${ev.text} …` : "");
+    S.listening = false;
     if (!ev.text) {
       endTurn();
-      return heard("I didn't hear a question.");
+      renderLast();
+      return showError("I didn't hear a question.");
     }
-    if (ev.command) return endTurn();
-    S.live = { q: ev.text, a: "" };
-    S.liveDone = false;
-    stick = true;
-    renderLog();
-    return;
+    if (ev.command) { endTurn(); return renderLast(); }
+    startLive(ev.text);
+    return show("thinking");
   }
   if (["state", "tool", "text", "done"].includes(ev.type)) return onAnswer(ev);
   if (ev.type === "error" || ev.type === "mic_error" || ev.type === "voice_error") {
@@ -261,81 +330,175 @@ function onVoiceEvent(ev) {
     S.watch = null;
     endTurn();
     endLive();
+    renderLast();
     return showError(ev.message, ev.detail);
   }
-  if (ev.type === "played" || ev.type === "stopped") { endTurn(); endLive(); }
+  if (ev.type === "played" || ev.type === "stopped") {
+    S.playing = false;
+    if (S.turn || ev.type === "stopped") { endTurn(); endLive(); }
+    show("");
+  }
 }
 
-function wakeTurn() {
+// a question after the wake word, or the next one in conversation mode (the brain listens already)
+function wakeTurn(ev = {}) {
   if (S.asking && !S.turn) return voice.cancel(); // a typed question is being answered
-  voice.chime();
-  S.asking = S.turn = true;
+  const talk = !!ev.conversation;
+  S.turn = S.listening = true;
   showError(null);
-  heard("");
-  show("listening", "");
+  renderLast(talk ? "Listening… (say \"that's all\" to end)" : "Listening…");
+  show("listening");
+  // a conversation's next question: no "didn't hear" while nobody talks; the brain listens again
   S.watch = silenceWatch(
-    () => {
+    (spoke) => {
       S.watch = null;
-      voice.finish();
-      show("thinking", "");
+      if (spoke || !talk) {
+        voice.finish();
+        S.listening = false;
+        show("thinking");
+      } else {
+        voice.cancel();
+        endTurn();
+        renderLast();
+      }
     },
-    { quietMs: WAKE_QUIET_MS, idleMs: 6000, maxMs: 20_000, floor: voice.noiseFloor },
+    { quietMs: WAKE_QUIET_MS, idleMs: talk ? 15_000 : 6000, maxMs: talk ? 30_000 : 20_000, floor: voice.noiseFloor },
   );
 }
 
-async function talkStart(e) {
+/* dictation (issue #543): hold the mic and talk; the words go into the text box as they come; at release the
+   last words come, and nothing is sent: change them, then send */
+async function micStart(e) {
   e.preventDefault();
-  if (voice.pressed || voice.wakeTurn) return;
-  $("#talk").setPointerCapture?.(e.pointerId);
+  if (voice.pressed || voice.wakeTurn || S.dict || S.turn) return;
+  $("#mic").setPointerCapture?.(e.pointerId);
   voice.unlock();
-  voice.stopSpeaking(); // talking over the last answer stops it
-  if (S.asking && !S.turn) return;
-  S.asking = S.turn = true;
+  if (S.playing) voice.stopSpeaking();
+  const line = $("#ask");
+  S.dict = { base: line.value.trim(), ph: line.placeholder };
+  line.placeholder = "Listening…";
   showError(null);
-  heard("");
-  $("#talk").classList.add("on");
-  show("listening", "");
-  if (!(await voice.press("ask"))) endTurn();
+  $("#mic").classList.add("on");
+  show("listening");
+  if (!(await voice.press("dictate"))) dictDone();
 }
-function talkEnd() {
-  if (!voice.pressed) return;
-  $("#talk").classList.remove("on");
-  voice.release();
-  show("thinking", "");
+function micEnd() {
+  if (!S.dict) return;
+  $("#mic").classList.remove("on");
+  if (voice.pressed) {
+    voice.release();
+    show("thinking"); // the last words are on the way
+  } else dictDone();
 }
-$("#talk").addEventListener("pointerdown", talkStart);
-for (const t of ["pointerup", "pointercancel"]) $("#talk").addEventListener(t, talkEnd);
-$("#talk").addEventListener("contextmenu", (e) => e.preventDefault());
+function dictEvent(ev) {
+  if (ev.type !== "heard") {
+    dictDone();
+    return showError(ev.message, ev.detail);
+  }
+  $("#ask").value = [S.dict.base, ev.text].filter(Boolean).join(" ");
+  renderSend();
+  if (ev.final) {
+    dictDone();
+    if (!ev.text) showError("I didn't hear anything. Hold the mic while you talk.");
+  }
+}
+function dictDone() {
+  const d = S.dict;
+  S.dict = null;
+  $("#mic").classList.remove("on");
+  if (d) $("#ask").placeholder = d.ph;
+  show("");
+}
+$("#mic").addEventListener("pointerdown", micStart);
+for (const t of ["pointerup", "pointercancel"]) $("#mic").addEventListener(t, micEnd);
+$("#mic").addEventListener("contextmenu", (e) => e.preventDefault());
 
+/* ---------- the ⋮ menu: Full screen, the wake word, Conversation mode, Recent Actions ---------- */
+const menu = $("#menu"), more = $("#more");
+function openMenu(on) {
+  menu.hidden = $("#menu-veil").hidden = !on;
+  more.setAttribute("aria-expanded", String(on));
+  if (on) render();
+}
+more.addEventListener("click", () => openMenu(menu.hidden));
+$("#menu-veil").addEventListener("click", () => openMenu(false));
+$("#m-full").addEventListener("click", async () => {
+  openMenu(false);
+  if (fsElement()) return document.exitFullscreen?.().catch(() => {}) ?? document.webkitExitFullscreen?.();
+  const why = await goFullscreen();
+  if (why) showError(why);
+});
+for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, render);
 const wantWake = () => store.get(WAKE_KEY) === "on";
-$("#wake").addEventListener("click", () => {
+$("#m-wake").addEventListener("click", () => {
   voice.unlock();
   store.set(WAKE_KEY, wantWake() ? "off" : "on");
   render();
 });
+$("#m-conv").addEventListener("click", () => {
+  voice.unlock();
+  voice.converse(!voice.conversing);
+});
+// conversation mode (quick job 68): the brain says when it changes
+function showConverse(ev) {
+  render();
+  if (ev.on) return;
+  S.watch?.cancel();
+  S.watch = null;
+  if (voice.wakeTurn) voice.cancel();
+  if (S.turn && S.listening) { endTurn(); renderLast(); }
+  if (ev.why && !/button/.test(ev.why)) showError(`The conversation ended: ${ev.why}.`);
+}
+$("#m-acts").addEventListener("click", () => { openMenu(false); openWin("acts"); });
+
+/* ---------- the windows: the conversation (tap the core) and Recent Actions ---------- */
+let openId = "";
+function openWin(id) {
+  for (const w of ["conv", "acts"]) $(`#win-${w}`).hidden = w !== id;
+  openId = id;
+  if (id === "conv") { stick = true; renderLog(); keepBottom(); }
+  if (id === "acts") loadActs();
+  $(`#win-${id} .close`)?.focus();
+}
+function closeWin() {
+  if (!openId) return;
+  $(`#win-${openId}`).hidden = true;
+  openId = "";
+}
+$("#core-btn").addEventListener("click", () => openWin("conv"));
+for (const b of document.querySelectorAll(".win .close")) b.addEventListener("click", closeWin);
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!menu.hidden) openMenu(false);
+  else closeWin();
+});
+
 document.addEventListener("visibilitychange", () => { render(); if (!document.hidden) poll(); });
 
 function render() {
   const can = voice.can(), wake = S.status?.voice?.wake;
-  $("#talk").hidden = !can.ok;
+  $("#mic").hidden = !can.ok;
   body.classList.toggle("no-talk", !can.ok);
-  $("#wake").hidden = !can.ok || !wake?.available;
   voice.wake(can.ok && !!wake?.available && wantWake() && document.visibilityState === "visible");
-  $("#wake").setAttribute("aria-pressed", String(wantWake()));
-  $("#wake").classList.toggle("listening", voice.wakeOn);
-  const phrase = wake?.phrase ? `"${wake.phrase}"` : "";
-  $("#wake-word").textContent = `Wake word ${phrase}: ${wantWake() ? "On" : "Off"}`.replace("  ", " ");
-  $("#wake").title = wantWake() ? "Press to stop listening for the wake word" : "Press to listen for the wake word";
+  const mw = $("#m-wake");
+  mw.hidden = !can.ok || !wake?.available;
+  mw.setAttribute("aria-checked", String(wantWake()));
+  $("#wake-word").textContent = wake?.phrase ? `"${wake.phrase}"` : "";
+  mw.title = wantWake() ? "Press to stop listening for the wake word" : "Press to listen for the wake word";
+  $("#m-conv").hidden = !can.ok;
+  $("#m-conv").setAttribute("aria-checked", String(voice.conversing));
+  $("#m-full").setAttribute("aria-checked", String(isFull()));
   const insecure = !window.isSecureContext;
   $("#secure").hidden = !insecure;
   body.classList.toggle("insecure", insecure);
-  // why there is no TALK (no microphone, voice off at the brain), until it comes
+  // why there is no mic button (no microphone, voice off at the brain), until it comes
   if (!insecure && !can.ok && S.status && !$("#msg").textContent) { showError(can.why); S.why = can.why; }
   if (can.ok && S.why && $("#msg").textContent === S.why) { showError(null); S.why = ""; }
   if (!$("#log").children.length) renderLog();
+  renderSend();
 }
 
-/* ---------- recent actions: the brain's activity list ---------- */
+/* ---------- Recent Actions: the brain's activity list ---------- */
 const KIND_ICON = { device: "i-link", page: "i-screen", stop: "i-stop" };
 function clock(t) {
   const d = new Date(t * 1000), p = (n) => String(n).padStart(2, "0");
@@ -379,7 +542,6 @@ function connectStop() {
     try { m = JSON.parse(e.data); } catch { return; }
     if (m.type !== "status") return;
     const names = [m.arm?.name, m.left_arm?.name].filter(Boolean);
-    $("#stop-what").textContent = names.join(", ");
     $("#stop").title = names.length ? `Stop ${names.join(" and ")} (works from every page)` : "Stop the arms (works from every page)";
     if (stopAsked && m.frozen) {
       stopAsked = 0;
@@ -399,6 +561,7 @@ $("#stop").addEventListener("click", () => {
 connectStop();
 
 /* ---------- the brain: status, and the secure address ---------- */
+const UNREACHABLE = "The brain is not reachable.";
 async function poll() {
   let st = null;
   try {
@@ -410,15 +573,16 @@ async function poll() {
   S.misses = st ? 0 : S.misses + 1;
   if (st || S.misses >= 2) S.status = st; // one missed poll isn't "not reachable" yet (as the hub)
   S.polled = true;
-  $("#brain").textContent = S.status ? "Brain connected" : "Brain not reachable"; // the brain, not the phone (UX review)
-  $("#brain").className = `pill ${S.status ? "on" : "bad"}`;
+  // the core goes grey (offline) and one sentence says why (the bar has no "Brain connected" now)
+  if (!S.status && !$("#msg").textContent) showError(UNREACHABLE);
+  if (S.status && $("#msg").textContent === UNREACHABLE) showError(null);
   if (S.status) core.persona(S.status.persona?.id);
   voice.setStatus(S.status?.voice || null);
   render();
   show();
   if (document.hidden || !S.status) return;
-  loadActs();
-  if (!S.live || S.liveDone) loadChat();
+  if (openId === "acts") loadActs();
+  if (!S.live || S.liveDone || S.live.stopped) loadChat();
 }
 
 // the steps for this phone only: an iPhone (or an iPad, which says Macintosh) or Android; else both
@@ -455,7 +619,7 @@ async function secureLinks() {
 // a device in the Command Center (issue #542): always the Phone Remote, never a page or a start screen
 connectDevice({ kind: "remote", state: () => ({ stage: "hub", showing: "remote" }) });
 render();
-show("", "");
+show("");
 poll();
 setInterval(poll, 3000);
 secureLinks();
