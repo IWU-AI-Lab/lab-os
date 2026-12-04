@@ -457,6 +457,10 @@ def camera_paths(
             "in devices.yaml"
         )
     if config.simulating():  # the test mode: a test picture, never a real camera
+        from lab_os import simulation
+
+        if name in simulation.unplugged():  # unplugged on the Simulation page (issue #564)
+            raise LookupError(f"{name} isn't plugged in (unplugged on the Simulation page)")
         return [SIM_CAMERA + name]
     if device.beside:
         controller, chain = _beside_socket(device, registry, sys_dir)
