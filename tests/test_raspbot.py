@@ -700,6 +700,25 @@ async def test_touch_camera_controls_hold_at_the_limit_and_reverse_at_once(aioht
         assert status["tilt_deg"] == 81
         assert bot.looked == (16, 81)
         assert not bot.sent and app[RASPBOT].driver is None
+        # the page's centre button (issue #545): absolute pan 0 and tilt 0
+        await ws.send_json({"type": "look", "pan": 0, "tilt": 0, "relative": False})
+        async with asyncio.timeout(2):
+            while (status := await ws.receive_json())["pan_deg"] != 0:
+                pass
+        assert status["tilt_deg"] == 0 and bot.looked == (0, 0)
+
+
+def test_the_centre_button_turns_the_camera_straight_ahead():
+    html = (SRC / "hub" / "web" / "raspbot.html").read_text()
+    button = next(line for line in html.splitlines() if 'id="look-centre"' in line)
+    assert 'aria-label="Centre the camera"' in button and 'title="Centre the camera"' in button
+    assert "disabled" in button and "#i-target" in button and "data-dir" not in button  # one press
+    assert (
+        '$("#look-centre").onclick = () => send({ type: "look", pan: 0, tilt: 0, relative: false })'
+        in html
+    )
+    # off when the arrows are off
+    assert html.count('querySelectorAll(".pad button[data-dir], #look-centre")') == 2
 
 
 def test_onboard_look_keeps_the_servo_limits():
