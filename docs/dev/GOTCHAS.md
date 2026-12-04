@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-04 — The Phone Remote's wake word turn called a function that does not exist (issue #543)
+**What:** the Phone Remote called `voice.chime()` when the wake word was heard. `web/voice.js` has no `chime`, so the call threw. The page then did not show "Listening", and it started no silence watch, so the page never ended the question itself. Only the brain's own end of the question (a pause, or the turn model) ended it.
+**Fix:** the call is gone (the brain plays its own listening sound, as on the hub). `tests/test_phone_remote.py` checks that remote.js has no `chime`.
+
 ### 2026-12-03 — The hyperspace jump learned its star count again after every page load (issue #464)
 **What:** "animations stutter the first few times on every device". Headless Chrome at 1920×1080, full speed, three starts in one page load: the first jump had 33 slow frames (over 25 ms), the next two had 2 and 1. With the star count set to the learned value before the first start, the first jump had none. The jump starts at 3000 stars and drops a fifth at a time while it is too slow (entry of 2026-11-10). It kept the count only in the page, so each reload (a new brain, a new tab, the Command Center's reload) began at 3000 again. Each drop also restarted the frame-rate average at 60 fps, so the count fell over about 25 frames, at full speed, where the jump shows most. Module pages opening and closing were the same in each round: no first-time cost there in headless Chrome.
 **Fix:** the browser keeps the count (`localStorage` `lab-os.hyper-stars`). A drop is as large as the jump is slow (at most half, not below 1000), and the average restarts near the limit. After: the first jump on a new browser 13 slow frames, each later load 0 or 1. A jump at full speed all through (over ~52 frames a second) gets a quarter more stars, so one slow moment does not keep the count low. Headless Chrome draws without the graphics card: the first-time costs of a real graphics card (shaders) did not show here. Lab check M.18.

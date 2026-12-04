@@ -285,7 +285,7 @@ async def test_the_remote_page_has_its_parts(aiohttp_client):
     html = await (await client.get("/remote")).text()
     assert 'data-hub-link="off"' in html  # no ← Hub: a phone has no hub
     assert "interactive-widget=resizes-content" in html and "viewport-fit=cover" in html
-    for part in ('id="core"', 'id="acts"', 'id="conv"', 'id="stop"', 'id="talk"', 'id="secure"'):
+    for part in ('id="core"', 'id="acts-list"', 'id="log"', 'id="stop"', 'id="mic"', 'id="secure"'):
         assert part in html
     js = await (await client.get("/hub/remote.js")).text()
     assert "/api/activity" in js and "/ws?role=monitor" in js and "visualViewport" in js
@@ -348,3 +348,96 @@ def test_the_phone_core_has_the_hubs_parts():
     assert "SLOW" in js and "svg.dataset.level" in js  # a slow phone takes a lower level
     html = (REPO_ROOT / "src/lab_os/hub/web/remote.html").read_text()
     assert "#core.lite" in html and '#core[data-level="2"]' in html
+
+
+# ---------- the new look (issue #543): like the ChatGPT app, with the core ----------
+
+REMOTE_HTML = REPO_ROOT / "src/lab_os/hub/web/remote.html"
+REMOTE_JS = REPO_ROOT / "src/lab_os/hub/web/remote.js"
+
+
+def test_the_top_bar_has_stop_the_name_and_the_menu():
+    html = REMOTE_HTML.read_text()
+    bar = html[html.index('<header class="bar">') : html.index("</header>")]
+    assert bar.index('id="stop"') < bar.index("Phone Remote") < bar.index('id="more"')
+    assert "Brain connected" not in html and 'id="brain"' not in html
+    assert "#fs-btn, #win-btn { display: none !important; }" in html  # full screen is in the menu
+    start = html.index('<div id="menu"')
+    menu = html[start : html.index('<section id="win-conv"')]
+    for item in ("Full screen", "Wake word", "Conversation mode", "Recent Actions"):
+        assert item in menu
+    icons = (REPO_ROOT / "src/lab_os/web/design/icons.svg").read_text()
+    for icon in ("i-more", "i-talk", "i-close", "i-square"):
+        assert f'id="{icon}"' in icons
+
+
+def test_the_core_has_no_state_word_and_opens_the_conversation():
+    html = REMOTE_HTML.read_text()
+    js = REMOTE_JS.read_text()
+    assert 'id="state"' not in html and "WORDS[" not in js  # the core's look shows the state
+    assert '<button id="core-btn"' in html and 'id="win-conv"' in html and 'id="win-acts"' in html
+    assert '$("#core-btn").addEventListener("click", () => openWin("conv"));' in js
+    # the core's size follows only the view, so nothing under it moves it
+    assert "--core: clamp(5rem, min(62vw, calc(var(--vh, 100dvh) * 0.33)), 17rem)" in html
+    assert 'id="last"' in html and "function lastPair()" in js
+
+
+def test_the_mic_dictates_into_the_text_box_and_send_becomes_stop():
+    js = REMOTE_JS.read_text()
+    assert 'voice.press("dictate")' in js and 'press("ask")' not in js  # never sent by itself
+    assert '$("#ask").value = [S.dict.base, ev.text].filter(Boolean).join(" ");' in js
+    assert "btn.hidden = !stop && !text;" in js  # send only with text; stop while an answer runs
+    assert "signal: ctrl.signal" in js and "S.ctrl?.abort();" in js
+    assert "voice.stopAnswer();" in js and "voice.converse(!voice.conversing);" in js
+    assert "chime" not in js  # voice.js has none (it threw on each wake word)
+    voice = (REPO_ROOT / "src/lab_os/web/voice.js").read_text()
+    assert 'send({ type: "stop" });' in voice
+
+
+async def test_a_typed_answer_stops_when_the_page_closes_it(
+    aiohttp_client, aiohttp_server, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("LAB_TEST_KEY", "test-key")
+    import asyncio
+
+    from test_chat import conversation, fake_service, setup_for
+    from test_chat import make_app as chat_app
+
+    words = tuple(f"word{i} " for i in range(40))
+    server = await aiohttp_server(fake_service(words=words, delay=0.1))
+    conv = conversation(setup_for(server), tmp_path)
+    client = await aiohttp_client(chat_app(conv))
+    resp = await client.post("/api/chat", json={"text": "Tell me a long story."})
+    await resp.content.readline()  # the first event: the answer runs
+    assert conv.busy
+    resp.close()  # the stop button
+    for _ in range(100):
+        if not conv.busy:
+            break
+        await asyncio.sleep(0.05)
+    assert not conv.busy  # the turn ended long before its 40 words
+    assert conv.messages == []  # the stopped question is not kept
+
+
+async def test_the_stop_button_stops_a_spoken_answer(
+    aiohttp_client, aiohttp_server, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("LAB_TEST_KEY", "test-key")
+    from test_voice import SECOND, until, voice_app
+
+    words = tuple(f"Sentence {i}. " for i in range(30))
+    app, _, _ = await voice_app(aiohttp_server, tmp_path, words=words, ai_delay=0.1)
+    client = await aiohttp_client(app)
+    ws = await client.ws_connect("/ws/voice?device=phone")
+    await ws.send_json({"type": "listen", "mode": "ask"})
+    events = []
+    await until(ws, "listening", events)
+    await ws.send_bytes(SECOND)
+    await ws.send_json({"type": "end"})
+    await until(ws, "text", events)  # the answer runs
+    await ws.send_json({"type": "stop"})
+    await until(ws, "stopped", events)
+    assert "done" not in [e["type"] for e in events]
+    (link,) = [lk for lk in app[BRAIN].voice.links if lk.device == "phone"]
+    assert link.task.done() and link.playing_until == 0.0
+    await ws.close()

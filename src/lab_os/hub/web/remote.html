@@ -16,25 +16,49 @@
     body.remote:not(.embedded)::before { inset: calc(env(safe-area-inset-top) + 0.3rem) calc(env(safe-area-inset-right) + 0.3rem) calc(env(safe-area-inset-bottom) + 0.3rem) calc(env(safe-area-inset-left) + 0.3rem); }
 
     /* the page fills what the phone shows: remote.js sets --vh and --vt from the visual viewport, so the
-       ask line and TALK stay above the keyboard (iPhone) as interactive-widget does on Android */
+       text box stays above the keyboard (iPhone) as interactive-widget does on Android */
     .page, body:not(.embedded) .page {
       position: fixed; left: 0; right: 0; top: 0; height: var(--vh, 100dvh); transform: translateY(var(--vt, 0px));
-      display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 0.85rem;
-      padding: calc(env(safe-area-inset-top) + 1rem) calc(env(safe-area-inset-right) + 1.05rem) calc(env(safe-area-inset-bottom) + 0.9rem) calc(env(safe-area-inset-left) + 1.05rem);
+      display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0.7rem;
+      padding: calc(env(safe-area-inset-top) + 0.9rem) calc(env(safe-area-inset-right) + 1.05rem) calc(env(safe-area-inset-bottom) + 0.9rem) calc(env(safe-area-inset-left) + 1.05rem);
     }
-    body.kb .page { padding-bottom: 0.6rem; gap: 0.6rem; }  /* the keyboard covers the home bar */
+    body.kb .page { padding-bottom: 0.6rem; }  /* the keyboard covers the home bar */
 
-    /* the top strip: the page's name, small; the brain; full screen (an icon on every page, kit.css) */
-    .bar { flex-wrap: nowrap; gap: 0.6rem; min-height: 2.2rem; }
+    /* the top bar (issue #543): STOP on the left, the page's name in the centre, the ⋮ menu on the right */
+    .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.6rem; min-height: 2.6rem; }
     .bar .title { font-size: 0.68rem; letter-spacing: 0.22em; color: var(--text-dim); gap: 0.5rem; white-space: nowrap; }
     .bar .title .ico { font-size: 0.95rem; }
-    .bar .place, .bar .clock, #win-btn { display: none !important; }
-    .bar .chip { min-width: 0; }
-    .bar .pill { font-size: 0.78rem; white-space: nowrap; }
+    #fs-btn, #win-btn { display: none !important; }  /* full screen is in the menu */
+    #stop { justify-self: start; min-height: 2.6rem; padding: 0 1rem; font-size: 0.85rem; letter-spacing: 0.16em; touch-action: manipulation; }
+    #more { justify-self: end; width: 2.8rem; min-height: 2.6rem; padding: 0; }
+    #more .ico { font-size: 1.35rem; }
+    #more[aria-expanded="true"] { color: var(--hot); background: color-mix(in srgb, var(--c) 24%, transparent); }
 
-    /* the core and what it is doing */
-    .hero { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.2rem 1rem; }
-    #core { width: clamp(6.5rem, min(34vw, 19vh), 10rem); aspect-ratio: 1; display: block; overflow: visible; color: var(--c); --c: var(--primary); transition: width 0.25s var(--arrive); }
+    /* the menu: under ⋮, each line an icon and its words; a switch keeps one size on and off */
+    #menu { position: fixed; z-index: 40; top: calc(env(safe-area-inset-top) + 3.7rem); right: calc(env(safe-area-inset-right) + 1.05rem);
+      display: grid; gap: 0.2rem; width: min(17rem, calc(100vw - 2.1rem)); padding: 0.45rem;
+      border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: var(--surface); }
+    #menu[hidden] { display: none; }
+    #menu button { display: grid; grid-template-columns: 1.3rem minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; width: 100%; min-height: 2.9rem;
+      padding: 0.35rem 0.6rem; border: 0; background: none; color: var(--text); font: 500 0.9rem/1.2 var(--f-ui); text-align: left; cursor: pointer; }
+    #menu button[hidden] { display: none; }
+    #menu button:focus-visible, #menu button:hover { background: color-mix(in srgb, var(--c) 16%, transparent); outline: none; }
+    #menu button .ico { color: var(--c); font-size: 1.15rem; }
+    #menu button small { display: block; margin-top: 0.15rem; font: var(--w-lines) 0.72rem/1.2 var(--f-lines); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #menu button small:empty { display: none; }
+    #menu .sw { position: relative; width: 2.1rem; height: 1.1rem; border: 1px solid var(--text-dim); border-radius: 0.55rem; }
+    #menu .sw > span { position: absolute; top: 50%; left: 0.15rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--text-dim); translate: 0 -50%; transition: left 0.15s; }
+    #menu [aria-checked="true"] .sw { border-color: var(--ok); background: var(--ok); }
+    #menu [aria-checked="true"] .sw > span { left: calc(100% - 0.85rem); background: var(--bg); }
+    #menu-veil { position: fixed; inset: 0; z-index: 35; }
+    #menu-veil[hidden] { display: none; }
+
+    /* the centre: the core at a fixed place (nothing pushes it), the last question and answer under it */
+    main { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 0.6rem; min-height: 0; overflow: hidden; }
+    #core-btn { --core: clamp(5rem, min(62vw, calc(var(--vh, 100dvh) * 0.33)), 17rem); justify-self: center; display: block; width: var(--core); height: var(--core);
+      margin-top: 0.4rem; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    #core-btn:focus-visible { outline: 1px dashed var(--c); outline-offset: 0.3rem; }
+    #core { width: 100%; height: 100%; display: block; overflow: visible; color: var(--c); --c: var(--primary); }
     #core .ring { fill: none; stroke: currentColor; }
     #core .ring.back { opacity: 0.35; }
     #core .glow { filter: drop-shadow(0 0 3px var(--c)); }
@@ -55,56 +79,45 @@
       #core[data-state="thinking"] .ripple { stroke-dasharray: 6 6; stroke-width: 2.5; }
       #core[data-state="speaking"] { --c: var(--hot); }
     }
-    .now { display: grid; gap: 0.45rem; align-content: center; justify-items: start; min-width: 0; }
-    #state { font: 700 1rem/1.1 var(--f-title); letter-spacing: 0.18em; text-transform: uppercase; color: var(--c); overflow-wrap: anywhere; }
-    body[data-state="offline"] #state { color: var(--offline); }
-    #heard { margin: 0; font: var(--w-lines) 0.9rem/1.4 var(--f-lines); color: var(--text); overflow-wrap: anywhere;
-      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-    #heard:empty { display: none; }
-    #msg { margin: 0; overflow-wrap: anywhere; }
-    /* the wake word: a switch with its words */
-    #wake { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.4rem; padding: 0.3rem 0.75rem 0.3rem 0.6rem; font: 500 0.8rem/1.2 var(--f-ui); letter-spacing: 0.02em; color: var(--text-dim); max-width: 100%; }
-    #wake span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #wake[aria-pressed="true"] { color: var(--hot); background: color-mix(in srgb, var(--c) 22%, transparent); }
-    #wake i { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--offline); flex: none; }
-    #wake[aria-pressed="true"] i { background: var(--c); box-shadow: 0 0 6px var(--c); }
-    #wake.listening i { animation: pulse 2s ease-in-out infinite; }
-    @keyframes pulse { 50% { opacity: 0.35; } }
-    /* the keyboard is open, or the steps for the microphone show: a small core, so the lists keep room */
-    body.kb #core, body.insecure #core { width: 3.4rem; }
-    body.kb #heard, body.kb #wake { display: none; }
 
-    /* the lists: callouts, the title on a thin line, the content on a see-through fill under it */
-    main { display: grid; grid-template-rows: minmax(0, 1fr); gap: 0.85rem; min-height: 0; overflow: hidden; }
-    body.insecure main { grid-template-rows: auto minmax(7rem, 1fr); }
-    .lists { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 0.85rem; min-height: 0; }
-    body.kb .lists, body.insecure .lists { grid-template-rows: minmax(0, 1fr); }
-    body.kb #acts, body.insecure #acts { display: none; }
-    .co { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
-    .co-h { display: flex; align-items: flex-end; color: var(--c); }
-    .co-h .tab { padding: 0.32rem 0.8rem 0.26rem 0.6rem; font: 500 0.78rem/1 var(--f-ui); letter-spacing: 0.08em; color: var(--text);
-      background: color-mix(in srgb, var(--c) 9%, transparent); box-shadow: inset 1px 1px 0 color-mix(in srgb, var(--c) 55%, transparent);
-      clip-path: polygon(0 0, calc(100% - 0.45rem) 0, 100% 0.45rem, 100% 100%, 0 100%); }
-    .co-h .tab b { margin-left: 0.5rem; font: 0.66rem/1 var(--f-digits); color: var(--text-dim); }
-    .co-h .line { flex: 1; height: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 70%, transparent), color-mix(in srgb, var(--c) 25%, transparent)); }
-    .co-h .node { width: 0.35rem; height: 0.35rem; border-radius: 50%; background: var(--c); margin-bottom: -0.15rem; box-shadow: 0 0 5px var(--c); }
-    .q-minimal .co-h .node { box-shadow: none; }
-    .co-b { --cut: 0.6rem; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
-      padding: 0.7rem 0.85rem; background: color-mix(in srgb, var(--surface) 80%, transparent);
-      clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%); }
+    .below { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 0.55rem; min-height: 0; }
+    #msg { margin: 0; text-align: center; overflow-wrap: anywhere; }
+    /* the last question (yours, bright) and the last answer, newest words in view */
+    #last { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+      display: grid; align-content: start; gap: 0.5rem; padding: 0 0.2rem; text-align: center; }
+    #last .q { margin: 0; font: 500 0.95rem/1.4 var(--f-ui); color: var(--hot); overflow-wrap: anywhere; }
+    #last .a { margin: 0; font: var(--w-lines) 0.95rem/1.5 var(--f-lines); color: var(--text); overflow-wrap: anywhere; }
+    #last .a .code { font: 0.82rem/1.4 var(--f-mono); color: var(--hot); }
+    #last .a b { font-weight: 600; color: var(--hot); }
+    #last .q:empty, #last .a:empty:not(.typing) { display: none; }
+    #last .a.typing::after { content: ""; display: inline-block; width: 0.5em; height: 1em; margin-left: 0.15em; vertical-align: -0.12em; background: var(--c); animation: pulse 1s steps(1) infinite; }
+    .q-minimal #last .a.typing::after { display: none; }
+    #last .hint { margin: 0; text-align: center; }
+    @keyframes pulse { 50% { opacity: 0.35; } }
+
+    /* the windows: the whole conversation (tap the core) and Recent Actions (the menu) */
+    .win { position: fixed; inset: 0; z-index: 50; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 0.6rem;
+      padding: calc(env(safe-area-inset-top) + 0.9rem) calc(env(safe-area-inset-right) + 1.05rem) calc(env(safe-area-inset-bottom) + 0.9rem) calc(env(safe-area-inset-left) + 1.05rem);
+      background: var(--bg); }
+    .win[hidden] { display: none; }
+    .win-bar { display: flex; align-items: center; gap: 0.6rem; min-height: 2.6rem; padding-bottom: 0.4rem; border-bottom: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+    .win-bar h2 { flex: 1; margin: 0; padding: 0; border: 0; display: flex; align-items: center; gap: 0.5rem; }
+    .win-bar h2 b { font: 0.7rem/1 var(--f-digits); color: var(--text-dim); }
+    .win-bar .btn { width: 2.8rem; min-height: 2.6rem; padding: 0; }
+    .win-bar .btn .ico { font-size: 1.2rem; }
+    .win-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 0.3rem 0.1rem; }
     .empty { margin: 0; font: var(--w-lines) 0.88rem/1.5 var(--f-lines); color: var(--text-dim); }
     .empty:empty { display: none; }
 
-    /* recent actions: the brain's activity list, newest on top, about four lines */
-    #acts .co-b { max-height: 6.6rem; padding-block: 0.4rem; }
-    #acts ul { list-style: none; margin: 0; padding: 0; }
-    #acts li { display: grid; grid-template-columns: 2.8rem 1rem minmax(0, 1fr); align-items: center; gap: 0.45rem; padding: 0.26rem 0; font: var(--w-lines) 0.84rem/1.35 var(--f-lines); color: var(--text); }
-    #acts li + li { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
-    #acts time { font: 0.62rem/1 var(--f-digits); color: var(--text-dim); }
-    #acts .ico { color: var(--c); }
-    #acts li.was-stop .ico { color: var(--danger); }
-    #acts li span { overflow-wrap: anywhere; }
-    #acts li.new { animation: arrive 0.6s var(--arrive); }
+    /* Recent Actions: the brain's activity list, newest on top */
+    #acts-list { list-style: none; margin: 0; padding: 0; }
+    #acts-list li { display: grid; grid-template-columns: 2.8rem 1rem minmax(0, 1fr); align-items: center; gap: 0.45rem; padding: 0.4rem 0; font: var(--w-lines) 0.88rem/1.35 var(--f-lines); color: var(--text); }
+    #acts-list li + li { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+    #acts-list time { font: 0.66rem/1 var(--f-digits); color: var(--text-dim); }
+    #acts-list .ico { color: var(--c); }
+    #acts-list li.was-stop .ico { color: var(--danger); }
+    #acts-list li span { overflow-wrap: anywhere; }
+    #acts-list li.new { animation: arrive 0.6s var(--arrive); }
     @keyframes arrive { from { opacity: 0; transform: translateY(-0.4rem); } }
 
     /* the conversation: the hub's, newest at the bottom; the person on the right in a box with broken
@@ -130,8 +143,9 @@
     .m.typing .body::after { content: ""; display: inline-block; width: 0.5em; height: 1em; margin-left: 0.15em; vertical-align: -0.12em; background: var(--c); animation: pulse 1s steps(1) infinite; }
     .q-minimal .m.typing .body::after { display: none; }
 
-    /* the microphone over http: the steps for this phone, and one large button */
-    #secure { max-height: 64vh; }
+    /* the microphone over http: the steps for this phone, and one large button (under the core) */
+    #secure { min-height: 0; }
+    #secure[hidden] { display: none; }
     /* only the steps scroll: the large button stays in view under them */
     #secure .in { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; gap: 0.65rem; overflow: hidden; }
     #secure .steps-box { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -140,118 +154,115 @@
     #secure b { font-weight: 600; color: var(--hot); }
     #secure ol { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.5rem; }
     #secure h3 { margin: 0.2rem 0 0.4rem; font: 600 0.72rem/1 var(--f-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); }
-    #secure .go { width: 100%; min-height: 3.6rem; font-size: 1rem; text-decoration: none; }
+    #secure .go { width: 100%; min-height: 3.2rem; font-size: 1rem; text-decoration: none; }
     #secure .go[aria-disabled="true"] { color: var(--offline); box-shadow: inset 0 0 0 1px var(--line); background: none; pointer-events: none; }
     #secure li .btn { margin: 0.1rem 0 0.35rem; text-decoration: none; }
+    body.insecure .below { grid-template-rows: auto auto minmax(0, 1fr); }
+    body.insecure #last { max-height: 5.5rem; }
 
-    /* at the bottom, in reach of a thumb: STOP and TALK, then the ask line (just above the keyboard) */
-    .dock { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "stop talk" "ask ask"; gap: 0.65rem; }
-    body.no-talk .dock { grid-template-areas: "stop ask"; }
-    #stop { grid-area: stop; min-width: 5.4rem; padding: 0 1rem; display: grid; place-items: center; align-content: center; gap: 0.3rem; font-size: 1rem; touch-action: manipulation; }
-    #stop small { font: 500 0.6rem/1 var(--f-ui); letter-spacing: 0.04em; opacity: 0.85; max-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #stop small:empty { display: none; }
-    #talk { grid-area: talk; min-height: 4.6rem; font: 700 1.25rem/1 var(--f-title); letter-spacing: 0.24em; gap: 0.7rem; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-    #talk .ico { font-size: 1.4rem; }
-    #talk.on { background: var(--c); color: var(--bg); box-shadow: 0 0 24px color-mix(in srgb, var(--c) 60%, transparent); }
-    .q-minimal #talk.on { box-shadow: none; }
-    body.kb #talk, body.kb #stop { min-height: 3rem; }
-    body.kb #talk { font-size: 1rem; }
-    body.kb #stop small { display: none; }
-    #ask-form { grid-area: ask; display: flex; gap: 0.5rem; min-width: 0; }
-    #ask { flex: 1; min-width: 0; min-height: 3rem; font-size: max(16px, 1rem); }  /* 16 px: an iPhone does not zoom in */
-    #send { min-width: 3rem; padding: 0; }
-    #send .ico { font-size: 1.2rem; }
-    /* a short view (the keyboard, a phone on its side): the same as body.kb, also when the page can't tell */
+    /* the bottom: one text box with the mic button; a send button beside it when the box has text, a stop
+       button while an answer runs (the same place and size) */
+    #ask-form { --cut: 0.6rem; display: flex; align-items: center; gap: 0.3rem; min-width: 0; padding: 0.3rem 0.3rem 0.3rem 0.2rem;
+      background: color-mix(in srgb, var(--surface) 85%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent);
+      clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); }
+    #ask-form:focus-within { box-shadow: inset 0 0 0 1px var(--c); }
+    #ask { flex: 1; min-width: 0; min-height: 2.9rem; border: 0; background: none; font-size: max(16px, 1rem); }  /* 16 px: an iPhone does not zoom in */
+    #ask:focus-visible { outline: none; }
+    #mic, #send { flex: none; width: 2.9rem; min-height: 2.9rem; padding: 0; }
+    #mic .ico, #send .ico { font-size: 1.3rem; }
+    #mic { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    #mic.on { background: var(--c); color: var(--bg); box-shadow: 0 0 18px color-mix(in srgb, var(--c) 60%, transparent); }
+    .q-minimal #mic.on { box-shadow: none; }
+    #mic[hidden], #send[hidden] { display: none; }
+    #send.stopping { color: var(--hot); background: color-mix(in srgb, var(--danger) 45%, transparent); }
+
+    /* a short view (the keyboard, a phone on its side): a smaller core, also when the page can't tell */
     @media (max-height: 520px) {
-      .page, body:not(.embedded) .page { gap: 0.6rem; padding-top: calc(env(safe-area-inset-top) + 0.6rem); }
-      #core { width: 3.4rem; }
-      #heard, #wake { display: none; }
-      .lists { grid-template-rows: minmax(0, 1fr); }
-      #acts { display: none; }
-      #talk, #stop { min-height: 3rem; }
-      #talk { font-size: 1rem; }
-      #stop small { display: none; }
+      .page, body:not(.embedded) .page { gap: 0.5rem; padding-top: calc(env(safe-area-inset-top) + 0.6rem); }
+      #core-btn { --core: clamp(3.4rem, calc(var(--vh, 100dvh) * 0.22), 7rem); margin-top: 0; }
     }
   </style>
 </head>
 <!--
-  The Phone Remote (quick job 124; a new page for the phone in quick job 173). A phone that opens the hub
-  gets this page, not the whole hub (`?hub=1` gives the hub). It is a microphone near the person: hold
-  TALK (push-to-talk), or turn on the wake word, or type in the ask line. The question goes to the brain's
-  assistant, the same conversation as on the hub (shown here, newest at the bottom). Name a screen for an
-  action ("open the system diagram on the Newline"): the page opens there; with no screen named, on the
-  brain's own computer (lab_os/hub/screens.py). Also on the page: the core with the assistant's state,
-  the brain's recent actions (/api/activity) and STOP for the arms (/ws?role=monitor, like Monitor).
-  A phone's browser gives the microphone only to a secure page: the brain also serves the hub over https
-  (lab_os/hub/tls.py); over http the page shows the steps for this phone (iPhone or Android).
+  The Phone Remote (quick job 124; a new page in quick job 173; a new look like the ChatGPT app in issue #543). A
+  phone that opens the hub gets this page, not the whole hub (`?hub=1` gives the hub). It is a microphone near the
+  person. The top bar: STOP for the arms (/ws?role=monitor, like Monitor), the page's name, and the ⋮ menu (Full
+  screen, the wake word, Conversation mode, Recent Actions). The centre: the core, big, with the assistant's state
+  in its look, and the last question and answer under it; a tap on the core opens the whole conversation (the same
+  conversation as on the hub). The bottom: one text box with the mic button. Hold the mic and talk: the words go
+  into the text box (dictation), to change and send. While an answer runs, the send button is a stop button. Name
+  a screen for an action ("open the system diagram on the Newline"): the page opens there; with no screen named,
+  on the brain's own computer (lab_os/hub/screens.py). A phone's browser gives the microphone only to a secure
+  page: the brain also serves the hub over https (lab_os/hub/tls.py); over http the page shows the steps for this
+  phone (iPhone or Android).
 -->
 <body class="remote" data-hub-link="off" data-state="idle">
 <div class="page">
   <header class="bar">
+    <button id="stop" class="stop" type="button" title="Stop the arms (works from every page)" aria-label="Stop the arms">STOP</button>
     <div class="title"><svg class="ico"><use href="/web/design/icons.svg#i-chat"/></svg><span>Phone Remote</span></div>
-    <span class="place"></span>
-    <span class="grow"></span>
-    <span class="chip"><span id="brain" class="pill off">Connecting</span></span>
-    <span class="clock"></span>
+    <button id="more" class="btn icon-only" type="button" aria-label="Menu" title="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="ico"><use href="/web/design/icons.svg#i-more"/></svg></button>
   </header>
 
-  <section class="hero" aria-label="The assistant">
-    <svg id="core" data-state="idle" aria-hidden="true"></svg>
-    <div class="now">
-      <div id="state" aria-live="polite">Ready</div>
-      <p id="heard"></p>
-      <p id="msg" class="msg" aria-live="polite"></p>
-      <button id="wake" class="btn small" type="button" aria-pressed="false" hidden><i aria-hidden="true"></i><span id="wake-word">Wake word</span></button>
-    </div>
-  </section>
-
   <main>
-    <section id="secure" class="card" hidden><div class="in">
-      <h2><svg class="ico"><use href="/web/design/icons.svg#i-lock"/></svg>Get the microphone</h2>
-      <p>The browser gives the microphone only to a secure page. Typing works here.</p>
-      <div class="steps-box">
-      <div id="steps-iphone" class="steps" hidden>
-        <h3 hidden>On an iPhone</h3>
-        <ol>
-          <li>Open the lab&#39;s certificate in Safari, then tap Allow.<br><a class="btn small" id="ca-link" href="/lab-os-ca.crt"><svg class="ico"><use href="/web/design/icons.svg#i-shield"/></svg>The lab&#39;s certificate</a></li>
-          <li>Open Settings → General → VPN &amp; Device Management. Install the lab-os profile.</li>
-          <li>Open Settings → General → About → Certificate Trust Settings. Turn on lab-os.</li>
-          <li>Tap <b>Open the secure address</b>.</li>
-        </ol>
-      </div>
-      <div id="steps-android" class="steps" hidden>
-        <h3 hidden>On Android</h3>
-        <ol>
-          <li>Tap <b>Open the secure address</b>.</li>
-          <li>If Chrome shows a warning, tap Advanced, then Proceed.</li>
-        </ol>
-      </div>
-      </div>
-      <a id="https-link" class="btn primary go" href="#"><svg class="ico"><use href="/web/design/icons.svg#i-lock"/></svg><span>Open the secure address</span></a>
-      <p id="https-why" class="hint" hidden></p>
-    </div></section>
-
-    <div class="lists">
-      <section id="acts" class="co" aria-label="Recent Actions">
-        <div class="co-h"><span class="tab">Recent Actions</span><i class="line"></i><i class="node" aria-hidden="true"></i></div>
-        <div class="co-b"><ul id="acts-list"></ul><p id="acts-none" class="empty">Nothing yet.</p></div>
-      </section>
-      <section id="conv" class="co" aria-label="Conversation">
-        <div class="co-h"><span class="tab">Conversation<b id="conv-n"></b></span><i class="line"></i><i class="node" aria-hidden="true"></i></div>
-        <div class="co-b" id="log-box"><div id="log" aria-live="polite"></div><p id="log-none" class="empty"></p></div>
-      </section>
+    <button id="core-btn" type="button" aria-label="Open the conversation" title="Open the conversation"><svg id="core" data-state="idle" aria-hidden="true"></svg></button>
+    <div class="below">
+      <p id="msg" class="msg" aria-live="polite"></p>
+      <div id="last" aria-live="polite"><p class="q"></p><div class="a"></div><p class="hint" id="last-none"></p></div>
+      <section id="secure" class="card" hidden><div class="in">
+        <h2><svg class="ico"><use href="/web/design/icons.svg#i-lock"/></svg>Get the microphone</h2>
+        <p>The browser gives the microphone only to a secure page. Typing works here.</p>
+        <div class="steps-box">
+        <div id="steps-iphone" class="steps" hidden>
+          <h3 hidden>On an iPhone</h3>
+          <ol>
+            <li>Open the lab&#39;s certificate in Safari, then tap Allow.<br><a class="btn small" id="ca-link" href="/lab-os-ca.crt"><svg class="ico"><use href="/web/design/icons.svg#i-shield"/></svg>The lab&#39;s certificate</a></li>
+            <li>Open Settings → General → VPN &amp; Device Management. Install the lab-os profile.</li>
+            <li>Open Settings → General → About → Certificate Trust Settings. Turn on lab-os.</li>
+            <li>Tap <b>Open the secure address</b>.</li>
+          </ol>
+        </div>
+        <div id="steps-android" class="steps" hidden>
+          <h3 hidden>On Android</h3>
+          <ol>
+            <li>Tap <b>Open the secure address</b>.</li>
+            <li>If Chrome shows a warning, tap Advanced, then Proceed.</li>
+          </ol>
+        </div>
+        </div>
+        <a id="https-link" class="btn primary go" href="#"><svg class="ico"><use href="/web/design/icons.svg#i-lock"/></svg><span>Open the secure address</span></a>
+        <p id="https-why" class="hint" hidden></p>
+      </div></section>
     </div>
   </main>
 
   <footer class="dock">
-    <button id="stop" class="stop" type="button" title="Stop the arms (works from every page)">STOP<small id="stop-what"></small></button>
-    <button id="talk" class="btn primary" type="button" hidden><svg class="ico"><use href="/web/design/icons.svg#i-mic"/></svg>TALK</button>
     <form inert id="ask-form" autocomplete="off">
       <input id="ask" type="text" placeholder="Ask anything" enterkeyhint="send" aria-label="Ask the assistant" maxlength="2000">
-      <button id="send" class="btn" type="submit" aria-label="Send" title="Send"><svg class="ico"><use href="/web/design/icons.svg#i-send"/></svg></button>
+      <button id="mic" class="btn" type="button" hidden aria-label="Hold to talk" title="Hold to talk: your words go into the text box"><svg class="ico"><use href="/web/design/icons.svg#i-mic"/></svg></button>
+      <button id="send" class="btn primary" type="submit" hidden aria-label="Send" title="Send"><svg class="ico"><use href="/web/design/icons.svg#i-send"/></svg></button>
     </form>
   </footer>
 </div>
+
+<div id="menu-veil" hidden></div>
+<div id="menu" role="menu" aria-label="Menu" hidden>
+  <button id="m-full" type="button" role="menuitemcheckbox" aria-checked="false"><svg class="ico"><use href="/web/design/icons.svg#i-full"/></svg><span>Full screen</span><i class="sw" aria-hidden="true"><span></span></i></button>
+  <button id="m-wake" type="button" role="menuitemcheckbox" aria-checked="false" hidden><svg class="ico"><use href="/web/design/icons.svg#i-wake"/></svg><span>Wake word<small id="wake-word"></small></span><i class="sw" aria-hidden="true"><span></span></i></button>
+  <button id="m-conv" type="button" role="menuitemcheckbox" aria-checked="false" hidden title="It keeps listening and answering, with no wake word. Say &quot;that's all&quot; to end."><svg class="ico"><use href="/web/design/icons.svg#i-talk"/></svg><span>Conversation mode</span><i class="sw" aria-hidden="true"><span></span></i></button>
+  <button id="m-acts" type="button" role="menuitem"><svg class="ico"><use href="/web/design/icons.svg#i-hist"/></svg><span>Recent Actions</span><i></i></button>
+</div>
+
+<section id="win-conv" class="win" role="dialog" aria-modal="true" aria-labelledby="conv-title" hidden>
+  <div class="win-bar"><h2 id="conv-title"><svg class="ico"><use href="/web/design/icons.svg#i-chat"/></svg>Conversation<b id="conv-n"></b></h2>
+    <button class="btn icon-only close" type="button" aria-label="Close" title="Close"><svg class="ico"><use href="/web/design/icons.svg#i-close"/></svg></button></div>
+  <div class="win-body" id="log-box"><div id="log"></div><p id="log-none" class="empty"></p></div>
+</section>
+<section id="win-acts" class="win" role="dialog" aria-modal="true" aria-labelledby="acts-title" hidden>
+  <div class="win-bar"><h2 id="acts-title"><svg class="ico"><use href="/web/design/icons.svg#i-hist"/></svg>Recent Actions</h2>
+    <button class="btn icon-only close" type="button" aria-label="Close" title="Close"><svg class="ico"><use href="/web/design/icons.svg#i-close"/></svg></button></div>
+  <div class="win-body"><ul id="acts-list"></ul><p id="acts-none" class="empty">Nothing yet.</p></div>
+</section>
 <script type="module" src="/web/design/kit.js"></script>
 <script type="module" src="/hub/remote.js"></script>
 </body>

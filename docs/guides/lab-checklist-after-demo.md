@@ -313,7 +313,7 @@ Issue #459. Use the lab desktop and the Quest on the router's Wi-Fi. Restart the
 ## SR. Where each device's sounds play (15 min)
 Issue #457 (it replaced M, S and C). Open the hub on the lab desktop, the projector's Windows desktop and a Pi touchscreen. Open the Command Center on the lab desktop. Keep your phone near, with the hub open (`?hub=1`).
 - **SR.1** Look at each card. → does each card show a microphone button and a speaker button, and no M, S or C? (yes / no) Point at the Pi's microphone (it has no microphone). → is it dim and struck through, and does the tooltip say why? (yes / no)
-- **SR.2** Press the phone's speaker button. Turn on the projector. Turn off the phone. → does the icon show a speaker with an arrow? (yes / no) On the phone, hold **TALK** and ask "what time is it". → did the answer play only on the projector? (yes / no)
+- **SR.2** Press the phone's speaker button. Turn on the projector. Turn off the phone. → does the icon show a speaker with an arrow? (yes / no) On the phone, open ⋮ and turn on **Conversation mode**. Ask "what time is it". → did the answer play only on the projector? (yes / no) Say "that's all".
 - **SR.3** Press the Pi's speaker button. Turn off every switch. → is the icon red and struck through? (yes / no) Start the hub from the Pi's start screen. → did the Pi make no sound? (yes / no)
 - **SR.4** Set the lab desktop to play on the projector too. Ask a question on the lab desktop. → did it play on the projector, not on the desktop? (yes / no) Close the projector's hub page. → did the projector's cards in the lists turn grey and dashed? (yes / no) Ask again. → did the answer play on the lab desktop? (yes / no)
 - **SR.5** Press **Mute all**. → did every speaker turn red? (yes / no) Press **Unmute all**. → did each speaker come back to its earlier choice? (yes / no)
@@ -323,7 +323,8 @@ Issue #457 (it replaced M, S and C). Open the hub on the lab desktop, the projec
 
 ## PR. The Phone Remote as a device (10 min)
 Issue #542. Open the hub on the projector's Windows desktop and on `rp-09`. Open **Diagnostics** on `rp-09`. Open the Command Center on the lab desktop.
-- **PR.1** On your phone, open the Phone Remote. → does the phone show in the Command Center, with a microphone button and a speaker button? (yes / no) Press the phone's speaker button. Turn on the projector. Turn off the phone. Hold **TALK** and ask "what time is it". → did the answer play only on the projector? (yes / no) Ask "what does rp-09 show?". → was the answer right? (yes / no)
+- **PR.1** On your phone, open the Phone Remote. → does the phone show in the Command Center, with a microphone button and a speaker button? (yes / no) Press the phone's speaker button. Turn on the projector. Turn off the phone. Open ⋮ and turn on **Conversation mode**. Ask "what time is it". → did the answer play only on the projector? (yes / no) Ask "what does rp-09 show?". → was the answer right? (yes / no) Say "that's all".
+- **PR.2** Issue #543. On the phone, open the Phone Remote. Hold the mic button and ask a question. Change one word in the text box. Press the send button. → did it answer? (yes / no) Ask a long question ("tell me about the lab"). Press the stop button during the answer. → did it stop? (yes / no)
 
 ## LG. The expected language on every device (10 min)
 Issue #453. Open the hub on the lab desktop, the projector's Windows desktop and your phone. Do not change **Assistant Language** in ⚙ → This device.
@@ -349,7 +350,7 @@ Quick job 115. Do this part before every other part. Setup: no brain running. Fo
 Setup: no brain running, every hub window closed, the USB microphone in the desktop's front port. Quick jobs 110 and 111 add their steps here.
 - **S.2** Say "(wake word), calculate 37 times 48". Stop for about 1 s. Then say "then add 199". → did it wait for "then add 199"? (yes / no) Did it say 1975? (yes / no)
 - **S.3** Quick job 111. Say "(wake word), tell me three short facts about robot arms". Listen to the full answer. → was the speed normal, not too fast? (yes / no) Did you hear the start and the end of each word? (yes / no: which word was cut) Was there a short pause between the sentences? (yes / no)
-- **S.5** Hold **TALK** and say "show AI Spend". → did AI Spend open on the desktop's hub? (yes / no) Did the phone say the answer aloud? (yes / no)
+- **S.5** On the phone, open ⋮ and turn on **Conversation mode**. Say "show AI Spend", then "that's all". → did AI Spend open on the desktop's hub? (yes / no) Did the phone say the answer aloud? (yes / no)
 
 ### From H. The AI moves the arm: "Hand me the cube" (15 min)
 How it works: `docs/archive/guides-2026-11-25/hub.md` → "The assistant moves the arm". Plug in `so101-white` (its USB cable and its power supply) and its two cameras, on its USB hub (`docs/guides/plug-in.md`). Open Monitor on your phone (`http://192.168.8.130:8080/monitor/so101`) for its STOP. Keep a hand on it while the arm has power.
