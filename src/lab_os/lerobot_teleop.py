@@ -11,8 +11,9 @@ The green rules (AGENTS.md → "Hard rules") and how this keeps them:
   it is stopped at once and the page says why. Its question is never answered: its input is
   closed, so even a question that gets through ends LeRobot.
 - **One program per port:** the same checks as LeLab's (`lab_os.green`), and more: no program has a
-  green port or a green camera open, LeLab doesn't run, and the brain itself doesn't drive a green
-  arm or show a green camera.
+  green port or a green camera open, and LeLab doesn't run. The brain itself lets go of the green
+  arm and the green cameras it has open at the start, and opens them again only after LeRobot's
+  program has ended (issue #541); not while someone drives that arm (Arm Control, AI Control).
 - **No motor setup:** LeRobot's teleop connects and drives; it never sets IDs or baud rates.
 
 Stop is like Ctrl+C: LeRobot lets go of the arms, so the follower goes limp. It bypasses lab-os's
@@ -101,12 +102,16 @@ def check(
     own_group: int | None = None,
     leader: bool = True,
     busy: str = "",
+    brain_drives: str = "",
 ) -> tuple[Check, Plan]:
     """Is it safe to start LeRobot's teleop on the green set now? Opens nothing. `brain_uses`: the
     devices the brain itself has open (its arms, its open cameras): the brain's own process isn't
     seen by `users_of`. `own_group`: the process group of the teleop the brain started (not
     "another program"). `leader=False`: the follower only (the trained policy, quick job 172).
-    `busy`: the other LeRobot program the brain runs on the green set (one at a time)."""
+    `busy`: the other LeRobot program the brain runs on the green set (one at a time).
+    `brain_drives`: who drives the brain's green arm now ("Arm Control on desk"), else "". The
+    brain lets go of a green device it has open at the start (issue #541), but not while someone
+    drives it."""
     c, plan = Check(), Plan()
     registry = registry or load_registry()
     root = root or calibration_root()
@@ -152,12 +157,12 @@ def check(
     if _answers(LELAB_PORT):
         c.add(False, "LeLab is running: stop it first (it can open the green arms at any time)")
     mine = [n for n in (*names, *CAMERAS) if n in brain_uses]
-    if mine:
-        c.add(
-            False,
-            f"lab-os itself has {', '.join(mine)} open: start lab-os with another arm, or close "
-            "the Arm Control page (a camera closes about 5 s later)",
-        )
+    if mine and brain_drives:
+        c.add(False, f"{brain_drives} has {names[0]} now: stop it there first")
+    elif mine:
+        them = "them" if len(mine) > 1 else "it"
+        c.add(True, f"lab-os has {', '.join(mine)} open: it lets go at the start, and opens "
+              f"{them} again after Stop")  # fmt: skip
     for label, path in [(d.name, p) for d, p in ports] + [
         (f"camera {n}", p) for n, p in plan.cameras.items()
     ]:
@@ -248,6 +253,9 @@ class Runner:
         self.warned: dict[str, list] = {}
         self.said = ""
         self.lock = threading.Lock()
+        # called once LeRobot's program has ended (by Stop or by itself), from its waiting thread:
+        # the brain opens the green arm and its cameras again (issue #541)
+        self.on_end = None
 
     def running(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
@@ -331,6 +339,11 @@ class Runner:
         if not self.said:
             self.said = self._ended(code)
         self._clean_up()
+        if self.on_end is not None:
+            try:
+                self.on_end()
+            except Exception:  # the brain's own cleanup: say it, never end the thread loudly
+                log.exception("%s: after the end", self.title)
 
     def _ended(self, code: int) -> str:
         """What the page says when LeRobot ended by itself."""
