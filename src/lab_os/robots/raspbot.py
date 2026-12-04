@@ -439,8 +439,13 @@ class RaspbotDesk:
 
 
 def from_registry(registry) -> RaspbotDesk:
-    """The first `kind: raspbot` device in devices.yaml, or the fake one when there is none."""
+    """The first `kind: raspbot` device in devices.yaml, or the fake one when there is none. The
+    test mode (`lab-os serve --simulate`, issue #563): a fake one with that device's name."""
+    from lab_os import config
+
     for d in registry.devices.values():
+        if d.kind == "raspbot" and config.simulating():
+            return RaspbotDesk(FakeRaspbot(name=d.name, distance_mm=800), d.speed)
         if d.kind == "raspbot":
             return RaspbotDesk(TcpRaspbot(d.name, d.host or d.name, d.port or PORT), d.speed)
     return RaspbotDesk(FakeRaspbot())

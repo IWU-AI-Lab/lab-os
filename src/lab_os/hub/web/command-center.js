@@ -110,8 +110,9 @@ function devices() {
   }
   for (const d of S.live) {
     if (!d.connected || d.kind === "screen") continue;  // the screens are the hub's devices above
+    // a simulated device (the test mode, issue #563) says so under its name on every card
     const kind = d.leader ? "leader" : KIND_ICON[d.kind] ? d.kind : "usb";
-    out.push({ key: `l:${d.id}`, kind, id: d.id, title: d.name || d.id, sub: "", what: d.problem || d.what || "", bad: !!d.problem, live: d });
+    out.push({ key: `l:${d.id}`, kind, id: d.id, title: d.name || d.id, sub: d.simulated ? "Simulated" : "", what: d.problem || d.what || "", bad: !!d.problem, live: d });
   }
   // a device that is off is not shown (quick job 169; quick job 149 showed it as a dim card)
   return out;

@@ -193,6 +193,13 @@ def main(argv: list[str] | None = None) -> None:
         help="print Arm Control's live status line (input, clutch, joints) under the log; off by "
         "default: the hub shows the state",
     )
+    s.add_argument(
+        "--simulate",
+        action="store_true",
+        help="the test mode (issue #563): every robot and camera in devices.yaml is a simulated "
+        "one, no real device opens, and what the brain and the pages save goes to simulation/ "
+        "beside local/ (local/ is read, never written)",
+    )
     g = sub.add_parser(
         "green",
         help="start the SO-101 training setup (so101-green + LeLab) after checking the ports; "
@@ -378,6 +385,9 @@ def main(argv: list[str] | None = None) -> None:
     args.quiet = args.quiet or not args.status_line  # the brain's terminal is for its log
     term.setup_logging()
     use_config(args)
+    if args.simulate:  # before anything is read or written: the log, the arms, the cameras
+        folder = config.start_simulation()
+        print(f"TEST MODE: simulated robots and cameras; changes are saved in {folder}")
     brainlog.log_to_file()  # the terminal's log in a file too, for `lab-os logs` (quick job 85)
     drive_from = _addresses(args.drive_from, config.load_place().drive_from)
     # no --arm: the arms plugged in (quick job 61). Stops with a message if the venue or a named
@@ -403,14 +413,15 @@ def main(argv: list[str] | None = None) -> None:
         drive_from=drive_from,
         # no --arm and none plugged in: take an SO-101 plugged in later (quick job 73)
         find_arm=arm_finder() if getattr(args, "auto_arm", False) and args.arm == "fake" else None,
-        adb_reverse=AdbReverse(args.port),  # the Quest's browser reaches it by USB (quick job 73)
+        # the Quest's browser reaches it by USB (quick job 73); the test mode opens no device
+        adb_reverse=None if args.simulate else AdbReverse(args.port),
         raspbot=raspbot_from_registry(
             load_registry()
         ),  # the Raspbot Control page's car (quick job 72)
     )
     if args.record:
         print(f"recording the Arm Control input to {args.record}")
-    if args.mcp_port and not loop.arm.name.startswith("fake"):
+    if args.mcp_port and not loop.arm.name.startswith("fake") and not args.simulate:
         print(f"AI tools can move the REAL {loop.arm.name}: STOP on any page.")
     if loop.left:
         print(f"AI tools drive {loop.arm.name}; they drive {loop.left.arm.name} when they name it.")

@@ -45,7 +45,7 @@ Page            has an address (/command-center); its name is in All Pages
 | **List** | One item on each line. | the Command Center's Activity list | |
 | **Table** | Rows with column headings. | the Command Center's device table, the hub's device table | grid |
 | **Box** | A place to type words. | Ask Anything, Search | input, field, text field, search bar |
-| **Status Strip** | A line with statuses: place, clock, Internet, AI, Muted. | the hub's top line | top bar, header, status bar, top strip |
+| **Status Strip** | A line with statuses: place, clock, Internet, AI, Muted, Simulated (the test mode). | the hub's top line | top bar, header, status bar, top strip |
 | **Window Bar** | The top line of a window: the title, Open on…, STOP, Back and ×. | the bar over Arm Control on the hub | title bar, header, top bar |
 | **Notice** | A short message that goes away by itself. | "Click for sound" | toast, alert, banner, snackbar |
 | **Tooltip** | The words that show when you point at a part. | | hover text, hint |

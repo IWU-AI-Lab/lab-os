@@ -13,7 +13,9 @@ A *place* is where a brain runs: the lab, someone's home. Everything about it li
   there too.
 
 The repo's `config/` is the lab's place and also the shared defaults; the lab's own changes are in
-`config/local/`. Pick another one with
+`config/local/`. The test mode (`lab-os serve --simulate`, issue #563) keeps its own changes in
+`simulation/` beside `local/`: it reads `local/` as its start point and never writes there. Pick
+another one with
 `lab-os serve --config ~/my-lab-os` (or `$LAB_OS_CONFIG`); `lab-os new-place ~/my-lab-os` writes a
 starter. Setup: docs/dev/places.md.
 """
@@ -88,21 +90,72 @@ def shared_path(name: str) -> Path:
 # ---------- the place's own changes: local/ ----------
 
 LOCAL = "local"  # the folder in a place's folder; config/local/ for the lab (not in git)
+SIMULATION = (
+    "simulation"  # the test mode's own local/ (issue #563); config/simulation/ (not in git)
+)
+# What the test mode copies from local/ when it has no copy yet (files read only from local_dir).
+# The table maps are not copied: they fit a real camera's picture, not the test picture.
+# The settings files (theme.yaml, place.yaml, venues/, room.yaml) are not copied: they are read
+# through `layers`, which has local/ under simulation/. The logs and the seen devices start empty.
+SIMULATION_SEED = ("hub-devices.yaml", "command-center.yaml", "tls", "wake")
+
+_simulating = False
+
+
+def simulating() -> bool:
+    """Does the brain run in the test mode (`lab-os serve --simulate`)?"""
+    return _simulating
+
+
+def start_simulation(folder: Path | None = None) -> Path:
+    """Switch to the test mode: from now on everything this place saves goes to `simulation/`,
+    not `local/` (which is still read, below it). Copies what only `local/` holds (the device
+    names, the Command Center's layout, ...) once, as the start point. Returns the folder."""
+    global _simulating
+    _simulating = True
+    real, sim = real_local_dir(folder), local_dir(folder)
+    sim.mkdir(parents=True, exist_ok=True)
+    for name in SIMULATION_SEED:
+        src, dest = real / name, sim / name
+        if dest.exists() or not src.exists():
+            continue
+        if src.is_dir():
+            shutil.copytree(src, dest)
+        else:
+            shutil.copyfile(src, dest)
+    return sim
+
+
+def stop_simulation() -> None:
+    """Back to the real version (tests)."""
+    global _simulating
+    _simulating = False
+
+
+def real_local_dir(folder: Path | None = None) -> Path:
+    """The place's `local/` folder, also in the test mode (which only reads it)."""
+    return (folder or active_dir()) / LOCAL
 
 
 def local_dir(folder: Path | None = None) -> Path:
     """Where this place keeps what it changed itself: the settings page's changes (only the values
     that differ from the files below them), each device's settings, the table maps. Never in git:
-    a new field in the repo's files reaches every place, and the place's changes stay."""
-    return (folder or active_dir()) / LOCAL
+    a new field in the repo's files reaches every place, and the place's changes stay. In the test
+    mode: `simulation/` (issue #563)."""
+    if _simulating:
+        return (folder or active_dir()) / SIMULATION
+    return real_local_dir(folder)
 
 
 def layers(name: str, folder: Path | None = None, shared: bool = False) -> list[Path]:
     """The files that make up config file `name`, lowest first, the ones that exist: for a shared
-    file the repo's config/, then the place's own; then the place's local/ copy."""
+    file the repo's config/, then the place's own; then the place's local/ copy; in the test mode
+    then its simulation/ copy."""
     folder = folder or active_dir()
     paths = [DEFAULT_DIR / name] if shared and folder.resolve() != DEFAULT_DIR.resolve() else []
-    paths += [folder / name, local_dir(folder) / name]
+    paths += [folder / name, real_local_dir(folder) / name]
+    if _simulating:
+        paths.append(local_dir(folder) / name)
     return [p for p in paths if p.is_file()]
 
 
@@ -174,13 +227,18 @@ def load_yaml(name: str, folder: Path | None = None, shared: bool = False) -> di
 
 def logs_dir() -> Path:
     """Where this place's logs go (AI spend, ...): the repo's logs/ for the repo's config/, else
-    <folder>/logs, so a home brain's spend never counts against the lab's budget."""
+    <folder>/logs, so a home brain's spend never counts against the lab's budget. The test mode:
+    its own folder's logs/."""
+    if _simulating:
+        return local_dir() / "logs"
     return REPO_ROOT / "logs" if is_default() else active_dir() / "logs"
 
 
 def recordings_dir() -> Path:
     """Where this place's recordings go (the spoken greetings, ...): like `logs_dir()`, not in
-    git."""
+    git. The test mode: its own folder's recordings/."""
+    if _simulating:
+        return local_dir() / "recordings"
     return REPO_ROOT / "recordings" if is_default() else active_dir() / "recordings"
 
 

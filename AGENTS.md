@@ -73,6 +73,8 @@ uv run lab-os serve          # the brain: hub at http://localhost:8080/ + the SO
                              # robot tools for AI at http://127.0.0.1:8081/mcp (docs/guides/ai-control.md)
 uv run lab-os-teleop serve   # teleop on its own: XR page + fake arm (docs/guides/quest-setup.md)
 uv run lab-os serve --config ~/my-lab-os   # another place's config folder (docs/dev/places.md)
+uv run lab-os serve --simulate             # the test mode: every robot and camera simulated, changes
+                                           # saved in simulation/ (docs/dev/places.md → "The test mode")
 uv run lab-os icon --device desk           # the "Start lab-os" icon (devices: docs/archive/guides-2026-11-25/hub.md)
 uv run lab-os logs --at 18:14              # the brain's log around a time (no --at: the end)
 uv run lab-os usb                          # every USB device under its controller (docs/guides/plug-in.md)

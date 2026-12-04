@@ -126,6 +126,7 @@
     $("#stop-lelab").hidden = !c.running || !c.here;
     $("#open").href = c.url;  // LeLab's own page, on this computer
     $("#msg").textContent = !c.here ? "It starts only on the brain's computer."
+      : c.said ? c.said
       : c.started ? "Starting in a terminal on this desktop; LeLab opens in the browser (Ctrl+C in the terminal stops it)."
       : c.ok ? "" : "Not safe to start: fix the lines marked with a warning, then Check again.";
   }

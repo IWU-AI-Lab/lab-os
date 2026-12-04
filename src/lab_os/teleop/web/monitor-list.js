@@ -26,9 +26,19 @@ function addCard(kind, title) {
   return button.querySelector("small");
 }
 
+// the test mode (lab-os serve --simulate, issue #563): each card says its robots are simulated. Only the
+// full brain has /api/status; lab-os-teleop on its own has no test mode.
+let simulated = false;
+const counts = new Map();
+fetch("/api/status").then((r) => (r.ok ? r.json() : null)).then((st) => {
+  simulated = !!st?.simulated;
+  for (const [line, n] of counts) showCount(line, n);
+}).catch(() => {});
+
 // one form for every card (quick job 155); written only on a change (status comes many times a second)
 function showCount(line, n) {
-  const text = n ? `${n} connected` : "None connected";
+  counts.set(line, n);
+  const text = (n ? `${n} connected` : "None connected") + (n && simulated ? ". Simulated" : "");
   if (line.textContent !== text) line.textContent = text;
 }
 

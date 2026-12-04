@@ -339,6 +339,10 @@ Issue #465. Plug in the four arm cameras. Run the brain on the lab desktop. Turn
 - **CQ.2** Open **Diagnostics**. → does each camera show the size 1280 × 960 and a picture rate? (yes / no: what it shows) Open **Cameras** in the Quest. → are the four pictures sharp? (yes / no) Does the hub stay smooth when you turn your head? (yes / no)
 - **CQ.3** On the Cameras page, press **Board** on the stand camera. → do the board's lines sit on the board as before? (yes / no)
 
+## SM. The test mode at home (5 min)
+Issue #563. Use the laptop at home. You need no robot and no camera.
+- **SM.1** Run `uv run lab-os serve --simulate`. Change one setting in ⚙ (for example **Name** in The Lab). Press Ctrl+C. Run `uv run lab-os serve`. → is the setting back to its real value? (yes / no)
+
 ## RP. After the demo: robot profiles (10 min)
 Issue #565. Plug in `so101-white` and `xarm1`, both with power. Keep one hand at **STOP**.
 - **RP.1** Run `uv run lab-os serve --arm so101-white --left-arm xarm1`. In Claude Code, ask "move so101-white to home". Then ask "move xarm1 to home". → did both move? (yes / no)
