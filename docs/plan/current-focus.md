@@ -105,6 +105,8 @@ The Current Project panel reads this list: each step's **bold title** is what th
 ## Up next (after this focus)
 **First, for the showing on Friday 2026-12-04** (the builder, 2026-12-03): #456 (the Command Center) in lane 1 and #457 (the sound system) in lane 3. The lanes' other issues follow, lowest number first. #477 and #478 run alone after the lanes.
 
+**New in the lanes** (the builder, 2026-12-03/04): the hub's Module Buttons and panels (#556, lane 1); the test mode for home, `--simulate` and the Simulation page (#563, #564, lane 3); the new AI arm control, modular for any model and any robot (#565 to #569, lane 2, in order).
+
 **Then** (the builder, 2026-12-02, after a review of the workflow):
 - **A cleanup round** before the robot plug-ins (#477): remove the hacks ("Hacks to clean up"), join duplicate code from the lanes, and split files that are too big. Then one cleanup round every 20 to 30 merged issues.
 - **A light check of each pull request** by the lead before the merge: in `docs/plan/quick-jobs.md` since 2026-12-03.
