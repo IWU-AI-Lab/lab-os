@@ -27,6 +27,5 @@ export function screenPreview(window, width) {
   const image = window.showing
     ? `<div class="mod"><svg class="ico"><use href="/web/design/icons.svg#${icon}"/></svg></div>`
     : `<div class="${window.stage === "start" ? "ring" : "core"}"></div>`;
-  const sender = window.showing && window.from ? `<span class="from">From ${escape(window.from)}</span>` : "";
-  return `<div class="pv" style="width:${width}px;height:${Math.round(width * aspect)}px">${image}${sender}<span class="say">${escape(screenTitle(window))}</span></div>`;
+  return `<div class="pv" style="width:${width}px;height:${Math.round(width * aspect)}px">${image}<span class="say">${escape(screenTitle(window))}</span></div>`;
 }

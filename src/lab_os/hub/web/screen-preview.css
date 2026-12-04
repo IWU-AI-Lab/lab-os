@@ -5,4 +5,3 @@
 .pv .mod { display: grid; justify-items: center; gap: 0.3rem; color: var(--c); }
 .pv .mod .ico { font-size: 1.9rem; }
 .pv .say { position: absolute; left: 0.4rem; right: 0.4rem; bottom: 0.3rem; font: 500 0.72rem/1.2 var(--f-ui); color: var(--text); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pv .from { position: absolute; top: 0.3rem; right: 0.4rem; font: var(--w-lines) 0.65rem/1 var(--f-lines); color: var(--text-dim); }
