@@ -12,6 +12,11 @@ ai_budget_usd_month: 20   # the hub's chat pauses when this month's AI spend rea
 hear_in: en               # the language every device's speech-to-text expects: en | any (no hint); a
                           # device may choose its own (⚙ → This device; quick job 453)
 chat_keep_minutes: 30    # a reset or interrupted conversation can be brought back this long (0 = off)
+ai_tasks:             # AI Control's Task panel (issue #567): the brain runs the AI's loop for one task
+  on: false           # off by default: ⚙ → Assistant → AI Tasks switches it on
+  model: arm          # the setup in models.yaml that the panel offers first
+  time_limit_min: 5   # each task ends after this long
+  cost_limit_usd: 1.0 # ... or when it has cost this much (counted in the AI spend)
 drive_from:           # other devices that may drive a real arm, by name or address; read when the brain
                       # starts, the same as `lab-os serve --drive-from` (quick job 95). The rest only watch.
                       # The Command Center changes it (quick job 134: kept in local/place.yaml).

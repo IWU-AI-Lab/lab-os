@@ -235,10 +235,29 @@ The brain writes every call (time, tool, arguments, result `ok`, `clipped`, `sho
 ## Checking a move first (`preview_move`, issue #566)
 `preview_move(moves)` checks a move, or a path of up to 20 moves, with the same checks as the move tools: the soft limits, the floor, the reach, a sudden big joint swing and the limits for each call. Nothing moves. Each move starts where the move before it would end. For example: `[{"tool": "move_to", "x_cm": 22, "y_cm": 0, "z_cm": 9, "tool_angle_deg": 180}, {"tool": "pick_at", "x_cm": 22, "y_cm": 0}]`. The answer gives each move's result (`would_arrive`, `would_pick`, or `refused` and why), what would be clipped, where the arm would end, its lowest point (`lowest_cm`), its largest joint change, and a warning for a joint that would turn more than 45° in one move. It stops at the first refusal. `can_move_now` says if the arm can move now (for example, not while Arm Control drives it). The check uses the commanded joints: a real move can still stop short (load, sag).
 
+## The brain runs the task itself (AI Control's Task panel, issue #567)
+Claude Code is not necessary for a task. The brain can run the AI's loop itself, with any model in `config/models.yaml`. The loop is: the model looks (the status and camera pictures), moves with one tool or writes one program, looks again, and goes on until the task is done.
+
+**Caution:** a task moves a real robot without a question before each move. Keep STOP near you.
+
+1. Open Settings → Assistant. Switch on **AI Tasks**. It is off by default.
+2. Open AI Control (`/ai`).
+3. In the Task panel, type the task. For example: "Put the blue cube in the cup".
+4. Choose the **Model** (a setup in `config/models.yaml`, `arm` first) and the **Robot**.
+5. Click **Start**.
+
+- **What you see:** each step shows in the "What the AI did" panel, as the tool calls do: "Task" at the start and at the end, "The AI said" for the model's words, and each tool call and program. The Task panel shows the step, the time and the cost so far. At the end it shows the result (Done, Failed, Can't do it, Stopped, Time limit, Cost limit or AI error), a sentence, and the cost.
+- **STOP:** STOP on any page ends the task at once (the Task panel has its own STOP too). A model request in progress is cut off. A move or a program ends on STOP by itself.
+- **Limits:** each task ends after **AI Task Time Limit** (5 min by default) or **AI Task Cost Limit** ($1.00 by default), both in Settings → Assistant (`place.yaml` → `ai_tasks`). The cost goes in the AI spend under the setup's name. A task does not start when the monthly AI budget is used up.
+- **Safety:** every move goes through the brain's own tools: STOP, the soft limits, the floor, the speed caps and one controller at a time stay. While Arm Control drives the arm, a move is refused, and the task ends with "Failed". One task runs at a time. Only the brain's computer and the `drive_from` devices can start a task.
+- **Any robot:** the model gets only the tools of the chosen robot's skills (its profile, `docs/dev/robot-profiles.md`), `run_program` and `finish`. If the task needs a skill that the robot does not have (for example a pick on the Raspbot), the task ends with "Can't do it" and names the skill.
+- **Any model:** a setup in `config/models.yaml` is an address, a model name and a key name. The `arm` setup is OpenAI's `gpt-6-luna` (the free Gemini key when there is no OpenAI key). The `claude` setup is Claude Sonnet 5.5 through Anthropic's OpenAI-compatible address: add `ANTHROPIC_API_KEY` to `.env` to use it.
+- **Programs:** a task's programs use their own session (`task`). It ends with the task.
+
 ## Other AI tools
 Any tool that speaks MCP over "streamable HTTP" can connect to `http://127.0.0.1:8081/mcp` on this computer (Codex, Claude Desktop, and others). Its own permission settings decide if it asks before a move tool. The brain's limits and STOP apply in all cases.
 
 ## Later
 - Access from other computers with a token (`docs/plan/log.md` → "AI-assisted development").
 
-The code: `src/lab_os/tools/robot.py` (the tools and their limits), `tools/table_map.py` (the cm grid), `tools/mcp_server.py` (MCP), `tools/calllog.py`. The tests: `tests/test_robot_tools.py`.
+The code: `src/lab_os/tools/robot.py` (the tools and their limits), `tools/table_map.py` (the cm grid), `tools/mcp_server.py` (MCP), `tools/calllog.py`, `ai/task_loop.py` (the brain's own loop). The tests: `tests/test_robot_tools.py`, `tests/test_ai_task.py`.

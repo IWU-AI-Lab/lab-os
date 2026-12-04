@@ -6,6 +6,14 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-04 — A `ChatTools` remembers the last tool list it gave: one for each user (issue #567)
+**What:** `ChatTools.call` runs only the tools that its last `openai_tools()` listed. The hub's chat lists its tools again for each question. If the AI task loop used the chat's `ChatTools`, a question on the hub during a task would change the tools that the task may call (or the task would change the chat's).
+**Fix:** the task loop has its own `ChatTools` on the same MCP server, and `openai_tools(only=...)` lists exactly the robot's tools.
+
+### 2026-12-04 — Anthropic's OpenAI-compatible address ignores `reasoning_effort` and has no prompt caching (issue #567)
+**What:** the `claude` setup in `config/models.yaml` reaches Claude through `https://api.anthropic.com/v1` (Chat Completions). Streaming, usage, tools and `image_url` pictures work there. `reasoning_effort` is ignored, the thinking is not returned, prompt caching is off (no cached tokens), and Anthropic calls the layer a way to test, not for production (https://platform.claude.com/docs/en/api/openai-sdk, read 2026-12-04). Claude Opus 5.5 and Sonnet 5.5 refuse a forced `tool_choice`; lab-os never sends one.
+**Fix:** none needed for a task. Not tried with a key yet: the lab's `.env` has no `ANTHROPIC_API_KEY`.
+
 ### 2026-12-04 — run_program ran on 2026-12-01, but AI Control showed only separate calls (issue #566)
 **What:** the practice run on 2026-12-01 (#461): "Pick up the cube with one program" seemed to fail, and AI Control showed separate tool calls. The Claude Code transcript and `logs/ai-tools/2026-12-01_190314.jsonl` show three `run_program` calls (19:13:00, 19:13:43, 19:14:27). Each one ran to the end (`"result": "done"`). The calls on AI Control were the programs' own calls: `run_program` itself wrote no log entry, so the page could not show a program. The task failed for other reasons: (1) `find_cube` found another blue cube, so the first program used an old position and pushed the cube over; (2) the gripper opened only 61–71 % and the moves stopped 3 to 7 cm short; the AI found that the moving jaw touched the table at that wrist roll. With `wrist_roll` at 101°, single moves picked the cube.
 **Fix:** `run_program` now writes an entry at its start (with its code) and at its end, and each of its calls has the program's number (`program`). AI Control shows "Program 3" with its calls below it. `find_cube` in a program now gives plain numbers (it printed `np.float64(34.6)`). The wrist roll for a pick is not changed here.

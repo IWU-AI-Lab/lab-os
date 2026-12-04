@@ -37,6 +37,14 @@
     @keyframes arrive { from { opacity: 0; transform: translateX(-0.6rem); } }
     .empty p { margin: 0.4rem 0 0; }
     .empty pre { margin: 0.5rem 0; padding: 0.6rem 0.7rem; background: color-mix(in srgb, var(--bg) 70%, transparent); border: 1px solid var(--line); color: var(--hot); }
+    .task { display: grid; gap: 0.5rem; margin: 0; }
+    .task input { width: 100%; box-sizing: border-box; }
+    .task-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
+    .task-row label { flex: 1 1 10rem; min-width: 0; display: inline-flex; align-items: center; gap: 0.4rem; font: 600 0.62rem/1 var(--f-ui); letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-dim); }
+    .task-row select { flex: 1 1 auto; min-width: 0; width: 100%; }
+    .task-row .btn, .task-row .stop { flex: 1 1 0; }
+    .task-line { margin: 0.5rem 0 0; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text-dim); }
+    .task-line:empty { display: none; }
     .moving .view { animation: moving 1.6s ease-in-out infinite; }
     @keyframes moving { 50% { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--c) 45%, transparent)); } }
   </style>
@@ -47,6 +55,8 @@
   every robot-tool call as it happens (/api/ai-calls), with STOP. It never moves anything itself.
   A program's calls show under it, each move with its before and after pictures (issue #566);
   "Forget" ends a program session (/api/ai-programs/end).
+  The Task panel (issue #567): a task, a model and a robot; Start has the brain run the AI's loop
+  itself (/api/ai-task/start), and its steps show in "What the AI did". STOP ends it.
 -->
 <body class="ai">
 <div class="page">
@@ -75,6 +85,21 @@
       </div>
     </div></section>
     <aside class="side">
+      <section class="card" id="task-panel"><div class="in">
+        <h2><svg class="ico"><use href="/web/design/icons.svg#i-target"/></svg>Task <small id="task-state"></small></h2>
+        <form id="task-form" class="task">
+          <input id="task-text" type="text" maxlength="500" placeholder="Put the blue cube in the cup" aria-label="The task">
+          <div class="task-row">
+            <label>Model <select id="task-model"></select></label>
+            <label>Robot <select id="task-robot"></select></label>
+          </div>
+          <div class="task-row">
+            <button id="task-start" class="btn primary" type="submit" title="The brain runs the AI's loop until the task is done, a limit is reached, or STOP">Start</button>
+            <button id="task-stop" class="stop" type="button" title="Stop every robot at once (ends the task; works from every page)">STOP</button>
+          </div>
+        </form>
+        <p class="task-line" id="task-line"></p>
+      </div></section>
       <section class="card grow-card"><div class="in">
         <h2><svg class="ico"><use href="/web/design/icons.svg#i-hist"/></svg>What the AI did <small id="n-calls"></small></h2>
         <div class="empty" id="empty">

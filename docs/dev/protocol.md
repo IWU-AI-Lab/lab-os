@@ -260,6 +260,20 @@ Issue #566: a call that a program made has `"program": 3` (the program's number 
 
 `GET /api/ai-pictures/{name}`: one of those pictures (JPEG), `404` for a name that isn't in this run's log. `POST /api/ai-programs/end {"session": "main"}` (AI Control's **Forget**): the session's variables and pictures go; → `{"ok": true, "programs": [...]}` (`ok` false: there was no such session).
 
+Issue #567: an AI task (the brain's own loop) writes its steps in the same log: `"tool": "ai_task"` at its start (`outcome` `next`, `args` `{"task", "model", "robot"}`) and at its end (`outcome` `ok` = done, `refused` = the robot lacks a skill, `stopped` = STOP, `error` = failed, a limit or an AI error; `result` `{"result", "message", "cost_usd", "seconds"}`), and `"tool": "ai_says"` with the model's own words as `result`. The robot tools it calls are logged as usual.
+
+### `/api/ai-task`, `/api/ai-task/start`
+AI Control's Task panel (issue #567). `GET /api/ai-task` →
+```json
+{"on": false, "model": "arm", "time_limit_min": 5.0, "cost_limit_usd": 1.0,
+ "setups": [{"name": "arm", "where": "OpenAI", "model": "gpt-6-luna", "usable": true}],
+ "robots": [{"name": "so101-white", "title": "SO-101 arm", "skills": ["move_joints", "…"]}],
+ "running": false, "may_start": true,
+ "task": {"text": "…", "robot": "so101-white", "setup": "arm", "model": "gpt-6-luna", "result": "done",
+          "message": "…", "cost_usd": 0.0123, "rounds": 7, "started": 1796400000.0, "seconds": 41.2}}
+```
+`on`, `model` and the limits: `place.yaml` → `ai_tasks`. `task`: the running task or the last one (`{}` before the first); `result` is `running`, `done`, `failed`, `cannot`, `stopped`, `time limit`, `cost limit` or `AI error`. `may_start`: this page is on the brain's computer or on a `drive_from` device. `POST /api/ai-task/start {"task", "model", "robot"}` → the same with `"ok": true`, or `{"ok": false, "message": "<why>"}` (`409`: off, a task running, no such robot or setup, the budget used up; `403`: another device). STOP (the `stop` message on any page, or the Raspbot's) ends the task.
+
 ### `/api/green`, `/api/green/start`
 The training launcher (`docs/archive/guides-2026-11-25/green-launcher.md`). `GET /api/green` → `{"ok": false, "lines": [{"ok": true, "text": "nothing else on a serial port (the white arm is unplugged)"}, …], "running": false, "url": "http://127.0.0.1:8000", "here": true}`: the port check (names in `/dev/serial/by-id/` and LeLab's saved settings only; nothing is opened), `running` = LeLab already answers, `here` = this page is on the brain's computer. `POST /api/green/start` checks again and, if every line is fine, opens a terminal on the brain's computer that starts LeLab: the same answer plus `"started": true | false`. Only from the brain's computer (`403` otherwise).
 

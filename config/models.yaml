@@ -35,6 +35,33 @@ setups:
       max_completion_tokens: 4000
     fallback: backup           # no OpenAI key: the quick setup answers, and there's no tool
 
+  arm:
+    # AI Control's tasks (issue #567): the brain runs the AI's loop (look, move or write a
+    # program, look again) until the task is done. Any setup here works for a task: the Task
+    # panel chooses one. Each task has its own limits (place.yaml → ai_tasks).
+    where: OpenAI
+    base_url: https://api.openai.com/v1
+    model: gpt-6-luna
+    key_env: OPENAI_API_KEY
+    price_per_mtok: {input: 0.10, cached_input: 0.01, output: 0.50}
+    options:
+      reasoning_effort: none   # tools on Chat Completions need it (GOTCHAS 2026-11-09)
+      max_completion_tokens: 3000
+    fallback: backup
+
+  claude:
+    # A frontier model for the tasks, through Anthropic's OpenAI-compatible address
+    # (https://platform.claude.com/docs/en/api/openai-sdk: streaming, usage, tools and pictures
+    # work; prompt caching and `reasoning_effort` don't). Needs ANTHROPIC_API_KEY in .env.
+    # claude-opus-5-5 works too: 4.00 / 20.00 per 1M tokens (checked 2026-12-04).
+    where: Anthropic
+    base_url: https://api.anthropic.com/v1
+    model: claude-sonnet-5-5
+    key_env: ANTHROPIC_API_KEY
+    price_per_mtok: {input: 2.00, cached_input: 2.00, output: 10.00}
+    options:
+      max_tokens: 4000
+
   backup:
     where: Gemini, free key
     base_url: https://generativelanguage.googleapis.com/v1beta/openai/

@@ -348,6 +348,10 @@ Issue #563. Use the laptop at home. You need no robot and no camera.
 Issue #565. Plug in `so101-white` and `xarm1`, both with power. Keep one hand at **STOP**.
 - **RP.1** Run `uv run lab-os serve --arm so101-white --left-arm xarm1`. In Claude Code, ask "move so101-white to home". Then ask "move xarm1 to home". → did both move? (yes / no)
 
+## AT. After the demo: the brain runs an AI task (15 min)
+Issue #567. Plug in `so101-white` with power. Put a cube in front of it, in reach. Keep one hand at **STOP**.
+- **AT.1** Run `uv run lab-os serve --arm so101-white`. Open Settings → Assistant and switch on **AI Tasks**. On AI Control, in the Task panel, type "Pick up the cube and put it down 10 cm to the left". Choose the robot `so101-white` and click **Start**. → did it do the task? (yes / no / partly) → what did it cost (the Task panel's number)?
+
 ## DR. Moved from the demo run (2026-11-27)
 These steps were in `docs/guides/lab-checklist.md`. The builder cut the demo run to the main checks (2026-11-27). Each keeps its tag and the setup of its part.
 
