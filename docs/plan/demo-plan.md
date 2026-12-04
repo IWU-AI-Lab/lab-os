@@ -72,8 +72,8 @@ Do not open pages now: each screen shows only its start screen until the show.
 10. Open `/monitor/so101` on your phone.
 11. Click once on the hub's page on the card-reader desktop, so that the card reader types into it. Do not touch that desktop after that.
 
-**Set the sound and the control** (Command Center, monitor 1; do not use **S** or **C**):
-1. Press **M** on every card except `projector`. Only the projector's desktop plays sound (the ceiling speakers).
+**Set the sound and the control** (Command Center, monitor 1; issue #457):
+1. On every card, press the speaker button. Turn on `projector` and turn off every other switch. Only the projector's desktop plays sound (the ceiling speakers).
 2. Check: start a screen that is not the projector's. It makes no sound.
 3. If the projector's hub shows **Click for sound**, click its page once. Without a click, the browser keeps its sound off.
 4. Select `pi-touch`. In the inspector, press the game controller switch. It turns green.
@@ -211,7 +211,7 @@ Do not open pages now: each screen shows only its start screen until the show.
 3. Point at the Command Center on monitor 1: each device, each screen, a preview of each page.
 4. Drag **Cameras** onto monitor 2. Drag **The Hub** back.
 5. Select two screens. Open **System Map** on both.
-6. Point at **M**, **S** and **C** on a card.
+6. Press the speaker button on a card: its **Plays on** list.
 7. Unplug the white arm's USB cable. Point at Devices: "No". Plug it in again.
    - If it fails: skip it.
 

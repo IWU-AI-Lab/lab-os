@@ -3,13 +3,11 @@
 // real car does: the camera's head turns and tilts (pan_deg, tilt_deg) and the wheels turn while it drives
 // (wheel_speeds), from the same status as the Raspbot Control page's 3D view (/web/raspbot-view.js).
 import * as THREE from "three";
-import { loadRaspbotModel } from "/web/raspbot-model.js";
+import { loadRaspbotModel, WHEEL_JOINTS, WHEEL_SIGNS, WHEEL_TURNS_AT_CAP } from "/web/raspbot-model.js";
 import { C, GLOW } from "./draw.js";
 import { floorGrid } from "./modules.js";
 
 const SIZE = 0.3; // the model's longest side, metres
-const WHEELS = ["l1_Joint", "l2_Joint", "r1_Joint", "r2_Joint"];
-const SIGNS = [1, 1, -1, -1]; // the URDF turns the right wheels the other way (/web/raspbot-view.js)
 const HEAD = new Set(["arm1_Link", "arm2_Link"]); // the camera's head: drawn brighter
 const DEG = Math.PI / 180;
 
@@ -59,8 +57,9 @@ export class RaspbotHolo {
     this.robot.setJointValue("arm2_Joint", this.look.tilt * DEG);
     const speeds = status?.connected && status.wheel_speeds?.length === 4 ? status.wheel_speeds : null;
     if (!speeds) return;
-    WHEELS.forEach((joint, i) => {
-      this.angles[i] = (this.angles[i] + SIGNS[i] * speeds[i] * Math.PI * 2 * dt) % (Math.PI * 2);
+    WHEEL_JOINTS.forEach((joint, i) => {
+      const step = WHEEL_SIGNS[i] * speeds[i] * WHEEL_TURNS_AT_CAP * Math.PI * 2 * dt;
+      this.angles[i] = (this.angles[i] + step) % (Math.PI * 2);
       this.robot.setJointValue(joint, this.angles[i]);
     });
   }

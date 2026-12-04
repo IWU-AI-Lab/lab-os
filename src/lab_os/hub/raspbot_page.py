@@ -311,7 +311,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
             if not drives and not monitor:
                 msg["address"] = request.remote or ""
             await ws.send_json(msg)
-            await asyncio.sleep(STATUS_S)
+            await desk.wait_change(STATUS_S)  # at once when the wheels change
 
     async def reply_saved(kind: str, raw: dict) -> None:
         with contextlib.suppress(ConnectionError, RuntimeError):  # the page closed meanwhile

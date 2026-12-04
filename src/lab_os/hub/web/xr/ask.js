@@ -39,7 +39,7 @@ export class Ask {
         onLoud: (l) => (this.loud = l),
         onLevel: (l) => { this.level = l; this.watch?.level(l); },
         pages: () => this.pages?.() || null, // what the hub can show (the assistant opens them)
-        own: true, // the Quest keeps its own sound: no mute, solo or cover (quick job 166)
+        own: true, // the Quest keeps its own sound: never muted or sent elsewhere (quick job 166, issue #457)
       });
       if (this.status) this.V.setStatus(this.status.voice);
     }).catch((e) => console.warn(`xr hub: no voice (${e.message})`));

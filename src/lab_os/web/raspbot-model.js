@@ -5,6 +5,13 @@ import { color } from "/web/theme.js";
 
 const RASPBOT_URDF = "/models/raspbot/Raspbot-V2.urdf";
 const WHEEL_LINKS = new Set(["l1_Link", "l2__Link", "r1_Link", "r2_Link"]);
+// The wheel joints in the order of wheel_speeds (front left, back left, front right, back right).
+export const WHEEL_JOINTS = ["l1_Joint", "l2_Joint", "r1_Joint", "r2_Joint"];
+// +1 turns a wheel forward: the URDF's right wheels turn about -Y, the left ones about +Y.
+export const WHEEL_SIGNS = [1, 1, -1, -1];
+// Wheel turns per second at a speed of 1.0 (the program's SPEED_CAP, 120 of 255). An estimate:
+// one turn per second looked slower than the real wheels (issue #460). Lab step R.24 checks it.
+export const WHEEL_TURNS_AT_CAP = 1.5;
 
 export function loadRaspbotModel() {
   return queueModelLoad(async () => {
