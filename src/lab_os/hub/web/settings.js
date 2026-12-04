@@ -769,4 +769,32 @@ function preview(e) {
   }
 }
 for (const event of ["pointerover", "focusin", "input", "click"]) $("#list").addEventListener(event, preview);
-start();
+
+/* ---------- issue #556: a warning beside Panels Beside the Core when a hub has no room for a panel ---------- */
+// Each hub hides a panel that does not fit on its screen, and tells the brain (its device's hidden_panels).
+// This row names the device and the panel. It looks again every few seconds: a hub lays out after a change.
+const PANEL_ROWS = ["theme:hub.panels.left", "theme:hub.panels.right"];
+async function panelWarnings() {
+  const rows = PANEL_ROWS.map((k) => document.querySelector(`#list .row[data-key="${k}"]`)).filter(Boolean);
+  if (!rows.length || document.hidden) return;
+  const res = await fetch("/api/hub-devices", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!res) return;
+  for (const r of rows) {
+    const title = (id) => r.querySelector(`input[data-v="${CSS.escape(id)}"]`)?.nextElementSibling?.textContent || id;
+    const chosen = new Set([...r.querySelectorAll("input[data-v]:checked")].map((b) => b.dataset.v));
+    const lines = [];
+    for (const d of res.devices || []) for (const w of d.windows || []) {
+      const ids = (w.hidden_panels || []).filter((id) => chosen.has(id));
+      if (!ids.length) continue;
+      const where = w.label ? `${d.title} (${w.label})` : d.title, names = ids.map(title);
+      const what = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} do` : `${names[0]} does`;
+      lines.push(`${where}: ${what} not fit on the screen, so the hub does not show ${names.length > 1 ? "them" : "it"}.`);
+    }
+    let box = r.querySelector(".warn");
+    if (!box) { box = Object.assign(document.createElement("div"), { className: "warn" }); box.setAttribute("aria-live", "polite"); r.append(box); }
+    const text = lines.join(" | ");
+    if (box.dataset.text !== text) { box.dataset.text = text; box.replaceChildren(...lines.map((t) => Object.assign(document.createElement("p"), { textContent: t }))); }
+  }
+}
+setInterval(panelWarnings, 4000);
+start().then(panelWarnings);

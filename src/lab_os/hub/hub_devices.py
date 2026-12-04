@@ -276,6 +276,7 @@ class DeviceSettings:
         tmp.replace(p)
 
 
+MAX_PANELS = 16  # the most hidden panels a page may report (issue #556)
 BACK_QUIET_S = 1.5  # the activity list: how long a page shows nothing before "went back to the hub"
 
 
@@ -297,6 +298,8 @@ class Window:
     reported: str | None = None  # what the page itself said it shows, for the activity list
     back_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
     hub_since: float = 0.0  # when it last left its start screen (time.monotonic(); issue #443)
+    # the hub's panels that have no room on this screen (issue #556: ⚙ warns about them)
+    hidden_panels: list[str] = field(default_factory=list)
     remote: bool = False  # the Phone Remote (issue #542): no pages, no start screen
 
     def set_stage(self, stage: str) -> None:
@@ -425,6 +428,7 @@ class HubDevices:
                             "from": w.sent_from,
                             "from_window": w.sent_from_window,
                             "screen": w.screen,  # its monitor's size (CSS px) and pixel ratio
+                            "hidden_panels": w.hidden_panels,  # no room for them there (#556)
                         }
                         for w in wins
                     ],
@@ -688,6 +692,8 @@ class HubDevices:
             w.sent_from = str(msg.get("from") or "")[:32] if w.showing else ""
             w.sent_from_window = str(msg.get("from_window") or "")[:40] if w.showing else ""
             self._track(w)
+        if isinstance(msg.get("hidden_panels"), list):
+            w.hidden_panels = [str(p)[:40] for p in msg["hidden_panels"][:MAX_PANELS]]
         if isinstance(msg.get("screen"), dict):
             s = msg["screen"]
             w.screen = {

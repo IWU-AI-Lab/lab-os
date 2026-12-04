@@ -116,6 +116,34 @@ def _module_titles() -> dict[str, str]:
     return {mid: title for mid, (title, _page) in MODULES.items()}
 
 
+def _panels() -> list[str]:
+    from lab_os.hub.server import PANELS
+
+    return list(PANELS)
+
+
+def _panel_titles() -> dict[str, str]:
+    from lab_os.hub.server import PANELS
+
+    return dict(PANELS)
+
+
+PANEL_SIDES = ("hub.panels.left", "hub.panels.right")
+
+
+def _panel_field(side: str) -> Field:
+    """Panels Beside the Core (issue #556): one list for each side, like Buttons Around the Core."""
+    return Field(
+        "theme",
+        f"hub.panels.{side}",
+        f"Panels Beside the Core: {side.title()}",
+        "list",
+        "Top to bottom. A panel that does not fit on a screen does not show there, the last first.",
+        _panels,
+        titles=_panel_titles,
+    )
+
+
 # Grouped by what a setting affects, most-used first (quick job 38): the assistant, the lab (its hub
 # and its name), the robots, then the risky ones apart (`risky`: switching a safety limit off; the
 # page adds "Shut down" there). "This device" is the page's own (settings.js). Labels in Title Case;
@@ -224,6 +252,8 @@ SECTIONS: list[Section] = [
                 _modules,
                 titles=_module_titles,
             ),
+            _panel_field("left"),
+            _panel_field("right"),
             Field("theme", "startup.style", "Startup", "choice", "", ("hyperspace", "assemble")),
             Field(
                 "theme",
@@ -580,6 +610,16 @@ def write(key: str, value: Any, venue: str | None = None) -> Any:
     keeping that file's comments and layout."""
     f = find(key)
     value = check(f, value)
+    if f.path in PANEL_SIDES:  # a panel shows on one side only (issue #556)
+        other = PANEL_SIDES[1 - PANEL_SIDES.index(f.path)]
+        there = _get(values(f.file, venue), other) or []
+        titles = _panel_titles()
+        both = [titles.get(p, p) for p in value if p in there]
+        if both:
+            side = other.rsplit(".", 1)[1]
+            raise SettingError(
+                f"{', '.join(both)}: already on the {side}. Turn it off there first."
+            )
     if f.safety and value is False:
         why = limits_locked_why(values("venue", venue))
         if why:

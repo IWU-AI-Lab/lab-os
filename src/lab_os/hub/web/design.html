@@ -134,22 +134,33 @@ a.fact[href] span { text-decoration: underline; }  /* the venue, while it is the
 .clock { font-family: var(--f-digits); font-size: 1.05rem; color: var(--c); letter-spacing: 0.04em; }
 .ampm { font: 600 max(11px, 0.62rem)/1 var(--f-ui); letter-spacing: 0.12em; color: var(--c); margin-left: 0.3rem; }
 
-/* module buttons: built from the module list (hub.modules), split left/right of the core */
-#mods { display: contents; }
-.mcol { display: flex; flex-direction: column; justify-content: center; gap: 1.1rem; min-width: 0; }
+/* module buttons: built from the module list (hub.modules), split left/right of the core. Issue #556: a column
+   reaches from a gap under the status strip to a gap above the screen's bottom (on the left, to the middle of the
+   log); layoutMods() sets its top, height and the buttons' size (--ms), and puts each button in a column. A side
+   with no panels gets a second column outside the first (l2, r2), with no traces. */
+#mods { display: contents; --ms: 1; }
+.mod { font-size: calc(var(--ms) * 1rem); }
+.mcol { display: flex; flex-direction: column; justify-content: center; gap: calc(var(--ms) * 1.1rem); min-width: 0; }
 .mcol.l { grid-area: ml; } .mcol.r { grid-area: mr; }
+.mcol.l2, .mcol.r2 { display: none; }
+body[data-layout="launcher"] .mcol { grid-area: auto; grid-row: 1 / -1; align-self: start; justify-content: flex-start; }
+body[data-layout="launcher"] .mcol.l { grid-column: 2; } body[data-layout="launcher"] .mcol.r { grid-column: 4; }
+body[data-layout="launcher"] .mcol.l2 { grid-column: 1; justify-self: end; width: var(--mod-w); }
+body[data-layout="launcher"] .mcol.r2 { grid-column: 5; justify-self: start; width: var(--mod-w); }
+body[data-layout="launcher"] .mcol.l2.on, body[data-layout="launcher"] .mcol.r2.on { display: flex; }
+.mod.nofit { display: none; }
 body[data-layout="panels"] #mods { grid-area: mods; display: flex; flex-direction: column; justify-content: center; gap: 1.1rem; }
 body[data-layout="panels"] .mcol { display: contents; }
 .mod { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.mod .in { display: grid; grid-template-columns: 3rem 1fr; align-items: center; gap: 0.6rem; padding: 0.6rem 0.9rem 0.6rem 0.5rem; }
+.mod .in { display: grid; grid-template-columns: 3em 1fr; align-items: center; gap: 0.6em; padding: 0.6em 0.9em 0.6em 0.5em; }
 .mod .mico { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.mod svg { width: 3rem; height: 3rem; color: var(--c); overflow: visible; }
-.mod .name { font: 600 1.05rem/1.1 var(--f-ui); letter-spacing: 0.1em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }  /* "AI Control" on one line */
+.mod svg { width: 3em; height: 3em; color: var(--c); overflow: visible; }
+.mod .name { font: 600 1.05em/1.1 var(--f-ui); letter-spacing: 0.1em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }  /* "AI Control" on one line */
 .mod:hover .cut, .mod:focus-visible .cut { background: color-mix(in srgb, var(--c) 80%, transparent); }
 .mod:hover .name, .mod:focus-visible .name { color: var(--hot); }
 .mod:focus-visible { outline: none; }
 .mod { position: relative; }
-body:is(.q-full, .q-maximal) .mod::before, body:is(.q-full, .q-maximal) .mod::after { content: ""; position: absolute; width: 0.7rem; height: 0.7rem; border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); pointer-events: none; transition: inset 0.3s var(--arrive); }
+body:is(.q-full, .q-maximal) .mod::before, body:is(.q-full, .q-maximal) .mod::after { content: ""; position: absolute; width: 0.7em; height: 0.7em; border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); pointer-events: none; transition: inset 0.3s var(--arrive); }
 body:is(.q-full, .q-maximal) .mod::before { top: -5px; right: -5px; border-left: 0; border-bottom: 0; }
 body:is(.q-full, .q-maximal) .mod::after { bottom: -5px; left: -5px; border-right: 0; border-top: 0; }
 body:is(.q-full, .q-maximal) .mod:hover::before { top: -8px; right: -8px; }
@@ -183,6 +194,11 @@ body:not(.q-maximal) #orb .mx, body:not(.q-maximal) #frame .mx { display: none; 
 #quick { all: unset; display: block; height: 2rem; line-height: 2rem; width: 10rem; font: var(--w-lines) 0.9rem/1.4 var(--f-lines); color: var(--text); caret-color: var(--c); transition: width 0.4s var(--arrive); }
 #quick::placeholder { color: var(--text-dim); }
 #quick:focus, #quick:not(:placeholder-shown) { width: min(24rem, 60vw); }
+/* issue #556: the ask line never reaches the module buttons' columns (it grew into them on small screens):
+   at most as wide as the core's column, and the box gets narrower first */
+#ask-btn { max-width: 100%; }
+#quick-form { min-width: 0; }
+#quick { flex: 0 1 auto; min-width: 3rem; }
 #ask-btn:focus-within .cut { background: color-mix(in srgb, var(--c) 80%, transparent); }
 #open-chat { display: flex; align-items: center; gap: 0.25rem; min-width: 2.2rem; min-height: 2rem; justify-content: center; padding: 0 0.4rem; border: 0; border-left: 1px solid var(--line); background: none; color: var(--text-dim); cursor: pointer; font-size: 1rem; }
 #open-chat b { font: max(11px, 0.7rem)/1 var(--f-digits); color: var(--c); }
@@ -223,10 +239,10 @@ body:not(.q-maximal) #orb .mx, body:not(.q-maximal) #frame .mx { display: none; 
    is a button; one that's only read is quieter. */
 .mod.try .cut { background: color-mix(in srgb, var(--hot) 70%, var(--c)); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 35%, transparent); }
 .mod.try .in { background: color-mix(in srgb, var(--surface) 78%, color-mix(in srgb, var(--c) 22%, transparent)); }
-.mod.try .txt { min-width: 0; display: grid; gap: 0.2rem; }
-.mod.try .tag { font: 700 max(11px, 0.66rem)/1 var(--f-title); letter-spacing: 0.18em; text-transform: uppercase; color: var(--hot); }
-.mod.try b { font: 600 1rem/1.25 var(--f-ui); color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mod.try small { font: var(--w-lines) max(11px, 0.78rem)/1.3 var(--f-lines); color: var(--text-dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mod.try .txt { min-width: 0; display: grid; gap: 0.2em; }
+.mod.try .tag { font: 700 max(11px, 0.66em)/1 var(--f-title); letter-spacing: 0.18em; text-transform: uppercase; color: var(--hot); }
+.mod.try b { font: 600 1em/1.25 var(--f-ui); color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mod.try small { font: var(--w-lines) max(11px, 0.78em)/1.3 var(--f-lines); color: var(--text-dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .mod.try.read { cursor: default; }
 .mod.try.read .cut { background: color-mix(in srgb, var(--c) 45%, transparent); box-shadow: none; }
 button.mod.try:hover b, button.mod.try:focus-visible b { color: var(--hot); }
@@ -352,7 +368,10 @@ body[data-alert="held"] .arm { --c: var(--text-dim); }
 body[data-alert="held"] .arm .j span { color: var(--text-dim); }
 
 /* launcher side panels: a value and an icon, not a sentence */
-.side { display: flex; flex-direction: column; gap: 1.9rem; align-self: center; min-width: 0; }
+/* issue #556: the panels stack from the top; one that does not fit does not show (fitPanels), nor one that
+   ⚙ → Panels Beside the Core leaves out (off) */
+.side { display: flex; flex-direction: column; gap: 1.9rem; align-self: stretch; min-width: 0; min-height: 0; }
+.side .panel.off, .side .panel.nofit, .side .panel.under { display: none; }
 /* room between the callouts and the module buttons, so the two kinds never touch */
 .side.left { padding-right: 1.8rem; } .side.right { padding-left: 1.8rem; }
 body[data-layout="panels"] .side { display: none; }
@@ -763,9 +782,9 @@ body.q-minimal [data-state="speaking"] #orb { --c: var(--hot); }
   }
   body[data-layout] #mods { grid-area: mods; display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
   body[data-layout] .mcol { display: contents; }
-  .mod { width: 6.4rem; }
-  .mod .in { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 0.2rem; padding: 0.5rem 0.3rem; }
-  .mod .name { font-size: max(11px, 0.8rem); }
+  .mod { width: 6.4em; }
+  .mod .in { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 0.2em; padding: 0.5em 0.3em; }
+  .mod .name { font-size: max(11px, 0.8em); }
   body[data-layout="panels"] .side { display: flex; }
   body[data-layout="panels"] #hub > .chat { height: 22rem; }
   body[data-layout] .arm { display: none; }
@@ -946,9 +965,9 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   .side .cut > .in { padding: 0 0.8rem 0.8rem; }
   .side .head { margin: 0 -0.8rem 0.45rem; }
   .row2 { flex-wrap: wrap; }
-  .mod .in { grid-template-columns: 2.4rem 1fr; padding: 0.45rem 0.6rem 0.45rem 0.4rem; }
-  .mod svg { width: 2.4rem; height: 2.4rem; }
-  .mod .name { font-size: 0.85rem; letter-spacing: 0.04em; }
+  .mod .in { grid-template-columns: 2.4em 1fr; padding: 0.45em 0.6em 0.45em 0.4em; }
+  .mod svg { width: 2.4em; height: 2.4em; }
+  .mod .name { font-size: 0.85em; letter-spacing: 0.04em; }
   /* the Pi: one row in the strip (the facts shorten), the log clear of the frame's cut corner */
   .strip { flex-wrap: nowrap; gap: 0.5rem 0.9rem; }
   .fact span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 8rem; }
@@ -1077,7 +1096,7 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   </header>
 
   <!-- module buttons come from the module list (hub.modules); chat isn't one: it belongs to the core -->
-  <nav id="mods" aria-label="Modules"><div class="mcol l"></div><div class="mcol r"></div></nav>
+  <nav id="mods" aria-label="Modules"><div class="mcol l2"></div><div class="mcol l"></div><div class="mcol r"></div><div class="mcol r2"></div></nav>
 
   <section class="core alertable" data-state="idle" aria-label="Assistant: open the chat">
     <svg id="orb" viewBox="-132 -132 264 264" aria-hidden="true">
@@ -1236,7 +1255,7 @@ const S = {
   orbC: { x: innerWidth / 2, y: innerHeight / 2 }, hyper: null,
   modules: [], impact: true,
   // all from the brain: /theme.json, /api/hub, /api/status, /api/arm, /api/project, /api/spend, /api/commits, /api/devices
-  themeOk: false, status: null, arm: null, project: null, spend: null, recent: [], page: {}, clockOffset: 0,
+  themeOk: false, status: null, arm: null, project: null, spend: null, recent: [], page: {}, clockOffset: 0, hiddenPanels: [],
   chat: [], asking: false, greet: null, greetP: null, readyP: null, errorUntil: 0, noteUntil: 0,
   voiceLoud: 0, micLevel: 0,  // voice (step 7): the answer's real loudness while it plays, the mic's level
   sleepAfterMs: 900_000, resetAfterMs: 1_800_000, startGuardUntil: 0, resetting: false,
@@ -2054,6 +2073,7 @@ function route(c, rr, R) {
   return { d, ax, ay, sx, sy };
 }
 function layoutTraces() {
+  layoutSides();  // the panels and the module buttons first: the traces end on them
   const svg = $("#traces"), hub = $("#hub");
   svg.innerHTML = ""; traces = []; tracePulses = [];
   const hb = hub.getBoundingClientRect(), cb = $(".core").getBoundingClientRect();
@@ -2062,7 +2082,8 @@ function layoutTraces() {
   S.orbC = { x: obr.left + obr.width / 2, y: obr.top + obr.height / 2 };
   if (portrait() || body.classList.contains("folded")) return;
   const rr = (ob.clientWidth || obr.width) * 0.4;
-  const nodes = [...document.querySelectorAll("#mods .mod"), ...document.querySelectorAll(S.layout === "launcher" ? ".log, .strip" : "#hub > .chat, .log, .arm, .strip")];
+  // the first column on each side only: the second column has no traces (issue #556)
+  const nodes = [...document.querySelectorAll("#mods .l .mod, #mods .r .mod"), ...document.querySelectorAll(S.layout === "launcher" ? ".log, .strip" : "#hub > .chat, .log, .arm, .strip")];
   for (const n of nodes) {
     const r = n.getBoundingClientRect(); if (!r.width) continue;
     const R = { l: r.left - hb.left, r: r.right - hb.left, t: r.top - hb.top, b: r.bottom - hb.top };
@@ -2101,6 +2122,107 @@ function stepTraces(dt) {
   }
   tracePulses = tracePulses.filter((tp) => { const done = tp.pos < 0 || tp.pos > tp.t.len; if (done) tp.t.dot.style.opacity = 0; return !done; });
 }
+
+/* ---------- issue #556: the panels beside the core and the module buttons' columns ---------- */
+// ⚙ → Panels Beside the Core (the theme's hub.panels): the panels of each side, in order, top to bottom. A panel
+// is its data-detail id; a new panel is one more choice there. A panel listed on both sides shows on the left.
+let PANEL_SIDES = { left: ["project", "spend"], right: ["commits", "devices"] };
+function applyPanels(cfg) {
+  if (cfg && typeof cfg === "object") PANEL_SIDES = { left: [...(cfg.left || [])], right: [...(cfg.right || [])] };
+  const all = [...document.querySelectorAll(".side > .panel[data-detail]")], placed = new Set();
+  for (const side of ["left", "right"]) {
+    for (const id of PANEL_SIDES[side]) {
+      const p = all.find((x) => x.dataset.detail === id);
+      if (!p || placed.has(id)) continue;
+      placed.add(id); p.classList.remove("off"); $(`.side.${side}`).appendChild(p);
+    }
+  }
+  for (const p of all) p.classList.toggle("off", !placed.has(p.dataset.detail));
+  layoutMods.sig = "";
+}
+// The panels stack from the top of their side. One that does not fit shows not at all: the last in the list goes
+// first. The brain hears which ones, so ⚙ can warn (S.hiddenPanels → the device's state).
+function fitPanels() {
+  const hidden = [];
+  for (const side of document.querySelectorAll(".side")) {
+    const ps = [...side.querySelectorAll(":scope > .panel")].filter((p) => !p.classList.contains("off") && !p.classList.contains("gone"));
+    if ($(".devices").dataset.open === "1" && side.contains($(".devices"))) {  // the open list is not its size
+      hidden.push(...ps.filter((p) => p.classList.contains("nofit")).map((p) => p.dataset.detail));
+      continue;
+    }
+    ps.forEach((p) => p.classList.remove("nofit"));
+    if (portrait() || !side.clientHeight) continue;  // upright, the page scrolls: every panel has room
+    const gap = parseFloat(getComputedStyle(side).rowGap) || 0, shown = [...ps];
+    const used = () => shown.reduce((a, p) => a + p.offsetHeight, 0) + gap * Math.max(0, shown.length - 1);
+    const out = [];
+    while (shown.length && used() > side.clientHeight + 1) { const p = shown.pop(); p.classList.add("nofit"); out.unshift(p.dataset.detail); }
+    hidden.push(...out);
+  }
+  if (hidden.join() !== S.hiddenPanels.join()) { S.hiddenPanels = hidden; D?.update(); }
+}
+// The module buttons: each side's column reaches from a gap under the status strip to the same gap above the
+// screen's bottom; on the left it stops at the middle of the log (its faded top half may be covered). A side with
+// no panels gets a second column, outside the first. The buttons alternate left and right, the first column
+// first; a full side sends them to the other side. If they do not fit, they get smaller, down to MOD_SCALES' last;
+// then the last ones do not show (they stay in All Pages). Each column is centered on the core where it can be.
+const MOD_SCALES = [1, 0.9, 0.8, 0.7, 0.6];
+function layoutMods() {
+  const mods = $("#mods"), hub = $("#hub"), cols = { l: $("#mods .l"), l2: $("#mods .l2"), r: $("#mods .r"), r2: $("#mods .r2") };
+  const items = [...mods.querySelectorAll(".mod")].sort((a, b) => a.dataset.n - b.dataset.n);
+  if (S.layout !== "launcher" || portrait()) {  // upright: one row under the core, as before
+    for (const c of Object.values(cols)) { c.style.marginTop = ""; c.style.height = ""; }
+    mods.style.setProperty("--ms", 1);
+    cols.l2.classList.remove("on"); cols.r2.classList.remove("on");
+    items.forEach((b, i) => { b.classList.remove("nofit"); (S.layout === "launcher" && i % 2 ? cols.r : cols.l).appendChild(b); });
+    layoutMods.sig = "";
+    return;
+  }
+  if (!hub.offsetHeight) return;
+  // in the hub's own coordinates (offsets), so a folded hub (scaled while a page is open) measures the same
+  const gap = parseFloat(getComputedStyle(hub).rowGap) || 16, rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const strip = $(".strip"), log = $(".log"), core = $(".core");
+  const top = strip.offsetTop + strip.offsetHeight + gap, bottom = hub.offsetHeight - gap;
+  const logBottom = log.offsetTop + log.offsetHeight, logLine = parseFloat(getComputedStyle(log).lineHeight) || 20;
+  const sides = {
+    l: { cols: ["l"], bottom: Math.min(bottom, logBottom - 2 * logLine) },  // the log keeps 4 lines: 2 stay clear
+    r: { cols: ["r"], bottom },
+  };
+  if (!$(".side.left > .panel:not(.off)")) sides.l.cols.push("l2");
+  if (!$(".side.right > .panel:not(.off)")) sides.r.cols.push("r2");
+  cols.l2.classList.toggle("on", sides.l.cols.length > 1); cols.r2.classList.toggle("on", sides.r.cols.length > 1);
+  for (const b of items) if (!b.offsetParent && !b.classList.contains("nofit")) cols.l.appendChild(b);  // its column just closed
+  let plan = null;
+  for (const ms of MOD_SCALES) {
+    mods.style.setProperty("--ms", ms);
+    items.forEach((b) => b.classList.remove("nofit"));
+    const g = 1.1 * rem * ms, hs = items.map((b) => b.offsetHeight || 4.2 * rem * ms);
+    const used = { l: [0, 0], r: [0, 0] }, at = [];
+    items.forEach((b, i) => {
+      let spot = null;
+      for (const s of i % 2 ? ["r", "l"] : ["l", "r"]) {
+        sides[s].cols.forEach((k, c) => {
+          const need = (used[s][c] ? g : 0) + hs[i];
+          if (!spot && used[s][c] + need <= sides[s].bottom - top) { used[s][c] += need; spot = k; }
+        });
+        if (spot) break;
+      }
+      at.push(spot);
+    });
+    plan = { ms, at, used };
+    if (at.every(Boolean)) break;
+  }
+  items.forEach((b, i) => b.classList.toggle("nofit", !plan.at[i]));
+  const sig = `${plan.ms}|${plan.at.join()}`;
+  if (sig !== layoutMods.sig) { items.forEach((b, i) => plan.at[i] && cols[plan.at[i]].appendChild(b)); layoutMods.sig = sig; }
+  const coreY = core.offsetTop + core.offsetHeight / 2, row1 = parseFloat(getComputedStyle(hub).paddingTop) || 0;
+  for (const k of ["l2", "r2"]) if (!cols[k].classList.contains("on")) { cols[k].style.marginTop = ""; cols[k].style.height = ""; }
+  for (const [s, side] of Object.entries(sides)) side.cols.forEach((k, c) => {
+    const h = plan.used[s][c], y0 = clamp(coreY - h / 2, top, Math.max(top, side.bottom - h));
+    cols[k].style.marginTop = `${y0 - row1}px`; cols[k].style.height = `${h}px`;
+  });
+}
+layoutMods.sig = "";
+function layoutSides() { fitPanels(); layoutMods(); }
 
 /* ---------- typed log: real project lines (the latest commits, the current step) ---------- */
 let LOG_LINES = [];
@@ -2376,16 +2498,13 @@ renderDevices();
 // open or close the list without moving anything above it: the column's top is pinned where it was, the
 // list grows downward, and its height is capped so it stops above the bottom row (then it scrolls)
 function setDevOpen(open) {
-  const p = $(".devices"), side = $(".side.right"), top0 = side.getBoundingClientRect().top;
-  side.style.alignSelf = ""; side.style.marginTop = "";
+  const p = $(".devices");
   p.dataset.open = open ? "1" : ""; $("#devtoggle").setAttribute("aria-expanded", open);
   $("#devmore-t").textContent = open ? "Show map" : "List all";
   if (!open) $(".devwrap").classList.remove("more");
-  if (open) {
-    side.style.alignSelf = "start";
-    side.style.marginTop = `${top0 - side.getBoundingClientRect().top}px`;
-    listFits();
-  }
+  // the panels stack from the top (issue #556): the list grows down, and the panels under it step aside
+  for (let n = p.nextElementSibling; n; n = n.nextElementSibling) n.classList.toggle("under", open);
+  if (open) listFits();
   requestAnimationFrame(() => { layoutTraces(); showTraces(); });
 }
 function listFits() {
@@ -2902,10 +3021,11 @@ function buildMring(g) {
 }
 function renderMods() {
   const l = $("#mods .l"), r = $("#mods .r");
-  l.innerHTML = ""; r.innerHTML = "";
+  document.querySelectorAll("#mods .mcol").forEach((c) => (c.innerHTML = ""));
+  layoutMods.sig = "";
   S.modules.forEach((id, i) => {
     const [title, ico] = MODULES[id], b = document.createElement("button");
-    b.className = "mod panel" + (S.booted ? "" : " hold"); b.type = "button"; b.dataset.module = id;
+    b.className = "mod panel" + (S.booted ? "" : " hold"); b.type = "button"; b.dataset.module = id; b.dataset.n = i;
     b.innerHTML = `<div class="cut"><div class="in"><svg viewBox="-30 -30 60 60" aria-hidden="true"><g class="mring"></g><use href="#${ico}" x="-11" y="-11" width="22" height="22" class="mico"/></svg><div class="name">${title}</div></div></div>`;
     // alternate left and right of the core so the hub stays balanced (panels layout: one column)
     (i % 2 && S.layout === "launcher" ? r : l).appendChild(b);
@@ -3844,6 +3964,7 @@ function applyTheme(t) {
   if (hub.device_columns?.length) DEVICE_COLUMNS = hub.device_columns.filter((k) => COLUMNS[k]);
   if (hub.devices_graph_max) GRAPH_MAX = hub.devices_graph_max;
   S.typeToChat = hub.type_to_chat !== false;  // Settings: Typing Anywhere Goes to the Ask Line
+  applyPanels(hub.panels);  // Settings: Panels Beside the Core (issue #556)
   const mine = screenPrefs();
   S.sound = soundOn();
   $("#f-muted").hidden = mine.sound !== false;  // the Command Center's M, or This Device (quick job 169)
@@ -4000,10 +4121,11 @@ function renderTry(visitors, again = false) {
   if (!again && S.tryKey === key) return;
   S.tryKey = key;
   document.querySelectorAll("#mods .try").forEach((n) => n.remove());
+  layoutMods.sig = "";
   const l = $("#mods .l"), r = $("#mods .r");
   cards.forEach((c, i) => {
     const n = document.createElement(c.ask ? "button" : "div");
-    n.className = `mod panel try${c.ask ? "" : " read"}${S.booted ? "" : " hold"}`;
+    n.className = `mod panel try${c.ask ? "" : " read"}${S.booted ? "" : " hold"}`; n.dataset.n = 1000 + i;
     if (c.ask) n.type = "button";
     n.innerHTML = `<div class="cut"><div class="in"><svg viewBox="-30 -30 60 60" aria-hidden="true"><g class="mring"></g><use href="#i-chat" x="-11" y="-11" width="22" height="22" class="mico"/></svg><div class="txt"><span class="tag">Try this</span><b>${esc(c.say)}</b>${c.line ? `<small>${esc(c.line)}</small>` : ""}</div></div></div>`;
     (S.layout === "launcher" && r.children.length < l.children.length ? r : l).appendChild(n);
@@ -4417,6 +4539,7 @@ import("/web/device.js").then((m) => {
       stage: S.started ? "hub" : "start",  // what this screen really shows: the unlock and the startup count as the hub
       showing: S.moduleOpen && !S.closing ? S.showing : null,  // a page, a details page or the conversation
       from: S.sentFrom?.from || "", from_window: S.sentFrom?.from_window || "",
+      hidden_panels: S.hiddenPanels,  // the panels with no room on this screen: ⚙ warns (issue #556)
     }),
     onOpen: (id, from, fromWindow) => openHere(id, { from, from_window: fromWindow }),
     onClose: () => { if (S.moduleOpen) closeModule(); },
