@@ -64,6 +64,13 @@
     .pad [data-dir="left"] { --turn: -90deg; }
     .pad [data-dir="right"] { --turn: 90deg; }
     .pad [data-dir="back"] { --turn: 180deg; }
+    /* the centre button in the middle of the Pan and Tilt pad (issue #545): as big as the space between the arrows */
+    #look-centre {
+      --size: clamp(24px, calc(100cqw - 2 * var(--key) - 6px), calc(var(--key) * 0.85));
+      position: absolute; top: 50%; left: 50%; translate: -50% -50%; rotate: none;
+      width: var(--size); height: var(--size); clip-path: circle(50%);
+    }
+    #look-centre .ico { width: 65%; height: 65%; rotate: none; }
     #drive-pad {
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px;
       aspect-ratio: auto;
@@ -208,6 +215,7 @@
           <button class="btn" type="button" data-dir="left" aria-label="Pan left" disabled><svg class="ico"><use href="/web/design/icons.svg#i-next"/></svg></button>
           <button class="btn" type="button" data-dir="right" aria-label="Pan right" disabled><svg class="ico"><use href="/web/design/icons.svg#i-next"/></svg></button>
           <button class="btn" type="button" data-dir="back" aria-label="Tilt down" disabled><svg class="ico"><use href="/web/design/icons.svg#i-next"/></svg></button>
+          <button id="look-centre" class="btn" type="button" aria-label="Centre the camera" title="Centre the camera" disabled><svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#i-target"/></svg></button>
         </div>
         <div class="model-preview">
           <canvas id="raspbot-model" role="img" aria-label="Live 3D Raspbot"></canvas>
@@ -265,6 +273,8 @@
     const [pan, tilt] = LOOK[dir];
     send({ type: "look", pan, tilt, relative: true });
   });
+  // the centre button: one press turns the camera straight ahead (issue #545, like CENTRE in VR and AR)
+  $("#look-centre").onclick = () => send({ type: "look", pan: 0, tilt: 0, relative: false });
   function releasePads() { drive.letGo(); look.letGo(); }
   if (document.documentElement.classList.contains("raspbot-phone")) {
     matchMedia("(orientation: portrait)").addEventListener("change", releasePads);
@@ -345,7 +355,7 @@
     $("#distance").textContent = s.connected && s.distance_mm != null ? `${s.distance_mm / 10} cm` : "Unavailable";
     const disabled = !s.connected || !s.may_drive;
     if (disabled) releasePads();
-    for (const b of document.querySelectorAll(".pad button[data-dir]")) b.disabled = disabled;
+    for (const b of document.querySelectorAll(".pad button[data-dir], #look-centre")) b.disabled = disabled;
     speed.disabled = disabled;
     if (!sliding && document.activeElement !== speed) {  // another page moved it
       speed.value = Math.round(s.speed * 100);
@@ -383,7 +393,7 @@
       $("#distance").textContent = "Unavailable";
       $("#msg").textContent = "";
       speed.disabled = true;
-      for (const b of document.querySelectorAll(".pad button[data-dir]")) b.disabled = true;
+      for (const b of document.querySelectorAll(".pad button[data-dir], #look-centre")) b.disabled = true;
       camera(false);
       showMedia(null);
       setTimeout(connect, 2000);
