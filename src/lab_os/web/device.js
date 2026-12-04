@@ -75,9 +75,9 @@ export async function renameDevice(to) {
 }
 
 // a page with no name keeps its sound and its microphone on the brain under its address key (quick job 169); the welcome says it
-const UNNAMED_SOUND = ["sound", "solo", "cover", "mic"];  // and its microphone (quick job 174)
+const UNNAMED_SOUND = ["sound", "plays_on", "mic"];  // and its microphone (quick job 174)
 let addressKey = "";
-/** This page's key for mute and solo: its device name, else the brain's key for its address ("" before the welcome). */
+/** This page's key for its sound (issue #457): its device name, else the brain's key for its address ("" before the welcome). */
 export const deviceKey = () => deviceName() || addressKey;
 export const prefsKey = (name = deviceName()) => (name ? `lab-os.device.${name}` : LEGACY_KEY);
 export const isPrefsKey = (k) => k === LEGACY_KEY || !!k?.startsWith("lab-os.device.");

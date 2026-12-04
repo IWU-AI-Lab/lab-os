@@ -2,7 +2,7 @@
 // and speaks over /ws/voice (docs/dev/protocol.md → "Voice"), so API keys never leave the brain.
 //
 //   const v = createVoice({ onEvent, onChange, onLoud, onLevel, pages, own });
-//                               own: this page keeps its own sound (the Quest): never muted, soloed or
+//                               own: this page keeps its own sound (the Quest): never muted or
 //                               sent another screen's answer (quick job 166)
 //                               pages(): what this screen can show ({id: title}), sent with each question
 //                               so the assistant can open one here ("open" events, decision 2026-11-14)
@@ -15,7 +15,7 @@
 //   v.playHeld()                ... the page plays it (after the jump); talking first drops it. True when
 //                               something was held
 //   v.hold()                    a startup sent from another screen: keep the sound the brain sends (the
-//                               greeting may play here on a cover, quick job 166) until v.playHeld(), at most 15 s
+//                               greeting may play here: another device plays on this one, issue #457) until v.playHeld(), at most 15 s
 //   v.dropHeld()                back on the start screen: the kept greeting is dropped (issue #443)
 //   v.say()                     speak the brain's waiting line: a typed visitors' welcome (quick job 35)
 //   v.stopSpeaking()            cut the answer short
@@ -168,7 +168,22 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     } catch {
       st.mics = 0;
     }
+    reportMic();
     onChange();
+  }
+  // the Command Center shows a device with no microphone (issue #457): say whether this page has one
+  function micWhyHere() {
+    if (!st.secure) return "The microphone works only on a secure page (https or this computer's localhost).";
+    if (!st.api) return "This browser gives pages no microphone.";
+    if (!st.mics) return "No microphone is plugged in.";
+    return null;
+  }
+  let micSaid = "";
+  function reportMic() {
+    const why = micWhyHere(), msg = JSON.stringify({ type: "has_mic", ok: !why, why });
+    if (msg === micSaid || st.ws?.readyState !== WebSocket.OPEN) return;
+    micSaid = msg;
+    st.ws.send(msg);
   }
   // Quick job 73 (was 48): plugged in again, the button didn't come back. The browser says "devicechange"
   // as the USB device arrives, but the sound system may list its microphone a moment later, so one count
@@ -185,9 +200,8 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
   }
 
   function can() {
-    if (!st.secure) return { ok: false, why: "The microphone works only on a secure page (https or this computer's localhost)." };
-    if (!st.api) return { ok: false, why: "This browser gives pages no microphone." };
-    if (!st.mics) return { ok: false, why: "No microphone is plugged in." };
+    const here = micWhyHere();
+    if (here) return { ok: false, why: here };
     if (!st.brain?.available) return { ok: false, why: st.brain?.why || "Voice is off at the brain." };
     return { ok: true, why: null };
   }
@@ -196,7 +210,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     const before = JSON.stringify(can());
     st.brain = voice || null;
     // connected also without a microphone (quick job 166): another screen's answer or the greeting may
-    // play here, and the brain counts this screen's mute and solo
+    // play here, and the brain counts where this screen's sounds play (issue #457)
     if (st.brain) connect();
     if (JSON.stringify(can()) !== before) onChange();
   }
@@ -204,7 +218,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
   // ---------- the connection ----------
   function connect() {
     if (st.ws) return;
-    const name = deviceName(); // for the brain's log ("voice timing (quest, …)") and its mute and solo
+    const name = deviceName(); // for the brain's log ("voice timing (quest, …)") and where its sounds play
     const q = new URLSearchParams();
     if (name) q.set("device", name);
     if (own) q.set("own", "1");
@@ -215,6 +229,8 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     ws.onopen = () => {
       if (st.wakeWanted) ws.send(JSON.stringify({ type: "wake", on: true, sensitivity: st.wakeSens, pages: pages(), lang: assistantLanguage() })); // again after a reconnect
       for (const m of st.pending.splice(0)) ws.send(m);
+      micSaid = "";
+      reportMic();
     };
     ws.onmessage = (e) => {
       let ev;
@@ -508,7 +524,7 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
       }
     });
   }
-  // The browser keeps a page's sound off until a press on that page (issue #442: a cover started from another
+  // The browser keeps a page's sound off until a press on that page (issue #442: a page started from another
   // screen). Its pieces never ended then, so the page said "speaking" for ever and played nothing. Now it drops
   // them, says so (the page shows "Click for sound", the brain's log too) and tells the brain it is done.
   async function soundRuns(ctx) {
