@@ -1,11 +1,11 @@
 // Read-only preview for the Raspbot pages. Its input is the existing WebSocket status.
 import * as THREE from "three";
-import { loadRaspbotModel } from "/web/raspbot-model.js";
+import {
+  loadRaspbotModel, WHEEL_JOINTS, WHEEL_SIGNS, WHEEL_TURNS_AT_CAP,
+} from "/web/raspbot-model.js";
 import { drawRes } from "/web/screen.js";
 import { color } from "/web/theme.js";
 
-const WHEELS = ["l1_Joint", "l2_Joint", "r1_Joint", "r2_Joint"];
-const SIGNS = [1, 1, -1, -1];  // the URDF uses opposite axes on the right side
 const STOPPED = [0, 0, 0, 0];
 const TURN = 2 * Math.PI;
 const STATUS_TIMEOUT_MS = 600;  // status arrives every 200 ms
@@ -46,9 +46,9 @@ export async function createRaspbotView(canvas) {
     const spinning = now - lastStatus < STATUS_TIMEOUT_MS && speeds.some(Boolean);
     if (spinning && previous) {
       const dt = Math.min(0.1, (now - previous) / 1000);
-      WHEELS.forEach((joint, i) => {
-        // Use one turn per second at the cap as a visual estimate of the commanded speed.
-        angles[i] = (angles[i] + SIGNS[i] * speeds[i] * TURN * dt) % TURN;
+      WHEEL_JOINTS.forEach((joint, i) => {
+        const step = WHEEL_SIGNS[i] * speeds[i] * WHEEL_TURNS_AT_CAP * TURN * dt;
+        angles[i] = (angles[i] + step) % TURN;
         robot.setJointValue(joint, angles[i]);
       });
     }

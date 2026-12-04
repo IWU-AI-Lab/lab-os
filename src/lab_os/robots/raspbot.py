@@ -19,6 +19,7 @@ or network that hangs never leaves the car driving.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -272,6 +273,7 @@ class RaspbotDesk:
         self._blocked: set = set()  # pages that held a button at STOP: they must let go first
         self._look = (0.0, 0.0)
         self._wheels = STOPPED_WHEELS
+        self._changed = asyncio.Event()  # set when the wheel speeds change (issue #460)
         self.stopped_by = ""  # the last STOP's page, for the status line
 
     def status(self, page=None) -> dict:
@@ -355,7 +357,7 @@ class RaspbotDesk:
             log.info("raspbot: control taken by %s", "an AI tool" if ai else "a page")
         self._last_input = time.monotonic()
         self.moving = direction
-        self._wheels = tuple(wheel * speed for wheel in wheels)
+        self._set_wheels(tuple(wheel * speed for wheel in wheels))
         await self.bot.drive(self._wheels, require_clear=ai)
         return ""
 
@@ -409,8 +411,20 @@ class RaspbotDesk:
     async def _halt(self, always: bool = False) -> None:
         if self.moving or always:
             self.moving = ""
-            self._wheels = STOPPED_WHEELS
+            self._set_wheels(STOPPED_WHEELS)
             await self.bot.stop()
+
+    def _set_wheels(self, wheels: tuple[float, ...]) -> None:
+        if wheels != self._wheels:
+            self._wheels = wheels
+            self._changed.set()
+            self._changed = asyncio.Event()
+
+    async def wait_change(self, timeout: float) -> None:
+        """Wait until the wheel speeds change, or `timeout` seconds. The pages send the status
+        at once, so the 3D wheels start and stop with the real ones (issue #460)."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._changed.wait(), timeout)
 
     async def tick(self) -> None:
         """The freeze: the driver's input stopped coming, so the car stops (it keeps control)."""

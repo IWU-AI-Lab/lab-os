@@ -302,6 +302,29 @@ async def test_the_page_drives_the_fake_raspbot(aiohttp_client):
     assert (await client.get("/api/raspbot/camera.mjpg")).status == 404
 
 
+async def test_the_status_comes_at_once_when_the_wheels_change(aiohttp_client, monkeypatch):
+    """Issue #460: the 3D wheels started up to 0.2 s after the real ones. A change of the wheel
+    speeds sends the status to every page at once; the 0.2 s status stays for the rest."""
+    from lab_os.hub import raspbot_page
+
+    monkeypatch.setattr(raspbot_page, "STATUS_S", 30.0)  # only a wheel change can send it now
+    client = await aiohttp_client(make_app())
+    async with (
+        client.ws_connect("/ws/raspbot") as driver,
+        client.ws_connect("/ws/raspbot?role=monitor") as monitor,
+    ):
+        await driver.receive_json()
+        await monitor.receive_json()
+        await driver.send_json({"type": "drive", "dir": "forward"})
+        async with asyncio.timeout(2):
+            for ws in (driver, monitor):
+                assert (await ws.receive_json())["wheel_speeds"] == [0.5, 0.5, 0.5, 0.5]
+            await driver.send_json({"type": "drive", "dir": "forward"})  # the same speeds again
+            await driver.send_json({"type": "release"})
+            for ws in (driver, monitor):
+                assert (await ws.receive_json())["wheel_speeds"] == [0, 0, 0, 0]
+
+
 async def test_raspbot_monitor_can_stop_and_cannot_drive(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
