@@ -1,7 +1,9 @@
 """Quick job 63: camera pictures on the teleop page. No camera: the device check, the camera and
 the JPEG encoder are faked."""
 
+import sys
 import time
+import types
 
 import pytest
 from test_hub_server import make_app  # same folder (pytest puts it on the path)
@@ -13,11 +15,15 @@ from lab_os.devices import Device, Registry
 
 class FakeCapture:
     def __init__(self, path):
-        self.path, self.released, self.reads = path, False, 0
+        self.path, self.released, self.reads, self.unpacked = path, False, 0, 0
 
-    def read(self):
+    def grab(self):
         self.reads += 1
         time.sleep(0.01)
+        return True
+
+    def retrieve(self):
+        self.unpacked += 1
         return True, f"frame {self.reads}"
 
     def release(self):
@@ -107,6 +113,42 @@ def test_the_ai_waits_for_the_exposure(feeds, monkeypatch):
     feeds.level = lambda frame: next(levels, 121)
     frame = feeds.grab("white-cam-wrist", "/dev/white-cam-wrist")
     assert int(frame.split()[1]) >= 8  # not one of the first, dark frames
+
+
+def test_a_settled_camera_unpacks_only_the_pictures_it_sends(feeds, monkeypatch):
+    """Issue #465: 1280 × 960 pictures cost more to unpack, so a settled camera unpacks only
+    FPS pictures a second, and skips the camera's other frames."""
+    monkeypatch.setattr(camera_feed, "FPS", 5.0)
+    feeds.jpeg("white-cam-stand")
+    time.sleep(0.6)
+    feeds.jpeg("white-cam-stand")  # keep it open
+    cap = feeds.opened[0]
+    assert cap.reads > 25 and cap.unpacked < cap.reads / 3
+
+
+def test_the_camera_is_asked_for_its_biggest_4_3_picture(monkeypatch):
+    """Issue #465: before, OpenCV's default 640 × 480 (the same view: the table maps stay)."""
+    asked = {}
+
+    class Cap:
+        def isOpened(self):
+            return True
+
+        def set(self, prop, value):
+            asked[prop] = value
+
+    cv2 = types.SimpleNamespace(
+        VideoCapture=lambda path, api: Cap(),
+        CAP_V4L2=200,
+        CAP_PROP_FOURCC=6,
+        CAP_PROP_FRAME_WIDTH=3,
+        CAP_PROP_FRAME_HEIGHT=4,
+        VideoWriter_fourcc=lambda *c: "".join(c),
+    )
+    monkeypatch.setitem(sys.modules, "cv2", cv2)
+    camera_feed._open_capture("/dev/video0")
+    assert asked == {6: "MJPG", 3: 1280, 4: 960}
+    assert camera_feed.WIDTH_PX >= 1280  # the pages get the whole picture
 
 
 def test_a_camera_another_program_has_is_refused(feeds):

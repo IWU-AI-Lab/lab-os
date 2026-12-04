@@ -326,6 +326,12 @@ Issue #453. Open the hub on the lab desktop, the projector's Windows desktop and
 - **LG.2** On the phone, open ⚙ → This device → **Assistant Language**. Set **Expects** to **Any**. Ask again, then run `uv run lab-os logs`. → does the phone's line say "expects any language", and the desktop's still "expects English"? (yes / no) Press ↺ on the row.
 - **LG.3** Open ⚙ → **Assistant** → **Assistant Language: Expects**. Set it to **Any**. Ask on the desktop again. → does the log say "expects any language"? (yes / no) Set it back to **English**.
 
+## CQ. The arm cameras' pictures (10 min)
+Issue #465. Plug in the four arm cameras. Run the brain on the lab desktop. Turn on the room lights.
+- **CQ.1** Open **Cameras** on the desktop. → are the four pictures sharp, with small things on the table easy to see? (yes / no: which is not) Hide three cameras. → is the one big picture sharp too? (yes / no)
+- **CQ.2** Open **Diagnostics**. → does each camera show the size 1280 × 960 and a picture rate? (yes / no: what it shows) Open **Cameras** in the Quest. → are the four pictures sharp? (yes / no) Does the hub stay smooth when you turn your head? (yes / no)
+- **CQ.3** On the Cameras page, press **Board** on the stand camera. → do the board's lines sit on the board as before? (yes / no)
+
 ## DR. Moved from the demo run (2026-11-27)
 These steps were in `docs/guides/lab-checklist.md`. The builder cut the demo run to the main checks (2026-11-27). Each keeps its tag and the setup of its part.
 
