@@ -23,7 +23,11 @@ log = logging.getLogger(__name__)
 
 IDLE_S = 5.0  # no picture asked for this long: the camera closes
 FPS = 4.0  # pictures a second, at most
-WIDTH_PX = 480  # the pictures' width
+# The camera's picture size (issue #465): the arm cameras' biggest 4:3 MJPEG size, the same view
+# as 640 × 480 (the table maps keep working). Before, OpenCV's default 640 × 480, sent 480 wide.
+CAPTURE_PX = (1280, 960)
+WIDTH_PX = 1280  # the pictures' width, at most (the pages and the Quest get the whole picture)
+JPEG_QUALITY = 80
 FIRST_WAIT_S = 6.0  # the first picture after opening (the camera settles its exposure)
 SETTLE_S = 6.0  # the AI's picture: wait at most this long for the exposure to hold still
 
@@ -42,6 +46,9 @@ def _open_capture(path: str):
     # MJPEG, not the raw default: a raw picture takes much of a USB 2.0 controller's time, which
     # the other cameras and the USB microphone need (quick job 115). A camera without it ignores it.
     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    # A camera without this size takes its nearest one (the picture's size is what came).
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAPTURE_PX[0])
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAPTURE_PX[1])
     return cap
 
 
@@ -61,7 +68,7 @@ def _encode(frame, width_px: int) -> bytes:
     h, w = frame.shape[:2]
     if w > width_px:
         frame = cv2.resize(frame, (width_px, round(h * width_px / w)), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
+    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
     if not ok:
         raise CameraError("couldn't encode the picture")
     return buf.tobytes()
@@ -97,12 +104,18 @@ class _Feed:
         last = 0.0
         try:
             while not self.done and time.monotonic() - self.asked < IDLE_S:
-                ok, frame = self.cap.read()
-                if not ok:
+                if not self.cap.grab():
                     time.sleep(0.05)
                     continue
-                self.frame = frame
                 self.reads.append(time.monotonic())
+                # Unpack only the frames used: the camera sends ~30 a second, and unpacking each
+                # 1280 × 960 picture costs the processor about twice as much as before.
+                if self.settled.is_set() and time.monotonic() - last < 1 / FPS:
+                    continue
+                ok, frame = self.cap.retrieve()
+                if not ok:
+                    continue
+                self.frame = frame
                 if not self.size[0] and hasattr(frame, "shape"):
                     self.size = (int(frame.shape[1]), int(frame.shape[0]))
                 if not self.settled.is_set():

@@ -8,7 +8,9 @@ import * as THREE from "three";
 import { C, CanvasPlane, FONT, icon, rgba } from "./draw.js";
 import { GrabBar } from "./grab.js";
 
-const PX = 900; // canvas pixels per metre
+const PX = 900; // the drawing's units per metre (the words, the gaps)
+// the canvas has SHARP times as many pixels (issue #465): the 1280 × 960 pictures stay sharp in each cell
+const SHARP = 1.5;
 const W = 1.3, H = 0.82; // the panel, metres
 const MAX = 4;
 const EVERY_MS = 250; // a new picture from each camera
@@ -17,7 +19,7 @@ const LIST_MS = 3000; // the camera list again (a camera plugged in later shows 
 export class CamerasModule {
   constructor() {
     this.group = new THREE.Group();
-    this.panel = new CanvasPlane(W, H, PX);
+    this.panel = new CanvasPlane(W, H, PX * SHARP);
     this.panel.mesh.position.set(0, 0.5, -0.3); // under the tab (the group is 0.62 m below eye height)
     this.panel.mesh.userData.hit = { hit: () => ({ kind: "page" }) };
     this.group.add(this.panel.mesh);
@@ -85,8 +87,11 @@ export class CamerasModule {
     this.grabBar.hover = hits.some((h) => h.obj === this.grabBar.mesh);
     this.grabBar.paint();
     // a new picture, other cameras or other words: draw again (a stream changes without a load event)
-    const stream = this.cams.some((c) => c.stream) ? Math.floor(performance.now() / 100) : 0;
-    this.panel.paint((g, w, h) => this._draw(g, w, h), `${this.seq}|${this.key}|${this.said}|${stream}`);
+    const t = performance.now(), stream = this.cams.some((c) => c.stream) ? Math.floor(t / 100) : 0;
+    // the new pictures of one round together: one draw of the big canvas, not one for each camera
+    if (this.seq !== this.drawnSeq && !(t - this.drawnAt < EVERY_MS / 2)) { this.drawnSeq = this.seq; this.drawnAt = t; }
+    const draw = (g, w, h) => { g.scale(SHARP, SHARP); this._draw(g, w / SHARP, h / SHARP); };
+    this.panel.paint(draw, `${this.drawnSeq}|${this.key}|${this.said}|${stream}`);
   }
   _draw(g, w, h) {
     const cut = 0.04 * PX;
