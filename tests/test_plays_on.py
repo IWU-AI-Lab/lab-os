@@ -27,8 +27,8 @@ async def test_the_speaker_button_chooses_where_the_sounds_play(aiohttp_server, 
         cc = await ctx.new_page()
         await cc.goto(f"http://127.0.0.1:{server.port}/command-center")
         row = '#devices .row[data-key="d:phone"]'
-        await cc.wait_for_selector(f'{row} .snd.out', timeout=20_000)
-        assert await cc.locator('#devices .snd.m, #devices .snd.s, #devices .snd.c').count() == 0
+        await cc.wait_for_selector(f"{row} .snd.out", timeout=20_000)
+        assert await cc.locator("#devices .snd.m, #devices .snd.s, #devices .snd.c").count() == 0
         await cc.click(f"{row} .snd.out")
         menu = cc.locator(".menu.plays")
         await menu.wait_for()

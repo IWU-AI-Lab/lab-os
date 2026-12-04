@@ -197,6 +197,6 @@ What is different from one arm:
 - "WebXR not available" → the address must be `http://localhost:8080`, not the desktop's IP address (an IP address is not a secure address).
 - The headset's panel says "Stopped" and "Let go of the grip, then grab again" → release the grip fully, then press it again.
 
-To show what the headset sees on the desktop's screen, for the room: `docs/archive/guides-2026-11-25/quest-view.md`.
+To show what the headset sees on the desktop's screen, for the room: `docs/archive/guides-2026-11-25/quest-view.md`. When the hub's Quest view button cannot reach the headset, a menu opens under the button. Do its four steps: the USB cable, Allow in the headset, **Connect on Wi-Fi**, then unplug the cable when the menu says so. Do the steps again after each restart of the Quest.
 
 Later (not needed for the demo): Wi-Fi instead of USB needs HTTPS with a certificate that the Quest trusts, or adb over Wi-Fi. USB is simpler and portable (`docs/archive/focus-2026-10-teleop-demo.md`, "Fewest moving parts").

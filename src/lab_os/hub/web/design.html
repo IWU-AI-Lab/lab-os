@@ -836,9 +836,14 @@ body.q-minimal [data-state="speaking"] #orb { --c: var(--hot); }
 .dd .acts .btn { flex: 1; }
 .btn.danger { background: var(--danger); color: var(--hot); box-shadow: none; }
 .btn.danger:hover:not(:disabled), .btn.danger:focus-visible { background: color-mix(in srgb, var(--danger) 80%, var(--hot)); color: var(--hot); }
-#power-menu p:not(.dd-title) { margin: 0.2rem 0 0.6rem; font: var(--w-lines) max(11px, 0.85rem)/1.45 var(--f-lines); color: var(--text-dim); }
-#power-menu .warn { margin-top: 0; display: flex; gap: 0.6rem; align-items: flex-start; margin-bottom: 0.8rem; padding: 0.55rem 0.7rem; border-left: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 0.95rem; color: var(--accent); }
-#power-menu .warn .ico { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.1rem; }
+#qv-menu { width: min(22rem, calc(100vw - 1.6rem)); }
+#qv-menu .acts .btn:first-child { flex: 2; white-space: nowrap; }
+#qv-menu ol { margin: 0.2rem 0 0; padding-left: 1.3rem; font: var(--w-lines) max(11px, 0.85rem)/1.45 var(--f-lines); color: var(--text-dim); }
+#qv-menu li + li { margin-top: 0.3rem; }
+#qv-menu .oo-msg.ready { color: var(--c); }
+#power-menu p:not(.dd-title), #qv-menu p:not(.dd-title):not(.oo-msg) { margin: 0.2rem 0 0.6rem; font: var(--w-lines) max(11px, 0.85rem)/1.45 var(--f-lines); color: var(--text-dim); }
+#power-menu .warn, #qv-menu .warn { margin-top: 0; display: flex; gap: 0.6rem; align-items: flex-start; margin-bottom: 0.8rem; padding: 0.55rem 0.7rem; border-left: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 0.95rem; color: var(--accent); }
+#power-menu .warn .ico, #qv-menu .warn .ico { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.1rem; }
 /* the verses dim while a menu is open (quick job 154) */
 body.menu-open #verses { opacity: 0.25; }
 .tool[aria-pressed="true"] { color: var(--c); opacity: 1; filter: drop-shadow(0 0 4px var(--c)); }  /* the Quest's view is open */
@@ -4137,7 +4142,8 @@ $("#qv-btn").addEventListener("click", async (e) => {
   b.setAttribute("aria-pressed", String(!on));
   try {
     const r = await (await fetch(`/api/quest-view/${on ? "stop" : "start"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
-    if (!r.ok) voiceNote(r.message);
+    if (!r.ok && q?.wifi_setup) questWifiMenu(r.message);  // issue #459: the steps and the button
+    else if (!r.ok) voiceNote(r.message);
   } catch (err) {
     voiceNote(`The Quest's view didn't ${on ? "close" : "open"}: ${err.message}`);
   }
@@ -4146,6 +4152,55 @@ $("#qv-btn").addEventListener("click", async (e) => {
 });
 pollQuestView();
 addEventListener("focus", pollQuestView);
+// Issue #459: no headset reached. A Quest with no cable at all isn't possible (adb needs the cable once after
+// each restart of the headset, GOTCHAS 2026-12-03), so the warning comes in a menu with the steps and a button
+// that runs `lab-os quest-view --wifi` on the brain. The page says when the cable can come out.
+const QV = document.body.appendChild(Object.assign(document.createElement("div"), { id: "qv-menu", className: "dd", hidden: true }));
+QV.innerHTML = `<div class="cut"><div class="in"></div></div>`;
+function closeQuestWifi() { QV.hidden = true; $("#qv-btn").setAttribute("aria-expanded", "false"); }
+function questWifiMenu(warning) {
+  const p = (cls, text) => Object.assign(document.createElement("p"), { className: cls, textContent: text });
+  const w = p("warn", "");
+  w.innerHTML = `<svg class="ico"><use href="#i-warn"/></svg><span></span>`;
+  w.querySelector("span").textContent = warning;
+  const steps = document.createElement("ol");
+  for (const t of ["Connect the Quest to this computer with the USB cable.",
+    "Put on the headset. On the USB debugging notice, select Allow.",
+    "Press Connect on Wi-Fi.",
+    "When this menu says \"You can unplug the USB cable\", unplug it. Then press the Quest view button."]) {
+    steps.append(Object.assign(document.createElement("li"), { textContent: t }));
+  }
+  const msg = p("oo-msg", "");
+  msg.setAttribute("aria-live", "polite");
+  const button = (label, cls, run) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: `btn small ${cls}`, textContent: label });
+    b.addEventListener("click", (e) => { e.stopPropagation(); run(b); });
+    return b;
+  };
+  const go = button("Connect on Wi-Fi", "", async (b) => {
+    SFX.blip(); b.disabled = true; msg.classList.remove("ready");
+    msg.textContent = "Connecting… This takes up to 15 s.";
+    try {
+      const r = await (await fetch("/api/quest-view/wifi", { method: "POST" })).json();
+      msg.textContent = (r.lines || []).join(" ");
+      msg.classList.toggle("ready", !!r.ready);
+    } catch (err) {
+      msg.textContent = `Not connected: ${err.message}`;
+    }
+    b.disabled = false;
+    pollQuestView();
+  });
+  const acts = Object.assign(document.createElement("div"), { className: "acts" });
+  acts.append(go, button("Close", "", closeQuestWifi));
+  QV.querySelector(".in").replaceChildren(ddTitle("Quest view"), w, steps, acts, msg);
+  QV.hidden = false; $("#qv-btn").setAttribute("aria-expanded", "true");
+  dropUnder(QV, $("#qv-btn"));
+  go.focus();
+}
+QV.addEventListener("click", (e) => e.stopPropagation());
+addEventListener("resize", () => { if (!QV.hidden) dropUnder(QV, $("#qv-btn")); });
+addEventListener("pointerdown", (e) => { if (!QV.hidden && !QV.contains(e.target) && e.target.closest("#qv-btn") === null) closeQuestWifi(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !QV.hidden) { e.stopImmediatePropagation(); closeQuestWifi(); } }, { capture: true });
 // ⏻: back to the start screen. On the brain's own screen it opens a small menu
 // that can also shut lab-os down, with a confirmation that warns about the arm first (quick job 6)
 let canShutDown = false;
