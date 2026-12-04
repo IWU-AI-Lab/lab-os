@@ -1118,3 +1118,7 @@ The VR Raspbot window moved only when you held the grip. On the Quest, a tracked
 ### 2026-12-04 — A robot's memory gave a new note the name of a deleted one, and deleted it at once (issue #569)
 **What:** each note in `config/local/arm-memory/<robot>/` is named by the second it was saved and a count. The first version took the lowest free count. When the memory was full, it deleted the oldest note, so the next note in the same second got that old name. The name sorted as the oldest, and the trim deleted the new note at once.
 **Fix:** a new note takes the count after the highest count of that second (`lab_os.ai.robot_memory`). The count always has three digits, so the names sort in time order.
+
+### 2026-12-04 — The AI Tasks switch did not stay on: YAML reads `on:` as True
+**What:** the setting was `ai_tasks.on`. The brain reads YAML 1.1 (PyYAML), so the key `on:` becomes the boolean `True`, and the key "on" was never found. The page wrote `on: true`, and the switch showed off again. The values `on`, `off`, `yes` and `no` have the same problem: the Settings page wrote them without quotes (ruamel is YAML 1.2), so a choice such as "Wake Word in This Venue: on" came back as `true`.
+**Fix:** the key is `ai_tasks.enabled` now (a file with the old key still counts). `settings.write_value` puts quotes around a text value that YAML would read as something else. Never name a YAML key `on`, `off`, `yes` or `no`.

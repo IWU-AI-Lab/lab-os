@@ -72,3 +72,23 @@ async def test_reset_only_from_the_brains_computer(aiohttp_client, monkeypatch):
     monkeypatch.setattr(hub_server, "is_local", lambda request: False)
     client = await aiohttp_client(make_app())
     assert (await client.post("/api/settings/reset", json={"keys": ["theme:clock"]})).status == 403
+
+
+def test_ai_tasks_switch_stays_on(home):
+    # The key was `on:` before, and YAML reads `on:` as True: the switch went back to off.
+    settings.write("place:ai_tasks.enabled", True, "home")
+    assert field("place:ai_tasks.enabled")["value"] is True
+    assert config.ai_tasks()["on"] is True
+
+
+def test_a_file_from_before_the_rename_still_counts(home):
+    (home / "local").mkdir(exist_ok=True)
+    (home / "local" / "place.yaml").write_text("ai_tasks:\n  on: true\n")
+    assert config.ai_tasks()["on"] is True
+
+
+def test_on_and_off_choices_come_back_as_words(home):
+    settings.write("venue:wake_word", "on", "home")
+    assert field("venue:wake_word")["value"] == "on"
+    settings.write("venue:wake_word", "off", "home")
+    assert field("venue:wake_word")["value"] == "off"

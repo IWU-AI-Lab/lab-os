@@ -337,7 +337,9 @@ def ai_tasks() -> dict:
     raw = load_yaml("place.yaml").get("ai_tasks")
     raw = raw if isinstance(raw, dict) else {}
     out = dict(AI_TASKS_DEFAULTS)
-    out["on"] = raw.get("on") is True
+    # `enabled`, not `on`: YAML reads the key `on:` as True, so a saved `on: true` was never
+    # found. A file written before the rename has the key True (or "on" if quoted).
+    out["on"] = (raw.get("enabled", raw.get(True, raw.get("on")))) is True
     if raw.get("model"):
         out["model"] = str(raw["model"])
     for key in ("time_limit_min", "cost_limit_usd"):

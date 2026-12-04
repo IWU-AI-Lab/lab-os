@@ -218,7 +218,7 @@ SECTIONS: list[Section] = [
             ),
             Field(
                 "place",
-                "ai_tasks.on",
+                "ai_tasks.enabled",
                 "AI Tasks",
                 "bool",
                 "On: AI Control's Task panel starts a task. The AI then looks and moves a robot "
@@ -752,6 +752,12 @@ def write_value(
         seq = CommentedSeq(value)
         seq.fa.set_flow_style()
         value_out = seq
+    elif isinstance(value, str) and not isinstance(yaml.safe_load(f"v: {value}")["v"], str):
+        # ruamel writes `on`, `off`, `yes`, `no` plain, and the brain's YAML reads them back as
+        # True/False (a choice like "Wake Word in This Venue: on" came back as true): quote them.
+        from ruamel.yaml.scalarstring import DoubleQuotedScalarString
+
+        value_out = DoubleQuotedScalarString(value)
     else:
         value_out = value
     node[last] = value_out
