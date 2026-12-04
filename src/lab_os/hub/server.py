@@ -1890,13 +1890,17 @@ async def api_hub_device_ws(request: web.Request) -> web.WebSocketResponse:
 async def api_hub_devices(request: web.Request) -> web.Response:
     devices = request.app[HUB_DEVICES]
     listing = devices.listing()
-    own = {lk.device for lk in request.app[BRAIN].voice.links if lk.own}
+    links = request.app[BRAIN].voice.links
+    own = {lk.device for lk in links if lk.own}
     try:
         kept = await asyncio.to_thread(devices.settings.all)
     except OSError:
         kept = {}
-    for d in listing:  # the Quest's page keeps its own sound: no mute or solo (quick job 166)
+    for d in listing:  # the Quest's page keeps its own sound (quick job 166)
         d["own_sound"] = d["name"] in own
+        # no page of the device can use a microphone: why (issue #457), else None
+        whys = [getattr(lk, "no_mic", None) for lk in links if lk.key == d["name"]]
+        d["no_mic"] = whys[0] if whys and all(whys) else None
         # each named device's own settings, so the Command Center shows them with no wait
         # (issue #445: a second request for each device was late when many devices changed)
         d["settings"] = kept.get(d["name"], {}) if d["named"] else {}
@@ -2249,7 +2253,7 @@ def create_brain_app(
         recordings=lambda: config.recordings_dir() / "greetings",
         venue_wake=lambda: app[BRAIN].venue.wake_word_on,
         say=chat.take_say,
-        # mute, solo and cover (quick job 166)
+        # where each device's sounds play (issue #457)
         sound_settings=lambda: app[HUB_DEVICES].settings.all(),
     )
     app[BRAIN] = Brain(

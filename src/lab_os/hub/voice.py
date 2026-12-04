@@ -27,14 +27,14 @@ a finished sentence (quick job 110, lab_os.ai.turn), or after the page's silence
 the voice's connections are opened while the person talks. Each turn's timing is logged
 ("voice timing …") and kept for `GET /api/voice/timings`.
 
-Where the sound plays (2026-11-27, after quick job 166): each device plays its own answers and
-greetings on its own speakers. A device may be muted (`sound: false`), soloed (`solo: true`) or a
-cover (`cover: true`) in its settings (the Command Center's M, S and C). Muted: nothing plays there,
-and its sound plays nowhere. Soloed: while a device is soloed, only the soloed devices play their
-own sounds, and the cover devices play them too (2026-11-28); the other devices are quiet. Muted
-and soloed (M + S): its sounds play only on the cover devices. Two pages on one computer under two
-device names share its speakers: a sound plays on one of them. When several screens hear the wake
-word, a screen whose answer can play answers (issue #442).
+Where the sound plays (issue #457, 2026-12-03; it replaces mute, solo and cover): each device
+chooses where its sounds play (`plays_on` in its settings, the Command Center's speaker button): a
+list of device names. Not set: on the device itself. An empty list: nowhere. A chosen device that is
+not there plays nothing: the device plays on its own speakers again. `sound: false` (the Command
+Center's Mute all) is a full mute: nothing plays there, and its own sounds play nowhere. Each page's
+own answer plays (two pages on one computer, two answers); one answer plays once on each computer
+(issue #442: two names on one computer share its speakers). When several screens hear the wake word,
+a screen whose answer can play answers (issue #442).
 Each device's microphone may be off (`mic: false`, the Command Center's microphone button, quick job
 174): it does not listen for the wake word, and TALK there says "Microphone off in the Command
 Center." The nearest-microphone choice stays for the microphones that are on.
@@ -342,7 +342,7 @@ class VoiceDesk:
     venue_wake: Callable[[], bool] = lambda: True  # the venue allows the wake word
     # a typed turn's answer to speak (visitor mode's welcome, quick job 35), taken once; None = none
     say: Callable[[], str | None] = lambda: None
-    # each device's settings by device name (`sound: false` = muted, `solo: true`; quick job 166)
+    # each device's settings by device name (`sound: false` = muted, `plays_on`; issue #457)
     sound_settings: Callable[[], dict] = lambda: {}
     last_greet: float = 0.0
     wake_models: WakeModels = field(default_factory=WakeModels)
@@ -437,11 +437,11 @@ class VoiceDesk:
         wake_why = self.wake_why_not()
         wake = {"available": wake_why is None, "why": wake_why, "phrase": self.wake_phrase()}
         out = {"available": why is None, "why": why, "why_detail": self.why_not(detail=True)}
-        # the soloed devices that are there: the other screens make no sound (quick job 166)
-        solo = sorted({lk.key for lk in self.soloed()})
-        return out | where | {"wake": wake, "solo": solo}
+        # the devices whose own sounds don't play on themselves (issue #457): their pages make no
+        # sound of their own (the start sounds)
+        return out | where | {"wake": wake, "quiet": self.quiet()}
 
-    # ---------- where the sound plays: mute and solo, per device (quick job 166) ----------
+    # ---------- where the sound plays: each device chooses (issue #457) ----------
 
     def _sounds(self) -> dict:
         try:
@@ -450,6 +450,7 @@ class VoiceDesk:
             return {}
 
     def muted(self, link: "VoiceLink", sounds: dict | None = None) -> bool:
+        """Muted (the Command Center's Mute all): nothing plays there."""
         sounds = self._sounds() if sounds is None else sounds
         return bool(link.key) and sounds.get(link.key, {}).get("sound") is False
 
@@ -469,38 +470,46 @@ class VoiceDesk:
                 out.append(lk)
         return out
 
-    def soloed(self) -> list["VoiceLink"]:
-        """The soloed devices that are there (one page each), also the muted ones (M + S: their
-        sounds play only on the covers)."""
+    def plays_on(self, key: str, sounds: dict | None = None) -> list[str]:
+        """The devices where the device `key`'s sounds play: its choice (`plays_on`), else
+        itself; nowhere when it is muted. A chosen device that is not there gives its place to the
+        device itself (the builder, 2026-12-03)."""
+        sounds = self._sounds() if sounds is None else sounds
+        mine = sounds.get(key, {})
+        if mine.get("sound") is False:
+            return []
+        chosen = mine.get("plays_on")
+        if not isinstance(chosen, list):
+            return [key]
+        there = {lk.key for lk in self.links if not lk.own and lk.key}
+        out: list[str] = []
+        for name in chosen:
+            name = name if name in there or name == key else key
+            if name not in out:
+                out.append(name)
+        return out
+
+    def quiet(self) -> list[str]:
+        """The devices that are there whose own sounds do not play on themselves."""
         sounds = self._sounds()
-        solo = [
-            lk
-            for lk in self.links
-            if not lk.own and lk.key and sounds.get(lk.key, {}).get("solo") is True
-        ]
-        return self.one_per_device(solo)
+        keys = {lk.key for lk in self.links if not lk.own and lk.key}
+        return sorted(k for k in keys if k not in self.plays_on(k, sounds))
 
     def outputs(self, link: "VoiceLink") -> list["VoiceLink"]:
-        """Where `link`'s answer or greeting plays: on its own device (`link` itself), unless it
-        is muted. While a device is soloed: only a soloed device's plays, on it (unless it is
-        muted: M + S) and on the cover devices (one page each). The Quest's own page always
-        plays its own."""
+        """Where `link`'s answer or greeting plays: on each device its device chose (`link`
+        itself for its own device; one page of each other device), never on a muted device, and
+        once on each computer. The Quest's own page always plays its own."""
         if link.own:
             return [link]
         sounds = self._sounds()
-        muted = self.muted(link, sounds)
-        if not (link.key and sounds.get(link.key, {}).get("solo") is True):
-            return [] if muted or self.soloed() else [link]
-        cover = [
-            lk
-            for lk in self.links
-            if not lk.own
-            and lk.key
-            and lk.key != link.key
-            and sounds.get(lk.key, {}).get("cover") is True
-            and not self.muted(lk, sounds)
-        ]
-        return self.one_per_computer(([] if muted else [link]) + self.one_per_device(cover))
+        out: list[VoiceLink] = []
+        for name in self.plays_on(link.key, sounds):
+            if name == link.key:
+                out.append(link)
+                continue
+            pages = [lk for lk in self.links if not lk.own and lk.key == name]
+            out += [lk for lk in self.one_per_device(pages) if not self.muted(lk, sounds)]
+        return self.one_per_computer(out)
 
     @staticmethod
     def one_per_computer(links: list["VoiceLink"]) -> list["VoiceLink"]:
@@ -590,8 +599,8 @@ class VoiceDesk:
         heard = {lk: s for lk, s in heard.items() if lk in self.links and lk.wake_on}
         if not heard:
             return
-        # a screen whose answer can play wins over a muted or quiet one (issue #442: the muted
-        # page beside the soloed one on the same computer answered, and nothing played)
+        # a screen whose answer can play wins over a muted one (issue #442: the muted page beside
+        # the other one on the same computer answered, and nothing played)
         heard = {lk: s for lk, s in heard.items() if self.outputs(lk)} or heard
         winner = pick_nearest(heard)
         if len(heard) > 1:
@@ -715,10 +724,10 @@ class VoiceDesk:
         link = sorted(links, key=lambda lk: (not lk.local, lk.device))[0]
         if link.task is not None and not link.task.done():
             return f"Error: {link.device or 'that screen'} is talking or listening now."
-        outs = self.outputs(link)  # as its own answers: mute, solo and cover
+        outs = self.outputs(link)  # as its own answers: where its device's sounds play
         if not outs:
             name = link.device or "that screen"
-            return f"Error: {name} is muted or another device is soloed, so nobody would hear it."
+            return f"Error: {name}'s sounds play nowhere (muted), so nobody would hear it."
         link.task = asyncio.get_running_loop().create_task(link._say(self.setup(), text, outs))
         where = ", ".join(lk.device or "a screen" for lk in outs)
         log.info("voice: saying a sentence on %s (asked by a tool)", where)
@@ -854,12 +863,12 @@ class VoiceLink:
         own: bool = False,
     ):
         self.desk, self.ws, self.device = desk, ws, device
-        self.key = device  # mute and solo: its device name, else its address key (quick job 169)
+        self.key = device  # its sound's key: its device name, else its address key (quick job 169)
         self.address = ""  # its computer's address: one page of each plays a sound (issue #442)
         self.local = local  # the page runs on the brain's computer (visitor mode's tools)
-        self.own = own  # the Quest's page: its own sound, never muted, soloed or sent to
+        self.own = own  # the Quest's page: its own sound, never muted or sent to
         self.since = time.monotonic()
-        self.playing_for: VoiceLink | None = None  # another page's answer plays here (solo)
+        self.playing_for: VoiceLink | None = None  # another page's answer plays here (plays_on)
         self.elsewhere: set[VoiceLink] = set()  # the pages that play this page's answer
         self._waiting_elsewhere = False  # played here; the end waits for those pages
         self.hearing = None
@@ -882,6 +891,7 @@ class VoiceLink:
         self._word_checked = 0.0
         self._mic_checked = 0.0  # when the Command Center's microphone setting was read
         self._mic_off = False  # that setting: off (quick job 174)
+        self.no_mic: str | None = None  # the page has no microphone: why (issue #457), else None
         self._rewaking: asyncio.Task | None = None
         self._turn_watch: TurnWatch | None = None  # the question after the wake word: finished yet?
         self.timing: TurnTiming | None = None  # this turn's steps
@@ -917,7 +927,7 @@ class VoiceLink:
 
     def send_audio_for(self, asker: "VoiceLink", seq: int, text: str, wav: bytes) -> None:
         """A piece of `asker`'s answer or greeting, played here (quick job 166: `asker` may be
-        another page, e.g. a soloed phone, when this device is a cover)."""
+        another page, e.g. a phone that plays its sounds on this device; issue #457)."""
         if asker is not self:
             if self.playing_for is not asker:
                 self.playing_for = asker
@@ -1018,6 +1028,9 @@ class VoiceLink:
                 "voice: %s can't play sound: its browser blocks it until a click on that page",
                 self.device or "a screen",
             )
+        elif kind == "has_mic":  # the page can use a microphone, or why not (issue #457)
+            why = None if msg.get("ok") else str(msg.get("why") or "No microphone.")[:120]
+            self.no_mic = why
         elif kind == "wake_mic":  # the page's microphone stopped or came back (the Quest)
             why = msg.get("why") or "ok"
             log.info("voice: %s's microphone: %s", self.device or "a screen", why)
@@ -1480,7 +1493,7 @@ class VoiceLink:
                     )
                 elif not speaker.outs:
                     log.info(
-                        "voice: answer on %s not spoken: muted, or another device is soloed",
+                        "voice: answer on %s not spoken: its sounds play nowhere",
                         self.device or "a screen",
                     )
                 if speaker.sent:
@@ -1565,7 +1578,7 @@ class VoiceLink:
             return
         outs = desk.outputs(self)
         if not outs:
-            log.info("voice: no greeting: this screen is muted or another device is soloed")
+            log.info("voice: no greeting: this screen's sounds play nowhere")
             self._greeted(0)
             return
         hint = HINTS.get(way, HINTS["push_to_talk"]).format(phrase=desk.wake_phrase())

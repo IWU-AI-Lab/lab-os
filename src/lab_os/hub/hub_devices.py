@@ -65,7 +65,7 @@ SAME_START_S = 10.0  # screens that leave their start screen this close together
 FILE_NAME = "hub-devices.yaml"
 ADDRESS_PREFIX = "addr-"  # the key of a page with no name, from its address (`address_key`)
 # a page with no name keeps only its sound, under its address key (quick job 169)
-UNNAMED_SETTINGS = ("sound", "solo", "cover", "mic")
+UNNAMED_SETTINGS = ("sound", "plays_on", "mic")
 UNNAMED = "Unnamed device"  # a page with no device name, as people see it (quick jobs 153, 167)
 
 # "This device" settings: key → allowed values (None = a bool, list = a list of camera names). ""
@@ -73,9 +73,10 @@ UNNAMED = "Unnamed device"  # a page with no device name, as people see it (quic
 SETTINGS = {
     "quality": ("", "maximal", "full", "reduced", "minimal"),
     "res": ("", "auto", "1", "0.75", "0.5"),
-    "sound": None,  # false = muted: nothing plays there, answers too (quick job 166)
-    "solo": None,  # true: only the soloed devices play their sounds (quick job 166)
-    "cover": None,  # true: the soloed devices' answers and greetings play here too
+    "sound": None,  # false = muted (Mute all): nothing plays there, answers too (quick job 166)
+    # where its sounds play (issue #457): device names (a page with no name: its address key);
+    # [] = nowhere; not set = on the device itself
+    "plays_on": "devices",
     "mic": None,  # false = microphone off: no wake word, no spoken question (quick job 174)
     "full": None,
     "startup_video": None,  # the designed hub's startup as a recording (quick job 34); off
@@ -217,6 +218,11 @@ class DeviceSettings:
                     )
                     if taken:
                         raise DeviceError(f"{taken} already has the display name {value!r}")
+            elif allowed == "devices":  # device keys; an empty list is kept: nowhere
+                ok = isinstance(value, list) and len(value) <= MAX_LIST
+                ok = ok and all(isinstance(v, str) and NAME.match(v) for v in value)
+                if ok:
+                    value = list(dict.fromkeys(value))
             elif allowed is list:  # camera names, as devices.yaml has them
                 ok = isinstance(value, list) and len(value) <= MAX_LIST
                 ok = ok and all(isinstance(v, str) and NAME_IN_LIST.match(v) for v in value)
@@ -238,7 +244,7 @@ class DeviceSettings:
                     else f"a name of up to {MAX_DISPLAY} characters"
                     if allowed is str
                     else f"a list of up to {MAX_LIST} device names"
-                    if allowed is list
+                    if allowed in (list, "devices")
                     else ", ".join(choices)
                 )
                 raise DeviceError(f"{key} can be {want}, not {value!r}")
@@ -389,11 +395,10 @@ class HubDevices:
                     "named": named,
                     "address": wins[0].address,
                     "here": wins[0].here,  # on the brain's own computer
-                    # muted (false) and soloed (quick job 166); a page with no name too, under
-                    # its address key (quick job 169)
+                    # muted (false, quick job 166) and where its sounds play (issue #457; None =
+                    # on itself); a page with no name too, under its address key (quick job 169)
                     "sound": sounds.get(name, {}).get("sound"),
-                    "solo": sounds.get(name, {}).get("solo") is True,
-                    "cover": sounds.get(name, {}).get("cover") is True,
+                    "plays_on": sounds.get(name, {}).get("plays_on"),
                     "mic": sounds.get(name, {}).get("mic") is not False,  # quick job 174
                     "windows": [
                         {
