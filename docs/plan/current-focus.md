@@ -92,7 +92,8 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The lab router:** the GL.iNet Beryl 7 (GL-MT3600BE) arrived on 2026-11-22 and works in the lab (2026-11-23): the hub is at `http://192.168.8.130:8080`. raspbot1 is on its 5 GHz Wi-Fi. The professor approved it, on the wall port too (2026-11-20). [Lab check part N](https://github.com/IWU-AI-Lab/lab-os/blob/2d80940b8c4a38affb4aa811b71378bf0f09a8be/docs/guides/lab-checklist.md) is done (2026-11-23). Then "Up next" below.
 
 ## Waiting on the builder
-- Nothing now.
+- **Friday 2026-12-04, #532 (the Raspbot wheel):** after the morning class, the builder turns on raspbot1 (on wall power) and can start the brain. Then the planning session moves #532 from backlog to lane 1, and the lead runs it.
+- **#456 and #457 (for the showing on Friday 2026-12-04):** each agent proposes its design first. The lead gives the proposal to the builder word for word, and the agent builds only after the builder approves.
 
 ## Hacks to clean up
 - `src/lab_os/lerobot_teleop.py` (`child_env`, quick job 91): `CI=1` for LeRobot's teleop and its Rerun turns off Rerun's anonymous usage data. Rerun 0.33 has no other switch except `rerun analytics disable`, which changes the user's own Rerun setting. Replace it when Rerun has an environment variable for it, or when the builder chooses to switch it off on the lab desktop.
@@ -102,7 +103,9 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - The demo room (2026-12-03): a USB microphone on `win-76359` (the Windows desktop with the card reader), only so that its hub can use the wake word. The greeting then ends with "say hey Jarvis"; with no microphone, the greeting has no hint. Its microphone is not for questions: the phone asks (`docs/dev/GOTCHAS.md`, 2026-12-03, the demo's sound). Replace it with a greeting hint that follows the lab's way in, not the starting screen's microphone.
 
 ## Up next (after this focus)
-**From 2026-12-04, first** (the builder, 2026-12-02, after a review of the workflow):
+**First, for the showing on Friday 2026-12-04** (the builder, 2026-12-03): #456 (the Command Center) in lane 1 and #457 (the sound system) in lane 3. The lanes' other issues follow, lowest number first. #477 and #478 run alone after the lanes.
+
+**Then** (the builder, 2026-12-02, after a review of the workflow):
 - **A cleanup round** before the robot plug-ins (#477): remove the hacks ("Hacks to clean up"), join duplicate code from the lanes, and split files that are too big. Then one cleanup round every 20 to 30 merged issues.
 - **A light check of each pull request** by the lead before the merge: the changed files fit the issue, a conflict fix did not drop another lane's code, and no test got weaker. The planning session adds it to `docs/plan/quick-jobs.md`.
 - **Later, maybe: a Python type checker** (pyright), kept minimal: new code only at first.
