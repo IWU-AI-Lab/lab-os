@@ -269,7 +269,8 @@ def test_the_cards_and_the_panels():
     assert "gone: true" not in js  # a device that is off is not shown
     assert html.index('id="search"') < html.index('id="devices"') < html.index('id="ws"')
     assert all(f'data-size="{k}"' in html for k in ("lw", "rw", "ah", "ph"))
-    assert "minmax(0, 72rem)" in html
+    # issue #456: the workspace takes all the room; one text size
+    assert "minmax(0, 1fr) 1rem var(--rw" in html and "html { font-size: 16px; }" in html
     assert html.count('<span class="sizer" aria-hidden="true">Selecting multiple</span>') == 2
     hub = (SRC / "hub" / "web" / "design.html").read_text()
     assert 'id="f-muted"' in hub and '$("#f-muted").hidden = mine.sound !== false;' in hub

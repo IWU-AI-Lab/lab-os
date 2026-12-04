@@ -32,7 +32,7 @@ The Command Center is a page, only on the brain for now, to see and manage the l
 - Highlighting never opens the Focus window. Focus has its own action, for example a small icon.
 - Below each preview: the device name (a little larger), the screen name, then the resolution (less prominent). The screen name is "Screen" and its number for now. Leave it out when the device has one screen.
 - A search, and a way to show or hide items in the workspace.
-- The screen previews keep their smaller sizes; they do not grow to fill the space (the builder, 2026-11-26: large previews looked wrong).
+- The screen previews are 320 px wide and keep that size; they do not grow to fill the space (issue #456, 2026-12-03: 160 px was too small; the builder, 2026-11-26: large previews looked wrong).
 - No opening animation (the builder, 2026-11-27, quick job 164: it was clunky): the page unfolds from the hub's button as every module does. The last opening (a 1 s radar sweep over a circular grid, quick jobs 160, 161 and 163) is in `docs/archive/command-center-opening-2026-11-27/`.
 - **Select multiple** shows when it is on: the button fills and reads "Selecting multiple" (quick job 169: the same size in both states; before, "Selecting multiple: On"), and the workspace gets a dashed edge (quick job 160).
 - A device that is off is not shown (the builder, 2026-11-27, quick job 169; before, a dim card that lit up when it connected).
@@ -68,7 +68,7 @@ The 2D workspace is the first version and does every main task by itself. Keep t
 ## Built (quick job 134, 2026-11-26)
 The first version, at `/command-center` (All Pages; it opens only on the brain's own computer). How it works for the code: `docs/dev/protocol.md` → "The Command Center".
 - **Items:** each device with the hub open (its monitors grouped under it by themselves), and each connected device of the live list (arms, cameras, raspbot1, the Quest).
-- **Previews:** a drawing of what each screen shows (the start screen, the hub, or the page and its icon, and who sent it), from the brain's list. They are not pictures of the screen, so 20 screens cost almost nothing.
+- **Previews:** a drawing of what each screen shows (the start screen, the hub, or the page and its icon; issue #456 removed "From …", who sent it), from the brain's list. They are not pictures of the screen, so 20 screens cost almost nothing.
 - **Real or only the workspace:** a button that changes the real device has the Open on… mark (two screens); a button that changes only the workspace has a dashed frame. The legend is above the workspace.
 - **Grouping:** drag a screen onto another device to group it there, or onto empty space to put it on its own. "Ungroup" puts it back under its own device.
 - **Modules in the focus modal:** an arm: its kind's Monitor (SO-101 or xArm), Arm Control, AI Control; raspbot1: Raspbot; a camera: Cameras; the Quest: Arm Control. Each opens in the Command Center, with the pop-out icon that opens it in a new window (issue #516).
@@ -113,5 +113,16 @@ The first version, at `/command-center` (All Pages; it opens only on the brain's
 - **The hub says "Muted":** a muted device shows "Muted" in red in its top strip.
 - **The cards:** the display name, with the device name under it in smaller type. With no name: "Unnamed device", with its address key under it. Under each preview: "Screen 1", "Screen 2" and so on, then the resolution (the device's name is on the card's head).
 - **Off devices:** not shown.
-- **The panels:** the search is above the Devices list. Activity is shorter. A line between two panels changes their sizes: the Devices and the Pages columns' widths, Activity's height and the Pages list's height. The page remembers them; a double click puts one back. The centre is at most 72rem wide.
+- **The panels:** the search is above the Devices list. Activity is shorter. A line between two panels changes their sizes: the Devices and the Pages columns' widths, Activity's height and the Pages list's height. The page remembers them; a double click puts one back. The centre is at most 72rem wide (issue #456 removed this limit).
 - **Select multiple:** the same size in both states ("Select multiple", "Selecting multiple").
+
+## Built (issue #456, 2026-12-03)
+From the practice run on 2026-12-01. The builder chose free places, pan and zoom, and 320 px previews.
+- **One text size:** the Command Center uses 16 px text. Before, the text grew with the screen (up to 40 px), so the panels grew and the previews looked small. Ctrl + and Ctrl − still change it. The other pages do not change.
+- **The workspace:** it takes all the room between the side panels (before: at most 72rem).
+- **The previews:** 320 px wide (before: 160 px), with a larger icon and larger words. "From …" on a preview is gone.
+- **No overlap from new items:** a new device or screen takes the first free spot, top row first, then left to right. It never covers an item or the place of a hidden item. A card that grows (a new screen under its device) moves the items that it covers now to free spots. A person may still drag an item onto another.
+- **Fit:** it puts the items in rows and glides to them. It and the zoom to fit zoom out to 60 % at most, so a preview stays at least 192 px wide. Beyond that, pan.
+- **Moving around:** a pan glides on after the release and slows down. The mouse wheel zooms, as before.
+- **The lines between the panels:** each has a short, dim grip in its middle, in the gap that was there before. The line glows under the pointer.
+- **Kept for later:** the places stay plain 2D numbers (for a 3D view), and the drag keeps its four steps (for a webcam hand).
