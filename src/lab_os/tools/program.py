@@ -70,6 +70,7 @@ KEEP = (
     "off_by_cm",
     "steps",
     "table_cm",
+    "found",
 )
 
 EXTRA_BUILTINS = {
@@ -368,24 +369,23 @@ def _crop(jpeg: bytes, x: int, y: int, w: int, h: int) -> bytes:
 class ProgramRunner:
     """Runs a robot program for the MCP tool `run_program`. `robots()`: the robots it can drive
     now, the default first; each offers the functions of its profile's skills (a program written
-    for one robot runs on any robot with the same skills). `find_cube()`: the cube finder (a
-    coroutine returning (x, y)); `stops()`: how many times STOP was pressed so far. `session`:
-    what the program keeps for the next one; `number`: the program's number in the call log."""
+    for one robot runs on any robot with the same skills). `stops()`: how many times STOP was
+    pressed so far. `session`: what the program keeps for the next one; `number`: the program's
+    number in the call log."""
 
     def __init__(
         self,
         robots: Callable[[], list[ProgramRobot]],
         loop: asyncio.AbstractEventLoop,
         stops: Callable[[], int],
-        find_cube: Callable[[], Any] | None = None,
         session: ProgramSession | None = None,
         number: int | None = None,
     ):
-        self.robots, self.loop, self.stops, self.find_cube = robots, loop, stops, find_cube
+        self.robots, self.loop, self.stops = robots, loop, stops
         self.session = session or ProgramSession("once")
         self.number = number
 
-    def functions(self, use: Callable[..., dict], snapshot, crop, find_cube, wait) -> dict:
+    def functions(self, use: Callable[..., dict], snapshot, crop, wait) -> dict:
         """The program's functions: those of the skills some robot has now, and the rest."""
         robots = self.robots()
         skills = {s for r in robots for s in r.profile.skills}
@@ -404,8 +404,20 @@ class ProgramRunner:
                     y_px=y_px,
                     width_px=width_px,
                 ),
-                "find_cube": find_cube,
             }
+        if robots:  # by its name, on any robot's camera (issue #568); find_cube: the blue cube
+            out["find_object"] = lambda label, camera=None, arm=None, robot=None: use(
+                "find_object", robot or arm, "arm", label=label, camera=camera
+            )
+            find = out["find_object"]
+
+            def find_cube(arm=None, robot=None) -> dict | None:
+                try:
+                    return _surest_cube(find("blue cube", arm=arm, robot=robot))
+                except ProgramError:  # no picture, no model: as "not found" (the call says why)
+                    return None
+
+            out["find_cube"] = find_cube
         each = {
             "move_joints": lambda joints, relative=False, arm=None: use(
                 "move_joints", arm, "move_joints", joints=joints, relative=relative
@@ -567,20 +579,7 @@ class ProgramRunner:
                     raise Stopped("STOP was pressed")
                 time.sleep(0.05)
 
-        def find_cube() -> dict | None:
-            if self.find_cube is None:
-                return None
-            fut = asyncio.run_coroutine_threadsafe(self.find_cube(), self.loop)
-            try:
-                x, y = fut.result(CALL_TIMEOUT_S)
-            except Exception as e:
-                calls.append({"call": "find_cube", "error": str(e)})
-                return None
-            found = {"x_cm": round(float(x), 1), "y_cm": round(float(y), 1)}  # no numpy numbers
-            calls.append({"call": "find_cube", "result": found})
-            return found
-
-        functions = self.functions(use, snapshot, crop, find_cube, wait)
+        functions = self.functions(use, snapshot, crop, wait)
         out = run_restricted(code, functions, limit, should_stop, keep=session.glb)
         if out["result"] != "done":
             log.info("program: %s (%s)", out["result"], out.get("error"))
@@ -602,6 +601,14 @@ class ProgramRunner:
         """The JPEGs of the newest pictures this run made (at most SHOW_PICTURES), for the AI."""
         numbers = [p["picture"] for p in out.get("pictures", [])][-SHOW_PICTURES:]
         return [self.session.pictures[n]["jpeg"] for n in numbers if n in self.session.pictures]
+
+
+def _surest_cube(r: dict) -> dict | None:
+    """find_cube's answer: the surest blue cube's place on the table, or None."""
+    for one in r.get("found", []):
+        if one.get("table_cm"):
+            return {"x_cm": float(one["table_cm"]["x"]), "y_cm": float(one["table_cm"]["y"])}
+    return None
 
 
 def _turn(name: str, skills: set[str]) -> bool:

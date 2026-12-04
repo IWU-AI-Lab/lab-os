@@ -133,8 +133,7 @@ from lab_os.hub import (
     tls,
     wake_clips,
 )
-from lab_os.hub.arm_desk import Actions, ArmDesk, locate_cube
-from lab_os.hub.arm_desk import load as load_handover
+from lab_os.hub.arm_desk import Actions, ArmDesk
 from lab_os.hub.commits import commits_per_day, recent_commits
 from lab_os.hub.greeting import greeting
 from lab_os.hub.hub_devices import (
@@ -2356,7 +2355,6 @@ def create_brain_app(
         app[TOOLS],
         project,
         other_arms=lambda: [t for t in (app[TOOLS_LEFT],) if t],
-        find_cube=lambda: locate_cube(app[TOOLS], load_handover()),  # preview 4's finder
         more_robots=lambda: [t for t in (app.get(RASPBOT_TOOLS),) if t],  # a program's car
         sessions=app[PROGRAMS],
     )

@@ -8,10 +8,10 @@ import json
 
 import pytest
 from test_arm_desk import SETUP, desk  # noqa: F401 (desk: a fixture)
+from test_find_object import use_fakes
 from test_hub_server import make_app
 from test_robot_tools import rig  # noqa: F401 (rig: a fixture)
 
-from lab_os.hub.arm_desk import locate_cube
 from lab_os.hub.server import BRAIN, PROGRAMS, TOOLS
 from lab_os.robots.profiles import load_profiles
 from lab_os.robots.raspbot import FakeRaspbot, RaspbotDesk
@@ -22,9 +22,8 @@ from lab_os.tools.robot import Refused
 
 
 def server_for(desk, sessions=None):
-    return create_mcp_server(
-        desk.robot, find_cube=lambda: locate_cube(desk.robot, SETUP), sessions=sessions
-    )
+    use_fakes(desk)  # find_cube: the object detector on the stand camera (issue #568)
+    return create_mcp_server(desk.robot, sessions=sessions)
 
 
 async def run(server, code, **kw) -> dict:
@@ -54,7 +53,8 @@ async def test_the_next_program_uses_what_the_first_one_found(desk):
     server = server_for(desk, sessions)
     first = await run(server, FIND)
     assert first["result"] == "done" and first["kept"] == ["above", "cube"]
-    assert isinstance(first["calls"][0]["result"]["x_cm"], float)  # a plain number (2026-12-01)
+    found = first["calls"][0]["result"]["found"][0]  # find_cube calls find_object (#568)
+    assert isinstance(found["table_cm"]["x"], float)  # a plain number (2026-12-01)
     assert sessions.summary()[0]["variables"] == ["above", "cube"]
     second = await run(server, PICK)  # its own function and variable from the first program
     assert second["result"] == "done", second

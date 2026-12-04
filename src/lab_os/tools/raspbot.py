@@ -1,6 +1,7 @@
 """AI tools for the Raspbot, through the same controller and camera as the Raspbot Control page.
 They read the Raspbot's robot profile (config/robots/raspbot.yaml, issue #565): raspbot_status
-lists its skills, and a tool it has no skill for is refused.
+lists its skills, and a tool it has no skill for is refused. raspbot_find_object finds an object
+by its name in the car's camera picture (issue #568): picture places only (no table map).
 
 `RaspbotTools` is the car as a program's robot too (issue #566): `call("drive", ...)` does what
 raspbot_drive does, with the same checks and the same log entry, so `run_program` drives it. A
@@ -15,8 +16,10 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from lab_os.object_labels import shared_detector
 from lab_os.robots.profiles import profile_for
 from lab_os.robots.raspbot import RaspbotDesk
+from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import MOVE, READ, STOP
 
@@ -24,7 +27,7 @@ Direction = Literal["forward", "back", "left", "right"]
 DriveSeconds = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
 APPROACH_TIMEOUT_S = 10.0
 PICTURE_WAIT_S = 3.0  # a drive's before and after picture: left out after this long
-TOOLS = ("status", "camera", "drive", "approach", "stop")
+TOOLS = ("status", "camera", "find_object", "drive", "approach", "stop")
 # each skill's MCP tool (config/robots/raspbot.yaml)
 SKILL_TOOLS = {
     "camera": "raspbot_camera",
@@ -54,6 +57,7 @@ class RaspbotTools:
     ):
         self.desk, self.snapshot, self.calls, self.may_move = desk, snapshot, calls, may_move
         self.profile = profile_for(getattr(desk.bot, "model", "raspbot"))
+        self.detector: Callable[[], object] = shared_detector  # find_object's (tests replace it)
 
     @property
     def name(self) -> str:
@@ -68,6 +72,8 @@ class RaspbotTools:
         for skill, tool in SKILL_TOOLS.items():
             if self.profile.has(skill) and tool not in out:
                 out.append(tool)
+        if self.profile.has("camera"):
+            out.insert(out.index("raspbot_camera") + 1, "raspbot_find_object")
         return out
 
     def _need(self, skill: str, tool: str, args: dict) -> None:
@@ -169,6 +175,22 @@ class RaspbotTools:
         self.calls.write("raspbot_camera", {}, "ok", {"bytes": len(jpeg)})
         return {"camera": self.name, "image_jpeg": jpeg}
 
+    async def find_object(self, label: str, camera: str | None = None) -> dict:
+        """Find an object by its name in the car's camera picture: picture places only."""
+        args = {"label": label}
+        self._need("camera", "raspbot_find_object", args)
+        try:
+            if camera not in (None, self.name):
+                raise Refused(f"{self.name} has one camera, its own: leave out camera")
+            finder.check_label(label)
+            jpeg = await self.snapshot()
+            detector = await asyncio.to_thread(self.detector)
+            out = await asyncio.to_thread(finder.look, detector, jpeg, label, self.name, None)
+        except (LookupError, FileNotFoundError, finder.NotFound, Refused) as e:
+            self.calls.write("raspbot_find_object", args, "refused", str(e))
+            raise Refused(str(e)) from e
+        return self.calls.write("raspbot_find_object", args, "ok", out)["result"]
+
     async def drive(self, direction: str, seconds: float = 0.5) -> dict:
         args = {"direction": direction, "seconds": seconds}
         if direction not in ("forward", "back", "left", "right"):
@@ -223,6 +245,14 @@ def add_raspbot_tools(
     async def raspbot_camera() -> Image:
         """See one JPEG picture from the Raspbot's camera. Keep the robot still while looking."""
         return Image(data=(await run("camera"))["image_jpeg"], format="jpeg")
+
+    @server.tool(annotations=READ)
+    async def raspbot_find_object(label: str) -> dict:
+        """Find an object by its name ("cup", "blue cube") in the Raspbot's camera picture, with
+        the brain's object detector. Returns each match, the surest first, with its place in the
+        picture ("picture_px", the box's middle, and "box_px"): this camera has no table map. A
+        name the detector has no word for is refused with its words."""
+        return await run("find_object", label=label)
 
     @server.tool(annotations=MOVE)
     async def raspbot_drive(direction: Direction, seconds: DriveSeconds = 0.5) -> dict:

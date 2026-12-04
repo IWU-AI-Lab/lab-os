@@ -28,6 +28,8 @@ NOT_FOR_CHAT = {
     "camera_snapshot",
     "raspbot_camera",
     "table_point",
+    "find_object",
+    "raspbot_find_object",
 }  # read tools about a picture: the chat takes text
 MAX_RESULT_CHARS = 14_000
 

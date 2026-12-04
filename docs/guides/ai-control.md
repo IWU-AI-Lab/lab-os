@@ -59,6 +59,7 @@ An arm on a plate has its table height in `config/devices.yaml` (`table_z_cm`; `
 | `pose_view` | read | A **picture** of the arm's 3D model in its pose now (side and top, a cm grid, the table, the gripper point, the last `move_to` target), with optional `marks` where the AI thinks things are. No camera ("Seeing the pose" below) |
 | `camera_snapshot` | read | One real picture from a camera. A camera with a table map gets the table's **cm grid** ("Table map" below). With `board: true`, the tic-tac-toe board too (`docs/archive/guides-2026-11-25/tic-tac-toe.md`) |
 | `table_point` | read | One pixel of such a picture → x and y on the table, in cm |
+| `find_object` | read | Finds an object by its name ("cup", "pen", "blue cube"; "cube" finds each coloured cube) in a camera's picture, with the brain's object detector. For each match: its place in the picture and, on a camera with a table map, its x and y on the table in cm ("Finding an object by its name" below) |
 | `preview_move` | read | Checks a move or a path of moves and moves nothing: what would be refused or clipped, where the arm would end, its lowest point and its largest joint change ("Checking a move first" below) |
 | `move_joints` | move | Some joints to angles, or by amounts (`relative: true`) |
 | `gripper` | move | 0 = closed, 100 = fully open |
@@ -85,6 +86,7 @@ Each move gives back where the arm **really** stopped (joints, gripper %, positi
 
 - `raspbot_status` reads the connection, control and front distance in millimetres, and the Raspbot's skills (`config/robots/raspbot.yaml`).
 - `raspbot_camera` reads one picture from the Raspbot camera.
+- `raspbot_find_object` finds an object by its name in the Raspbot camera's picture. It gives places in the picture only: this camera has no table map.
 - `raspbot_drive` moves forward, back, left or right for up to one second.
 - `raspbot_approach` drives straight ahead to the 20 cm sensor threshold.
 - `raspbot_stop` presses the Raspbot Control page's **STOP**.
@@ -191,10 +193,16 @@ A printed sheet tells lab-os where the stand camera's pixels are on the table. T
 
 To try it without a camera, add `--image picture.jpg` to use a saved picture.
 
+## Finding an object by its name (`find_object`, issue #568)
+`find_object(label)` takes a picture from the robot's camera and runs the brain's object detector on it (YOLOE, the same model as the Raspbot's labels). The detector knows the words in `config/labels.yaml` (for example "cup", "pen", "blue cube"). A name with no word there is refused, and the answer lists the words. To add a word, put it in `config/labels.yaml`, run `uv run lab-os labels build`, and start the brain again.
+- **The camera:** an arm uses its first camera with a table map (the stand camera). Give `camera` for another one.
+- **The answer:** each match, the surest first: its `score`, its place in the picture (`picture_px`, `box_px`) and, on a camera with a table map, `table_cm` (its middle on the table, as `move_to` and `pick_at` take it). A camera with no table map gives the places in the picture only, and `table` says so.
+- **The middle on the table:** the box's lower edge is where the object touches the table. The middle is half the object's width further from the camera. This is correct for a cube, a cup and a pen that lies across the picture. A long object that points at the camera has its middle further away.
+
 ## One program instead of many moves (`run_program`, quick job 81)
 Each single move is one round trip to the AI service: a few seconds each. With `run_program` the AI writes one short Python program, and the brain runs it at once. For example: find the cube, go to `ready`, go above the cube, `pick_at`, go to `handover`. The MCP server's instructions tell the AI to prefer one program over many single moves.
-- **Functions:** `arm_status`, `list_poses`, `find_cube` (the blue cube on the stand camera, as for "Hand me the cube"), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`. Each returns the same answer as the tool. Also `math`, `statistics`, `print` and the plain builtins (`range`, `len`, `round`, …).
-- **The robot's skills (issue #566):** a program gets only the functions of the skills that a connected robot has (its profile, `docs/dev/robot-profiles.md`). The answer lists them under `functions`. A program for one robot runs on each robot with the same skills. The Raspbot gives `drive(direction, seconds)` and `approach()`; give `robot=` to name it.
+- **Functions:** `arm_status`, `list_poses`, `find_object(label)` (as the tool), `find_cube` (the surest blue cube from `find_object`, as `{"x_cm", "y_cm"}`, or `None`), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`. Each returns the same answer as the tool. Also `math`, `statistics`, `print` and the plain builtins (`range`, `len`, `round`, …).
+- **The robot's skills (issue #566):** a program gets only the functions of the skills that a connected robot has (its profile, `docs/dev/robot-profiles.md`). The answer lists them under `functions`. A program for one robot runs on each robot with the same skills. The Raspbot gives `drive(direction, seconds)`, `approach()` and `find_object(label)` (its own camera); give `robot=` to name it.
 - **Pictures:** `snapshot(camera)` takes a picture (a camera's name, or the Raspbot's name for its own camera). `crop(picture, x_px, y_px, w_px, h_px)` cuts a part of it. The newest 4 pictures come back to the AI with the answer.
 - **A program remembers (issue #566):** the variables, the functions and the pictures of a program stay for the next program in the same session (`session`, default `main`). For example, one program finds the cube, and the next one picks it up with the same variable. The session ends when the AI sends `end_session: true`, when you click **Forget** on AI Control (the "What the AI did" card shows "Program memory" and the names), or when the brain stops.
 - **Limits:** no imports, no files, no network, no names that start with `_`. The program is compiled by RestrictedPython (Zope's maintained restricted compiler). The time limit is 120 s by default and 300 s at most.

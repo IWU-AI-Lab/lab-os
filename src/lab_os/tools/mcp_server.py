@@ -4,7 +4,8 @@
 Listens on this computer only (127.0.0.1), on its own port next to the hub (default 8081, path
 /mcp), in the brain's event loop, so the tools drive the same teleop loop as the pages. How to
 connect: docs/guides/ai-control.md. Permission tiers (docs/plan/log.md): arm_status,
-list_poses, pose_view, camera_snapshot, preview_move (nothing moves) and the project tools
+list_poses, pose_view, camera_snapshot, table_point, find_object, preview_move (nothing moves)
+and the project tools
 (project_status, list_docs, read_doc, search_docs, git_status, git_log, list_devices) are read;
 stop is always allowed; move_joints, gripper, move_to and go_to_pose are move (never allow-list
 them: each one should ask). The hub's buttons as tools (quick job 80)
@@ -14,7 +15,7 @@ are added by lab_os.hub.system_tools.
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 
 import uvicorn
 from mcp.server.mcpserver import Image, MCPServer
@@ -52,16 +53,19 @@ joints_short_deg and a message say how far): don't grip or carry on as if it had
 don't retry a refusal unchanged. If a move result says it was stopped, don't move again until the
 user says so. camera_snapshot takes a real picture from a camera; on a camera with a table map it
 has a cm grid of the table on it (table_point turns a pixel into cm): use it for an object's x and
-y, then the wrist camera to fine-tune. pose_view draws the arm as it is now (no camera): look at it
-after a move, with marks where you think the objects are, before you grip. Moves don't wait for
+y, then the wrist camera to fine-tune. find_object("cup") finds an object by its name with the
+brain's object detector and gives its x and y on the table (on a camera with a table map) and its
+place in the picture: use it first, then check with the picture. pose_view draws the arm as it is
+now (no camera): look at it after a move, with marks where you think the objects are, before you
+grip. Moves don't wait for
 approval; someone watches the arm with STOP in reach, so say one short line before each move. Named
 poses (list_poses, go_to_pose): "ready" is the working pose, reaching forward a little above the
 table: start a task from there. "home" is the folded pose the arm is left in: go there when the user
 says you're done or asks for home.
 
-Picking something up: find it on the stand camera's grid; move_to within max_move_cm of the
-point above it; then pick_at (open, above, straight down, close, lift in one call; it tilts the
-gripper up to 60° where pointing straight down can't reach). By hand: come
+Picking something up: find it with find_object, or on the stand camera's grid; move_to within
+max_move_cm of the point above it; then pick_at (open, above, straight down, close, lift in one
+call; it tilts the gripper up to 60° where pointing straight down can't reach). By hand: come
 down from above pointing straight down (tool angle 180), with the gripper fully open; look with
 the wrist camera before closing (the object between the jaw tips); close fully (gripper 0); lift
 a few cm and look again: a held object fills much of the wrist picture and the gripper stops
@@ -107,7 +111,6 @@ def create_mcp_server(
     tools: RobotTools,
     project: ProjectTools | None = None,
     other_arms: Callable[[], list[RobotTools]] = list,
-    find_cube: Callable[[], Awaitable[tuple[float, float]]] | None = None,
     more_robots: Callable[[], list[ProgramRobot]] = list,
     sessions: ProgramSessions | None = None,
 ) -> MCPServer:
@@ -198,6 +201,18 @@ def create_mcp_server(
         picture's width you asked for. Give the pixel where the object touches the table. Only
         cameras with a table map (the ones whose snapshot shows a grid)."""
         return await run("table_point", camera=camera, x_px=x_px, y_px=y_px, width_px=width_px)
+
+    @server.tool(annotations=READ)
+    async def find_object(label: str, camera: str | None = None, arm: str | None = None) -> dict:
+        """Find an object by its name ("cup", "pen", "blue cube"; "cube" finds every coloured
+        cube) in a camera's picture, with the brain's object detector. Returns each match, the
+        surest first: its "score", its place in the picture ("picture_px", the box's middle, and
+        "box_px") and, on a camera with a table map, "table_cm": its middle on the table (x
+        forward, y left, cm from the arm's base, as move_to and pick_at take them). A camera with
+        no table map gives picture places only ("table" says so). `camera`: default, the arm's
+        stand camera (its first camera with a table map). A name the detector has no word for is
+        refused with its words. Check the result with camera_snapshot before you pick."""
+        return await run("find_object", label=label, camera=camera, arm=arm)
 
     @server.tool(annotations=MOVE)
     async def move_joints(
@@ -292,12 +307,14 @@ def create_mcp_server(
         "main"): find something in one program, use it in the next. `end_session` true: forget
         them after this program (code may be empty). Functions (each returns the same dict as
         the tool of that name; only those of the robots' skills are there, "functions" lists
-        them): arm_status(), list_poses(), find_cube() (the blue cube on the stand camera:
-        {"x_cm", "y_cm"}, or None), table_point(camera, x_px, y_px), move_to(x_cm, y_cm, z_cm,
-        tool_angle_deg=None), pick_at(x_cm, y_cm, height_cm=2.5), gripper(open_pct),
-        go_to_pose(name), move_joints(joints), preview_move(moves) (nothing moves),
-        wait(seconds); each takes arm= for another arm. A car: drive(direction, seconds=0.5),
-        approach(); each takes robot= (its name). Pictures: snapshot(camera, width_px=640,
+        them): arm_status(), list_poses(), find_object(label, camera=None) (as the tool: its
+        "found" list, the surest first, each with "table_cm" {"x", "y"}), find_cube() (the
+        surest "blue cube": {"x_cm", "y_cm"}, or None), table_point(camera, x_px, y_px),
+        move_to(x_cm, y_cm, z_cm, tool_angle_deg=None), pick_at(x_cm, y_cm, height_cm=2.5),
+        gripper(open_pct), go_to_pose(name), move_joints(joints), preview_move(moves) (nothing
+        moves), wait(seconds); each takes arm= for another arm. A car: drive(direction,
+        seconds=0.5), approach(), find_object(label) (its own camera: picture places only);
+        each takes robot= (its name). Pictures: snapshot(camera, width_px=640,
         grid=True) (a camera's name, or a car's name for its own camera) gives {"picture": n,
         "width_px", "height_px", ...}; crop(picture, x_px, y_px, w_px, h_px) gives a part of it
         (in its pixels) as a new picture. The newest 4 pictures come back with the result. Also
@@ -318,7 +335,6 @@ def create_mcp_server(
                 robots,
                 asyncio.get_running_loop(),
                 stops=lambda: tools.loop.stops,
-                find_cube=find_cube,
                 session=sessions.get(session),
                 number=number,
             )

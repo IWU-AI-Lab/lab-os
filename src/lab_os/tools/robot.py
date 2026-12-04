@@ -53,10 +53,12 @@ import yaml
 
 from lab_os import config
 from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
+from lab_os.object_labels import shared_detector
 from lab_os.robots.base import JointLimit
 from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
 from lab_os.teleop.mapping import soft_bounds
+from lab_os.tools import find_object as finder
 from lab_os.tools import pose_view as pv
 from lab_os.tools import table_map, tic_tac_toe
 from lab_os.tools.calllog import CallLog
@@ -207,6 +209,8 @@ class RobotTools:
         self.calls = calls or CallLog()
         # the before and after pictures: {camera: JPEG} from these cameras (tests replace it)
         self.take_pictures: Callable[[list[str]], Awaitable[dict[str, bytes]]] = _take_pictures
+        # find_object's detector, loaded at its first use (tests replace it)
+        self.detector: Callable[[], object] = shared_detector
 
     @property
     def name(self) -> str:
@@ -310,7 +314,14 @@ class RobotTools:
     def ai_tools(self) -> list[str]:
         """The MCP tools for this arm: the read tools, and one for each of its skills (its
         profile). An AI task offers only these (stop is the person's: STOP)."""
-        read = ["arm_status", "list_poses", "camera_snapshot", "table_point", "preview_move"]
+        read = [
+            "arm_status",
+            "list_poses",
+            "camera_snapshot",
+            "table_point",
+            "find_object",
+            "preview_move",
+        ]
         return read + [s for s in ARM_SKILLS if self.profile.has(s)]
 
     @property
@@ -487,6 +498,35 @@ class RobotTools:
             "table_cm": {"x": round(x, 1), "y": round(y, 1)},
             "note": "on the table's plane: give the pixel where the object touches the table",
         }
+
+    async def find_object(
+        self, label: str, camera: str | None = None, arm: str | None = None
+    ) -> dict:
+        """Find an object by its name in a camera's picture (issue #568, read tier): each match's
+        place in the picture and, on a camera with a table map, on the table in cm. `camera`:
+        default, the robot's first camera with a table map (else its first camera)."""
+        self._check_arm(arm)
+        try:
+            finder.check_label(label)
+        except finder.NotFound as e:
+            raise Refused(str(e)) from e
+        if camera is None:
+            cameras = self.cameras()
+            if not cameras:
+                raise Refused(
+                    f"{self.arm.name} has no camera in devices.yaml: give a camera's name"
+                )
+            camera = next((c for c in cameras if table_map.load(c) is not None), cameras[0])
+        shot = await self.camera_snapshot(camera, grid=False)
+        try:
+            detector = await asyncio.to_thread(self.detector)
+            return await asyncio.to_thread(
+                finder.look, detector, shot["image_jpeg"], label, camera, table_map.load(camera)
+            )
+        except FileNotFoundError as e:
+            raise Refused(str(e)) from e
+        except finder.NotFound as e:
+            raise Refused(str(e)) from e
 
     # ---------- checks shared by every move ----------
 

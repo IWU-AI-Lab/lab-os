@@ -6,8 +6,8 @@ import json
 
 import pytest
 from test_arm_desk import SETUP, desk, joints_near  # noqa: F401 (desk: a fixture)
+from test_find_object import use_fakes
 
-from lab_os.hub.arm_desk import locate_cube
 from lab_os.tools.mcp_server import create_mcp_server
 from lab_os.tools.program import MATH, STATISTICS, run_restricted
 
@@ -36,7 +36,8 @@ result = held
 
 
 def server_for(desk):
-    return create_mcp_server(desk.robot, find_cube=lambda: locate_cube(desk.robot, SETUP))
+    use_fakes(desk)  # find_cube: the object detector on the stand camera (issue #568)
+    return create_mcp_server(desk.robot)
 
 
 async def run(server, code, **kw) -> dict:
@@ -51,12 +52,12 @@ async def test_one_program_picks_up_the_cube_and_holds_it_out(desk):
     assert joints_near(desk, SETUP.pose)  # at the hand-over pose, the cube in the jaws
     assert desk.robot._gripper_pct(desk.robot.arm.read_joints()["gripper"]) > 15
     logged = [e["tool"] for e in desk.robot.calls.entries]  # every call on AI Control
-    assert logged[1] == "camera_snapshot" and "pick_at" in logged and "move_to" in logged
+    assert logged[1] == "find_object" and "pick_at" in logged and "move_to" in logged
     # the program itself shows, at its start and its end, and each call shows under it (#566)
     assert logged[0] == logged[-1] == "run_program"
     assert {e.get("program") for e in desk.robot.calls.entries} == {1}
     assert desk.robot.calls.entries[-1]["outcome"] == "ok"
-    assert out["calls"][0]["call"] == "find_cube"
+    assert out["calls"][0]["call"] == "find_object"
 
 
 async def test_stop_ends_the_program_at_once(desk):
