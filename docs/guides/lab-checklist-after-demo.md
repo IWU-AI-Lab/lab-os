@@ -194,6 +194,7 @@ Quick job 73. Start lab-os with its icon, with no arm, no xArm and no USB microp
 - **U.20** Quick job 97. Keep a hand at STOP. With `so101-white`, open the hub in VR, then **Arm Control**. → does the arm's room open, without leaving VR? (yes / no) Hold the right grip and move your hand. → does the arm follow, and does the status box say "Following"? (yes / no)
 - **U.21** Let go of the grip. Press **A**. → does the box say "Stopped"? (yes / no) Press **B**. → is the hub back, and does the arm hold still? (yes / no) Open Arm Control again, press ⏻ beside ←, then **Exit**. → are you back on the browser page? (yes / no)
 - **U.22** On the desktop, open Arm Control and press **Desktop control**. In VR, open Arm Control. → does the status box say "desk has control" (or the desktop's name)? (yes / no) On the desktop, press the \` key to leave Desktop control. Leave VR, press **Enter AR**, then open Arm Control and hold the right grip. → does the arm follow your hand? (yes / no)
+- **U.23** Issue #463. Plug in `so101-white` and its two cameras. Open Arm Control on the Pi touchscreen, and in the browser of the Quest. Watch the two pictures under the joint angles for 30 s on each. → do the pictures change without a blink or a dark frame? (yes / no: on which device)
 
 ## B. The Arm Control page's buttons (5 min)
 Quick job 87. Use the lab desktop's Chrome with the **Immersive Web Emulator** extension switched on.

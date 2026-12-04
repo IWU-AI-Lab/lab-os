@@ -256,3 +256,74 @@ async def test_the_board_drawn_on_the_live_picture(aiohttp_client, monkeypatch):
     assert await (await client.get("/api/camera-feed/other-cam?board=1")).read() == plain
     page = await (await client.get("/cameras")).text()
     assert "?board=1" in page and "c.board" in page
+
+
+def _png(w: int, h: int, shade: int) -> bytes:
+    """A plain grey PNG of w×h (a stand-in for a camera picture)."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = b"".join(b"\0" + bytes([shade]) * w for _ in range(h))
+    head = struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", head)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+async def test_the_shown_picture_never_goes_blank():
+    """Issue #463: the camera pictures flickered on slower devices. Each change to the Arm Control
+    page's picture box shows a picture that is already decoded (never an empty frame)."""
+    from headless import launch
+    from test_hub_server import SRC
+
+    cams_js = (SRC / "teleop" / "web" / "cams.js").read_text()
+    page_html = """<!doctype html><div id="arm-cams" hidden></div><script type="module">
+      import { initCams } from "/cams.js";
+      window.blank = 0; window.changes = 0;
+      new MutationObserver(() => {
+        for (const img of document.querySelectorAll("#arm-cams img")) {
+          if (img.hidden || !img.src) continue;
+          window.changes++;
+          if (!(img.complete && img.naturalWidth > 0)) window.blank++;
+        }
+      }).observe(document.getElementById("arm-cams"),
+        { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+      initCams({ on() {} });
+    </script>"""
+    frames = [_png(640, 480, s) for s in (40, 120, 200)]
+    sent = 0
+
+    async def serve(route):
+        nonlocal sent
+        url = route.request.url
+        if url.endswith("/cams.js"):
+            await route.fulfill(body=cams_js, content_type="text/javascript")
+        elif url.endswith("/api/arm-cameras"):
+            cams = [{"name": "white-cam-stand", "label": "Stand"}]
+            await route.fulfill(json={"arm": "so101-white", "cameras": cams})
+        elif "/api/camera-feed/" in url:
+            sent += 1
+            await route.fulfill(body=frames[sent % len(frames)], content_type="image/png")
+        else:
+            await route.fulfill(body=page_html, content_type="text/html")
+
+    p, browser = await launch()
+    try:
+        page = await browser.new_page()
+        cdp = await page.context.new_cdp_session(page)
+        await cdp.send("Emulation.setCPUThrottlingRate", {"rate": 6})  # a slower device
+        await page.route("http://cams.test/**", serve)
+        await page.goto("http://cams.test/")
+        await page.wait_for_function("window.changes >= 5", timeout=20_000)
+        assert await page.evaluate("window.blank") == 0
+        assert await page.evaluate("document.querySelectorAll('#arm-cams img').length") == 1
+    finally:
+        await browser.close()
+        await p.stop()
