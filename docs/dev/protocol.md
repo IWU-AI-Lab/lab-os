@@ -252,7 +252,11 @@ The robot tools' calls this brain run (the last 50 after `T`, epoch seconds), fo
             "args": {"x_cm": 60, "y_cm": 0, "z_cm": 5}, "outcome": "clipped", "result": {"result": "arrived", "clipped": ["went 26% of the way: …"], "…": "…"}}],
  "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "control": "free"}
 ```
-`outcome`: `ok`, `clipped`, `short` (the move ended `stopped_short`), `refused` (then `result` is the sentence why), `stopped`, `error`. `mcp`: null when the AI tools are off (`--mcp-port 0`, or their port was taken).
+`outcome`: `ok`, `clipped`, `short` (the move ended `stopped_short`), `refused` (then `result` is the sentence why), `stopped`, `error`, `next` (a pick's step, or a program that starts). `mcp`: null when the AI tools are off (`--mcp-port 0`, or their port was taken).
+
+Issue #566: a call that a program made has `"program": 3` (the program's number this run); the program's own entries are `"tool": "run_program"`, one at its start (`outcome` `next`, `args` with its `code` and `session`) and one at its end (`result`: `{"result", "error", "line", "seconds", "kept"}`). A move with pictures has `"pictures": {"before": {"so101-white-cam-stand": "0007-before-so101-white-cam-stand.jpg"}, "after": {…}}`. `programs`: the program sessions, `[{"session": "main", "variables": ["cube"], "pictures": 2, "runs": 3, "started", "used"}]`.
+
+`GET /api/ai-pictures/{name}`: one of those pictures (JPEG), `404` for a name that isn't in this run's log. `POST /api/ai-programs/end {"session": "main"}` (AI Control's **Forget**): the session's variables and pictures go; → `{"ok": true, "programs": [...]}` (`ok` false: there was no such session).
 
 ### `/api/green`, `/api/green/start`
 The training launcher (`docs/archive/guides-2026-11-25/green-launcher.md`). `GET /api/green` → `{"ok": false, "lines": [{"ok": true, "text": "nothing else on a serial port (the white arm is unplugged)"}, …], "running": false, "url": "http://127.0.0.1:8000", "here": true}`: the port check (names in `/dev/serial/by-id/` and LeLab's saved settings only; nothing is opened), `running` = LeLab already answers, `here` = this page is on the brain's computer. `POST /api/green/start` checks again and, if every line is fine, opens a terminal on the brain's computer that starts LeLab: the same answer plus `"started": true | false`. Only from the brain's computer (`403` otherwise).

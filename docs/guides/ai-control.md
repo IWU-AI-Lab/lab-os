@@ -59,13 +59,14 @@ An arm on a plate has its table height in `config/devices.yaml` (`table_z_cm`; `
 | `pose_view` | read | A **picture** of the arm's 3D model in its pose now (side and top, a cm grid, the table, the gripper point, the last `move_to` target), with optional `marks` where the AI thinks things are. No camera ("Seeing the pose" below) |
 | `camera_snapshot` | read | One real picture from a camera. A camera with a table map gets the table's **cm grid** ("Table map" below). With `board: true`, the tic-tac-toe board too (`docs/archive/guides-2026-11-25/tic-tac-toe.md`) |
 | `table_point` | read | One pixel of such a picture → x and y on the table, in cm |
+| `preview_move` | read | Checks a move or a path of moves and moves nothing: what would be refused or clipped, where the arm would end, its lowest point and its largest joint change ("Checking a move first" below) |
 | `move_joints` | move | Some joints to angles, or by amounts (`relative: true`) |
 | `gripper` | move | 0 = closed, 100 = fully open |
 | `move_to` | move | The gripper point in a **straight line** to (x, y, z), with an optional tool angle. It says "can't reach" instead of a guess |
 | `go_to_pose` | move | A named pose |
 | `pick_at` | move | A full pick in one call: open, above, straight down, close, lift ("Picking up" below) |
 | `stop` | always | Stop now and hold, for any controller |
-| `run_program` | move | One short Python program that calls the robot functions, run on the brain with no model call between the steps ("One program" below) |
+| `run_program` | move | One short Python program that calls the robot functions, run on the brain with no model call between the steps. Its variables stay for the next program ("One program" below) |
 
 **Project tools** (read; the hub's chat uses the same tools):
 | Tool | What it does |
@@ -192,12 +193,16 @@ To try it without a camera, add `--image picture.jpg` to use a saved picture.
 
 ## One program instead of many moves (`run_program`, quick job 81)
 Each single move is one round trip to the AI service: a few seconds each. With `run_program` the AI writes one short Python program, and the brain runs it at once. For example: find the cube, go to `ready`, go above the cube, `pick_at`, go to `handover`. The MCP server's instructions tell the AI to prefer one program over many single moves.
-- **Functions:** `arm_status`, `list_poses`, `find_cube` (the blue cube on the stand camera, as for "Hand me the cube"), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `wait`. Each returns the same answer as the tool. Also `math`, `statistics`, `print` and the plain builtins (`range`, `len`, `round`, …).
+- **Functions:** `arm_status`, `list_poses`, `find_cube` (the blue cube on the stand camera, as for "Hand me the cube"), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`. Each returns the same answer as the tool. Also `math`, `statistics`, `print` and the plain builtins (`range`, `len`, `round`, …).
+- **The robot's skills (issue #566):** a program gets only the functions of the skills that a connected robot has (its profile, `docs/dev/robot-profiles.md`). The answer lists them under `functions`. A program for one robot runs on each robot with the same skills. The Raspbot gives `drive(direction, seconds)` and `approach()`; give `robot=` to name it.
+- **Pictures:** `snapshot(camera)` takes a picture (a camera's name, or the Raspbot's name for its own camera). `crop(picture, x_px, y_px, w_px, h_px)` cuts a part of it. The newest 4 pictures come back to the AI with the answer.
+- **A program remembers (issue #566):** the variables, the functions and the pictures of a program stay for the next program in the same session (`session`, default `main`). For example, one program finds the cube, and the next one picks it up with the same variable. The session ends when the AI sends `end_session: true`, when you click **Forget** on AI Control (the "What the AI did" card shows "Program memory" and the names), or when the brain stops.
 - **Limits:** no imports, no files, no network, no names that start with `_`. The program is compiled by RestrictedPython (Zope's maintained restricted compiler). The time limit is 120 s by default and 300 s at most.
-- **Safety:** every call goes through the same checks as a single tool call, and it shows on AI Control. STOP ends the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it.
-- **The answer:** done, stopped, time limit or error; each call with its result; what the program printed; and the line where it stopped.
+- **Safety:** every call goes through the same checks as a single tool call. STOP ends the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it. One program at a time runs in a session.
+- **On AI Control:** the program shows as "Program 3", with its code, at its start and at its end. Each of its calls shows below it, indented, with "In program 3" (issue #566; before, only the separate calls showed).
+- **The answer:** done, stopped, time limit or error; each call with its result; what the program printed; the line where it stopped; and what the session keeps (`kept`).
 - The hub's assistant gets `run_program` when Full Access is on.
-- Claude Code runs `run_program` without asking, like the other move tools (`.claude/settings.json`).
+- Claude Code runs `run_program` without asking, like the other move tools (`.claude/settings.json`). `preview_move` too.
 
 ## Picking up (`pick_at`)
 `pick_at(x_cm, y_cm, height_cm=2.5, open_pct=100)` picks up the object that stands at (x, y) on the table, in one call instead of about 17 small calls. It has five steps, each through the same safety path as `gripper` and `move_to`:
@@ -224,6 +229,11 @@ After each move, the brain holds the target for half a second (so that a slow jo
 
 ## The log
 The brain writes every call (time, tool, arguments, result `ok`, `clipped`, `short`, `refused`, `stopped` or `error`, and the data) to `logs/ai-tools/<date>_<time>.jsonl`. It makes one file for each run of the brain (not in git). Use it to compare runs.
+
+**Before and after pictures (issue #566):** each move tool's call (`move_joints`, `gripper`, `go_to_pose`, `move_to`, `pick_at`, and the Raspbot's `raspbot_drive` and `raspbot_approach`) takes a picture from each camera of the robot before the move and after it. The pictures are JPEG files in `logs/ai-tools/<date>_<time>/`; the call's line names them under `pictures`. The move's answer gives their full paths, so the AI can look at them. AI Control shows them below the call. A camera that is busy or does not answer in 4 s is left out; the move does not wait for it. The cameras are the robot profile's `cameras` (for `so101-white`: the stand camera and the wrist camera). A pick takes one pair for the whole pick.
+
+## Checking a move first (`preview_move`, issue #566)
+`preview_move(moves)` checks a move, or a path of up to 20 moves, with the same checks as the move tools: the soft limits, the floor, the reach, a sudden big joint swing and the limits for each call. Nothing moves. Each move starts where the move before it would end. For example: `[{"tool": "move_to", "x_cm": 22, "y_cm": 0, "z_cm": 9, "tool_angle_deg": 180}, {"tool": "pick_at", "x_cm": 22, "y_cm": 0}]`. The answer gives each move's result (`would_arrive`, `would_pick`, or `refused` and why), what would be clipped, where the arm would end, its lowest point (`lowest_cm`), its largest joint change, and a warning for a joint that would turn more than 45° in one move. It stops at the first refusal. `can_move_now` says if the arm can move now (for example, not while Arm Control drives it). The check uses the commanded joints: a real move can still stop short (load, sag).
 
 ## Other AI tools
 Any tool that speaks MCP over "streamable HTTP" can connect to `http://127.0.0.1:8081/mcp` on this computer (Codex, Claude Desktop, and others). Its own permission settings decide if it asks before a move tool. The brain's limits and STOP apply in all cases.

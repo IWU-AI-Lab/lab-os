@@ -37,7 +37,10 @@ GET /api/commits?days=N  commits per day for the last N days, and the latest few
 GET /api/arm             the arm now: name, joints (degrees), held still, who has control
 GET /api/pose-view.png   the AI's pose_view picture of the arm now (side + top, grid in cm)
 GET /api/devices         the place's devices (devices.yaml): kind, off limits, linked to the brain
-GET /api/ai-calls?after=T  the robot tools' calls (after time T), the MCP address, motion allowed
+GET /api/ai-calls?after=T  the robot tools' calls (after time T), the MCP address, motion allowed,
+                         the program sessions
+GET /api/ai-pictures/{name}  a move's before or after picture from the AI tool log (issue #566)
+POST /api/ai-programs/end    {"session": "main"}: forget a program session (AI Control's Forget)
 GET /api/settings        the settings (src/lab_os/settings.py) and their values
 POST /api/settings       {"key": "theme:clock", "value": "12h"}: change one (here only)
 POST /api/settings/reset {"keys": ["theme:clock", ...]}: back to their defaults (here only)
@@ -170,8 +173,9 @@ from lab_os.theme import load_theme
 from lab_os.tools import table_map, tic_tac_toe
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import McpHttp, add_lab_status, create_mcp_server
+from lab_os.tools.program import ProgramSessions
 from lab_os.tools.project import ProjectTools
-from lab_os.tools.raspbot import add_raspbot_tools
+from lab_os.tools.raspbot import RaspbotTools, add_raspbot_tools
 from lab_os.tools.robot import Refused, RobotTools
 from lab_os.tools.table_map import TableMap
 from lab_os.venues import Venue, load_venue, visitors_venue_name
@@ -339,6 +343,8 @@ TOOLS_PROJECT = web.AppKey("tools_project", ProjectTools)
 # job 80); the first arm stays the default
 TOOLS_LEFT = web.AppKey("tools_left", object)
 MCP = web.AppKey("mcp", McpHttp | None)
+PROGRAMS = web.AppKey("programs", ProgramSessions)  # run_program's sessions (issue #566)
+RASPBOT_TOOLS = web.AppKey("raspbot_tools", RaspbotTools)
 WAVES = web.AppKey("waves", set)  # waves playing (kept so they aren't dropped half way)
 QUEST_VIEW = web.AppKey("quest_view", QuestView)
 QUEST_WIFI = web.AppKey("quest_wifi", object)  # () → [(sentence, ready)] (tests replace it)
@@ -851,9 +857,28 @@ async def api_ai_calls(request: web.Request) -> web.Response:
             "mcp": mcp.url if mcp and not mcp.failed else None,
             "motion_allowed": app[BRAIN].venue.motion_allowed,
             "control": tools.who_has_control(),
+            "programs": app[PROGRAMS].summary(),
         },
         dumps=lambda o: json.dumps(o, default=str),
     )
+
+
+async def api_ai_picture(request: web.Request) -> web.Response:
+    """A move's before or after picture in the AI tool log (issue #566), for AI Control."""
+    jpeg = request.app[TOOLS].calls.picture(request.match_info["name"])
+    if jpeg is None:
+        raise web.HTTPNotFound(text="no such picture in this run's AI tool log")
+    return web.Response(body=jpeg, content_type="image/jpeg")
+
+
+async def api_ai_programs_end(request: web.Request) -> web.Response:
+    """AI Control's Forget: end a program session (its variables and pictures go)."""
+    try:
+        name = str((await request.json()).get("session") or "")
+    except (ValueError, AttributeError):
+        name = ""
+    ended = request.app[PROGRAMS].end(name)
+    return web.json_response({"ok": ended, "programs": request.app[PROGRAMS].summary()})
 
 
 VISITORS_SETTINGS = "Settings are hidden in visitor mode. Exit visitor mode to see them again."
@@ -2225,11 +2250,14 @@ def create_brain_app(
     # hub's own chat (always, in-process; every tool with Full Access, quick job 80)
     project = ProjectTools(repo, venue)
     app[TOOLS_PROJECT] = project
+    app[PROGRAMS] = ProgramSessions()
     server = create_mcp_server(
         app[TOOLS],
         project,
         other_arms=lambda: [t for t in (app[TOOLS_LEFT],) if t],
         find_cube=lambda: locate_cube(app[TOOLS], load_handover()),  # preview 4's finder
+        more_robots=lambda: [t for t in (app.get(RASPBOT_TOOLS),) if t],  # a program's car
+        sessions=app[PROGRAMS],
     )
     add_lab_status(server, lambda: lab_status(app), app[TOOLS].calls)
     add_system_tools(server, app)
@@ -2363,6 +2391,8 @@ def create_brain_app(
     app.router.add_get("/api/live-devices", api_live_devices)
     app.router.add_post("/api/live-devices/remove", api_live_devices_remove)
     app.router.add_get("/api/ai-calls", api_ai_calls)
+    app.router.add_get("/api/ai-pictures/{name}", api_ai_picture)
+    app.router.add_post("/api/ai-programs/end", api_ai_programs_end)
     app.router.add_get("/api/settings", api_settings_get)
     app.router.add_post("/api/settings", api_settings_post)
     app.router.add_post("/api/settings/reset", api_settings_reset)
@@ -2390,7 +2420,7 @@ def create_brain_app(
     app.router.add_post("/api/hub-devices/{name}/settings", api_hub_device_settings_post)
     app.router.add_post("/api/hub-devices/{name}/rename", api_hub_device_rename)
     add_raspbot(app, raspbot or RaspbotDesk(FakeRaspbot()))
-    add_raspbot_tools(
+    app[RASPBOT_TOOLS] = add_raspbot_tools(
         server, app[RASPBOT], app[CAMERA].snapshot, calls, lambda: app[BRAIN].venue.motion_allowed
     )
     app.router.add_static("/hub", HUB_WEB_DIR)

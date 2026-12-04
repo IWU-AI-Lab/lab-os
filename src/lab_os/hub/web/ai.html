@@ -25,6 +25,15 @@
     .call p { font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text-dim); }
     .call.clipped, .call.refused, .call.short { --o: var(--accent); }
     .call.stopped, .call.error { --o: var(--danger); }
+    .call.in-program { margin-left: 1rem; }
+    .call .prog { grid-column: 2 / -1; font: 600 0.62rem/1.4 var(--f-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); }
+    .call pre { grid-column: 2 / -1; margin: 0; padding: 0.4rem 0.5rem; max-height: 9rem; overflow: auto; font: 0.72rem/1.4 var(--f-digits); color: var(--text); background: color-mix(in srgb, var(--bg) 70%, transparent); border: 1px solid var(--line); white-space: pre-wrap; }
+    .shots { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .shots figure { margin: 0; display: grid; gap: 0.15rem; }
+    .shots img { width: 8.5rem; max-width: 40vw; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--line); display: block; }
+    .shots figcaption { font: 0.66rem/1.2 var(--f-lines); color: var(--text-dim); }
+    .memory { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; margin-bottom: 0.6rem; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text-dim); }
+    .memory span { flex: 1 1 12rem; }
     @keyframes arrive { from { opacity: 0; transform: translateX(-0.6rem); } }
     .empty p { margin: 0.4rem 0 0; }
     .empty pre { margin: 0.5rem 0; padding: 0.6rem 0.7rem; background: color-mix(in srgb, var(--bg) 70%, transparent); border: 1px solid var(--line); color: var(--hot); }
@@ -36,6 +45,8 @@
   AI Control: what an AI tool (Claude Code + Fable, Codex, …) is doing with the arm, live. The arm seen
   from its side (real geometry from the arm's kinematics, /api/arm), where the last move aimed, and
   every robot-tool call as it happens (/api/ai-calls), with STOP. It never moves anything itself.
+  A program's calls show under it, each move with its before and after pictures (issue #566);
+  "Forget" ends a program session (/api/ai-programs/end).
 -->
 <body class="ai">
 <div class="page">
@@ -72,6 +83,7 @@
           <pre id="add-cmd">claude mcp add --transport http lab-os http://127.0.0.1:8081/mcp</pre>
           <p class="hint">Then ask, e.g. "Use the lab-os tools: read the arm's status." Every move asks you first (docs/guides/ai-control.md).</p>
         </div>
+        <div class="memory" id="memory" hidden><span id="memory-text"></span><button id="forget" class="btn small" type="button" title="End the program session: the next program starts with no variables">Forget</button></div>
         <ol id="calls" reversed></ol>
       </div></section>
     </aside>

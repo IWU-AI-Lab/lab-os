@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-04 — run_program ran on 2026-12-01, but AI Control showed only separate calls (issue #566)
+**What:** the practice run on 2026-12-01 (#461): "Pick up the cube with one program" seemed to fail, and AI Control showed separate tool calls. The Claude Code transcript and `logs/ai-tools/2026-12-01_190314.jsonl` show three `run_program` calls (19:13:00, 19:13:43, 19:14:27). Each one ran to the end (`"result": "done"`). The calls on AI Control were the programs' own calls: `run_program` itself wrote no log entry, so the page could not show a program. The task failed for other reasons: (1) `find_cube` found another blue cube, so the first program used an old position and pushed the cube over; (2) the gripper opened only 61–71 % and the moves stopped 3 to 7 cm short; the AI found that the moving jaw touched the table at that wrist roll. With `wrist_roll` at 101°, single moves picked the cube.
+**Fix:** `run_program` now writes an entry at its start (with its code) and at its end, and each of its calls has the program's number (`program`). AI Control shows "Program 3" with its calls below it. `find_cube` in a program now gives plain numbers (it printed `np.float64(34.6)`). The wrist roll for a pick is not changed here.
+
 ### 2026-12-04 — The xArm can't point straight down near the table (issue #565)
 **What:** with its profile, the xArm got `pick_at` through the same code as the SO-101. On its model, with the default limits, the gripper pointing straight down (tool angle 180) reaches no point 8.5 cm above the table from 12 to 24 cm out. Its hand is long (14.5 cm from the wrist axis to between the fingers), so pointing down puts the wrist high.
 **Fix:** none needed: `pick_at` already tries the tool angles 180 to 120 and takes the steepest that reaches. On the model the xArm picks at about 20 to 23 cm out, tilted 40 to 50°. Its pick numbers (`config/robots/xarm.yaml`) are guesses until a lab check.

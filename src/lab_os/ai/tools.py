@@ -21,6 +21,7 @@ NEVER = {
     "pick_at",
     "stop",
     "wave",
+    "preview_move",  # nothing moves, but it is for a move: with Full Access only
 }  # belt and braces
 NOT_FOR_CHAT = {
     "pose_view",

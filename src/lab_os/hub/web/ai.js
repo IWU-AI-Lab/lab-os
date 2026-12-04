@@ -12,7 +12,9 @@ const TOOL = {
   arm_status: "Read the arm", list_poses: "Listed the poses", move_joints: "Move joints", gripper: "Gripper",
   move_to: "Move to", go_to_pose: "Go to pose", stop: "Stop", pick_at: "Pick",
   camera_snapshot: "Took a picture", table_point: "Pixel → table", pose_view: "Drew the pose",
+  run_program: "Program", preview_move: "Checked a move",
 };
+const WHEN = { before: "Before", after: "After" };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function setPill(id, text, cls) {
   const el = $(id);
@@ -24,7 +26,7 @@ function setPill(id, text, cls) {
 let after = 0, count = 0, target = null;
 function args(a) {
   return Object.entries(a || {})
-    .filter(([k, v]) => v !== null && v !== undefined && k !== "arm")
+    .filter(([k, v]) => v !== null && v !== undefined && !["arm", "code", "moves"].includes(k))
     .map(([k, v]) => (typeof v === "object" ? Object.entries(v).map(([j, d]) => `${jointLabel(j)} ${d}`).join(", ") : `${k.replace(/_cm$|_pct$/, "")} ${v}`))
     .join(", ");
 }
@@ -40,17 +42,34 @@ function summary(c) {
   const p = r.gripper_point_cm;
   if (p) out.push(`Gripper at ${p.x}, ${p.y}, ${p.z} cm`);
   if (r.poses) out.push(`Poses: ${Object.keys(r.poses).join(", ")}`);
+  if (r.error) out.push(r.line ? `${r.error} (line ${r.line})` : r.error);
+  if (Array.isArray(r.kept) && r.kept.length) out.push(`Kept for the next program: ${r.kept.join(", ")}`);
   return out.map((t) => cap(t)).join(". ");
+}
+// a move's before and after pictures, from the AI tool log (issue #566)
+function shots(p) {
+  const figs = [];
+  for (const when of ["before", "after"]) {
+    for (const [cam, name] of Object.entries(p?.[when] || {})) {
+      figs.push(`<figure><a href="/api/ai-pictures/${encodeURIComponent(name)}" target="_blank" rel="noopener"><img src="/api/ai-pictures/${encodeURIComponent(name)}" alt="${esc(`${WHEN[when]}, ${cam}`)}" loading="lazy"></a><figcaption>${esc(WHEN[when])}, ${esc(cam)}</figcaption></figure>`);
+    }
+  }
+  return figs.length ? `<div class="shots">${figs.join("")}</div>` : "";
 }
 function addCall(c) {
   count += 1;
   if (c.tool === "move_to") target = { x: c.args.x_cm, y: c.args.y_cm, z: c.args.z_cm };
   const li = document.createElement("li");
-  li.className = `call ${c.outcome}`;
+  const inside = c.program != null && c.tool !== "run_program";
+  li.className = `call ${c.outcome}${inside ? " in-program" : ""}`;
   const time = new Date(c.t * 1000).toLocaleTimeString([], { hour12: false });
   const a = args(c.args), s = summary(c);
-  li.innerHTML = `<span class="t">${time}</span><span class="tool">${esc(TOOL[c.tool] || c.tool)}</span><span class="o">${esc(cap(c.outcome))}</span>` +
-    (a ? `<code>${esc(a)}</code>` : "") + (s ? `<p>${esc(s)}</p>` : "");
+  const tool = c.tool === "run_program" ? `Program ${c.program}` : TOOL[c.tool] || c.tool;
+  const outcome = c.outcome === "next" && c.tool === "run_program" ? "Running" : cap(c.outcome);
+  li.innerHTML = `<span class="t">${time}</span><span class="tool">${esc(tool)}</span><span class="o">${esc(outcome)}</span>` +
+    (inside ? `<span class="prog">In program ${esc(c.program)}</span>` : "") +
+    (c.args?.code ? `<pre>${esc(c.args.code)}</pre>` : "") +
+    (a ? `<code>${esc(a)}</code>` : "") + (s ? `<p>${esc(s)}</p>` : "") + shots(c.pictures);
   $("#calls").prepend(li);
   while ($("#calls").children.length > 60) $("#calls").lastElementChild.remove();
 }
@@ -61,6 +80,7 @@ async function pollCalls() {
     for (const c of d.calls) { addCall(c); after = Math.max(after, c.t); }
     $("#empty").hidden = count > 0;
     $("#n-calls").textContent = count ? `${count} this run` : "";
+    showMemory(d.programs || []);
     if (d.mcp) {
       setPill("#c-tools", `On, port ${new URL(d.mcp).port}`, "on");
       $("#add-cmd").textContent = `claude mcp add --transport http lab-os ${d.mcp}`;
@@ -73,6 +93,26 @@ async function pollCalls() {
     setPill("#c-tools", "Brain not reachable", "bad");
   }
 }
+
+/* ---------- what the programs keep (issue #566) ---------- */
+let memory = null;
+function showMemory(programs) {
+  memory = programs.find((p) => p.variables.length || p.pictures) || null;
+  $("#memory").hidden = !memory;
+  if (!memory) return;
+  const pics = memory.pictures ? ` (${memory.pictures} ${memory.pictures === 1 ? "picture" : "pictures"})` : "";
+  const what = memory.variables.length ? memory.variables.join(", ") : "No variables";
+  $("#memory-text").textContent = `Program memory${programs.length > 1 ? ` "${memory.session}"` : ""}: ${what}${pics}`;
+}
+$("#forget").addEventListener("click", async () => {
+  if (!memory) return;
+  try {
+    const r = await fetch("/api/ai-programs/end", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: memory.session }) });
+    showMemory((await r.json()).programs || []);
+  } catch {
+    setPill("#c-tools", "Brain not reachable", "bad");
+  }
+});
 
 /* ---------- the arm ---------- */
 let arm = null, shown = null;
