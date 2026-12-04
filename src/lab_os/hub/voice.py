@@ -131,11 +131,13 @@ GOES_ON = re.compile(r"(,|\b(and|then|or|but|plus|minus|times|so|um|uh|er))\s*$"
 STANDBY_MAX_S = 240.0  # a hearing kept connected ahead of time is renewed after this long
 STANDBY_RETRY_S = 30.0  # it couldn't connect: try again after this long
 WARM_EVERY_S = 5.0  # how often a listening screen checks the warm hearing
-# quick job 99: each second that didn't wake it is logged with its best score, when the score was at
-# least NEAR_MISS or the sound was MISS_LOUD_DB over the room (a try that scored near 0 shows too)
-NEAR_MISS = 0.05
+# quick job 99, issue #584: the brain checks each second that didn't wake it. A near miss (a best
+# score of at least NEAR_MISS_PART of the score it takes) gets its own line. A loud second (the
+# sound MISS_LOUD_DB over the room) counts toward one summary line every MISS_SUMMARY_S per device.
+NEAR_MISS_PART = 0.5
 MISS_LOUD_DB = 10.0
 MISS_EVERY_S = 1.0
+MISS_SUMMARY_S = 30.0
 AUDIO_GAP_S = 2.0  # a screen listening for the phrase sent no audio this long: logged
 MIC_OFF = "Microphone off in the Command Center."  # the Command Center's microphone (job 174)
 WORD_CHECK_S = 2.0  # how often a listening screen checks that the persona's wake word is the same
@@ -851,6 +853,26 @@ class Speaker:
         self.sent += 1
 
 
+def clock(t: float) -> str:
+    """A `time.monotonic()` moment as the clock time, for example "14:02:11"."""
+    return datetime.fromtimestamp(time.time() - (time.monotonic() - t)).strftime("%H:%M:%S")
+
+
+@dataclass
+class LoudSeconds:
+    """The loud seconds that didn't wake a device, since its last summary line (issue #584)."""
+
+    since: float  # the first one's start (time.monotonic())
+    best: float = 0.0  # the best score in them
+    best_at: float = 0.0  # and its second
+    dbs: list[float] = field(default_factory=list)  # each one's loudness over the room
+
+    def add(self, at: float, best: float, db: float) -> None:
+        if not self.dbs or best > self.best:
+            self.best, self.best_at = best, at
+        self.dbs.append(db)
+
+
 class VoiceLink:
     """One page's voice connection."""
 
@@ -888,6 +910,7 @@ class VoiceLink:
         self._last_audio = 0.0
         self._next_warm = 0.0
         self._second: list = [0.0, 0.0, 0.0, False]  # this second: start, best score, loudest, woke
+        self._loud: LoudSeconds | None = None  # the loud seconds since the last summary (#584)
         self._word_checked = 0.0
         self._mic_checked = 0.0  # when the Command Center's microphone setting was read
         self._mic_off = False  # that setting: off (quick job 174)
@@ -1112,28 +1135,60 @@ class VoiceLink:
             asyncio.get_running_loop().create_task(stop())
 
     def _log_second(self, now: float, score: float, rms: float, fired: bool) -> None:
-        """Each second: if it didn't wake, its best score in the log (quick job 99: how close a
-        missed try came)."""
+        """Each second that didn't wake it: a near miss gets its own line (quick job 99: how close a
+        missed try came); a loud second counts toward the summary every 30 s (issue #584)."""
         sec = self._second
         if now - sec[0] >= MISS_EVERY_S:
             start, best, loudest, woke = sec
             db = 20 * math.log10(max(loudest, 1.0) / max(self._floor, 1.0))
             playing = now < self.playing_until  # its own answer, not a try of the word
-            if start and not woke and not playing and (best >= NEAR_MISS or db >= MISS_LOUD_DB):
-                log.info(
-                    'voice: %s missed "%s"? best %.2f in this second (it takes %.2f at '
-                    "sensitivity %d%s; %.0f dB over the room)",
-                    self.device or "a screen",
-                    self.desk.wake_phrase(),
-                    best,
-                    self.detector.threshold,
-                    self.detector.sensitivity,
-                    f", or the verifier from {VERIFY_FROM:.2f}" if self.detector.verifier else "",
-                    db,
-                )
+            takes = self.detector.threshold
+            if self.detector.verifier:
+                takes = min(takes, VERIFY_FROM)
+            if start and not woke and not playing:
+                if best >= NEAR_MISS_PART * takes:
+                    log.info(
+                        'voice: %s missed "%s"? best %.2f in this second (%s; %.0f dB over the '
+                        "room)",
+                        self.device or "a screen",
+                        self.desk.wake_phrase(),
+                        best,
+                        self._it_takes(),
+                        db,
+                    )
+                if db >= MISS_LOUD_DB:
+                    if self._loud is None:
+                        self._loud = LoudSeconds(start)
+                    self._loud.add(start, best, db)
+            if self._loud is not None and now - self._loud.since >= MISS_SUMMARY_S:
+                self._log_loud(self._loud)
+                self._loud = None
             sec[:] = [now, 0.0, 0.0, False]
         sec[1], sec[2] = max(sec[1], score), max(sec[2], rms)
         sec[3] = sec[3] or fired
+
+    def _it_takes(self) -> str:
+        """The score that wakes it: "it takes 0.50 at sensitivity 5, or the verifier from 0.10"."""
+        d = self.detector
+        verifier = f", or the verifier from {VERIFY_FROM:.2f}" if d.verifier else ""
+        return f"it takes {d.threshold:.2f} at sensitivity {d.sensitivity}{verifier}"
+
+    def _log_loud(self, loud: LoudSeconds) -> None:
+        """The summary of the loud seconds that didn't wake it (issue #584)."""
+        dbs = sorted(loud.dbs)
+        log.info(
+            'voice: %s heard no "%s" in %d loud seconds since %s: best %.2f at %s (%s); '
+            "loudest %.0f dB over the room, typical %.0f dB",
+            self.device or "a screen",
+            self.desk.wake_phrase(),
+            len(dbs),
+            clock(loud.since),
+            loud.best,
+            clock(loud.best_at),
+            self._it_takes(),
+            dbs[-1],
+            dbs[len(dbs) // 2],
+        )
 
     def _follow_floor(self, rms: float) -> None:
         """The room's noise at this microphone: down fast, up slowly (speech doesn't count much)."""
