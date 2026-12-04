@@ -3,7 +3,10 @@ same USB adb link teleop uses (docs/archive/guides-2026-11-25/quest-view.md). Wi
 (quick job 103), over
 the router's Wi-Fi: adb in TCP mode at the headset's `host` (devices.yaml), port 5555. The headset
 leaves TCP mode at each restart, so `lab-os quest-view --wifi` switches it on again over USB once.
-USB stays the first choice when it is plugged in.
+USB stays the first choice when it is plugged in. Since issue #459 the hub's Quest view menu
+runs the same step from a button (`wifi_results`), with the steps beside it. A Quest with no cable
+and no computer at all is not possible: adb needs the cable once after each restart (GOTCHAS
+2026-12-03).
 
 scrcpy (github.com/Genymobile/scrcpy, Apache 2.0) isn't installed system-wide: `lab-os quest-view
 --install` downloads one pinned release into the repo's `downloads/scrcpy/` (no sudo, checked
@@ -159,8 +162,8 @@ def adb_states(adb: str) -> dict[str, str]:
 
 
 NOT_READY = {
-    "unauthorized": "Put the headset on and allow USB debugging. Then run this again.",
-    "no permissions": "Wait 5 s, or connect the USB cable again. Then run this again.",
+    "unauthorized": "Put the headset on and allow USB debugging. Then try again.",
+    "no permissions": "Wait 5 s, or connect the USB cable again. Then try again.",
 }
 
 
@@ -279,6 +282,8 @@ class QuestView:
             "via": self.via if self.proc is not None else "",
             "headsets": headsets,
             "why_not": why,
+            # a headset with an address can be switched to Wi-Fi (the menu's Connect on Wi-Fi)
+            "wifi_setup": any(h["host"] for h in headsets),
         }
 
     def start(self, name: str | None = None) -> str:
@@ -333,7 +338,8 @@ class QuestView:
         return (
             f"No headset is connected by USB, and adb can't reach {where} on Wi-Fi. "
             "Is the headset on and on the router's Wi-Fi? After each restart of the headset, "
-            "connect it by USB once and run `uv run lab-os quest-view --wifi`."
+            "connect it by USB once and press Connect on Wi-Fi (or run "
+            "`uv run lab-os quest-view --wifi`)."
         )
 
     def stop(self) -> bool:
@@ -351,17 +357,22 @@ class QuestView:
 CONNECT_TRIES = 10  # one a second: adbd on the Quest needs a few seconds after `adb tcpip`
 
 
-def wifi(
+def wifi(**kw) -> list[str]:
+    """`lab-os quest-view --wifi`: one sentence for each headset (`wifi_results`)."""
+    return [said for said, _ in wifi_results(**kw)]
+
+
+def wifi_results(
     registry: Callable[[], Registry] = load_registry,
     devices: Callable[[str], list[str]] = adb_devices,
     run: Callable = subprocess.run,
     connect: Callable[[str, str], bool] = adb_connect,
     wait: Callable[[float], None] = time.sleep,
     states: Callable[[str], dict[str, str]] = adb_states,
-) -> list[str]:
-    """`lab-os quest-view --wifi`: each headset on USB that has a `host` gets adb's TCP mode
-    (`adb tcpip 5555`), then `adb connect`. Then Quest view also works without the cable, until
-    the headset restarts. Returns one sentence for each headset."""
+) -> list[tuple[str, bool]]:
+    """Each headset on USB that has a `host` gets adb's TCP mode (`adb tcpip 5555`), then
+    `adb connect`. Then Quest view also works without the cable, until the headset restarts.
+    Returns one sentence for each headset, and whether it is ready on Wi-Fi now."""
     adb = find_adb(find_scrcpy())
     if adb is None:
         raise QuestViewError("There's no adb on this computer (docs/guides/quest-setup.md).")
@@ -372,13 +383,13 @@ def wifi(
     for d in quests:
         if d.serial not in seen:
             if d.host and wifi_address(d.host) in seen:
-                said.append(f"{d.name}: already ready on Wi-Fi at {wifi_address(d.host)}.")
+                said.append((f"{d.name}: already ready on Wi-Fi at {wifi_address(d.host)}.", True))
             elif state := states(adb).get(d.serial):
                 fix = NOT_READY.get(state, "Connect the USB cable again. Then run this again.")
-                said.append(f'{d.name}: adb sees it by USB, but as "{state}". {fix}')
+                said.append((f'{d.name}: adb sees it by USB, but as "{state}". {fix}', False))
             continue
         if not d.host:
-            said.append(f"{d.name}: no address in devices.yaml (host), so no Wi-Fi.")
+            said.append((f"{d.name}: no address in devices.yaml (host), so no Wi-Fi.", False))
             continue
         try:
             r = run([adb, "-s", d.serial, "tcpip", str(ADB_PORT)], capture_output=True, text=True,
@@ -387,7 +398,7 @@ def wifi(
         except (OSError, subprocess.TimeoutExpired) as e:
             why = str(e)
         if why:
-            said.append(f"{d.name}: adb tcpip failed: {why}")
+            said.append((f"{d.name}: adb tcpip failed: {why}", False))
             continue
         address = wifi_address(d.host)
         # adbd restarts on the headset first, and that takes a few seconds (GOTCHAS 2026-11-24).
@@ -399,10 +410,13 @@ def wifi(
                 ok = True
                 break
         said.append(
-            f"{d.name}: ready on Wi-Fi at {address}. You can unplug the USB cable."
-            if ok
-            else f"{d.name}: TCP mode is on, but adb can't reach {address}. Is it on the "
-            "router's Wi-Fi, at that address?"
+            (
+                f"{d.name}: ready on Wi-Fi at {address}. You can unplug the USB cable."
+                if ok
+                else f"{d.name}: TCP mode is on, but adb can't reach {address}. Is it on the "
+                "router's Wi-Fi, at that address?",
+                ok,
+            )
         )
     if not said:
         raise QuestViewError(
