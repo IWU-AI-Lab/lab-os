@@ -172,11 +172,11 @@ def test_the_repeated_stop_lasts_0_3_s_and_a_drive_ends_it(monkeypatch):
     assert not lost_write_is_sent_again()
 
 
-def test_a_failed_motor_write_goes_to_the_log(caplog):
+def test_a_failed_motor_write_goes_to_the_log_and_is_sent_again(caplog):
     mod = onboard()
     writes = []
 
-    class Device:  # smbus.SMBus: the second write fails
+    class Device:  # smbus.SMBus: the second write fails, the repeat of it works
         def write_i2c_block_data(self, addr, reg, data):
             writes.append((addr, reg, data))
             if len(writes) == 2:
@@ -200,9 +200,35 @@ def test_a_failed_motor_write_goes_to_the_log(caplog):
     board._watch_writes()
     with caplog.at_level("WARNING", logger="lab_os_raspbot"):
         board.set_motor(0, 0)
-        board.set_motor(2, 0)  # fails: no exception, a line in the log
-    assert writes == [(0x2B, 1, [0, 0, 0]), (0x2B, 1, [2, 0, 0])]
+        board.set_motor(2, 0)  # fails: no exception, a line in the log, sent once more
+    assert writes == [(0x2B, 1, [0, 0, 0]), (0x2B, 1, [2, 0, 0]), (0x2B, 1, [2, 0, 0])]
     assert "motor 2 write failed" in caplog.text
+    assert "failed again" not in caplog.text
+
+
+def test_a_motor_write_that_fails_twice_goes_to_the_log(caplog):
+    mod = onboard()
+    writes = []
+
+    class Device:  # the I2C bus refuses every write
+        def write_i2c_block_data(self, addr, reg, data):
+            writes.append(data)
+            raise OSError(121, "Remote I/O error")
+
+    class Raspbot:
+        _addr = 0x2B
+        _device = Device()
+
+        def Ctrl_Muto(self, motor_id, speed):
+            self.write_array(0x01, [motor_id, 0, abs(speed)])
+
+    board = mod.YahboomBoard.__new__(mod.YahboomBoard)
+    board._bot = Raspbot()
+    board._watch_writes()
+    with caplog.at_level("WARNING", logger="lab_os_raspbot"):
+        board.set_motor(3, 0)
+    assert writes == [[3, 0, 0], [3, 0, 0]]  # one repeat, not more: the stop repeat follows
+    assert "motor 3 write failed again" in caplog.text
 
 
 def _free_port() -> int:
