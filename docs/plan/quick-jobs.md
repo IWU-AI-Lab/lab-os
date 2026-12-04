@@ -11,6 +11,7 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 
 ## How a session does a job
 - Start with the one check at the start of the job (`AGENTS.md`). Then do the job completely: branch and worktree, tests without hardware, docs, `FEATURES.md`, the pull request, the merge.
+- **An agent that a lead session started waits for the lead's check before the merge** (the builder, 2026-12-03). Merge `main` into the branch and fix the conflicts. When the tests pass on GitHub, do not merge. Send the lead the pull request's number, and stop. Merge when the lead says "Merge". If the lead names a problem, fix it, and send the number again.
 - Lab steps: a demo moment goes to `docs/guides/lab-checklist.md`, everything else to `docs/guides/lab-checklist-after-demo.md` (at most 3 questions in one step).
 - **Lane 2 and the label `lab-desktop`** need the lab desktop (the arms, the cameras, `ssh raspbot1`, the brain's log). On another computer, skip those issues. When a device is off, use the fake device and leave the real test to the lab step.
 
@@ -18,6 +19,12 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 - **A round:** for each lane in the prompt, start one new background agent in its own worktree for the lane's lowest open issue. Skip an issue labelled `backlog` or `in-progress`. Add `in-progress` before you start the agent. An issue with an open pull request but no `in-progress` label is unfinished work that nobody does now: its agent continues from that pull request's branch (2026-12-02, #507).
 - **Give the agent only this:** "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Do issue #N (lane N)." Do not add your own words about the job. The issue is the job: the planning session settled every choice with the builder before it wrote the issue (2026-12-02: each layer that retold a job changed it).
 - **The model:** use Opus 5.5 at medium effort by default. Change it when a job needs it, and say why in the report.
+- **The check before the merge** (the builder, 2026-12-02 and 2026-12-03): when an agent sends its pull request's number, look at `gh pr diff N --name-only` and `gh pr diff N`. Check three things:
+  1. The changed files fit the issue. A file the issue does not need is a problem.
+  2. A conflict fix did not remove another lane's code. Compare each conflict file with `main`.
+  3. No test got weaker: no deleted test, no removed check, no new `skip`.
+
+  If all three are good, send the agent "Merge" (SendMessage). If not, send the problem in one sentence. This is a light check: read the diff, do not run it again.
 - **Questions:** an agent sends its questions to the lead. The lead asks the builder, word for word, and gives the answer back.
 - **The end of a round:** when every agent of the round has merged or stopped, report and stop. "Continue" runs the next round in the same lanes.
 - **Until stop:** start the next issue in a lane as soon as that lane's agent merges. When the builder says stop, start no new agent: let each running agent finish and merge its job, then report.
