@@ -17,7 +17,8 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="node isn't installed")
 # three.js and draw.js need a browser: the hooks give the module small stand-ins instead
 STUBS = {
     "three": """
-export class Group { constructor() { this.scale = { setScalar() {} }; } add() {} }""",
+export class Group { constructor() { this.scale = { setScalar() {} }; } add() {} }
+export class Object3D { constructor() { this.position = { set() {} }; } }""",
     "draw": """
 export class CanvasPlane {
   constructor() { this.mesh = { position: { set() {} }, userData: {} }; }
@@ -25,12 +26,15 @@ export class CanvasPlane {
 }
 export const C = {}, FONT = {};
 export const icon = () => {}, rgba = () => "";""",
+    "grab": """
+export class GrabBar { constructor() { this.mesh = { position: { set() {} } }; } paint() {} }""",
 }
 HOOKS = f"""
 const STUBS = {json.dumps(STUBS)};
 export async function resolve(spec, ctx, next) {{
   if (spec === "three") return {{ url: "stub:three", shortCircuit: true }};
   if (spec === "./draw.js") return {{ url: "stub:draw", shortCircuit: true }};
+  if (spec === "./grab.js") return {{ url: "stub:grab", shortCircuit: true }};
   return next(spec, ctx);
 }}
 export async function load(url, ctx, next) {{

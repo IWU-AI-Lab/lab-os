@@ -59,7 +59,8 @@ Page            has an address (/command-center); its name is in All Pages
 | **Ask Line** | The line under the Core: the Ask Anything box, Send, TALK and History. | ask box, chat bar, input |
 | **Answer** | The last answer, under the Ask Line. It fades after about 14 seconds. | reply, subtitle |
 | **Module Buttons** | The framed buttons left and right of the Core. Each opens a module in a window. | page buttons, app buttons, launcher |
-| **Docked Core** | The small Core in the bottom-right corner while a window is open. | mini orb, corner core |
+| **Docked Core** | The small Core in the bottom-right corner while a window is open. In VR it stays at the window's corner when you move the window; in VR Arm Control it stays at the lower right of your view. | mini orb, corner core, mini core |
+| **Grab Bar** | The thin bar under a window in VR. Hold the trigger or pinch on it to move the window. | handle, drag bar |
 | **Workspace** | The middle of the Command Center: a card for each device, with its screens. | canvas, stage, wall |
 | **Inspector** | The Command Center's right panel, under Pages: the selected items' details and actions. | sidebar, details panel |
 | **Focus window** | The Command Center's window for one device: its screens, modules, facts and actions. The ⤢ on a card opens it. | focus modal, focus view, device modal, device popup |
