@@ -3,8 +3,10 @@
 // pages: the phone shows none, so the assistant opens a page on the screen the person names, else on the brain's
 // own computer (show_on_screens, lab_os/hub/screens.py). Also: the core (remote-core.js), the brain's recent
 // actions (/api/activity), STOP for the arms (/ws?role=monitor), and the page kept above the phone's keyboard.
+// The phone is a device in the Command Center (issue #542): it connects like a hub page (/ws/hub-device, as a
+// remote), so its sound and microphone buttons work there, and its answers play where they say (voice.py → outputs).
 
-import { deviceName } from "/web/device.js";
+import { connectDevice, deviceName } from "/web/device.js";
 import { WAKE_QUIET_MS, assistantLanguage, createVoice, silenceWatch } from "/web/voice.js";
 import { createCore } from "/hub/remote-core.js";
 
@@ -450,6 +452,8 @@ async function secureLinks() {
     why.hidden = false;
   }
 }
+// a device in the Command Center (issue #542): always the Phone Remote, never a page or a start screen
+connectDevice({ kind: "remote", state: () => ({ stage: "hub", showing: "remote" }) });
 render();
 show("", "");
 poll();

@@ -84,6 +84,18 @@ def test_mute_all_is_a_full_mute():
     assert desk([phone, nl], {"phone": {"plays_on": ["newline"]}}).outputs(phone) == [nl]
 
 
+def test_the_phone_remotes_answer_plays_once():
+    """Issue #542: at the demo an answer asked on the Phone Remote played on the phone and on the
+    projector. The phone still had `solo: true` and the projector `cover: true` (mute, solo and
+    cover, before issue #457). Those old keys change nothing now: the answer plays only where the
+    phone's own choice says, never twice."""
+    phone, proj = link("josh-yin-s23-ultra"), link("projector")
+    old = {"josh-yin-s23-ultra": {"solo": True}, "projector": {"cover": True}}
+    assert desk([phone, proj], old).outputs(phone) == [phone]
+    chose = {"josh-yin-s23-ultra": {"solo": True, "plays_on": ["projector"]}}
+    assert desk([phone, proj], chose).outputs(phone) == [proj]
+
+
 def test_the_quest_keeps_its_own_sound():
     quest, nl = link("quest", own=True), link("newline")
     d = desk([quest, nl], {"quest": {"sound": False, "plays_on": ["newline"]}})

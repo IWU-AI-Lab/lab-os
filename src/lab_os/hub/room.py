@@ -55,7 +55,7 @@ async def set_up(devices: HubDevices) -> dict:
     for raw, page in layout:
         try:
             device = clean_name(raw)
-            wins = devices.of(device)
+            wins = devices.pages_of(device)  # not the Phone Remote (issue #542)
             if not wins:
                 raise DeviceError("not connected (its hub isn't open)")
             if page == CORE:

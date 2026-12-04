@@ -136,6 +136,8 @@ async function screenInfo() {
  * h.onStart(how, from): another device started (how: "tap" | "card"; from: its name): start here too (quick job 139);
  * h.onIdle(from): back to the start screen, asked from the Command Center (quick job 168);
  * h.onOff(): lab-os was shut down (the page is covered; close the microphone).
+ * h.kind: "remote" for the Phone Remote (issue #542): the brain lists it with its sound and microphone, but
+ * never opens a page on it or starts it.
  */
 export function connectDevice(h) {
   const name = deviceName();
@@ -173,7 +175,8 @@ export function connectDevice(h) {
 
   function open() {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${scheme}://${location.host}/ws/hub-device?device=${encodeURIComponent(name)}&window=${encodeURIComponent(wid)}`);
+    const kind = h.kind ? `&kind=${encodeURIComponent(h.kind)}` : "";
+    ws = new WebSocket(`${scheme}://${location.host}/ws/hub-device?device=${encodeURIComponent(name)}&window=${encodeURIComponent(wid)}${kind}`);
     ws.onmessage = async (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
@@ -237,8 +240,8 @@ export function connectDevice(h) {
     openOn: (module, device, window = "") =>
       postJSON("/api/hub-devices/open", { module, device, window, from: name, from_window: wid })
         .catch((e) => ({ ok: false, message: `The brain didn't answer (${e.message}).` })),
-    /** Where a module can be opened: every window of the other devices, and this device's other windows. */
-    targets: () => list.map((d) => ({ ...d, windows: d.windows.filter((w) => w.id !== wid) })).filter((d) => d.windows.length),
+    /** Where a module can be opened: every window of the other devices, and this device's other windows (not a Phone Remote). */
+    targets: () => list.map((d) => ({ ...d, windows: d.windows.filter((w) => w.id !== wid && !w.remote) })).filter((d) => d.windows.length),
   };
 }
 

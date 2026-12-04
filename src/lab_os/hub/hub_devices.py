@@ -27,6 +27,10 @@ after it closes: when the brain restarts, the pages reconnect and the list fills
   Command Center) does not start lab-os from its own start screen: the brain refuses its `start`
   message. It still follows a start from another device and the Command Center's Start All. The
   brain's own computer always may start.
+- **The Phone Remote** (issue #542): the phone's remote page (`/remote`) connects like a hub page,
+  with `&kind=remote`, so the Command Center lists the phone with its sound and microphone
+  buttons. It shows no pages: "Open on…", the assistant's screens, a start and Back leave it out,
+  and it is always listed as showing the Phone Remote.
 - **Each device's settings** ("This device": level of detail, drawing resolution, sound, full
   screen, the way in to voice) are kept by the brain under the name, in the place's
   `local/hub-devices.yaml`, so every window of the device (and the next browser under that
@@ -67,6 +71,7 @@ ADDRESS_PREFIX = "addr-"  # the key of a page with no name, from its address (`a
 # a page with no name keeps only its sound, under its address key (quick job 169)
 UNNAMED_SETTINGS = ("sound", "plays_on", "mic")
 UNNAMED = "Unnamed device"  # a page with no device name, as people see it (quick jobs 153, 167)
+REMOTE = "remote"  # the Phone Remote's view id: what a remote window always shows (issue #542)
 
 # "This device" settings: key → allowed values (None = a bool, list = a list of camera names). ""
 # means "not set" (the default).
@@ -295,6 +300,7 @@ class Window:
     hub_since: float = 0.0  # when it last left its start screen (time.monotonic(); issue #443)
     # the hub's panels that have no room on this screen (issue #556: ⚙ warns about them)
     hidden_panels: list[str] = field(default_factory=list)
+    remote: bool = False  # the Phone Remote (issue #542): no pages, no start screen
 
     def set_stage(self, stage: str) -> None:
         if stage == "hub" and self.stage != "hub":
@@ -333,6 +339,10 @@ class HubDevices:
     def of(self, device: str) -> list[Window]:
         wins = [w for w in self.windows.values() if w.key == device]
         return sorted(wins, key=_place)  # left to right, so the labels stay put
+
+    def pages_of(self, device: str) -> list[Window]:
+        """The windows of a device that can show a page: not the Phone Remote (issue #542)."""
+        return [w for w in self.of(device) if not w.remote]
 
     def labels(self, device: str) -> dict[str, str]:
         """A short name for each window of a device: "" when it has one; else the monitor's own
@@ -403,10 +413,12 @@ class HubDevices:
                     "sound": sounds.get(name, {}).get("sound"),
                     "plays_on": sounds.get(name, {}).get("plays_on"),
                     "mic": sounds.get(name, {}).get("mic") is not False,  # quick job 174
+                    "remote": all(w.remote for w in wins),  # only the Phone Remote (issue #542)
                     "windows": [
                         {
                             "id": w.id,
                             "label": labels[w.id],
+                            "remote": w.remote,
                             "stage": w.stage,
                             "showing": (
                                 {"id": w.showing, "title": titles.get(w.showing, w.showing)}
@@ -422,6 +434,39 @@ class HubDevices:
                     ],
                 }
             )
+        return out
+
+    def summary(self, asking: str = "") -> str:
+        """What each screen shows now, in lines for the assistant's instructions (issue #542: the
+        assistant did not know that `rp-09` showed Diagnostics). `asking`: the device that asks."""
+        lines = []
+        for d in self.listing():
+            name = d["name"]
+            if d["display_name"]:
+                name = f'{name} ("{d["display_name"]}")'
+            elif not d["named"]:
+                name = f"{name} (an {UNNAMED.lower()} at {d['address'] or 'an unknown address'})"
+            if d["remote"]:
+                lines.append(f"- {name}: the Phone Remote (a phone; it shows no pages)")
+                continue
+            shows = []
+            for w in d["windows"]:
+                what = (
+                    w["showing"]["title"]
+                    if w["showing"]
+                    else "the start screen"
+                    if w["stage"] == "start"
+                    else "the hub (no page open)"
+                )
+                if w["showing"] and w["from"]:
+                    what += f" (opened from {w['from']})"
+                shows.append(f"{w['label']}: {what}" if w["label"] else what)
+            lines.append(f"- {name}: {'; '.join(shows)}")
+        out = "\n".join(lines) or "- none"
+        asked = self.shown(asking) if asking else ""
+        if asking and asking in {w.key for w in self.windows.values()}:
+            out += f"\nThe person asks from {asking}" + (f' ("{asked}")' if asked != asking else "")
+            out += "."
         return out
 
     def sent(self) -> list[dict]:
@@ -488,6 +533,7 @@ class HubDevices:
             w
             for w in list(self.windows.values())
             if w.stage == "start"
+            and not w.remote
             and w.id != sender_window
             and (windows is None or w.id in windows)
             and not (skip_here and w.here)
@@ -507,18 +553,25 @@ class HubDevices:
         conversation, no second greeting. The screens of one start leave within that time."""
         now = time.monotonic()
         return any(
-            w.stage == "hub" and now - w.hub_since >= SAME_START_S for w in self.windows.values()
+            w.stage == "hub" and not w.remote and now - w.hub_since >= SAME_START_S
+            for w in self.windows.values()
         )
 
     def on_hub(self, besides: str = "") -> bool:
         """Another window (not `besides`) shows the hub (issue #498): Back on one screen then
         keeps the room's conversation."""
-        return any(w.stage == "hub" and w.id != besides for w in self.windows.values())
+        return any(
+            w.stage == "hub" and not w.remote and w.id != besides for w in self.windows.values()
+        )
 
     async def to_start(self, windows: list[str], sender: str = "the Command Center") -> int:
         """Put these windows back on their start screen (quick job 168): a window that has
         started gets `idle`; one on its start screen already does not change. Returns how many."""
-        targets = [w for w in self.windows.values() if w.id in windows and w.stage != "start"]
+        targets = [
+            w
+            for w in self.windows.values()
+            if w.id in windows and w.stage != "start" and not w.remote
+        ]
         msg = {"type": "idle", "from": sender}
         # set before the message goes (issue #498): each page asks to clear the conversation at
         # once, and the others of this Back must not count as showing the hub. A page that can't
@@ -567,6 +620,9 @@ class HubDevices:
             )
         device = self.resolve(device)
         wins = [w for w in self.of(device) if w.id != sender_window]
+        if wins and all(w.remote for w in wins):
+            raise DeviceError(f"{self.shown(device)} is a Phone Remote: it shows no pages")
+        wins = [w for w in wins if not w.remote]
         if not wins:
             raise DeviceError(
                 f"{self.shown(device)} doesn't have the hub open (only devices with the hub "
@@ -616,6 +672,8 @@ class HubDevices:
         target = next((w for w in self.of(device) if w.id == window), None)
         if target is None:
             raise DeviceError(f"that window of {device} isn't open any more")
+        if target.remote:
+            raise DeviceError(f"{self.shown(device)} is a Phone Remote: it shows no pages")
         module = target.showing
         await self._send(target, {"type": "close"})
         target.showing, target.sent_from, target.sent_from_window = None, "", ""
@@ -624,6 +682,8 @@ class HubDevices:
 
     # ---------- the page's connection ----------
     def apply_state(self, w: Window, msg: dict) -> None:
+        if w.remote:  # always the Phone Remote (issue #542): only its monitor's size changes
+            msg = {k: v for k, v in msg.items() if k == "screen"}
         if msg.get("stage") in STAGES:
             w.set_stage(msg["stage"])
         if "showing" in msg:
@@ -689,11 +749,13 @@ class HubDevices:
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         w = Window(wid, name, ws, address, here=here)
+        if request.query.get("kind") == REMOTE:  # the Phone Remote (issue #542)
+            w.remote, w.stage, w.showing = True, "hub", REMOTE
         first = not self.of(w.key)
         self.windows[wid] = w
         log.info("device %s connected (%s, window %s)", name or "(no name)", w.address, wid)
         if first:
-            self._note(w, "opened the hub")
+            self._note(w, "opened the Phone Remote" if w.remote else "opened the hub")
         try:
             settings = self.settings.get(w.key)
         except DeviceError:
@@ -740,7 +802,7 @@ class HubDevices:
                 w.back_timer.cancel()
             log.info("device %s left (window %s)", name or "(no name)", wid)
             if not self.of(w.key):
-                self._note(w, "closed the hub")
+                self._note(w, "closed the Phone Remote" if w.remote else "closed the hub")
             await self.broadcast()
         return ws
 
