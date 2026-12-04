@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-03 — The small 3D Raspbot's wheels turned later and slower than the real wheels (issue #460)
+**What:** the practice run on 2026-12-01. Each wheel's direction was already right: the motor order (front left, back left, front right, back right) matches the URDF joints `l1`, `l2`, `r1`, `r2`, and the right wheels turn about −Y. The delay came from the status: the brain sent it every 0.2 s only, so the 3D wheels started and stopped up to 0.2 s after the real ones. The speed was a guess: one wheel turn per second at the speed cap (120 of 255).
+**Fix:** a change of the wheel speeds sends the status to every Raspbot page at once (`RaspbotDesk.wait_change`). The 3D wheels now turn 1.5 times per second at the cap (`WHEEL_TURNS_AT_CAP` in `raspbot-model.js`, for the page and the headset). This is still an estimate: Yahboom gives no wheel speed for the TT motors. Lab step R.24 compares it with the real wheels.
+
 ### 2026-12-03 — The Quest view needs the USB cable once after each restart of the Quest (issue #459)
 **What:** the builder asked for a Quest that needs no cable and no computer, also for the Quest view. adb over Wi-Fi (`adb tcpip 5555`) needs a USB connection first, and the Quest leaves that mode at each restart (Meta's adb guide). Android's "Wireless debugging" with a pairing code needs no cable. On the Quest 3 its menu is hidden: users on Meta's forum (v83, 2025-11) cannot open it, or find it only in some versions, and it turns off at each restart too. Apps such as thedroidgeek/oculus-wireless-adb need two `adb shell pm grant` commands over USB first. Meta's casting to a computer needs the internet and a Meta account (`docs/plan/ideas.md`). No Quest was on the desktop's USB on 2026-12-03, so the hidden menu was not tried here.
 **Fix:** the cable stays, once after each restart. When the hub's Quest view button cannot reach the headset, a menu opens under it with the steps and a **Connect on Wi-Fi** button (`POST /api/quest-view/wifi`, the same as `uv run lab-os quest-view --wifi`). The menu says when the cable can come out.
