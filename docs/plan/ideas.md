@@ -95,6 +95,7 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 - **Why it can work:** the concept already gives each particle a "bone" and moves the bones one by one (`sampleShape`, `bones`). A URDF link is a bone. Only the point source changes, not the animation.
 - **Watch out:** the concept is raw WebGL 2 with about 140,000 particles and a ray-marched star; the hub and VR use three.js. Port it to three.js, or run it as its own canvas over the page during the change. Give it the hub's quality levels (`theme.quality`), and measure it on the Newline and the Quest first. Decimated STLs (fewer triangles) are enough for points.
 - **Related:** "A black hole behind the core (TARS)" below; the other three concepts in `docs/design/`.
+- **Proof of concept (issue #606, 2026-12-05):** `docs/design/core-concept-starforge-real-models.html` builds the SO-101 and the Raspbot from their real URDF and STL files (sampling by area, one bone for each URDF link) and plays a joint motion; 60 fps on the lab desktop at every quality level.
 
 ## Recent ideas (2026-11-28)
 
