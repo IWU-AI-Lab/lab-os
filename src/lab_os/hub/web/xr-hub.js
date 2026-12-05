@@ -97,14 +97,17 @@ class Show {
     this.hub = new HubView({ core: this.core, sfx: this.sfx, D });
     this.hub.clock = () => this.clock();
     this.hub.scene = this.scene; this.hub.ar = ar;
-    this.stage.add(this.sky.mesh, this.stars.group, this.net.group, this.ign.group, this.hub.group, this.core.group, this.title.mesh, this.greet.mesh, this.checks.mesh, this.hub.tab.mesh, this.hub.menu.mesh);
+    // the sky and the stars stay around you; the rest is the hub's place, which its grab bar moves (issue #611)
+    this.place = this.hub.place;
+    this.stage.add(this.sky.mesh, this.stars.group, this.place);
+    this.place.add(this.net.group, this.ign.group, this.core.group, this.title.mesh, this.greet.mesh, this.checks.mesh, this.hub.tab.mesh, this.hub.menu.mesh);
     this.pointer = new Pointer(this.scene);
     // the way out (quick job 157): ⏻, EXIT and × (while a page is open) under the core and the ask line, on
     // the hub, a details page and Settings; an open module has the same buttons on its tab, Arm Control on its bar
     this.exit = new WayOut(0.13);
     this.exit.mesh.position.set(0, -1.22, -D + 0.1);
     this.exit.mesh.visible = false;
-    this.stage.add(this.exit.mesh);
+    this.place.add(this.exit.mesh);
     this.leave = () => {}; // start() sets it: end the VR or AR session, or close the preview
     this.rays = {}; // each pointer this frame, for moving windows: {key: {origin, dir, grip, pinch, hit}}
     this.pinch = {}; // a trigger or pinch held now, per hand (select start to select end)
@@ -355,9 +358,9 @@ class Show {
     if (this.exit.mesh.visible) this.exit.paint();
     this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh] : []);
     const head = camera.getWorldPosition(new THREE.Vector3());
-    this.hub.cameraPos = this.stage.worldToLocal(head.clone());
-    // the head's turn in the stage's space: the docked core follows it in Arm Control (issue #458)
-    this.hub.cameraQuat = this.stage.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(camera.getWorldQuaternion(new THREE.Quaternion()));
+    this.hub.cameraPos = this.place.worldToLocal(head.clone());
+    // the head's turn in the hub's space: the docked core follows it in Arm Control (issue #458)
+    this.hub.cameraQuat = this.place.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(camera.getWorldQuaternion(new THREE.Quaternion()));
     // the grip, or a held trigger or pinch on a grab bar, moves the open window (xr/grab.js, issue #458)
     if (P === "hub") this.hub.moveWindows(dt, this.rays, head);
     // teleop's own room replaces the far layer while it's open
@@ -372,13 +375,13 @@ class Show {
   toPlaces(dt, now) {
     const k = arrive((now - this.flyAt) / 1000);
     const brand = this.hub.brand.mesh, to = new THREE.Vector3(), q = new THREE.Quaternion();
-    brand.getWorldPosition(to); this.stage.worldToLocal(to);
+    brand.getWorldPosition(to); this.place.worldToLocal(to);
     brand.getWorldQuaternion(q);
     // the title's text starts at the brand's left edge: line their left ends up
     const titleW = this.title.p.w * 0.46, brandLeft = to.clone().add(new THREE.Vector3(-this.hub.brand.w / 2 + titleW / 2 + 0.01, 0, 0).applyQuaternion(q));
     this.title.mesh.position.lerpVectors(this.flyFrom.title, brandLeft, k);
     this.title.mesh.scale.setScalar(1 - 0.54 * k);
-    this.title.mesh.quaternion.slerpQuaternions(new THREE.Quaternion(), q.premultiply(this.stage.quaternion.clone().invert()), k);
+    this.title.mesh.quaternion.slerpQuaternions(new THREE.Quaternion(), q.premultiply(this.place.getWorldQuaternion(new THREE.Quaternion()).invert()), k);
     this.title.fade = k >= 1 ? 0 : 1;
     this.greet.fade = Math.max(0, 1 - (now - this.flyAt) / 500);
     this.greet.mesh.position.y = 0.84 + 0.05 * clamp((now - this.flyAt) / 500, 0, 1);

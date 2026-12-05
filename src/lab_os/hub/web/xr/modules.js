@@ -6,7 +6,8 @@
 //     table, its status box, controllers or hands, the same messages to the brain) inside the hub's
 //     session. STOP is A/X; the brain freezes the arm when input stops, and one page drives at a time.
 //     Under its status box: STOP, Options (the Arm Control page's options), then ⏻, EXIT and × (xr/teleop-panel.js,
-//     quick job 102), in place of the tab.
+//     quick job 102), in place of the tab. The status box, the bar and the options are one window: its grab bar
+//     moves it with the trigger or a pinch only, never with the grip, and not while the clutch is held (issue #611).
 //   - ArmHologram: Monitor and AI Control, watch-only: the arm as a line-drawn hologram over a round floor
 //     grid with scan rings, turning slowly, its joints as hexagons with callouts (name and angle, from the
 //     brain's status); AI Control adds the robot-tool calls as they happen (/api/ai-calls). Both have STOP,
@@ -153,13 +154,14 @@ export class StopButton {
   }
 }
 
-/* ---------- ⏻'s menu: back to the start screen, or Exit (leave VR or AR). Opens from ⏻ under the core and from
-   ⏻ on a module's tab, so it's on every page of the hub in VR (the builder, 2026-11-20) ---------- */
+/* ---------- ⏻'s menu: back to the start screen, the hub back to its first place (issue #611), or Exit (leave VR
+   or AR). Opens from ⏻ under the core and from ⏻ on a module's tab, so it's on every page of the hub in VR (the
+   builder, 2026-11-20) ---------- */
 const PM = { pad: 0.05, title: 0.09, row: 0.11, notch: 0.025 }; // the power menu's sizes (metres)
 export class PowerMenu {
   constructor() {
     // the flat hub's drop-down (quick job 154): "POWER" in the title font, an icon on each row, a notch toward ⏻
-    this.items = [["start", "i-screen", "Back to the start screen"], ["exit", "i-headset", "Exit"]];
+    this.items = [["start", "i-screen", "Back to the start screen"], ["hub-home", "i-undo", "Put the hub back"], ["exit", "i-headset", "Exit"]];
     this.p = new CanvasPlane(0.56, PM.pad * 2 + PM.title + PM.row * this.items.length, PX); // 0.82 m before (quick job 157)
     this.p.mesh.userData.hit = this;
     this.p.mesh.renderOrder = 13;
@@ -519,18 +521,28 @@ export class TeleopModule {
     this.link = link; // STOP on the bar (hub.js sends it)
     // the buttons under the status box and the options over it (quick job 102), in the teleop room's
     // space like the status box (xr-scene.js: 0.42 × 0.197 m at 0.48, 1.12, -0.62, turned -0.35)
+    // The Arm Control window (issue #611): the status box, the bar and the options in one group where the status
+    // box was, with a grab bar under the bar (hub.js → movable: the trigger or a pinch only, not the grip)
     const sc = this.tele.xrScene, at = sc.panel.mesh;
+    this.win = new THREE.Group();
+    this.win.position.copy(at.position); this.win.rotation.set(0, at.rotation.y, 0);
+    sc.root.add(this.win);
+    at.position.set(0, 0, 0); at.rotation.set(0, 0, 0);
+    this.win.add(at);
     this.bar = new TeleopBar();
     this.opts = new TeleopOptions();
-    this.bar.mesh.position.set(at.position.x, at.position.y - 0.197 / 2 - 0.012 - this.bar.p.h / 2, at.position.z);
-    this.opts.mesh.position.set(at.position.x, at.position.y + 0.197 / 2 + 0.012 + this.opts.h / 2, at.position.z);
-    for (const m of [this.bar.mesh, this.opts.mesh]) { m.rotation.y = at.rotation.y; sc.root.add(m); }
+    this.grabBar = new GrabBar(0.2, 0.035);
+    this.bar.mesh.position.set(0, -0.197 / 2 - 0.012 - this.bar.p.h / 2, 0);
+    this.opts.mesh.position.set(0, 0.197 / 2 + 0.012 + this.opts.h / 2, 0);
+    this.grabBar.mesh.position.set(0, this.bar.mesh.position.y - this.bar.p.h / 2 - 0.025, 0.002);
+    for (const m of [this.bar.mesh, this.opts.mesh, this.grabBar.mesh]) this.win.add(m);
     this.opts.mesh.visible = false;
+    this.clutch = false;
     this.said = { text: "", t: 0 };
     return this.tele.scene;
   }
   /** What the pointer can land on: the bar, and the options while they're open. */
-  targets() { return this.tele ? [this.bar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : [])] : []; }
+  targets() { return this.tele ? [this.bar.mesh, this.grabBar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : [])] : []; }
   /** A press on the bar's Options or on an option (`what`: {kind: "tele", op, key?, value?}). */
   press(what) {
     if (!this.tele) return;
@@ -554,9 +566,16 @@ export class TeleopModule {
     this.opts.hover = hits.find((h) => h.obj === this.opts.mesh)?.what || null;
     this.bar.open = this.opts.mesh.visible;
     this.bar.paint();
+    this.grabBar.hover = !this.clutch && hits.some((h) => h.obj === this.grabBar.mesh);
+    this.grabBar.paint();
     if (this.opts.mesh.visible) this.opts.paint(this.tele.feed.status, this.style, this.tele.handChoice, performance.now() - this.said.t < 4000 ? this.said.text : "");
   }
-  frame(t, xrFrame, refSpace) { return this.tele?.frame(t, xrFrame, refSpace); }
+  frame(t, xrFrame, refSpace) {
+    const r = this.tele?.frame(t, xrFrame, refSpace);
+    // the clutch (or any grip) is held: the window does not move (issue #611; hub.js → movable)
+    this.clutch = !!this.tele?.feed.status?.clutch || Object.values(r?.hands || {}).some((h) => (h?.grip ?? 0) > 0.4);
+    return r;
+  }
   close() { this.tele?.end(); this.tele = null; } // session_end: the arm freezes, control is free
 }
 

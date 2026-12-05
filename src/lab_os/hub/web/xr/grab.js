@@ -1,5 +1,8 @@
 // Windows you can move in VR and AR (issue #458): the hub's windows (a fact panel's window, Settings) and the
-// module windows (Raspbot Control, Cameras, Monitor, AI Control). Two ways, on every such window:
+// module windows (Raspbot Control, Cameras, Monitor, AI Control); since issue #611 also the whole hub (its
+// grab bar under the ask line) and the Arm Control window (its grab bar only: there the grips are the
+// clutch, so `{grip: false}`, and nothing moves while the clutch is held: `blocked`). Two ways, on every
+// other window:
 //   - Point at the window and hold the grip (the side button).
 //   - Point at its grab bar (the thin bar under the window) and hold the trigger, or pinch (a bare hand).
 // The window then follows the ray at the distance where you took it, and turns to face you. Bring the
@@ -53,14 +56,15 @@ export class Grab {
   /**
    * One frame. `rays`: {key: {origin, dir, grip, pinch, hit}} in world space (hit: the pointer's
    * {obj, what, point}); `head`: the head's world position. `on(hit)`: the hit is on this window.
+   * `grip: false`: the grip never moves it; `blocked`: it does not move now (a grab in progress ends).
    * Returns true while the window is held.
    */
-  update(dt, place, rays, head, on) {
+  update(dt, place, rays, head, on, { grip = true, blocked = false } = {}) {
     for (const [key, r] of Object.entries(rays)) {
       const was = this.was[key] || {};
       this.was[key] = { grip: r.grip, pinch: r.pinch };
-      if (this.drag) continue;
-      const gripNow = r.grip && !was.grip && r.hit && on(r.hit);
+      if (this.drag || blocked) continue;
+      const gripNow = grip && r.grip && !was.grip && r.hit && on(r.hit);
       const pinchNow = r.pinch && !was.pinch && r.hit?.what.kind === "grab" && on(r.hit);
       if (!gripNow && !pinchNow) continue;
       place.updateMatrixWorld(true);
@@ -71,6 +75,7 @@ export class Grab {
         local: place.worldToLocal(r.hit.point.clone()), // where you took it, on the window
       };
     }
+    if (blocked) this.drag = null;
     const d = this.drag;
     if (!d) return false;
     const r = rays[d.key];
