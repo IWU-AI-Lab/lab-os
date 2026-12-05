@@ -26,6 +26,7 @@ import yaml
 from lab_os import config
 from lab_os.activity import Activity
 from lab_os.devices import Registry, socket_on_hub, sys_text, unknown_camera_name
+from lab_os.term import ROUTINE
 
 log = logging.getLogger(__name__)
 
@@ -313,6 +314,7 @@ class LiveDevices:
     seen: dict[str, dict] | None = None  # read on first use
     dismissed: set[str] = field(default_factory=set)  # removed while connected
     activity: Activity | None = None  # the Command Center's activity list (quick job 149)
+    _looked: bool = False  # update() ran once
 
     def _seen(self) -> dict[str, dict]:
         if self.seen is None:
@@ -326,6 +328,9 @@ class LiveDevices:
         fresh = {d["id"]: d for d in found if ID.match(str(d.get("id", "")))}
         came, went = fresh.keys() - self.now.keys(), self.now.keys() - fresh.keys()
         wrote = False
+        # the first look: the startup summary names them; the log file gets each (issue #593)
+        quiet = ROUTINE if not self._looked else None
+        self._looked = True
         for i in came:
             self.dismissed.discard(i)  # connected again: back on the list
             d = fresh[i]
@@ -334,7 +339,7 @@ class LiveDevices:
             entry["last_seen"] = stamp
             seen[i] = entry
             wrote = True
-            log.info("device %s connected (%s)", d.get("name", i), d.get("what", ""))
+            log.info("device %s connected (%s)", d.get("name", i), d.get("what", ""), extra=quiet)
             if self.activity is not None and d.get("kind") != "screen":  # screens: "opened the hub"
                 self.activity.add(f"{d.get('name') or i} connected")
         for i in went:

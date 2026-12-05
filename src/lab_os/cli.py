@@ -5,12 +5,13 @@ none is)."""
 import argparse
 import asyncio
 import contextlib
+import logging
 import os
 import socket
 import sys
 from pathlib import Path
 
-from lab_os import brainlog, config, term
+from lab_os import brainlog, config, logparts, startup_summary, term
 from lab_os.devices import load_registry
 from lab_os.hub import launch, tls
 from lab_os.hub.hub_devices import DeviceError, clean_name
@@ -33,7 +34,8 @@ from lab_os.teleop.server import SHUTDOWN
 from lab_os.tools.mcp_server import DEFAULT_PORT as MCP_PORT
 from lab_os.venues import load_venue
 
-LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+LOCAL_HOSTS = startup_summary.LOCAL_HOSTS
+log = logging.getLogger(__name__)
 
 
 def _https(args) -> tuple[int, object] | None:
@@ -44,34 +46,29 @@ def _https(args) -> tuple[int, object] | None:
     try:
         return args.https_port, tls.server_context()
     except (OSError, ValueError) as e:
-        print(f"no HTTPS for phones: the certificate failed ({e})")
+        log.warning("no HTTPS for phones: the certificate failed (%s)", e)
         return None
 
 
-def _banner(port: int, host: str, mcp_port: int, https_port: int = 0) -> str:
-    lines = [
-        f"Hub:      http://localhost:{port}/",
-        f"Arm Control: http://localhost:{port}/arm-control   (Quest: docs/guides/quest-setup.md)",
-        f"Monitor:  http://localhost:{port}/monitor",
-        f"Webcam:   http://localhost:{port}/webcam   (preview; "
-        "docs/archive/guides-2026-11-25/webcam-teleop.md)",
-    ]
-    if mcp_port:
-        lines.append(
-            f"AI tools: http://127.0.0.1:{mcp_port}/mcp   (MCP, this computer only; "
-            "docs/guides/ai-control.md)"
-        )
-    if host not in LOCAL_HOSTS:
-        lines.append(
-            f"Other screens: http://<this computer's IP address>:{port}/ "
-            "(docs/archive/guides-2026-11-25/hub.md)"
-        )
-    if https_port:
-        lines.append(
-            f"Phones:   https://<this computer's IP address>:{https_port}/   (the phone's "
-            "remote with its microphone; quick job 124)"
-        )
-    return "\n".join(lines)
+def _summary(app, args, handler: term.TerminalHandler, log_file: Path | None):
+    """The startup summary (issue #593), printed once the hub listens: in place of the start's
+    many lines, which are in the log file."""
+
+    def show() -> None:
+        try:
+            place = config.load_place()
+            lines = startup_summary.lines(
+                logparts.Start(app=app, args=args), place, load_registry()
+            )
+            title = f"lab-os  {place.name}"
+        except Exception as e:  # the summary must never stop the brain
+            log.warning("the startup summary failed: %s", e)
+            lines, title = [], "lab-os"
+        where = f" Every line: {startup_summary.short(log_file)} (lab-os logs)." if log_file else ""
+        verbose = "" if handler.verbose else " More lines: --verbose."
+        term.show_summary(lines, title, f"Ctrl+C stops lab-os.{where}{verbose}", handler)
+
+    return show
 
 
 def _addresses(names: list[str], place_names: tuple[str, ...] = ()) -> frozenset[str]:
@@ -88,8 +85,9 @@ def _addresses(names: list[str], place_names: tuple[str, ...] = ()) -> frozenset
         try:
             out.add(socket.gethostbyname(name))
         except OSError:
-            print(
-                f"place.yaml drive_from: {name} is not found now. It cannot drive until a restart."
+            log.warning(
+                "place.yaml drive_from: %s is not found now. It cannot drive until a restart.",
+                name,
             )
     return frozenset(out)
 
@@ -193,6 +191,12 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="print Arm Control's live status line (input, clutch, joints) under the log; off by "
         "default: the hub shows the state",
+    )
+    s.add_argument(
+        "--verbose",
+        action="store_true",
+        help="show every log line in the terminal too: timing, each page connecting, each poll "
+        "(they always go to the log file, lab-os logs)",
     )
     s.add_argument(
         "--simulate",
@@ -384,12 +388,17 @@ def main(argv: list[str] | None = None) -> None:
             print(launch.open_hub(launch.hub_url(args.port, device)))
 
     args.quiet = args.quiet or not args.status_line  # the brain's terminal is for its log
-    term.setup_logging()
-    use_config(args)
+    # events, warnings and errors; the start's lines wait for the summary (issue #593)
+    handler = term.setup_logging(verbose=args.verbose, hold=True)
+    use_config(args, say=lambda text: log.info("%s", text, extra=term.ROUTINE))
     if args.simulate:  # before anything is read or written: the log, the arms, the cameras
         folder = config.start_simulation()
-        print(f"TEST MODE: simulated robots and cameras; changes are saved in {folder}")
-    brainlog.log_to_file()  # the terminal's log in a file too, for `lab-os logs` (quick job 85)
+        log.info(
+            "TEST MODE: simulated robots and cameras; changes are saved in %s",
+            folder,
+            extra=term.ROUTINE,
+        )
+    log_file = brainlog.log_to_file()  # the log in a file too, for `lab-os logs` (quick job 85)
     drive_from = _addresses(args.drive_from, config.load_place().drive_from)
     # no --arm: the arms plugged in (quick job 61). Stops with a message if the venue or a named
     # arm doesn't fit this place.
@@ -421,24 +430,32 @@ def main(argv: list[str] | None = None) -> None:
         ),  # the Raspbot Control page's car (quick job 72)
     )
     if args.record:
-        print(f"recording the Arm Control input to {args.record}")
+        log.info("recording the Arm Control input to %s", args.record)
     if args.mcp_port and not loop.arm.name.startswith("fake") and not args.simulate:
-        print(f"AI tools can move the REAL {loop.arm.name}: STOP on any page.")
+        log.warning("AI tools can move the REAL %s: STOP on any page.", loop.arm.name)
     if loop.left:
-        print(f"AI tools drive {loop.arm.name}; they drive {loop.left.arm.name} when they name it.")
+        log.info(
+            "AI tools drive %s; they drive %s when they name it.",
+            loop.arm.name,
+            loop.left.arm.name,
+        )
     if args.host not in LOCAL_HOSTS:
-        print(f"listening on {args.host}: other computers on the network can open the hub")
+        log.info(
+            "listening on %s: other computers on the network can open the hub",
+            args.host,
+            extra=term.ROUTINE,
+        )
     if local_control_only:
         also = f" and {', '.join(sorted(drive_from))}" if drive_from else ""
         arms = loop.arm.name + (f" and {loop.left.arm.name}" if loop.left else "")
-        print(f"Other screens are view-only for {arms} (STOP works); drive from here{also}.")
+        log.info("Other screens are view-only for %s (STOP works); drive from here%s.", arms, also)
     elif drive_from and args.host in LOCAL_HOSTS:
-        print("--drive-from needs --host 0.0.0.0: other computers can't reach the hub yet.")
+        log.warning("--drive-from needs --host 0.0.0.0: other computers can't reach the hub yet.")
     try:
         with contextlib.suppress(KeyboardInterrupt):
             https = _https(args)
             app[HTTPS_PORT] = https[0] if https else 0
-            banner = _banner(args.port, args.host, args.mcp_port, https[0] if https else 0)
+            banner = _summary(app, args, handler, log_file)
             asyncio.run(
                 serve(
                     app,

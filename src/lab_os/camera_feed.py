@@ -22,6 +22,7 @@ from collections import deque
 from collections.abc import Callable
 
 from lab_os import devices
+from lab_os.term import ROUTINE
 
 log = logging.getLogger(__name__)
 
@@ -197,7 +198,7 @@ class _Feed:
         finally:
             self.done = True
             self.cap.release()
-            log.info("camera %s closed (nobody looks at it)", self.path)
+            log.info("camera %s closed (nobody looks at it)", self.path, extra=ROUTINE)
 
     def rate(self, window_s: float = 2.0) -> float:
         """Frames a second the camera gave over the last `window_s` (0 when none came)."""

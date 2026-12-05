@@ -2,6 +2,7 @@
 green set unless named), and the fake arm when none is. No hardware: the ports are faked."""
 
 import argparse
+import logging
 
 import pytest
 
@@ -21,8 +22,9 @@ def args(**kw):
 
 
 @pytest.fixture
-def plugged(monkeypatch):
+def plugged(monkeypatch, caplog):
     """Say which ports are there; real arms open as fake ones under their own names."""
+    caplog.set_level(logging.INFO)  # the start's lines are log lines (issue #593)
     here: set[str] = set()
     monkeypatch.setattr(devices, "port_exists", lambda path: path in here)
     real = teleop_cli._make_arm
@@ -50,20 +52,20 @@ def test_which_arms_count(monkeypatch):
     assert plugged_in_arms(reg, ["a", "a-leader", "b", "c", "d"]) == ["a", "d"]
 
 
-def test_nothing_plugged_in_is_the_fake_arm(plugged, capsys):
+def test_nothing_plugged_in_is_the_fake_arm(plugged, caplog):
     a = args()
     loop = teleop_cli.make_loop(a)
     assert loop.arm.name == "fake-arm" and loop.left is None and a.arm == "fake"
-    assert "No arm plugged in" in capsys.readouterr().out
+    assert "No arm plugged in" in caplog.text
 
 
-def test_the_white_arm_plugged_in_is_driven(plugged, capsys):
+def test_the_white_arm_plugged_in_is_driven(plugged, caplog):
     plugged.add(WHITE)
     a = args()
     loop = teleop_cli.make_loop(a)
     assert loop.arm.name == "so101-white" and loop.left is None
     assert teleop_cli.any_real_arm(a)
-    assert "Plugged in: so101-white" in capsys.readouterr().out
+    assert "Plugged in: so101-white" in caplog.text
 
 
 def test_the_green_arm_is_taken_only_as_the_left_arm(plugged):
@@ -95,7 +97,7 @@ def test_a_named_arm_is_never_swapped(plugged):
     assert teleop_cli.make_loop(args(arm="fake")).arm.name == "fake-arm"  # the override
 
 
-def test_an_arm_found_but_busy_starts_the_fake_arm(plugged, monkeypatch, capsys):
+def test_an_arm_found_but_busy_starts_the_fake_arm(plugged, monkeypatch, caplog):
     """LeLab has the port, or no calibration: the brain still starts, and says why."""
     plugged.add(WHITE)
 
@@ -116,7 +118,7 @@ def test_an_arm_found_but_busy_starts_the_fake_arm(plugged, monkeypatch, capsys)
     a = args()
     loop = teleop_cli.make_loop(a)
     assert loop.arm.name == "fake-arm" and a.arm == "fake" and not teleop_cli.any_real_arm(a)
-    out = capsys.readouterr().out
+    out = caplog.text
     assert "in use by lelab" in out and "The fake arm instead" in out
     with pytest.raises(SystemExit, match="in use"):  # named: it stops, as before
         teleop_cli.make_loop(args(arm="so101-white"))
@@ -169,7 +171,7 @@ def test_a_named_arm_is_not_replaced(plugged):
     assert not a.auto_arm  # --arm fake: the builder asked for the fake arm
 
 
-def test_an_arm_whose_motors_do_not_answer_starts_the_fake_arm(plugged, monkeypatch, capsys):
+def test_an_arm_whose_motors_do_not_answer_starts_the_fake_arm(plugged, monkeypatch, caplog):
     """Quick job 94 (lab check N.17): the white arm's USB in, its motor power off. Found plugged
     in: one sentence and the fake arm. Named with --arm: it stops with the sentence."""
     from lab_os.robots import so101
@@ -195,7 +197,7 @@ def test_an_arm_whose_motors_do_not_answer_starts_the_fake_arm(plugged, monkeypa
     a = args()
     loop = teleop_cli.make_loop(a)
     assert loop.arm.name == "fake-arm" and a.arm == "fake"
-    out = capsys.readouterr().out
+    out = caplog.text
     assert "so101-white: the motors do not answer. Is the arm's power on? The fake arm" in out
     with pytest.raises(SystemExit) as e:
         teleop_cli.make_loop(args(arm="so101-white"))

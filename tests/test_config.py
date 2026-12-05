@@ -331,7 +331,7 @@ def test_a_port_in_use_stops_serve_with_a_sentence(no_run, monkeypatch):
     assert no_run == []
 
 
-def test_devices_that_may_drive_come_from_place_yaml(home, no_run, monkeypatch, capsys):
+def test_devices_that_may_drive_come_from_place_yaml(home, no_run, monkeypatch, caplog):
     """Quick job 95: place.yaml's `drive_from` (names or addresses) is read at start and added to
     --drive-from. A name that isn't found now (that device is off) is said; the brain still
     starts."""
@@ -352,7 +352,7 @@ def test_devices_that_may_drive_come_from_place_yaml(home, no_run, monkeypatch, 
     monkeypatch.setattr(cli.socket, "gethostbyname", lookup)
     cli.main(["serve", "--config", str(home), "--drive-from", "10.0.0.9"])
     assert seen == [frozenset({"192.168.8.180", "10.0.0.9"})]
-    assert "quest-off.lan is not found now" in capsys.readouterr().out
+    assert "quest-off.lan is not found now" in caplog.text  # a warning (issue #593)
 
 
 def test_a_changed_yaml_file_is_read_again_and_each_caller_gets_its_own_copy(tmp_path):

@@ -28,6 +28,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from lab_os import logparts
+
 log = logging.getLogger(__name__)
 
 PORT = 8765  # the program on the Raspbot listens here
@@ -452,6 +454,32 @@ def from_registry(registry) -> RaspbotDesk:
             return RaspbotDesk(TcpRaspbot(d.name, d.host or d.name, d.port or PORT), d.speed)
     return RaspbotDesk(FakeRaspbot())
 
+
+def _summary(start: logparts.Start) -> logparts.Line:
+    """The Raspbot's line in the startup summary (issue #593)."""
+    from lab_os import config
+    from lab_os.hub.raspbot_page import RASPBOT
+
+    bot = start.app[RASPBOT].bot
+    if isinstance(bot, TcpRaspbot):
+        return logparts.Line("ok", "Raspbot", f"{bot.name} at {bot.host}:{bot.port}")
+    if config.simulating():
+        return logparts.Line("ok", "Raspbot", f"{bot.name} (simulated)")
+    return logparts.Line("off", "Raspbot", "None in devices.yaml: the fake one.")
+
+
+# The Raspbot's part of the terminal log: its tag, colour and summary line (issue #593)
+logparts.add_part(
+    "RASPBOT",
+    "fg_75",
+    __name__,
+    "lab_os.robots.raspbot_programs",
+    "lab_os.hub.raspbot_page",
+    "lab_os.tools.raspbot",
+    "lab_os.object_labels",
+    basic="blue",
+    summary=_summary,
+)
 
 ONBOARD_DIR = Path(__file__).parents[3] / "robots" / "raspbot"
 SERVICE = "lab-os-raspbot"

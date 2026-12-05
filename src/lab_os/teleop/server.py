@@ -48,6 +48,7 @@ from lab_os.activity import note
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.messages import parse_frame, parse_joint_frame
 from lab_os.teleop.recording import Recorder
+from lab_os.term import ROUTINE
 from lab_os.theme import load_theme
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -245,7 +246,7 @@ def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = Tr
             app[RECORDER].write(raw)
         return True
     if kind == "hello":  # input pages and view-only ones (another screen's Quest) alike
-        log.info("input page connected: %s", raw.get("agent", "?"))
+        log.info("input page connected: %s", raw.get("agent", "?"), extra=ROUTINE)
         if ws is not None:  # its device name: the other pages say who has control (quick job 76)
             app[NAMES][ws] = str(raw.get("device") or "")[:32]
             if ws in app[LINKS]:

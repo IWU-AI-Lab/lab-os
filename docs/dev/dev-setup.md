@@ -122,7 +122,24 @@ Build at home against fakes → test in the lab on real hardware → note surpri
 ## Standards
 Device names, accounts, folders on robots, logs, secrets and principles: `docs/plan/log.md` → "Standards" (the one list). Hacks: `# HACK:` + a line in `docs/plan/current-focus.md` → "Hacks to clean up".
 
-**Terminal output** (quick job 40, 2026-11-19): `src/lab_os/term.py` holds the one rule, after clig.dev and no-color.org. Colour goes only to a terminal. `NO_COLOR` (not empty) switches it off, and `FORCE_COLOR` switches it on. A new command calls `term.setup_logging()` for its log (the time, amber warnings, red errors; the `colorlog` library). It prints a warning with `print(term.warning(...))` and an error with `term.error(...)`. Its entry point in `pyproject.toml` is `run = term.exit_in_red(main)`, so a `SystemExit("...")` message shows in red. Keep each line's words: lab checks copy them. **The log file** (quick job 85): `lab-os serve` also writes its log to `config/local/logs/brain.log` (the place's `local/logs/` with `--config`), with the date and no colours (`src/lab_os/brainlog.py`). A new file starts at midnight, and 4 days are kept. `lab-os logs` prints the end, `lab-os logs --at 18:14` the minutes around that time. `print()` lines (the banner) are not in it.
+**Terminal output** (quick job 40, 2026-11-19): `src/lab_os/term.py` holds the one rule, after clig.dev and no-color.org. Colour goes only to a terminal. `NO_COLOR` (not empty) switches it off, and `FORCE_COLOR` switches it on. A new command calls `term.setup_logging()` for its log (the time, the part's tag, amber warnings, red errors; the `colorlog` library). It prints a warning with `print(term.warning(...))` and an error with `term.error(...)`. Its entry point in `pyproject.toml` is `run = term.exit_in_red(main)`, so a `SystemExit("...")` message shows in red. Keep each line's words: lab checks copy them. **The log file** (quick job 85): `lab-os serve` also writes its log to `config/local/logs/brain.log` (the place's `local/logs/` with `--config`), with the date and no colours (`src/lab_os/brainlog.py`). A new file starts at midnight, and 4 days are kept. `lab-os logs` prints the end, `lab-os logs --at 18:14` the minutes around that time. `print()` lines are not in it: the start's lines are log lines since issue #593.
+
+**The terminal log** (issue #593, `src/lab_os/term.py`, `src/lab_os/logparts.py`): each line is the time, the tag of its part (`VOICE`, `ARM`, `RASPBOT`, `HUB`, …) in a column, and the message. The same line again within 30 s is counted, and one line says "×12 in 30 s". The terminal shows events, warnings and errors. Log a routine line (timing, each page connecting, each poll) with `log.info(..., extra=term.ROUTINE)`: it goes to the log file only, unless `lab-os serve --verbose`. `lab-os serve` holds the lines of its start until the startup summary is printed (`src/lab_os/startup_summary.py`).
+
+**A new module in the terminal log** (a robot plug-in, a page with its own server part): add its part in its own file, when the module is imported. Change nothing in the shared code.
+
+```python
+from lab_os import logparts
+
+
+def _summary(start: logparts.Start) -> logparts.Line:  # start.app: the brain's app; start.args
+    return logparts.Line("ok", "Grippy", "grippy1 on USB")  # mark: ok, warn, missing or off
+
+
+logparts.add_part("GRIPPY", "fg_141", __name__, basic="purple", summary=_summary)
+```
+
+The tag has 8 letters or fewer. The colour is a `colorlog` name (`fg_0` to `fg_255`); `basic` is one of the 8 basic colours, for the old Windows console. Do not use amber or red: they are for warnings and errors. The loggers named (and the loggers under them) get the tag. The summary line comes after the Arms line. The Raspbot does this in `src/lab_os/robots/raspbot.py`.
 
 ---
 

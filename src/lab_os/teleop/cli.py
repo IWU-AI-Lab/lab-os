@@ -153,15 +153,16 @@ def _make_arm(name: str, venue) -> Arm:
     return XArm(name=name, device_name=name, allow_motion=True)
 
 
-def use_config(args) -> None:
-    """Switch to the place in --config (loads its .env); a clear message instead of a traceback."""
+def use_config(args, say=print) -> None:
+    """Switch to the place in --config (loads its .env); a clear message instead of a traceback.
+    `say` tells which folder (`lab-os serve`: the log file; its startup summary shows it)."""
     try:
         folder = config.use(args.config)
         config.load_place()
     except config.ConfigError as e:
         raise SystemExit(str(e)) from None
     if not config.is_default():
-        print(f"config: {folder}")
+        say(f"config: {folder}")
 
 
 def teleop_floor_m(venue, arm_name: str) -> float:
@@ -189,10 +190,20 @@ def _open_arm(option: str, name: str, venue) -> Arm:
 def _arm_loop(arm: Arm, venue, speed: float, inputs: InputState, hand: str) -> TeleopLoop:
     """One arm's teleop loop under the venue's caps, following the `hand` controller."""
     kin = kinematics_for(arm.model)
-    print(f"mapping: {'IK (hand space)' if kin else 'joint space'} for model {arm.model}")
+    log.info(
+        "mapping: %s for model %s",
+        "IK (hand space)" if kin else "joint space",
+        arm.model,
+        extra=term.ROUTINE,
+    )
     table = table_z_cm(arm.name)
     if table:
-        print(f"{arm.name} stands {-table:g} cm above the table: heights measured from the table")
+        log.info(
+            "%s stands %g cm above the table: heights measured from the table",
+            arm.name,
+            -table,
+            extra=term.ROUTINE,
+        )
     return TeleopLoop(
         arm=arm,
         inputs=inputs,
@@ -242,29 +253,40 @@ def make_loop(args) -> TeleopLoop:
     except SystemExit as e:
         if args.arm not in found:
             raise
-        print(f"{e} The fake arm instead.")  # found, but busy or not set up: the brain still starts
+        log.warning("%s The fake arm instead.", e)  # found, but busy or not set up: it starts
         args.arm = "fake"
         arm = _open_arm("--arm", args.arm, venue)
     try:
         left = _open_arm("--left-arm", left_name, venue) if left_name else None
     except SystemExit as e:
         if left_name in found:
-            print(f"{e} One arm only.")
+            log.warning("%s One arm only.", e)
             args.left_arm = left = None
         else:
             arm.close()  # the first arm is open already: let go of it before stopping
             raise
-    print(
-        f"venue {venue.name}: speed scale {speed}, arm: {arm.name} "
-        f"(joints: {', '.join(arm.joint_names)})"
+    log.info(
+        "venue %s: speed scale %s, arm: %s (joints: %s)",
+        venue.name,
+        speed,
+        arm.name,
+        ", ".join(arm.joint_names),
+        extra=term.ROUTINE,
     )
     if left:
-        print(f"two arms: the right controller drives {arm.name}, the left one {left.name}")
+        log.info(
+            "two arms: the right controller drives %s, the left one %s",
+            arm.name,
+            left.name,
+            extra=term.ROUTINE,
+        )
     if any_real_arm(args):
-        print("REAL ARM: it moves only while the clutch is held; Esc / release = freeze.")
+        log.warning("REAL ARM: it moves only while the clutch is held; Esc / release = freeze.")
     if venue.limits_off:
         off = ", ".join(venue.limits_off)
-        print(f"LIMITS OFF in venue {venue.name}: {off} (Settings → Safety Limits and Shut Down)")
+        log.warning(
+            "LIMITS OFF in venue %s: %s (Settings → Safety Limits and Shut Down)", venue.name, off
+        )
     inputs = InputState()  # shared: one input page, one dead-man rule for both arms
     loop = _arm_loop(arm, venue, speed, inputs, hand="right")
     loop.on_tick = None if args.quiet else _make_printer()
@@ -310,11 +332,11 @@ def _find_arms(args, venue) -> set[str]:
     try:
         here = plugged_in_arms(load_registry(), venue.active_devices)
     except config.ConfigError as e:
-        print(f"No arm looked for ({e}): the fake arm.")
+        log.warning("No arm looked for (%s): the fake arm.", e)
         here = []
     here = [n for n in here if n != left]
     if not here:
-        print("No arm plugged in: the fake arm (--arm names one).")
+        log.info("No arm plugged in: the fake arm (--arm names one).", extra=term.ROUTINE)
         args.arm = "fake"
         return set()
     args.arm = here[0]
@@ -327,8 +349,11 @@ def _find_arms(args, venue) -> set[str]:
     if len(here) > 1 and not left:
         args.left_arm = here[1]
     used = [args.arm] + ([args.left_arm] if len(here) > 1 and not left else [])
-    print(
-        f"Plugged in: {', '.join(here)}. Driving {' and '.join(used)} (--arm fake: the fake arm)."
+    log.info(
+        "Plugged in: %s. Driving %s (--arm fake: the fake arm).",
+        ", ".join(here),
+        " and ".join(used),
+        extra=term.ROUTINE,
     )
     return set(used)
 
@@ -358,7 +383,7 @@ async def serve(
     port: int,
     extra=None,
     host: str = "127.0.0.1",
-    banner: str = "",
+    banner: str | Callable[[], None] = "",
     after_start=None,
     https: tuple[int, object] | None = None,
 ) -> None:
@@ -383,10 +408,16 @@ async def serve(
         try:
             await web.TCPSite(runner, host, https[0], ssl_context=https[1]).start()
         except OSError as e:  # the hub still runs over http; only phones miss it
-            print(f"HTTPS port {https[0]} is in use ({e.strerror}): phones get no microphone.")
-    print(
-        banner or f"XR page:  http://localhost:{port}/\nMonitor:  http://localhost:{port}/monitor"
-    )
+            log.warning(
+                "HTTPS port %s is in use (%s): phones get no microphone.", https[0], e.strerror
+            )
+    if callable(banner):  # lab-os serve: its startup summary (issue #593)
+        banner()
+    else:
+        print(
+            banner
+            or f"XR page:  http://localhost:{port}/\nMonitor:  http://localhost:{port}/monitor"
+        )
     if after_start:
         after_start()
     try:

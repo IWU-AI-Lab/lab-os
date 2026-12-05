@@ -13,7 +13,7 @@ from cryptography import x509
 from test_hub_devices import next_of, page, settle  # same folder (pytest puts it on the path)
 from test_hub_server import make_app
 
-from lab_os import REPO_ROOT, cli
+from lab_os import REPO_ROOT, cli, startup_summary
 from lab_os.hub import tls
 from lab_os.hub.screens import SHOW, ScreensDesk
 from lab_os.hub.server import BRAIN, HUB_DEVICES, PAGES
@@ -85,7 +85,9 @@ def test_https_only_when_other_computers_can_reach_the_brain(monkeypatch):
     assert cli._https(args) == (8443, "ctx")
     args.https_port = 0
     assert cli._https(args) is None
-    assert "https://<this computer's IP address>:8443/" in cli._banner(8080, "0.0.0.0", 0, 8443)
+    monkeypatch.setattr(startup_summary, "lan_address", lambda: "192.168.7.10")
+    phones = startup_summary.addresses(8080, "0.0.0.0", 0, 8443)
+    assert any(line.text.startswith("https://192.168.7.10:8443/") for line in phones)
 
 
 # ---------- the page ----------

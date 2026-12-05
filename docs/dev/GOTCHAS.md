@@ -1138,3 +1138,7 @@ The VR Raspbot window moved only when you held the grip. On the Quest, a tracked
 ### 2026-12-04 — The AI Tasks switch did not stay on: YAML reads `on:` as True
 **What:** the setting was `ai_tasks.on`. The brain reads YAML 1.1 (PyYAML), so the key `on:` becomes the boolean `True`, and the key "on" was never found. The page wrote `on: true`, and the switch showed off again. The values `on`, `off`, `yes` and `no` have the same problem: the Settings page wrote them without quotes (ruamel is YAML 1.2), so a choice such as "Wake Word in This Venue: on" came back as `true`.
 **Fix:** the key is `ai_tasks.enabled` now (a file with the old key still counts). `settings.write_value` puts quotes around a text value that YAML would read as something else. Never name a YAML key `on`, `off`, `yes` or `no`.
+
+### 2026-12-04 — The MCP server's uvicorn closes every log handler at start, and goes on using them (issue #593)
+**What:** uvicorn calls `logging.config.dictConfig` when the AI tools' server starts. `dictConfig` calls `close()` on every handler that exists, but leaves them on the root logger, so they still get lines. The first version of the startup summary showed the held lines of the start in `close()`. They came out before the summary.
+**Fix:** `term.TerminalHandler.close()` only says the repeat counts. The held lines show after the summary (`show_held`), or at exit when the brain stops before it (`atexit`). Do not put work in a log handler's `close()` that must happen once, at the end.
