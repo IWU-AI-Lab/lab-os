@@ -131,8 +131,10 @@ Device names, accounts, folders on robots, logs, secrets and principles: `docs/p
 ```python
 from lab_os import logparts
 
+
 def _summary(start: logparts.Start) -> logparts.Line:  # start.app: the brain's app; start.args
     return logparts.Line("ok", "Grippy", "grippy1 on USB")  # mark: ok, warn, missing or off
+
 
 logparts.add_part("GRIPPY", "fg_141", __name__, basic="purple", summary=_summary)
 ```
