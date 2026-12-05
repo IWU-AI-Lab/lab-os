@@ -117,7 +117,8 @@ def summary_lines(start: Start) -> list[Line]:
 
 
 # The brain's own parts. Colours after config/theme.yaml where it has one (primary cyan, ok
-# green); amber and red stay for warnings and errors. RASPBOT adds itself in robots/raspbot.py.
+# green); amber and red stay for warnings and errors. RASPBOT adds itself in
+# plugins/raspbot/driver.py.
 add_part("HUB", "fg_153", "lab_os", basic="white")
 add_part(
     "DEVICE",
@@ -138,6 +139,9 @@ add_part(
     "ARM",
     "fg_78",
     "lab_os.robots",
+    "lab_os.plugins.so101",  # the arm plug-ins (issue #477)
+    "lab_os.plugins.xarm",
+    "lab_os.plugins.base",
     "lab_os.teleop",
     "lab_os.hub.arm_desk",
     "lab_os.lerobot_teleop",
@@ -167,7 +171,7 @@ add_part("MCP", "fg_110", "lab_os.tools", "mcp", basic="blue")
 add_part(
     "TRAINING",
     "fg_150",
-    "lab_os.hub.training_api",
+    "lab_os.plugins.so101.training",
     "lab_os.trained_policy",
     "lab_os.green",
     basic="green",

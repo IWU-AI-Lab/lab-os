@@ -7,9 +7,12 @@ import pytest
 from test_hub_devices import page, settle  # same folder (pytest puts it on the path)
 from test_hub_server import SRC, make_app
 
-from lab_os import config, settings
-from lab_os.hub.server import MODULES, PAGES, PANELS
+from lab_os import config, plugins, settings
+from lab_os.hub.server import PANELS, modules, pages_now
 from lab_os.theme import load_theme
+
+ON = plugins.active()  # the robot plug-ins of the repo's devices.yaml (issue #477)
+MODULES, PAGES = modules(ON), pages_now(ON)
 
 WEB = SRC / "hub" / "web"
 NEW = {

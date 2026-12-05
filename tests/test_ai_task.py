@@ -13,8 +13,9 @@ from lab_os import config
 from lab_os.ai.client import ToolCall
 from lab_os.ai.models import Setup, load_setups
 from lab_os.ai.task_loop import SESSION, TaskRefused, _arguments, _finish
-from lab_os.hub.server import AI_TASK, LOOP, PROGRAMS, RASPBOT, TOOLS
-from lab_os.robots.raspbot import FakeRaspbot, RaspbotDesk
+from lab_os.hub.server import AI_TASK, LOOP, PROGRAMS, TOOLS
+from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
+from lab_os.plugins.raspbot.page import RASPBOT
 
 
 def call(name: str, **args) -> dict:
@@ -77,7 +78,7 @@ def started(aiohttp_client):
 
 
 def task_app(setup, raspbot=None, **settings):
-    app = make_app(raspbot=raspbot) if raspbot else make_app()
+    app = make_app(robots={"raspbot": raspbot}) if raspbot else make_app()
     task = app[AI_TASK]
     task.settings = lambda: config.AI_TASKS_DEFAULTS | {"on": True} | settings
     task.setups = lambda: {setup.name: setup}

@@ -2,7 +2,7 @@
 # The AI tools (src/lab_os/tools/robot.py) read it; nothing in the shared code names the SO-101.
 title: SO-101 arm
 kind: arm
-models: [so101]  # the drivers' `model` (lab_os.robots.so101, and the fake arm by default)
+models: [so101]  # the drivers' `model` (lab_os.plugins.so101.driver, and the fake arm by default)
 joints: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
 kinematics:  # straight from the URDF, whose joint names are the shared ones
   urdf: models/so101/so101_new_calib.urdf

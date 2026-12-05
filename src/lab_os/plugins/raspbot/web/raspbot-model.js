@@ -29,3 +29,6 @@ export function loadRaspbotModel() {
     return { object: zUp(robot), robot };
   });
 }
+
+/** The plug-in's model loader (issue #477): the System Map and the other 3D views call it. */
+export const loadModel = () => loadRaspbotModel();

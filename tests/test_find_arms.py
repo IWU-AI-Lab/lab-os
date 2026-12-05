@@ -174,7 +174,7 @@ def test_a_named_arm_is_not_replaced(plugged):
 def test_an_arm_whose_motors_do_not_answer_starts_the_fake_arm(plugged, monkeypatch, caplog):
     """Quick job 94 (lab check N.17): the white arm's USB in, its motor power off. Found plugged
     in: one sentence and the fake arm. Named with --arm: it stops with the sentence."""
-    from lab_os.robots import so101
+    from lab_os.plugins.so101 import driver as so101
 
     plugged.add(WHITE)
     monkeypatch.setattr(so101, "guarded_port", lambda name: (None, WHITE))

@@ -9,22 +9,22 @@ import sys
 from aiohttp import web
 
 from lab_os import config
+from lab_os import plugins as robot_plugins
 from lab_os.devices import Registry, load_registry, users_of
 from lab_os.hub import card_reader
 from lab_os.hub.app_state import LIVE, LIVE_SCAN
 from lab_os.hub.hub_devices import HUB_DEVICES
 from lab_os.hub.live_devices import (
-    ARM_KINDS,
     SIMULATED_VIA,
+    arm_kinds,
     identify,
     simulated,
     usb_devices,
     video_cameras,
 )
-from lab_os.hub.raspbot_page import RASPBOT
 from lab_os.quest_view import adb_devices, find_adb, find_scrcpy
 from lab_os.teleop.loop import TeleopLoop
-from lab_os.teleop.server import LINKS, LOOP, json_object
+from lab_os.teleop.server import LINKS, LOOP, ROBOT_PLUGINS, json_object
 
 LIVE_EVERY_S = 2.0  # quick job 109: how often the brain looks at what is plugged in and connected
 
@@ -49,7 +49,7 @@ def ports_in_use(usb: list[dict]) -> dict[str, list[str]]:
     out = {}
     for d in registry.devices.values():
         if (
-            d.kind in ARM_KINDS
+            d.kind in arm_kinds()
             and not d.off_limits
             and any(u.matches(i) for i in usb for u in d.usb)
         ):
@@ -69,7 +69,7 @@ def live_entries(
     """The live list's entries now: the USB devices and cameras (known by devices.yaml or not),
     with the brain's own knowledge added: the arms it drives (their motors' power), the other arms
     whose port another program has (`in_use`, from `ports_in_use`), the Quests that adb lists or
-    whose teleop page is open, raspbot1 and every open hub screen."""
+    whose teleop page is open, each robot plug-in's (raspbot1) and every open hub screen."""
     in_use = in_use or {}
     try:
         registry = load_registry()
@@ -82,7 +82,7 @@ def live_entries(
     plugged = {
         d.name
         for d in registry.devices.values()
-        if d.kind in ("so101", "xarm1s") and any(u.matches(i) for i in usb for u in d.usb)
+        if d.kind in robot_plugins.arm_kinds() and any(u.matches(i) for i in usb for u in d.usb)
     }
 
     def rank(camera: str) -> int:  # two names for one socket: the camera of the arm in use
@@ -135,21 +135,8 @@ def live_entries(
             continue
         have.add(quest["id"])
         out.append(quest)
-    bot = app[RASPBOT].bot if RASPBOT in app else None
-    if bot is not None and not bot.is_fake and bot.connected:
-        dev = registry.devices.get(bot.name)
-        out.append(
-            {
-                "id": bot.name,
-                "name": bot.name,
-                "kind": "robot",
-                "known": dev is not None,
-                "what": " ".join((dev.notes if dev else "").split())[:140] or "Raspbot",
-                "via": "network",
-                "camera": bool(getattr(bot, "camera_port", 0)),
-                "model": "raspbot",
-            }
-        )
+    for p in app.get(ROBOT_PLUGINS, ()):  # a robot plug-in's own (the Raspbot on the network)
+        out += p.live(app, registry) if p.live else []
     for screen in app[HUB_DEVICES].listing():
         n = len(screen["windows"])
         opened = "The Phone Remote is open" if screen["remote"] else "The hub is open"  # #542

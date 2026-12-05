@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from lab_os import config
+from lab_os import config, plugins
 from lab_os.activity import Activity
 from lab_os.devices import Registry, socket_on_hub, sys_text, unknown_camera_name
 from lab_os.term import ROUTINE
@@ -37,7 +37,13 @@ VIDEO_SYS = Path("/sys/class/video4linux")
 HUB_CLASS = "09"  # USB hubs: not a device a person plugs in for itself
 # built into the computer (the desktop's Bluetooth, its keyboard light; quick job 141): not listed
 FIXED = "fixed"
-ARM_KINDS = ("so101", "so101-leader", "xarm1s")
+
+
+def arm_kinds() -> tuple[str, ...]:
+    """The kinds the live list calls an arm: every arm plug-in's arms and leaders (issue #477)."""
+    return tuple(k for k, live in plugins.live_kinds().items() if live == "arm")
+
+
 DETAILS = ("name", "kind", "known", "what", "via", "model")
 STORED = (*DETAILS, "first_seen", "last_seen")
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$")
@@ -153,7 +159,7 @@ def identify(
             arm_socket[dev.name] = info["socket"]  # its cameras may be on its hub (quick job 115)
         if dev:
             kind = (
-                "arm" if dev.kind in ARM_KINDS else "headset" if dev.kind == "quest" else dev.kind
+                "arm" if dev.kind in arm_kinds() else "headset" if dev.kind == "quest" else dev.kind
             )
             out.append(
                 {
@@ -164,7 +170,7 @@ def identify(
                     "what": _first_line(dev.notes) or dev.kind,
                     "via": "USB",
                     "borrowed": dev.borrowed,
-                    "leader": dev.kind == "so101-leader",
+                    "leader": dev.kind in plugins.leader_kinds(),
                     "model": dev.kind,  # devices.yaml's kind (the Command Center's modules)
                 }
             )
@@ -220,12 +226,17 @@ def identify(
 
 
 SIMULATED_VIA = "Simulated"  # how a test mode device is connected (the cards' mark)
-SIMULATED_KINDS = (*ARM_KINDS, "raspbot", "camera")
+
+
+def simulated_kinds() -> tuple[str, ...]:
+    """Every robot plug-in's kinds, and the cameras."""
+    return (*plugins.live_kinds(), "camera")
 
 
 def simulated_devices(registry: Registry) -> list:
     """The robots and cameras that the test mode simulates (devices.yaml's, not off limits)."""
-    return [d for d in registry.devices.values() if not d.off_limits and d.kind in SIMULATED_KINDS]
+    kinds = simulated_kinds()
+    return [d for d in registry.devices.values() if not d.off_limits and d.kind in kinds]
 
 
 def simulated(registry: Registry) -> list[dict]:
@@ -234,7 +245,7 @@ def simulated(registry: Registry) -> list[dict]:
     unplugged on the Simulation page (issue #564) are not connected: they are left out."""
     from lab_os import simulation
 
-    kinds = {k: "arm" for k in ARM_KINDS} | {"raspbot": "robot", "camera": "camera"}
+    kinds = plugins.live_kinds() | {"camera": "camera"}
     out = []
     unplugged = simulation.unplugged()
     for d in simulated_devices(registry):
@@ -253,7 +264,7 @@ def simulated(registry: Registry) -> list[dict]:
         if d.kind == "camera":
             entry["names"] = [d.name]
         else:
-            entry |= {"leader": d.kind == "so101-leader", "model": d.kind}
+            entry |= {"leader": d.kind in plugins.leader_kinds(), "model": d.kind}
         out.append(entry)
     return out
 

@@ -13,8 +13,8 @@ from test_hub_server import make_app
 from test_robot_tools import rig  # noqa: F401 (rig: a fixture)
 
 from lab_os.hub.server import BRAIN, PROGRAMS, TOOLS
+from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.robots.profiles import load_profiles
-from lab_os.robots.raspbot import FakeRaspbot, RaspbotDesk
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import create_mcp_server
 from lab_os.tools.program import ProgramSessions
@@ -210,7 +210,7 @@ async def test_a_program_offers_only_the_robots_skills(rig):
 
 async def test_a_program_drives_the_fake_raspbot():
     bot = FakeRaspbot(distance_mm=1000)
-    app = make_app(raspbot=RaspbotDesk(bot))
+    app = make_app(robots={"raspbot": RaspbotDesk(bot)})
     server = app[BRAIN].chat.tools.server
     out = await run(server, "r = drive('right', 0.05)\nresult = r['result']")
     assert out["result"] == "done" and out["value"] == "done", out

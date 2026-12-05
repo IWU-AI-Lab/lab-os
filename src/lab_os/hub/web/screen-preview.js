@@ -1,11 +1,13 @@
 // The Command Center and System Map draw the same preview from a hub window's state.
+import { PLUGINS } from "/plugins.js";
+
 const icons = {
-  teleop: "i-hand", diagnostics: "i-test", monitor: "i-screen", "monitor-so101": "i-screen",
-  "monitor-xarm": "i-screen", "monitor-raspbot": "i-screen", ai: "i-chip", training: "i-leader",
-  cameras: "i-cam", webcam: "i-cam", hub: "i-hex", settings: "i-gear", pages: "i-apps",
+  teleop: "i-hand", diagnostics: "i-test", monitor: "i-screen",
+  ai: "i-chip", cameras: "i-cam", webcam: "i-cam", hub: "i-hex", settings: "i-gear", pages: "i-apps",
   project: "i-next", spend: "i-coin", commits: "i-commit", devices: "i-net", system: "i-net",
-  "system-map": "i-net", chat: "i-chat", raspbot: "i-pi", "wake-word": "i-user",
+  "system-map": "i-net", chat: "i-chat", "wake-word": "i-user",
   remote: "i-touch", xr: "i-headset", command: "i-target",
+  ...Object.fromEntries(PLUGINS.flatMap((p) => p.pages).map((pg) => [pg.id, pg.icon])), // the robot plug-ins' (issue #477)
 };
 
 export const screenTitle = (window) => window.showing?.title || (window.stage === "start" ? "Start screen" : "The Hub");

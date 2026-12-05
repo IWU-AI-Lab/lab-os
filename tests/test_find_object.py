@@ -14,10 +14,10 @@ from test_hub_server import make_app
 from test_table_map import _plain_map
 
 from lab_os.hub import arm_desk
-from lab_os.hub.raspbot_page import CAMERA
-from lab_os.hub.server import BRAIN, RASPBOT_TOOLS
+from lab_os.hub.server import BRAIN, ROBOT_TOOLS
 from lab_os.object_labels import NO_MODEL
-from lab_os.robots.raspbot import FakeRaspbot, RaspbotDesk
+from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
+from lab_os.plugins.raspbot.page import CAMERA
 from lab_os.tools import find_object as finder
 from lab_os.tools.mcp_server import create_mcp_server
 from lab_os.tools.robot import Refused
@@ -195,7 +195,7 @@ async def test_the_raspbot_finds_an_object_in_its_own_picture():
     class Bot(FakeRaspbot):
         host = "fake-camera"
 
-    app = make_app(raspbot=RaspbotDesk(Bot(distance_mm=500, camera_port=8766), speed=1))
+    app = make_app(robots={"raspbot": RaspbotDesk(Bot(distance_mm=500, camera_port=8766), speed=1)})
     server = app[BRAIN].chat.tools.server
     jpeg = table_picture(CUP)
 
@@ -203,7 +203,7 @@ async def test_the_raspbot_finds_an_object_in_its_own_picture():
         yield jpeg
 
     app[CAMERA].frames = frames
-    car = app[RASPBOT_TOOLS]
+    car = app[ROBOT_TOOLS][0]
     car.detector = ColourDetector
     assert "raspbot_find_object" in car.ai_tools()
     r = await call(server, "raspbot_find_object", {"label": "cup"})

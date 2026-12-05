@@ -1,5 +1,5 @@
 import { labelsSwitch } from "/web/object-labels.js";
-import { raspbotMotion, watchRaspbot } from "/web/raspbot-status.js";
+import { raspbotMotion, watchRaspbot } from "/plugins/raspbot/raspbot-status.js";
 
 const $ = (id) => document.getElementById(id);
 const unavailable = "Unavailable";
@@ -8,7 +8,7 @@ const image = $("camera");
 const placeholder = $("camera-status");
 let latest, model, retryAt = 0;
 
-import("/web/raspbot-view.js")
+import("/plugins/raspbot/raspbot-view.js")
   .then(({ createRaspbotView }) => createRaspbotView($("raspbot-model")))
   .then((view) => { model = view; view.update(latest); })
   .catch(() => { $("raspbot-model").hidden = true; $("model-error").hidden = false; });

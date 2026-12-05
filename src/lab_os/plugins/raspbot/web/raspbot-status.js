@@ -33,3 +33,8 @@ export function watchRaspbot(onStatus, { onMessage, onOpen } = {}) {
   }
   return { send, stop: (device) => send({ type: "stop", device }) };
 }
+
+/** The Monitor page's card (issue #477): show(n), how many Raspbots are connected (0 or 1). */
+export function watchCount(show) {
+  watchRaspbot((status) => show(status?.connected ? 1 : 0));
+}

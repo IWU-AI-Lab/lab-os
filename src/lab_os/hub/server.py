@@ -10,14 +10,7 @@ GET /remote              the phone's remote (quick job 124): talk or type to the
 GET /lab-os-ca.crt       the place's certificate authority, for a phone to trust the https hub
 GET /api/remote          {"https_port"}: where the hub is over https (0 = not)
 GET /api/activity        the newest 20 activity events, for any computer, no addresses (job 173)
-GET /training            the training launcher's page (so101-green + LeLab,
-                         docs/archive/guides-2026-11-25/green-launcher.md)
-GET /api/green           the training launcher's port check (port names only, nothing opened)
-POST /api/green/start    check again, then start LeLab in a terminal (the brain's computer only)
-POST /api/green/stop     stop the LeLab the launcher started, nothing else (brain's computer only)
-GET /api/lerobot-teleop  LeRobot's own teleop for the green set (quick job 91): its check and state
-POST /api/lerobot-teleop/start  check again, then start it with Rerun (the brain's computer only)
-POST /api/lerobot-teleop/stop   stop it like Ctrl+C: the follower goes limp (brain's computer only)
+GET /plugins.js          the robot plug-ins that are on, for the pages (teleop server; issue #477)
 GET /api/shutdown        may this page shut lab-os down, and what to warn about first
 POST /api/shutdown       {"from": device}: stop any move, tell every page, stop the brain as Ctrl+C
 POST /api/restart        {"from": device}: the same, then the brain starts again with the same
@@ -81,7 +74,7 @@ POST /api/hub-devices/{name}/rename         another device name for a device (qu
 GET /api/spend           this month's AI spend and budget (hidden on a public venue)
 GET /api/arm-cameras     the arm's cameras (stand, wrist) for the teleop page's pictures
 GET /api/cameras         every camera plugged in now (the live device list), one per USB socket,
-                         and raspbot1's while it is connected (the Cameras page)
+                         and each robot plug-in's (the Raspbot's while it is connected)
 GET /api/live-devices    the live device list: every device seen here, connected or not
                          (hub/live_devices.py)
 POST /api/live-devices/remove  {"id"}: take a device off that list
@@ -90,9 +83,11 @@ GET /api/camera-feed/{name}   that camera's newest picture (JPEG); opened while 
 Everything else is the teleop server's: /arm-control (and /teleop, its old address), /monitor, /ws,
 /static, /web, /models, /theme.json.
 The robot tools for AI tools run as an MCP server on their own port (lab_os.tools.mcp_server).
-The endpoints of each part are in their own module (issue #590): training_api, shutdown_api,
+The endpoints of each part are in their own module (issue #590): shutdown_api,
 ai_control_api, settings_api, quest_view_api, cameras_api, live_devices_api, chat_api and
-hub_devices_api; the shared state (the Brain, the app keys) is in app_state.
+hub_devices_api; the shared state (the Brain, the app keys) is in app_state. Each robot kind is a
+plug-in (lab_os.plugins, issue #477): its pages and endpoints come from its own folder (the
+Raspbot's /raspbot, /monitor/raspbot, /ws/raspbot; the SO-101's /training and /api/green, ...).
 """
 
 import asyncio
@@ -109,6 +104,7 @@ from lab_os import (
     camera_feed,
     config,
 )
+from lab_os import plugins as robot_plugins
 from lab_os.activity import ACTIVITY, Activity
 from lab_os.ai.assistant import ASSISTANT_STATES, Assistant  # noqa: F401 (used by tests)
 from lab_os.ai.chat import Conversation
@@ -131,7 +127,6 @@ from lab_os.hub import (
     shutdown_api,
     simulation_page,
     tls,
-    training_api,
     wake_clips,
 )
 from lab_os.hub.ai_control_api import _stops
@@ -148,8 +143,9 @@ from lab_os.hub.app_state import (
     PROGRAMS,
     QUEST_VIEW,
     QUEST_WIFI,
-    RASPBOT_TOOLS,
     RESTART,
+    ROBOT_PLUGINS,
+    ROBOT_TOOLS,
     TOOLS,
     TOOLS_LEFT,
     TOOLS_PROJECT,
@@ -174,28 +170,25 @@ from lab_os.hub.live_devices import (
 from lab_os.hub.live_devices_api import _card_reader_task, _live_devices_task, look_at_devices
 from lab_os.hub.project import FOCUS_FILE, project_summary
 from lab_os.hub.quest_view_api import _quest_view_task
-from lab_os.hub.raspbot_page import CAMERA, RASPBOT, add_raspbot
 from lab_os.hub.room import RoomDesk
 from lab_os.hub.screens import ScreensDesk
 from lab_os.hub.settings_api import _facts, _visitors, _wave, switch_venue
 from lab_os.hub.shutdown_api import _close_hub_pages, _tell_off_on_stop
 from lab_os.hub.system_tools import add_system_tools
-from lab_os.hub.training_api import _lerobot_teleop_task
 from lab_os.hub.visitors import VisitorDesk
 from lab_os.hub.voice import VoiceDesk
 from lab_os.personas import Persona, current_persona
+from lab_os.plugins import Parts, RobotPlugin
 from lab_os.quest_view import (
     AdbReverse,
     QuestView,
 )
 from lab_os.quest_view import wifi_results as quest_wifi_results
-from lab_os.robots.raspbot import FakeRaspbot, RaspbotDesk
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.recording import Recorder
 from lab_os.teleop.server import (
     CONTROL,
     LOOP,
-    MONITOR_KINDS,
     create_app,
     is_local,
 )
@@ -204,27 +197,23 @@ from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import McpHttp, add_lab_status, create_mcp_server
 from lab_os.tools.program import ProgramSessions
 from lab_os.tools.project import ProjectTools
-from lab_os.tools.raspbot import add_raspbot_tools
 from lab_os.tools.robot import Refused, RobotTools
 from lab_os.venues import Venue, visitors_venue_name
 
 HUB_WEB_DIR = Path(__file__).parent / "web"
 HUB_PAGE = "design.html"  # the hub at / (the plain hub is archived: quick job 131)
 
-# Every module the hub knows: id → (button title, page). The theme's hub.modules picks which ones
-# get a button and in what order; ids without a page here get no button (only claim what's real).
+# Every shared module the hub knows: id → (button title, page). The theme's hub.modules picks
+# which ones get a button and in what order; ids without a page get no button (only claim what's
+# real). The robot plug-ins that are on add their own pages (`modules`, issue #477).
 MODULES = {
     "teleop": ("Arm Control", "/arm-control"),
     "monitor": ("Monitor", "/monitor"),  # the list of the Monitor pages (quick job 147)
-    **{f"monitor-{kind}": (title, f"/monitor/{kind}") for kind, title in MONITOR_KINDS.items()},
-    "monitor-raspbot": ("Raspbot Monitor", "/monitor/raspbot"),
     "ai": ("AI Control", "/ai"),  # what an AI tool is doing with the arm, live
-    "training": ("Training", "/training"),  # start so101-green + LeLab after a port check
     "cameras": ("Cameras", "/cameras"),  # every camera's picture (quick job 93)
     "system-map": ("System Map", "/system-map"),
     # issue #556: every page in All Pages may be a button, except the hub itself, Settings and All
     # Pages (their buttons are next to ⚙) and the VR Hub (it opens only in a headset)
-    "raspbot": ("Raspbot Control", "/raspbot"),  # quick job 72
     "webcam": ("Webcam Control", "/webcam"),
     "diagnostics": ("Diagnostics", "/diagnostics"),  # quick job 135: every device, or ?show=
     "command": ("Command Center", "/command-center"),  # quick job 134: the brain's own computer
@@ -242,27 +231,16 @@ PANELS = {
     "devices": "Devices",
 }
 
-# Every page the brain serves: (address, name, one line). All Pages (`/pages`, a button in the hub's
-# strip next to ⚙; quick jobs 67 and 82) lists them, so each opens from the hub in two taps; a test
-# checks that no page is missing here. In the hub, each opens as a module (its DEVICE_VIEWS entry,
-# quick job 133); "Open on…" moves it to a window of its own.
+# Every shared page the brain serves: (address, name, one line). All Pages (`/pages`, a button in
+# the hub's strip next to ⚙; quick jobs 67 and 82) lists them and the pages of the robot plug-ins
+# that are on (`pages_now`), so each opens from the hub in two taps; a test checks that no page is
+# missing. In the hub, each opens as a module (its DEVICE_VIEWS entry, quick job 133); "Open on…"
+# moves it to a window of its own.
 PAGES = (
     ("/", "The Hub", "The main address: the start screen, the assistant and the modules."),
     ("/arm-control", "Arm Control", "Drive the arm with the Quest or the keyboard."),
     ("/monitor", "Monitor", "A card for each kind of robot; a tap opens its page."),
-    (
-        "/monitor/so101",
-        "SO-101 Monitor",
-        "The SO-101 arms' joints and 3D view, with STOP; drives nothing.",
-    ),
-    ("/monitor/xarm", "xArm Monitor", "The xArm's joints and 3D view, with STOP; drives nothing."),
-    ("/monitor/raspbot", "Raspbot Monitor", "The Raspbot’s camera, 3D view and status, with STOP."),
     ("/ai", "AI Control", "What an AI tool does with the arm, live."),
-    (
-        "/training",
-        "Training",
-        "Start the green arms' LeLab, LeRobot Control or the trained policy.",
-    ),
     (
         "/webcam",
         "Webcam Control",
@@ -273,7 +251,6 @@ PAGES = (
         "Cameras",
         "Every camera's live picture, with a switch for each (kept per device).",
     ),
-    ("/raspbot", "Raspbot Control", "Drive raspbot1: forward, back, turn, STOP, and its camera."),
     (
         "/wake-word",
         "Wake Word",
@@ -293,7 +270,7 @@ PAGES = (
     (
         "/diagnostics",
         "Diagnostics",
-        "Every device's health: the arms' motors, the cameras' picture rate, the Raspbot's power.",
+        "Every device's health: the arms' motors, the cameras' picture rate, a robot's power.",
     ),
     ("/system-map", "System Map", "The brain and its live devices and screens in 3D."),
     ("/settings", "Settings", "⚙ on the hub."),
@@ -301,9 +278,23 @@ PAGES = (
 )
 
 
-def pages_now() -> tuple:
-    """PAGES, with the Simulation page while the brain runs in the test mode (issue #564)."""
-    return (*PAGES, simulation_page.PAGE) if config.simulating() else PAGES
+def pages_now(plugins: list[RobotPlugin] | None = None) -> tuple:
+    """PAGES, with the pages of the robot plug-ins that are on (after Monitor; issue #477), and
+    the Simulation page while the brain runs in the test mode (issue #564)."""
+    own = tuple((pg.path, pg.title, pg.line) for pg in robot_plugins.pages(plugins or ()))
+    at = next(i for i, page in enumerate(PAGES) if page[0] == "/monitor") + 1
+    out = (*PAGES[:at], *own, *PAGES[at:])
+    return (*out, simulation_page.PAGE) if config.simulating() else out
+
+
+def modules(plugins: list[RobotPlugin] | None = None) -> dict[str, tuple[str, str]]:
+    """MODULES, with the pages of the robot plug-ins that are on (issue #477)."""
+    return MODULES | {pg.id: (pg.title, pg.path) for pg in robot_plugins.pages(plugins or ())}
+
+
+def device_views(plugins: list[RobotPlugin] | None = None) -> dict[str, tuple[str, str]]:
+    """DEVICE_VIEWS, with the pages of the robot plug-ins that are on (issue #477)."""
+    return modules(plugins) | DEVICE_VIEWS
 
 
 # Every view that "Open on…" and the room's layout can show on a device (the builder, 2026-11-21:
@@ -335,13 +326,21 @@ ADB_EVERY_S = 3.0  # quick job 73: how often the brain looks for a newly connect
 log = logging.getLogger(__name__)
 
 
-def hub_modules(theme: dict) -> list[dict]:
-    """The buttons, in hub.modules order. Unknown ids are skipped (and logged)."""
+def _icon(view: str, plugins: list[RobotPlugin] | None) -> dict:
+    """{"icon": ...} for a robot plug-in's page (its icon on every page), else {}."""
+    page = next((pg for pg in robot_plugins.pages(plugins or ()) if pg.id == view), None)
+    return {"icon": page.icon} if page else {}
+
+
+def hub_modules(theme: dict, plugins: list[RobotPlugin] | None = None) -> list[dict]:
+    """The buttons, in hub.modules order. Unknown ids (and the pages of robot plug-ins that are
+    off) are skipped (and logged)."""
+    known = modules(plugins)
     out = []
     for mid in (theme.get("hub") or {}).get("modules") or []:
-        if mid in MODULES:
-            title, page = MODULES[mid]
-            out.append({"id": mid, "title": title, "page": page})
+        if mid in known:
+            title, page = known[mid]
+            out.append({"id": mid, "title": title, "page": page} | _icon(mid, plugins))
         else:
             log.info("hub.modules: %r has no page yet, so no button", mid)
     return out
@@ -448,7 +447,7 @@ async def api_diagnostics(request: web.Request) -> web.Response:
     """Every device with its diagnostics panel (quick job 135). Only reads."""
     keys = {
         "loop": LOOP,
-        "raspbot": RASPBOT,
+        "plugins": ROBOT_PLUGINS,
         "hub_devices": HUB_DEVICES,
         "feeds": FEEDS,
         "live": LIVE,
@@ -499,10 +498,6 @@ async def cameras_page(request: web.Request) -> web.FileResponse:
 
 async def wake_word_page(request: web.Request) -> web.FileResponse:
     return await _file(request, "wake-word.html")
-
-
-async def training_page(request: web.Request) -> web.FileResponse:
-    return await _file(request, "training.html")
 
 
 async def api_window_state(request: web.Request) -> web.Response:
@@ -736,6 +731,7 @@ async def api_commits(request: web.Request) -> web.Response:
 
 async def api_hub(request: web.Request) -> web.Response:
     theme = load_theme()  # re-read each time, like /theme.json: edit, then reload the page
+    plugins = request.app[ROBOT_PLUGINS]
     try:
         title = config.load_place().name  # re-read: the settings page can rename the place
     except (config.ConfigError, OSError):
@@ -743,10 +739,13 @@ async def api_hub(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "title": title,
-            "modules": hub_modules(theme),
+            "modules": hub_modules(theme, plugins),
             "reset_after_s": reset_after_s(theme, request.app[BRAIN].venue),
-            "pages": [{"path": p, "title": t, "line": line} for p, t, line in pages_now()],
-            "views": [{"id": v, "title": t, "page": pg} for v, (t, pg) in DEVICE_VIEWS.items()],
+            "pages": [{"path": p, "title": t, "line": line} for p, t, line in pages_now(plugins)],
+            "views": [
+                {"id": v, "title": t, "page": pg} | _icon(v, plugins)
+                for v, (t, pg) in device_views(plugins).items()
+            ],
             "here": on_this_computer(
                 request
             ),  # the brain's own computer (the Command Center's way in)
@@ -861,6 +860,15 @@ async def _mcp_task(app: web.Application):
             task.cancel()
 
 
+def _plugin_page(path: Path) -> Callable:
+    """A robot plug-in's page file at its address (`Page.file`)."""
+
+    async def page(_request: web.Request) -> web.FileResponse:
+        return web.FileResponse(path)
+
+    return page
+
+
 def _chat_store(place: config.Place) -> ChatStore | None:
     if place.chat_keep_minutes > 0:
         return ChatStore(keep_minutes=place.chat_keep_minutes)
@@ -887,9 +895,10 @@ def create_brain_app(
     quest_view: QuestView | None = None,
     find_arm: Callable | None = None,
     adb_reverse: AdbReverse | None = None,
-    raspbot: RaspbotDesk | None = None,
+    robots: dict | None = None,
     live_scan: Callable | None = None,
     seen_devices: SeenStore | None = None,
+    plugins: list[RobotPlugin] | None = None,
 ) -> web.Application:
     """The teleop server with the hub on top. Pass an `InternetCheck` to check in the background,
     and `mcp_port` to offer the robot tools over MCP (calls logged to logs/ai-tools/). `place`:
@@ -899,18 +908,22 @@ def create_brain_app(
     `device_settings`: where each device's own settings are kept (default: the place's
     local/hub-devices.yaml). `find_arm`: started on the fake arm with no --arm, take an SO-101
     plugged in later (`lab_os.teleop.cli.arm_finder`, quick job 73). `adb_reverse`: run `adb
-    reverse` for each Quest connected by USB, also after the cable is plugged in again. `raspbot`:
-    the Raspbot Control page's car (default: the fake one; `lab-os serve` gives devices.yaml's).
-    `live_scan`: what the computer sees, for the live device list (default: `scan_system`);
-    `seen_devices`: where its seen devices are kept (default: the place's
-    local/seen-devices.yaml)."""
+    reverse` for each Quest connected by USB, also after the cable is plugged in again.
+    `plugins`: the robot plug-ins that are on (default: devices.yaml's; issue #477). `robots`:
+    each plug-in's robot by its name (`lab-os serve` gives devices.yaml's car as "raspbot";
+    default: the plug-in's fake one). `live_scan`: what the computer sees, for the live device
+    list (default: `scan_system`); `seen_devices`: where its seen devices are kept (default: the
+    place's local/seen-devices.yaml)."""
     app = create_app(
         loop,
         recorder,
         root_page=False,
         local_control_only=local_control_only,
         drive_from=drive_from,
+        plugins=plugins,
     )
+    plugins = app[ROBOT_PLUGINS]
+    robots = robots or {}
     calls = CallLog.for_this_run() if mcp_port else CallLog()
     app[TOOLS] = RobotTools(loop, venue, app[CONTROL], calls=calls)
     app[TOOLS_LEFT] = RobotTools(loop.left, venue, app[CONTROL], calls=calls) if loop.left else None
@@ -923,8 +936,9 @@ def create_brain_app(
         app[TOOLS],
         project,
         other_arms=lambda: [t for t in (app[TOOLS_LEFT],) if t],
-        more_robots=lambda: [t for t in (app.get(RASPBOT_TOOLS),) if t],  # a program's car
+        more_robots=lambda: app[ROBOT_TOOLS],  # the plug-ins' robots (a program's car)
         sessions=app[PROGRAMS],
+        more_instructions=[p.instructions for p in plugins if p.instructions],
     )
     add_lab_status(server, lambda: lab_status(app), app[TOOLS].calls)
     add_system_tools(server, app)
@@ -994,7 +1008,7 @@ def create_brain_app(
     app[WAVES] = set()
     app[ACTIVITY] = Activity()  # the Command Center's activity list (quick job 149)
     app[HUB_DEVICES] = HubDevices(
-        lambda: {vid: title for vid, (title, _) in DEVICE_VIEWS.items()},
+        lambda: {vid: title for vid, (title, _) in device_views(plugins).items()},
         device_settings,
         activity=app[ACTIVITY],
         start_off=set(place.start_off),  # issue #531: the Command Center changes it
@@ -1016,7 +1030,6 @@ def create_brain_app(
     app.router.add_get("/", hub_page)
     app.router.add_get("/design", design_page)
     app.router.add_get("/ai", ai_page)
-    app.router.add_get("/training", training_page)
     app.router.add_get("/cameras", cameras_page)
     app.router.add_get("/wake-word", wake_word_page)
     wake_clips.add_routes(
@@ -1027,7 +1040,6 @@ def create_brain_app(
     app.router.add_get("/lab-os-ca.crt", ca_certificate)
     app.router.add_get("/api/remote", api_remote)
     app.router.add_get("/manifest.webmanifest", web_manifest)
-    training_api.add_routes(app)
     shutdown_api.add_routes(app)
     quest_view_api.add_routes(app)
     app.router.add_post("/api/window-state", api_window_state)
@@ -1052,16 +1064,24 @@ def create_brain_app(
     chat_api.add_routes(app)
     app.router.add_get("/api/spend", api_spend)
     hub_devices_api.add_routes(app)
-    add_raspbot(app, raspbot or RaspbotDesk(FakeRaspbot()))
+    # each robot plug-in that is on: its pages, endpoints, tasks and AI tools (issue #477)
+    app[ROBOT_TOOLS] = []
+    for p in plugins:
+        for page in p.pages:
+            if page.file and p.web is not None:
+                app.router.add_get(page.path, _plugin_page(p.web / page.file))
+        if p.start is None:
+            continue
+        parts = Parts(server, calls, lambda: app[BRAIN].venue.motion_allowed, robots.get(p.name))
+        tools = p.start(app, parts)
+        if tools is not None:
+            app[ROBOT_TOOLS].append(tools)
     if config.simulating():  # the Simulation page: only in the test mode (issue #564)
         simulation_page.add_routes(app, HUB_WEB_DIR, lambda: look_at_devices(app))
-    app[RASPBOT_TOOLS] = add_raspbot_tools(
-        server, app[RASPBOT], app[CAMERA].snapshot, calls, lambda: app[BRAIN].venue.motion_allowed
-    )
     # AI Control's Task panel (issue #567): its own tool list (the chat's ChatTools has its own)
     app[AI_TASK] = TaskLoop(
         ChatTools(server),
-        robots=lambda: [t for t in (app[TOOLS], app[TOOLS_LEFT], app[RASPBOT_TOOLS]) if t],
+        robots=lambda: [t for t in (app[TOOLS], app[TOOLS_LEFT], *app[ROBOT_TOOLS]) if t],
         spend=chat.spend,
         calls=calls,
         stops=lambda: _stops(app),
@@ -1078,7 +1098,8 @@ def create_brain_app(
     app.cleanup_ctx.append(_live_devices_task)
     app.cleanup_ctx.append(_card_reader_task)
     app.cleanup_ctx.append(_camera_feeds_task)
-    app.cleanup_ctx.append(_lerobot_teleop_task)
     app.on_shutdown.insert(0, _tell_off_on_stop)  # before the teleop server closes its pages
     app.on_shutdown.append(_close_hub_pages)
+    # the shared STOP: each robot plug-in's own stop when the brain ends (issue #477)
+    app.on_shutdown.append(lambda a: robot_plugins.stop_every_robot(a, a[ROBOT_PLUGINS]))
     return app

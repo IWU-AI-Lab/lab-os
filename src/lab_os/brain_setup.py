@@ -2,7 +2,7 @@
 (quick job 150). `scripts/install.sh` runs it at its end.
 
 It checks each part the brain needs and says in one line what it found or did. It does the steps
-that need no sudo itself (the `.env` file, scrcpy, the labels model, the Raspbot's ssh name). It
+that need no sudo itself (the `.env` file, scrcpy, the labels model, a robot's ssh name). It
 never runs sudo: it prints the exact commands at the end, for the builder to paste. Running it
 again is safe: a part that is ready stays as it is.
 
@@ -12,14 +12,12 @@ system packages, so those are apt commands.
 """
 
 import grp
-import importlib.util
 import os
 import platform
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable
-from ctypes.util import find_library
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,28 +25,19 @@ from lab_os import REPO_ROOT, config
 
 OK, DONE, TODO, OPTIONAL = "OK", "DONE", "TO DO", "OPTIONAL"
 
-XARM_RULE = Path("/etc/udev/rules.d/99-xarm.rules")
-XARM_RULE_TEXT = (
-    'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5750", MODE="0666"'
-)
 CHROME_DEB = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
-LELAB = "uv tool install --with huggingface-hub git+https://github.com/huggingface/leLab.git"
 # models that are in git (models/*/README.md): the wake words and the end-of-turn model
 GIT_MODELS = (
     "models/openwakeword/hey_jarvis_v0.1.onnx",
     "models/openwakeword/melspectrogram.onnx",
     "models/openwakeword/embedding_model.onnx",
     "models/smart-turn/smart-turn-v3.2-cpu.onnx",
-    "models/so101/so101_new_calib.urdf",
-    "models/raspbot/Raspbot-V2.urdf",
-)
-# programs from apt: (program or library, apt package, what the brain uses it for)
+)  # and the files each robot plug-in that is on needs (its 3D model; issue #477)
+# programs from apt: (program or library, apt package, what the brain uses it for); and the
+# programs each robot plug-in that is on needs
 APT_PROGRAMS = (
-    ("ffmpeg", "ffmpeg", "the Raspbot's recordings as .mp4"),
     ("adb", "adb", "the Quest by USB and Wi-Fi"),
     ("lsof", "lsof", "the check that no other program uses a port"),
-    ("ssh", "openssh-client", "the Raspbot"),
-    ("rsync", "rsync", "lab-os raspbot deploy"),
 )
 
 
@@ -82,27 +71,20 @@ def check_environment() -> Line:
     return Line(OK, "Python", f"{platform.python_version()} in {where}")
 
 
-def check_lerobot(want: bool = True) -> Line:
-    part = "LeRobot (the SO-101 arms and the cameras)"
-    if importlib.util.find_spec("lerobot") and importlib.util.find_spec("cv2"):
-        return Line(OK, part, "installed (the so101 extra)")
-    if not want:
-        return Line(OPTIONAL, part, "not installed (--no-so101)")
-    return Line(TODO, part, "not installed", run="uv sync --extra so101")
-
-
-def check_git_models(root: Path = REPO_ROOT) -> Line:
-    missing = [m for m in GIT_MODELS if not (root / m).is_file()]
+def check_git_models(root: Path = REPO_ROOT, plugins: list | None = None) -> Line:
+    files = [*GIT_MODELS, *(f for p in plugins or () for f in p.requirements.files)]
+    missing = [m for m in files if not (root / m).is_file()]
     if missing:
         return Line(TODO, "Models in git", f"missing {', '.join(missing)}", run="git pull")
     return Line(OK, "Models in git", "the wake words, the end-of-turn model and the robot models")
 
 
 def check_labels_model(build: Callable[[], int] | None = None) -> Line:
-    """The Raspbot labels' model: built here (not in git) when it is missing or old."""
+    """The labels' model (a robot's camera labels): built here (not in git) when it is missing
+    or old."""
     from lab_os import object_labels
 
-    part = "Labels model (the Raspbot's labels)"
+    part = "Labels model (the camera labels)"
     why = ""
     if not object_labels.MODEL.is_file():
         why = "built it"
@@ -168,9 +150,12 @@ def check_env_file(path: Path | None = None) -> list[Line]:
     return lines
 
 
-def check_apt_programs(which: Callable[[str], str | None] = shutil.which) -> list[Line]:
+def check_apt_programs(
+    which: Callable[[str], str | None] = shutil.which, plugins: list | None = None
+) -> list[Line]:
     lines = []
-    for program, package, why in APT_PROGRAMS:
+    programs = [*APT_PROGRAMS, *(x for p in plugins or () for x in p.requirements.programs)]
+    for program, package, why in dict.fromkeys(programs):
         found = which(program)
         if found:
             lines.append(Line(OK, program, found))
@@ -226,26 +211,6 @@ def check_cameras(dev: Path = Path("/dev")) -> Line:
     )
 
 
-def check_hidapi(lib: Callable[[str], str | None] = find_library) -> Line:
-    part = "hidapi (the xArm arms)"
-    if lib("hidapi-hidraw"):
-        return Line(OK, part, "installed")
-    return Line(TODO, part, "not installed", apt="libhidapi-hidraw0")
-
-
-def check_xarm_rule(rule: Path = XARM_RULE) -> Line:
-    part = "xArm USB rule"
-    if rule.is_file():
-        return Line(OK, part, str(rule))
-    return Line(
-        TODO,
-        part,
-        "missing (the xArm opens only as root)",
-        sudo=f"echo '{XARM_RULE_TEXT}' | sudo tee {rule} && sudo udevadm control --reload-rules "
-        "&& sudo udevadm trigger --subsystem-match=hidraw",
-    )
-
-
 def ssh_hostname(name: str) -> str:
     """The address `ssh name` goes to (`ssh -G`, which connects to nothing)."""
     try:
@@ -271,63 +236,6 @@ def ssh_answers(name: str) -> str:
     return "key" if "Permission denied" in r.stderr else "off"
 
 
-def check_raspbot_ssh(
-    name: str,
-    host: str,
-    ssh_config: Path | None = None,
-    hostname: Callable[[str], str] = ssh_hostname,
-    answers: Callable[[str], str] = ssh_answers,
-    home: Path | None = None,
-) -> list[Line]:
-    """`ssh <name>` reaches the Raspbot: its ssh name (added to ~/.ssh/config when missing), a
-    key, and the key on the Raspbot."""
-    home = home or Path.home()
-    ssh_config = ssh_config or home / ".ssh" / "config"
-    part = f"ssh {name}"
-    lines = []
-    if hostname(name) == name and host:
-        ssh_config.parent.mkdir(mode=0o700, exist_ok=True)
-        with ssh_config.open("a") as f:
-            f.write(f"\n# lab-os setup: the Raspbot (config/devices.yaml)\nHost {name}\n")
-            f.write(f"    HostName {host}\n    User pi\n")
-        lines.append(Line(DONE, part, f"added {name} → pi@{host} to ~/.ssh/config"))
-    if not any((home / ".ssh" / k).is_file() for k in ("id_ed25519", "id_ecdsa", "id_rsa")):
-        lines.append(Line(TODO, part, "this computer has no ssh key", run="ssh-keygen -t ed25519"))
-        return lines
-    answer = answers(name)
-    if answer == "yes":
-        lines.append(Line(OK, part, "answers without a password"))
-    elif answer == "key":
-        lines.append(
-            Line(
-                TODO,
-                part,
-                "the Raspbot does not know this computer's key",
-                run=f"ssh-copy-id {name}",
-            )
-        )
-    else:
-        lines.append(
-            Line(
-                TODO,
-                part,
-                f"no answer: switch the Raspbot on, then run this again. If it asks for a "
-                f"password, run: ssh-copy-id {name}",
-            )
-        )
-    return lines
-
-
-def check_lelab(find: Callable[[], str | None] | None = None) -> Line:
-    from lab_os import green
-
-    part = "LeLab (the Training page)"
-    found = (find or green._lelab)()
-    if found:
-        return Line(OK, part, found)
-    return Line(OPTIONAL, part, "not installed (only for the green arms' training)", run=LELAB)
-
-
 def check_icon(folder: Path | None = None) -> Line:
     from lab_os.hub import launch
 
@@ -342,25 +250,28 @@ def check_icon(folder: Path | None = None) -> Line:
 
 
 def all_checks(so101: bool = True) -> list[Line]:
-    """Every part, in order. Linux only for the system parts."""
+    """Every part, in order. Linux only for the system parts. Each robot plug-in that
+    devices.yaml turns on adds its own (issue #477). `so101`: False for --no-so101 (the plug-ins'
+    Python extras are then optional)."""
+    from lab_os import plugins as robot_plugins
     from lab_os.devices import load_registry
 
-    lines = [check_environment(), check_lerobot(so101), check_git_models()]
+    registry = load_registry()
+    on = robot_plugins.active(registry)
+    lines = [check_environment(), check_git_models(plugins=on)]
     lines += check_env_file()
-    lines += [check_scrcpy(), check_labels_model()]
+    lines.append(check_scrcpy())
+    if any(p.labels for p in on):
+        lines.append(check_labels_model())
     if not sys.platform.startswith("linux"):
         lines.append(Line(OPTIONAL, "System parts", "lab-os setup checks them on Linux only"))
         return lines
-    registry = load_registry()
-    kinds = {d.kind for d in registry.devices.values()}
-    lines += check_apt_programs()
+    lines += check_apt_programs(plugins=on)
     lines += [check_browser(), check_group("dialout", "the arms' serial ports"), check_cameras()]
-    if kinds & {"xarm1s"}:
-        lines += [check_hidapi(), check_xarm_rule()]
-    for d in registry.devices.values():
-        if d.kind == "raspbot":
-            lines += check_raspbot_ssh(d.name, d.host)
-    lines += [check_lelab(), check_icon()]
+    for p in on:
+        if p.setup:
+            lines += p.setup(registry, so101)
+    lines.append(check_icon())
     return lines
 
 

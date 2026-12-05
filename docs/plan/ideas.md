@@ -18,8 +18,8 @@ Not ideas any more: agreed features, paused when the teleop focus closed (the de
 - **Speed and feel (step 7).** Builder, 2026-10-30, SO-101 + Quest at `--speed 0.2` (24 °/s per joint): "much more intuitive if it was much faster". Raise `--speed` step by step to the lab venue's 0.5 (60 °/s); then smoothing, end-to-end delay. (The hand-to-gripper scale: the 1:1 mode, built 2026-11-11, `docs/guides/quest-setup.md` → "1:1 mode".) Above 0.5 is the builder's call (`config/venues/lab.yaml`).
 - **Quest display (step 5).** Visitor hint until the first grab; joints that turn red near their limits (= the workspace warning) on the 3D arm, which can now be moved onto the real one (2026-11-10; the lazy-follow HUD mini-arm of decision 2026-10-28 is the other option); the status panel lazy-follows.
 - **Visitor polish + portability test (step 8).** Script, casting to a monitor, one run from the laptop away from the lab, tag, 60-second clip. The SO-101 port check uses Linux paths (`/dev/serial/by-id/`, sysfs): a Windows/macOS field laptop needs the USB-ID lookup `xarm1` already uses.
-- **`so101-white-leader`.** Build and set it up (spare board `5B41532183`; `python -m lab_os.robots.so101_setup setup-motors --arm so101-white-leader` after its port is in `config/devices.yaml`). For recording training demonstrations (second act B), not needed for the visitor demo.
-- **xarm1 leftovers.** Hand-measured limits (`python -m lab_os.robots.xarm calibrate`), Keys at `--speed 0.4`, a precise delay measurement, hold-position on stop, Mouse mode tried in a browser. Its HACK stays listed in `docs/plan/current-focus.md`.
+- **`so101-white-leader`.** Build and set it up (spare board `5B41532183`; `python -m lab_os.plugins.so101.setup setup-motors --arm so101-white-leader` after its port is in `config/devices.yaml`). For recording training demonstrations (second act B), not needed for the visitor demo.
+- **xarm1 leftovers.** Hand-measured limits (`python -m lab_os.plugins.xarm.driver calibrate`), Keys at `--speed 0.4`, a precise delay measurement, hold-position on stop, Mouse mode tried in a browser. Its HACK stays listed in `docs/plan/current-focus.md`.
 - **A real-Quest recording as a test fixture** (`serve --record`, commit a short clip).
 - **Check:** in the XR emulator, Shift+WASD moving the arm while the clutch is *released* would be a bug.
 
@@ -33,7 +33,7 @@ Not ideas any more: agreed features, paused when the teleop focus closed (the de
 ### Core plumbing (waits for the lab router)
 From the first draft of the core focus (2026-10-30); the builder chose the hub first. Build when the router is here (Milestone 1):
 - **Map what exists** → `docs/architecture.md`: the `Arm` protocol + drivers (fake, xArm, SO-101), device registry with off-limits devices, venue profiles, the WebSocket server with control handover + STOP, `docs/dev/protocol.md`, the theme file; which slot each belongs to, what's still teleop-specific.
-- **Plug-in description** (now issue #477, "Robots as plug-ins", 2026-12-02): name, slot, requirements (Python extra, OS, device in `devices.yaml`) and a read-only `check()` returning a short health report. Robot slot first.
+- **Plug-in description:** done in issue #477 (2026-12-05): each robot kind is a folder in `src/lab_os/plugins/` with a `RobotPlugin` description, its requirements and a read-only `check()` (`docs/dev/add-a-robot.md`).
 - **Roll call:** `lab-os roll-call` and in the hub: plugged in? requirements met? off limits? A table + a report file (seed of the troubleshooting suite). Missing robots are normal (decision 2026-10-28). **Read-only**: never moves anything, never opens an off-limits port or camera. Include the checks we already know (Quest plugged in, xArm answers); microphone, network, accounts later.
 - **Inputs as plug-ins:** Quest page, desktop control, replay picked in the page instead of command-line flags.
 - **Robots report in:** a stand-in "network robot" over a WebSocket on `localhost` first, then real ones over the router. **`xarm1` is the second robot through the core.**
@@ -113,14 +113,14 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 - **Related:** "Jetson Orin Nanos as on-device policy nodes (ExecuTorch-TensorRT)", "Faster AI arm control", and "LLMs/VLMs driving the green SO-101s" below.
 
 ### AI Raspbot navigation and closed-loop visual servoing
-- **What:** upgrade the Raspbot's AI MCP tools (`src/lab_os/tools/raspbot.py`) to use the hardware and vision features the brain already supports:
+- **What:** upgrade the Raspbot's AI MCP tools (`src/lab_os/plugins/raspbot/tools.py`) to use the hardware and vision features the brain already supports:
   1. **Active perception and mecanum alignment:** expose `raspbot_look(pan, tilt)` and mecanum strafing (`strafe-left`, `strafe-right`) already supported by `RaspbotDesk` so the AI can scan without spinning blindly and align laterally without losing sight of a target.
   2. **Pan-vs-ultrasonic alignment guard:** auto-center pan (or require `abs(pan_deg) <= 10°`) before `raspbot_approach` so the chassis does not drive forward while the camera is pointed sideways.
   3. **HUD visual grounding on `raspbot_camera`:** draw a center reticle, horizontal angle ticks (−30° to +30°), `YOLOE` bounding boxes with labels, pan/tilt angles, and ultrasonic distance on `raspbot_camera` snapshots.
   4. **Closed-loop 10 Hz visual servoing (`raspbot_approach_object`):** let the VLM select a semantic target from `config/labels.yaml`, then run a local proportional controller on the brain that steers `stick=(fwd, strafe, turn)` to keep the `YOLOE` box centered while stopping at the ultrasonic threshold (or immediately if the target disappears for >0.5 s), inspired by [OWLS (CVPR 2026)](https://openreview.net/attachment?id=sCGgRkBvwc&name=pdf) and [Dear LLaVA, Please Drive](https://arxiv.org/html/2609.22925v1).
   5. **Floor-tape virtual boundary:** poll the Yahboom board's 4-channel line tracker (`read_data_array(0x0a, 1)`) in `lab_os_raspbot.py`'s watchdog loop so autonomous AI drives cannot cross taped lab boundaries.
 - **Why:** current open-loop timed bursts (`0.5–1.0 s`) drift on tile/carpet and blind `raspbot_approach` stops on any object in the narrow ultrasonic beam (~20–40 % estimated success in clutter). Steps 1–3 lift expected success to ~55–70 % with ~2× fewer VLM calls; closed-loop visual servoing lifts it to ~80–90 % in one VLM call.
-- **Plugs into:** `lab_os.tools.raspbot`, `lab_os.robots.raspbot`, `lab_os.object_labels`, and `robots/raspbot/lab_os_raspbot.py`.
+- **Plugs into:** `lab_os.plugins.raspbot.tools`, `lab_os.plugins.raspbot.driver`, `lab_os.object_labels`, and `robots/raspbot/lab_os_raspbot.py`.
 - **Related:** "The Raspbot's board extras" and "Hybrid 3D lab digital twin and live front-only 3D perception" below.
 
 ### Hybrid 3D lab digital twin and live front-only 3D perception

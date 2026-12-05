@@ -22,10 +22,8 @@ from lab_os import config, simulation
 from lab_os.devices import load_registry
 from lab_os.hub.hub_devices import HUB_DEVICES
 from lab_os.hub.live_devices import simulated_devices
-from lab_os.hub.raspbot_page import RASPBOT
 from lab_os.robots.fake import FakeArm
-from lab_os.robots.raspbot import FakeRaspbot
-from lab_os.teleop.server import LOOP, json_object
+from lab_os.teleop.server import LOOP, ROBOT_PLUGINS, json_object
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +36,8 @@ REFRESH = web.AppKey("simulation_refresh", Callable)  # the live device list, lo
 
 def apply(app: web.Application) -> None:
     """Make the brain match the page: a window for each fake screen, and each simulated arm and
-    Raspbot plugged in or not (the teleop loop notices an unplugged arm as a real one)."""
+    robot plug-in's robot (the Raspbot) plugged in or not (the teleop loop notices an unplugged
+    arm as a real one)."""
     st = simulation.state()
     app[HUB_DEVICES].simulate(st.devices)
     loop = app[LOOP]
@@ -46,9 +45,9 @@ def apply(app: web.Application) -> None:
         arm = each.arm if each is not None else None
         if isinstance(arm, FakeArm):
             arm.plugged = arm.name not in st.unplugged
-    desk = app.get(RASPBOT)
-    if desk is not None and isinstance(desk.bot, FakeRaspbot):
-        desk.bot.connected = desk.bot.name not in st.unplugged
+    for p in app.get(ROBOT_PLUGINS, ()):
+        if p.simulate:
+            p.simulate(app, set(st.unplugged))
 
 
 def _robots(st: simulation.State) -> list[dict]:

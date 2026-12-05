@@ -2,16 +2,19 @@
 // second. ?show=<words> shows one device: its id, name or display name, or words such as "the Raspbot" or
 // "white arm" (the assistant passes what the person said). Only reads; nothing here changes a device.
 import { cap, jointLabel } from "/web/words.js";
+import { PLUGINS } from "/plugins.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const ico = (id) => `<svg class="ico"><use href="/web/design/icons.svg#${id}"/></svg>`;
 const POLL_MS = 1000;
 const KIND = {
-  arm: ["i-arm", "Arm", "arm robot"], leader: ["i-leader", "Leader arm", "arm leader"], robot: ["i-pi", "Robot", "robot car raspbot"],
+  arm: ["i-arm", "Arm", "arm robot"], leader: ["i-leader", "Leader arm", "arm leader"], robot: ["i-pi", "Robot", "robot car"],
   camera: ["i-cam", "Camera", "camera cam"], screen: ["i-pc", "Computer or screen", "screen computer desktop monitor display"],
   headset: ["i-headset", "Headset", "headset quest vr"], usb: ["i-chip", "USB device", "usb"],
 };
+// each robot plug-in's name finds its devices too: "the Raspbot" (issue #477)
+for (const p of PLUGINS) if (KIND[p.live_kind]) KIND[p.live_kind][2] += ` ${p.title.toLowerCase()} ${p.name}`;
 const kindOf = (d) => KIND[d.kind] || KIND.usb;
 const STOP_WORDS = new Set(["the", "a", "an", "for", "of", "on", "show", "me", "diagnostics", "device"]);
 

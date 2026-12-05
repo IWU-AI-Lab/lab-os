@@ -137,7 +137,7 @@ def run(name: str, ask: Callable[[str], str] = input) -> int:
     """The interactive measurement (see the module's docstring). 0 = written or nothing to do."""
     from lab_os import config
     from lab_os.devices import PortNotAllowed
-    from lab_os.robots.so101 import SO101Arm
+    from lab_os.plugins.so101.driver import SO101Arm
 
     arm = SO101Arm(name=name)  # allow_motion False: nothing is written to the motors
     try:

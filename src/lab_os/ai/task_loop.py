@@ -40,7 +40,6 @@ from lab_os.ai.robot_memory import RobotMemory
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.tools import ChatTools
 from lab_os.tools.calllog import CallLog
-from lab_os.tools.mcp_server import INSTRUCTIONS
 from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramSessions
 
 log = logging.getLogger(__name__)
@@ -262,7 +261,7 @@ class TaskLoop:
             program_arg=program_arg,
             minutes=settings["time_limit_min"],
             dollars=limit_usd,
-            notes=INSTRUCTIONS,
+            notes=self.tools.server.instructions,  # with the robot plug-ins' lines
             retries=recovery.RETRIES,
             memory=self._remembered(robot.name),
         )

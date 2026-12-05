@@ -13,7 +13,7 @@ from test_lerobot_teleop import wait_for, world
 
 from lab_os import lerobot_teleop as lt
 from lab_os import trained_policy as tp
-from lab_os.hub import training_api
+from lab_os.plugins.so101 import training as training_api
 
 
 @pytest.fixture(autouse=True)

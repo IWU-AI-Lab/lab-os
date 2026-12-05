@@ -105,15 +105,15 @@ def _wake_word_fields() -> tuple[Field, ...]:
 
 
 def _modules() -> list[str]:
-    from lab_os.hub.server import MODULES
-
-    return list(MODULES)
+    return list(_module_titles())
 
 
 def _module_titles() -> dict[str, str]:
-    from lab_os.hub.server import MODULES
+    """The hub's modules: the shared ones and the pages of the robot plug-ins that are on."""
+    from lab_os import plugins
+    from lab_os.hub.server import modules
 
-    return {mid: title for mid, (title, _page) in MODULES.items()}
+    return {mid: title for mid, (title, _page) in modules(plugins.active()).items()}
 
 
 def _panels() -> list[str]:

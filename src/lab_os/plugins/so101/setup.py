@@ -1,8 +1,8 @@
 """SO-101 motor setup and calibration with lab-os's own LeRobot (the optional extra `so101`).
 
-    uv run --extra so101 python -m lab_os.robots.so101_setup setup-motors  # IDs, one at a time
-    uv run --extra so101 python -m lab_os.robots.so101_setup check         # all six answer?
-    uv run --extra so101 python -m lab_os.robots.so101_setup calibrate     # -> calibration/<arm>/
+    uv run --extra so101 python -m lab_os.plugins.so101.setup setup-motors  # IDs, one at a time
+    uv run --extra so101 python -m lab_os.plugins.so101.setup check         # all six answer?
+    uv run --extra so101 python -m lab_os.plugins.so101.setup calibrate     # -> calibration/<arm>/
 
 Add `--arm so101-white-leader` for the leader. Every command opens only that arm's port from
 config/devices.yaml, after checking the board's USB serial and waiting for you to type "yes".
@@ -315,7 +315,7 @@ def calibrate(device: Device, port: str) -> None:
 # ---- command line -----------------------------------------------------------------------------
 def main(argv: list[str] | None = None, ask: Ask = input, say: Say = print) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m lab_os.robots.so101_setup",
+        prog="python -m lab_os.plugins.so101.setup",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

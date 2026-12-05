@@ -12,14 +12,14 @@ import pytest
 from mcp.server.mcpserver import MCPServer
 
 from lab_os import REPO_ROOT
+from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
+from lab_os.plugins.raspbot.tools import add_raspbot_tools
+from lab_os.plugins.xarm.driver import load_limits
 from lab_os.robots import profiles
 from lab_os.robots.fake import FakeArm
 from lab_os.robots.profiles import ProfileError, parse, profile_for
-from lab_os.robots.raspbot import FakeRaspbot, RaspbotDesk
-from lab_os.robots.xarm import load_limits
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools.calllog import CallLog
-from lab_os.tools.raspbot import add_raspbot_tools
 from lab_os.tools.robot import Refused, RobotTools, load_poses
 from lab_os.venues import Venue
 

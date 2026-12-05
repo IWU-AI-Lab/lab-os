@@ -15,7 +15,8 @@
 //   - ModuleTab: the open module's title with ⏻, EXIT and × (xr/way.js), at the window's top left; it moves with the window
 //     (issue #458: xr/grab.js moves the module windows).
 //   - ExitButton: leaves VR or AR (quick job 78), under the hub on every page and on the off card.
-//   - RaspbotModule (xr/raspbot.js, quick job 107): drive raspbot1 with its camera as your eyes.
+//   - a robot plug-in's own window (Page.vr, issue #477): the Raspbot's (plugins/raspbot/web/xr/raspbot.js,
+//     quick job 107) drives raspbot1 with its camera as your eyes.
 //   - CamerasModule (xr/cameras.js, quick job 157): every camera's picture, as the Cameras page.
 // The buttons are the flat hub's modules (`hub.modules`), less what VR cannot show (quick job 157):
 // Training (LeLab on the desktop) and System Map (a 3D page made for a screen) have no VR version.
@@ -24,6 +25,7 @@ import { getArmFeed } from "/static/arm/arm-feed.js";
 import { loadArmModel } from "/static/arm/arm-model.js";
 import { KINDS } from "/static/arm/kinds.js";
 import { getLink } from "/static/link.js";
+import { PLUGINS } from "/plugins.js";
 import { deviceName } from "/web/device.js";
 import { jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
@@ -34,8 +36,17 @@ import { wrap } from "./panels.js";
 import { TeleopBar, TeleopOptions } from "./teleop-panel.js";
 import { handChoiceAfter, optionMessage } from "./teleop-options.js";
 
-// Monitor: every arm; monitor-so101 / monitor-xarm: one kind's arms, as their pages (quick job 147)
-export const VR_MODULES = { teleop: ["Arm Control", "i-hand"], monitor: ["Monitor", "i-screen"], "monitor-so101": ["SO-101 Monitor", "i-screen"], "monitor-xarm": ["xArm Monitor", "i-screen"], ai: ["AI Control", "i-chip"], cameras: ["Cameras", "i-cam"], raspbot: ["Raspbot Control", "i-cam"] };
+// Monitor: every arm; monitor-so101 / monitor-xarm: one kind's arms, as their pages (quick job 147). The
+// robot plug-ins that are on add theirs (issue #477): an arm kind's Monitor, and each page with a VR window.
+const PLUGIN_PAGES = PLUGINS.flatMap((p) => p.pages.map((pg) => ({ ...pg, arm: !!p.monitor && pg.id === `monitor-${p.monitor.id}` })));
+// a plug-in's own VR window: id → its script (it exports `VrModule`)
+export const VR_SCRIPTS = Object.fromEntries(PLUGIN_PAGES.filter((pg) => pg.vr).map((pg) => [pg.id, pg.vr]));
+export const VR_MODULES = {
+  teleop: ["Arm Control", "i-hand"], monitor: ["Monitor", "i-screen"],
+  ...Object.fromEntries(PLUGIN_PAGES.filter((pg) => pg.arm).map((pg) => [pg.id, [pg.title, pg.icon]])),
+  ai: ["AI Control", "i-chip"], cameras: ["Cameras", "i-cam"],
+  ...Object.fromEntries(PLUGIN_PAGES.filter((pg) => pg.vr).map((pg) => [pg.id, [pg.title, pg.vr_icon]])),
+};
 const PX = 900; // canvas pixels per metre
 
 /* ---------- the module button ---------- */

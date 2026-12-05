@@ -21,14 +21,14 @@
 //     with its name and how sure the detector is; the object in front of the car also gets the ultrasonic
 //     distance. The brain detects (lab_os/object_labels.py) and sends the boxes; `/web/object-labels.js` draws.
 import * as THREE from "three";
-import { C, CanvasPlane, FONT, arrive, icon, rgba, spaced } from "./draw.js";
-import { GrabBar } from "./grab.js";
-import { minimal } from "./look.js";
+import { C, CanvasPlane, FONT, arrive, icon, rgba, spaced } from "/hub/xr/draw.js";
+import { GrabBar } from "/hub/xr/grab.js";
+import { minimal } from "/hub/xr/look.js";
 import { RaspbotHolo } from "./raspbot-holo.js";
-import { cutRect, drawWay, wayAt, wayWidth } from "./way.js";
+import { cutRect, drawWay, wayAt, wayWidth } from "/hub/xr/way.js";
 import { drawLabels, frontIndex, seeThrough } from "/web/object-labels.js";
 import { theme } from "/web/theme.js";
-import { raspbotMotion } from "/web/raspbot-status.js";
+import { raspbotMotion } from "/plugins/raspbot/raspbot-status.js";
 const LABELS = theme.labels || {}; // config/theme.yaml → labels
 
 const PX = 1400; // canvas pixels per metre
@@ -527,3 +527,4 @@ function frameMarks(g, w, h) {
   g.moveTo(w / 2, h / 2 - r); g.lineTo(w / 2, h / 2 - r * 0.4); g.moveTo(w / 2, h / 2 + r * 0.4); g.lineTo(w / 2, h / 2 + r); g.stroke();
   g.restore();
 }
+export { RaspbotModule as VrModule };

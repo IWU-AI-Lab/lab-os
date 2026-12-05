@@ -4,7 +4,7 @@
 import { getLink } from "/static/link.js";
 import { armView } from "/static/arm/arm-feed.js";
 import { KINDS } from "/static/arm/kinds.js";
-import { watchRaspbot } from "/web/raspbot-status.js";
+import { PLUGINS } from "/plugins.js";
 
 const $ = (id) => document.getElementById(id);
 const link = getLink("monitor"); // a watcher: it can only stop
@@ -45,12 +45,15 @@ function showCount(line, n) {
 const cards = {};
 for (const [kind, k] of Object.entries(KINDS)) cards[kind] = addCard(kind, k.title);
 
-// Only the full hub has a Raspbot view and a Raspbot status socket.
+// A robot plug-in's own Monitor card (the Raspbot's; issue #477): its script counts its robots. Only the full
+// hub has the plug-in's view and its status socket.
 fetch("/api/hub").then((response) => response.ok ? response.json() : null).then((hub) => {
-  const view = hub?.views.find((v) => v.id === "monitor-raspbot");
-  if (!view) return;
-  const line = addCard("raspbot", view.title);
-  watchRaspbot((status) => showCount(line, status?.connected ? 1 : 0));
+  for (const pg of PLUGINS.flatMap((p) => p.pages).filter((x) => x.monitor_card)) {
+    const view = hub?.views.find((v) => v.id === pg.id);
+    if (!view) continue;
+    const line = addCard(pg.id.replace(/^monitor-/, ""), view.title);
+    import(pg.monitor_card).then((m) => m.watchCount((n) => showCount(line, n))).catch(() => {});
+  }
 }).catch(() => {});
 
 link.on("status", (s) => {

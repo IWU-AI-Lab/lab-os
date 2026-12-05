@@ -105,7 +105,9 @@ async def test_model_files_served(aiohttp_client):
         "/models/so101/assets/base_so101_v2.stl",
         "/models/raspbot/Raspbot-V2.urdf",
         "/models/raspbot/assets/base_link.STL",
-        "/web/raspbot-model.js",
+        "/plugins/raspbot/raspbot-model.js",
+        "/plugins/so101/model.js",
+        "/plugins/xarm/model.js",
         "/web/vendor/three/examples/jsm/loaders/STLLoader.js",
         "/static/arm/arm-panel.js",
     ):
@@ -440,8 +442,13 @@ def test_every_arm_urdf_has_its_meshes():
             mesh = re.sub(r"^package://[^/]+/", "", mesh)  # the xArm's package: its own folder
             assert (urdf.parent / mesh).is_file(), f"{urdf.name}: {mesh}"
     web = REPO_ROOT / "src/lab_os"
-    assert "so101_leader_new_calib.urdf" in (web / "teleop/web/arm/arm-model.js").read_text()
-    assert '"so101-leader": "so101-leader"' in (web / "hub/web/system-map-scene.js").read_text()
+    assert "so101_leader_new_calib.urdf" in (web / "plugins/so101/web/model.js").read_text()
+    # the System Map draws each kind by its plug-in's models (issue #477): the leader by its own
+    from lab_os import plugins
+
+    models = {m for p in plugins.discover().values() for m in p.models}
+    assert {"so101", "so101-leader", "xarm1s", "raspbot"} <= models
+    assert "Object.keys(MODELS)" in (web / "hub/web/system-map-scene.js").read_text()
     # the xArm Monitor in VR draws an xArm, not an SO-101, while no xArm is connected
     assert "KINDS[this.feed.kind].models[0]" in (web / "hub/web/xr/modules.js").read_text()
 

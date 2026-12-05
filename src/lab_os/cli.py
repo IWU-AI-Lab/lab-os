@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from lab_os import brainlog, config, logparts, startup_summary, term
+from lab_os import plugins as robot_plugins
 from lab_os.devices import load_registry
 from lab_os.hub import launch, tls
 from lab_os.hub.hub_devices import DeviceError, clean_name
@@ -19,7 +20,6 @@ from lab_os.hub.internet import InternetCheck
 from lab_os.hub.server import HTTPS_PORT, RESTART, create_brain_app
 from lab_os.personas import current_persona, load_persona
 from lab_os.quest_view import AdbReverse
-from lab_os.robots.raspbot import from_registry as raspbot_from_registry
 from lab_os.teleop.cli import (
     add_arm_args,
     any_real_arm,
@@ -205,6 +205,15 @@ def main(argv: list[str] | None = None) -> None:
         "one, no real device opens, and what the brain and the pages save goes to simulation/ "
         "beside local/ (local/ is read, never written)",
     )
+    s.add_argument(
+        "--fake",
+        action="append",
+        default=[],
+        metavar="PLUGIN",
+        help="turn this robot plug-in on with its fake robot, for development (repeatable: "
+        f"{', '.join(sorted(robot_plugins.discover()))}; docs/dev/add-a-robot.md). An arm's fake "
+        "is driven when --arm names no arm",
+    )
     g = sub.add_parser(
         "green",
         help="start the SO-101 training setup (so101-green + LeLab) after checking the ports; "
@@ -277,13 +286,6 @@ def main(argv: list[str] | None = None) -> None:
         help='the minutes around this time: 18:14 (the last 18:14) or "2026-11-21 18:14"',
     )
     lg.add_argument("--config", help="the place's config folder (docs/dev/places.md)")
-    rb = sub.add_parser(
-        "raspbot",
-        help="deploy: copy lab-os's program to the Raspbot and (re)start it there; the car does "
-        "not move (docs/guides/raspbot.md)",
-    )
-    rb.add_argument("action", choices=["deploy"])
-    rb.add_argument("--to", default="raspbot1", help="the Raspbot's ssh name (default raspbot1)")
     lb = sub.add_parser(
         "labels",
         help="build: make the Raspbot labels' model from the words in config/labels.yaml (needs "
@@ -315,7 +317,13 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="this computer drives no SO-101 arm: LeRobot is not needed",
     )
+    commands = {}  # each robot plug-in's own commands (`lab-os raspbot deploy`; issue #477)
+    for plugin in robot_plugins.discover().values():
+        if plugin.commands:
+            commands |= plugin.commands(sub)
     args = parser.parse_args(argv)
+    if args.command in commands:
+        raise SystemExit(commands[args.command](args))
     if args.command == "setup":
         from lab_os import brain_setup
 
@@ -331,10 +339,6 @@ def main(argv: list[str] | None = None) -> None:
         use_config(args)
         print(usb_map.report())
         return
-    if args.command == "raspbot":
-        from lab_os.robots.raspbot import deploy
-
-        raise SystemExit(deploy(args.to))
     if args.command == "labels":
         from lab_os.object_labels import build
 
@@ -400,6 +404,15 @@ def main(argv: list[str] | None = None) -> None:
         )
     log_file = brainlog.log_to_file()  # the log in a file too, for `lab-os logs` (quick job 85)
     drive_from = _addresses(args.drive_from, config.load_place().drive_from)
+    # the robot plug-ins that devices.yaml turns on, and the ones --fake names (issue #477)
+    registry = load_registry()
+    try:
+        plugins = robot_plugins.active(registry, args.fake)
+    except ValueError as e:
+        raise SystemExit(f"--fake: {e}") from None
+    fakes = [p for p in plugins if p.name in args.fake]
+    if args.arm is None:  # --fake xarm: its software arm, when --arm names none
+        args.arm = next((p.fake_arm for p in fakes if p.fake_arm), None)
     # no --arm: the arms plugged in (quick job 61). Stops with a message if the venue or a named
     # arm doesn't fit this place.
     loop = make_loop(args)
@@ -425,9 +438,9 @@ def main(argv: list[str] | None = None) -> None:
         find_arm=arm_finder() if getattr(args, "auto_arm", False) and args.arm == "fake" else None,
         # the Quest's browser reaches it by USB (quick job 73); the test mode opens no device
         adb_reverse=None if args.simulate else AdbReverse(args.port),
-        raspbot=raspbot_from_registry(
-            load_registry()
-        ),  # the Raspbot Control page's car (quick job 72)
+        plugins=plugins,
+        # each plug-in's real robot from devices.yaml (the Raspbot's car); --fake: its fake one
+        robots={p.name: p.connect(registry) for p in plugins if p.connect and p not in fakes},
     )
     if args.record:
         log.info("recording the Arm Control input to %s", args.record)

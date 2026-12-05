@@ -16,7 +16,6 @@ from PIL import Image
 from test_hub_server import make_app
 
 from lab_os import REPO_ROOT, object_labels
-from lab_os.hub.raspbot_page import LABELS
 from lab_os.object_labels import (
     MODEL,
     NO_MODEL,
@@ -27,6 +26,7 @@ from lab_os.object_labels import (
     letterbox,
     load_words,
 )
+from lab_os.plugins.raspbot.page import LABELS
 
 WEB = REPO_ROOT / "src/lab_os/web"
 MODULE = WEB / "object-labels.js"
@@ -279,7 +279,7 @@ def test_the_labels_look_like_a_hud():
 
 
 def test_the_raspbot_page_and_the_monitor_have_the_switch_off_by_default():
-    hub = REPO_ROOT / "src/lab_os/hub/web"
+    hub = REPO_ROOT / "src/lab_os/plugins/raspbot/web"
     page = (hub / "raspbot.html").read_text()
     monitor = (hub / "raspbot-monitor.html").read_text()
     for html in (page, monitor):
@@ -295,7 +295,7 @@ def test_the_raspbot_page_and_the_monitor_have_the_switch_off_by_default():
 
 
 def test_the_vr_window_asks_the_brain_and_is_off_by_default():
-    js = (REPO_ROOT / "src/lab_os/hub/web/xr/raspbot.js").read_text()
+    js = (REPO_ROOT / "src/lab_os/plugins/raspbot/web/xr/raspbot.js").read_text()
     assert '{ kind: "rasp", op: "labels", label: "LABELS", ico: "i-eye", toggle: true }' in js
     opened = js.split("  open(now) {")[1].split("\n  }\n")[0]
     assert "this.labels = { on: false" in opened

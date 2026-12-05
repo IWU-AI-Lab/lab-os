@@ -24,7 +24,7 @@ def plain_env(monkeypatch):
     monkeypatch.delenv("FORCE_COLOR", raising=False)
 
 
-def log_to(stream, name: str = "lab_os.robots.so101", **kw) -> logging.Logger:
+def log_to(stream, name: str = "lab_os.plugins.so101.driver", **kw) -> logging.Logger:
     """A logger with its own terminal handler (a lab-os module's name: its part's tag)."""
     logger = logging.getLogger(f"{name}.test{id(stream)}")
     logger.handlers = [term.TerminalHandler(stream, **kw)]
@@ -60,10 +60,15 @@ def test_a_terminal_gets_amber_warnings_red_errors_and_plain_info():
 
 
 def test_each_line_has_its_part_s_tag_in_a_column():
-    import lab_os.robots.raspbot  # noqa: F401 (the Raspbot adds its part in its own file)
+    import lab_os.plugins.raspbot.driver  # noqa: F401 (the Raspbot adds its part in its own file)
 
     out = io.StringIO()
-    for name in ("lab_os.hub.voice", "lab_os.robots.raspbot", "lab_os.hub.internet", "mcp.x"):
+    for name in (
+        "lab_os.hub.voice",
+        "lab_os.plugins.raspbot.driver",
+        "lab_os.hub.internet",
+        "mcp.x",
+    ):
         log_to(out, name).warning("x: one")  # a library's info stays out (below)
     tags = [line[9:18] for line in out.getvalue().splitlines()]
     assert tags == ["VOICE    ", "RASPBOT  ", "HUB      ", "MCP      "]

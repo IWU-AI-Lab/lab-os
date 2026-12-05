@@ -9,9 +9,12 @@ import subprocess
 
 import pytest
 
-from lab_os import REPO_ROOT
-from lab_os.hub.server import DEVICE_VIEWS, MODULES, PAGES
-from lab_os.teleop.server import MONITOR_KINDS
+from lab_os import REPO_ROOT, plugins
+from lab_os.hub.server import device_views, modules, pages_now
+
+# the Monitor kinds of the robot plug-ins that the repo's devices.yaml turns on (issue #477)
+ON = plugins.active()
+MONITOR_KINDS = {k.id: k.title for k in plugins.monitor_kinds(ON).values()}
 
 WEB = REPO_ROOT / "src/lab_os/teleop/web"
 FEED = WEB / "arm/arm-feed.js"
@@ -65,33 +68,44 @@ def test_a_kind_shows_only_its_own_arms():
 
 
 @needs_node
-def test_the_kinds_and_the_addresses():
-    assert run(KINDS, "Object.keys(m.KINDS)") == list(MONITOR_KINDS)
-    assert run(KINDS, "[m.kindOf('so101'), m.kindOf('xarm1s'), m.kindOf('raspbot')]") == [
+def test_the_kinds_and_the_addresses(tmp_path):
+    served = tmp_path / "kinds.js"  # as the brain serves it: KINDS from the arm plug-ins
+    served.write_text(plugins.kinds_js(ON, KINDS.read_text()))
+    KINDS_NOW = served
+    assert list(MONITOR_KINDS) == ["so101", "xarm"]
+    assert run(KINDS_NOW, "Object.keys(m.KINDS)") == list(MONITOR_KINDS)
+    assert run(KINDS_NOW, "[m.kindOf('so101'), m.kindOf('xarm1s'), m.kindOf('raspbot')]") == [
         "so101",
         "xarm",
         None,
     ]
     paths = ["/monitor/so101", "/monitor/xarm/", "/monitor", "/monitor/nothing", "/arm-control"]
-    assert run(KINDS, f"{json.dumps(paths)}.map(m.pageKind)") == ["so101", "xarm", None, None, None]
-    titles = run(KINDS, "Object.values(m.KINDS).map(k => k.title)")
+    assert run(KINDS_NOW, f"{json.dumps(paths)}.map(m.pageKind)") == [
+        "so101",
+        "xarm",
+        None,
+        None,
+        None,
+    ]
+    titles = run(KINDS_NOW, "Object.values(m.KINDS).map(k => k.title)")
     assert titles == list(MONITOR_KINDS.values())
 
 
 def test_every_kind_is_a_page_a_module_and_a_view():
     """All Pages, the hub's modules, Open on… and the assistant's page names (DEVICE_VIEWS)."""
-    pages = {path: title for path, title, _ in PAGES}
+    pages = {path: title for path, title, _ in pages_now(ON)}
+    mods, views = modules(ON), device_views(ON)
     assert pages["/monitor"] == "Monitor"
     for kind, title in MONITOR_KINDS.items():
         assert pages[f"/monitor/{kind}"] == title
-        assert MODULES[f"monitor-{kind}"] == (title, f"/monitor/{kind}")
-        assert DEVICE_VIEWS[f"monitor-{kind}"] == (title, f"/monitor/{kind}")
+        assert mods[f"monitor-{kind}"] == (title, f"/monitor/{kind}")
+        assert views[f"monitor-{kind}"] == (title, f"/monitor/{kind}")
     assert pages["/monitor/raspbot"] == "Raspbot Monitor"
     raspbot = ("Raspbot Monitor", "/monitor/raspbot")
-    assert MODULES["monitor-raspbot"] == DEVICE_VIEWS["monitor-raspbot"] == raspbot
+    assert mods["monitor-raspbot"] == views["monitor-raspbot"] == raspbot
     vr = (REPO_ROOT / "src/lab_os/hub/web/xr/modules.js").read_text()
-    for kind in MONITOR_KINDS:
-        assert re.search(rf'"monitor-{kind}": \["[^"]+ Monitor", "i-screen"\]', vr), kind
+    # VR's modules: each arm plug-in's Monitor page, from the plug-ins (issue #477)
+    assert re.search(r"PLUGIN_PAGES\.filter\(\(pg\) => pg\.arm\)", vr)
 
 
 async def test_an_unknown_kind_has_no_page(aiohttp_client):

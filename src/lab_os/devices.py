@@ -10,7 +10,7 @@ the repo's own config/devices.yaml are added at every place, so switching to ano
 can never make them openable or take their rules away.
 
 **Borrowed** devices (`borrowed: true`: the green arms and their cameras, another project's) may be
-driven and used, with AGENTS.md's rules: no motor setup or calibration (lab_os.robots.so101_setup
+driven and used, with AGENTS.md's rules: no motor setup or calibration (lab_os.plugins.so101.setup
 refuses them), their training calibration read only from LeRobot's cache, and never a port or
 camera that another program has open (`check_not_in_use`, used for every device we open,
 borrowed or not).
@@ -29,7 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lab_os import config
+from lab_os import config, plugins
 
 log = logging.getLogger(__name__)
 
@@ -236,14 +236,15 @@ def port_exists(path: str) -> bool:
 def plugged_in_arms(
     registry: Registry, active: list[str] | tuple[str, ...], borrowed: bool = False
 ) -> list[str]:
-    """The SO-101 followers plugged in now that `lab-os serve` may take without being told
+    """The arms with a serial port (the SO-101 followers) plugged in now that `lab-os serve` may
+    take without being told
     (quick job 61), in devices.yaml's order: active in the venue, not off limits, and not
     borrowed (the green set). `borrowed=True`: only the borrowed ones (the green set as the
     left arm beside another one, the builder 2026-11-21; never alone)."""
     return [
         d.name
         for d in registry.devices.values()
-        if d.kind == "so101"
+        if d.kind in plugins.arm_kinds()
         and not d.off_limits
         and d.borrowed == borrowed
         and d.name in active
