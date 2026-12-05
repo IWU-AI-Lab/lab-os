@@ -119,6 +119,27 @@ def test_patience_wants_chunks_in_a_row(models):
     assert (d.threshold, d.patience) == (0.6, 1)
 
 
+def test_a_reset_forgets_the_phrase(models):
+    """Issue #603: after a wake, reset() kept the phrase's features. The first quiet audio after
+    the question woke it again (0.99), and that second wake stopped the question just asked."""
+    d = WakeDetector(models)
+    heard = False
+    for p in pieces(pcm("hey_jarvis")):
+        d.feed(p)
+        if d.fired:
+            heard = True
+            break
+    assert heard
+    d.reset()
+    after = [d.feed(p) for p in pieces(b"\x00\x00" * 32000)]  # 2 s of quiet
+    assert max(after) < 0.05
+    again = False
+    for p in pieces(pcm("hey_jarvis")):  # a new "hey Jarvis" still wakes it
+        d.feed(p)
+        again = again or d.fired
+    assert again
+
+
 def test_the_turn_timing_line():
     t = TurnTiming("wake word", "quest", warm=True, ended_by="pause")
     for i, step in enumerate(["detected", "picked", "listening", "connected", "ended", "words"]):
@@ -475,6 +496,49 @@ async def test_two_screens_the_nearer_one_answers_and_it_is_logged(
         )
     assert [g[-1]["type"] for g in got] == ["wake", "wake_elsewhere"]
     assert "heard the wake word: " in caplog.text and "near answers" in caplog.text
+    for ws in (near, far):
+        await ws.close()
+
+
+async def test_one_wake_word_keeps_the_question_with_several_microphones(
+    aiohttp_client, aiohttp_server, key, tmp_path, caplog, monkeypatch, models
+):
+    """Issue #603 (the showing, 2026-12-04): the question after the wake word ended, the page sent
+    its audio for the wake word again, and the stale phrase in the detector woke it a second time.
+    That stopped the first question ("listening, idle, listening"). Now one wake gives one turn,
+    and the question is answered."""
+    import logging
+
+    import lab_os.hub.voice as hub_voice
+
+    monkeypatch.setattr(hub_voice, "WAKE_QUIET_S", 0.0)  # a real question lasts longer than 2 s
+    app, conv, _ = await voice_app(aiohttp_server, tmp_path, ai_delay=0.3)
+    client = await aiohttp_client(app)
+    near = await client.ws_connect("/ws/voice?device=near")
+    far = await client.ws_connect("/ws/voice?device=far")
+    for ws in (near, far):
+        await ws.send_json({"type": "wake", "on": True})
+        await events_until(ws, {"wake_on"}, timeout=20)
+    # the phrase up to where it wakes, as a person goes on to the question at once
+    d, sent = WakeDetector(models), b""
+    for p in pieces(pcm("hey_jarvis")):
+        sent += p
+        d.feed(p)
+        if d.fired:
+            break
+    await asyncio.gather(stream(near, sent), stream(far, noisy("hey_jarvis", 0.6, 900, 2)))
+    await events_until(near, {"listening"})
+    await events_until(far, {"wake_elsewhere"})
+    await near.send_bytes(SECOND)  # the question
+    await near.send_json({"type": "end"})
+    quiet = b"\x01\x00" * 24000  # 1.5 s: each page streams for the wake word again at once
+    with caplog.at_level(logging.INFO, logger="lab_os.hub.voice"):
+        await asyncio.gather(stream(near, quiet), stream(far, quiet))
+        evs = await events_until(near, {"audio_end", "wake"})
+    kinds = [e["type"] for e in evs]
+    assert "wake" not in kinds and "stopped" not in kinds
+    assert conv.messages[-2] == {"role": "user", "content": HEARD}
+    assert "wake word heard on" not in caplog.text
     for ws in (near, far):
         await ws.close()
 

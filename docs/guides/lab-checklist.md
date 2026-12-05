@@ -245,6 +245,7 @@ The USB microphone is in the desktop's front port. Run `uv run lab-os serve --ho
 - **VO.29** Quick job 151. Open ⚙ → **This Device** and set **Level of Detail** to **Full**. Open ⚙ → **Assistant**. Click the persona that does not show **Active**. → did the table turn that persona to face you? (yes / no) → did you hear its greeting in its own voice? (yes / no: copy the line under the buttons)
 - **VO.30** Quick job 151. Click **Choose**. Open the hub. → does the hub show the persona that you chose? (yes / no) Set **Level of Detail** to **Minimal**. → does ⚙ → **Assistant** → **Persona** show the plain buttons and no table? (yes / no)
 - **VO.31** Quick job 151. Look at the table on the slowest screen with **Full**. → does the turn look smooth? (yes / no) → what do you want to change on the table? (a sentence)
+- **VO.32** Issue #603. Open the Phone Remote and turn on **Wake word**. Say "(wake word)", wait 1 s, then ask "what time is it". → did the core stay in listening until the end of the question? (yes / no) → did the answer fit the whole question? (yes / no) Do it again on the Quest.
 
 ## TM. The test mode (5 min)
 Use any computer. You need no robot and no camera.
