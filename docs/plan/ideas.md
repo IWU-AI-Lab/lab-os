@@ -344,7 +344,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **Plugs into:** config/venues; the brain program; docs.
 
 ### Sending more than a module to another screen
-- **Opening a module on another screen is in the focus** (`docs/plan/current-focus.md` step 8).
+- **Opening a module on another screen is in the focus** (`docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` step 8).
 - **What stays here:** sending other things to a screen: a chat answer, a picture from a camera, the other project's poster; and later the Quest as a target.
 - **Plugs into:** outputs/clients; the screens list from step 8; casting in `docs/plan/use-cases.md` (the visit, another project borrows a screen).
 
@@ -442,7 +442,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **Plugs into:** each device plug-in declares what extra readings it offers; the troubleshooting suite, startup status and HUD read them. Safety: reading sensors is fine; anything that powers or moves stays under the safety rules.
 
 ### Startup sequence ("systems coming online")
-- **In the focus now (2026-10-30):** the startup *animation* itself (designed; built in the hub at `/` (`docs/plan/current-focus.md` step 10), with only real brain-side checks). **What stays here:** devices lighting up as they report in (needs the roll call → router) and the power-up walk.
+- **In the focus now (2026-10-30):** the startup *animation* itself (designed; built in the hub at `/` (`docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` step 10), with only real brain-side checks). **What stays here:** devices lighting up as they report in (needs the roll call → router) and the power-up walk.
 - **What:** after a trigger (wake word, card, button, Quest, touchscreen…), the brain wakes the screens and plays a short sequence where **each device lights up as it actually reports in**. The animation *is* the roll call, with a sound per device, and it ends with a greeting + one-line summary. Starts on the device that triggered it (Quest, touchscreen, desktop); other screens join.
 - **Why:** cool to watch *and* useful: you see at a glance what's up; results feed the troubleshooting suite's report files.
 - **Reality (2026-10-28):** the first person arrives to a closed, empty lab; every robot is off and needs a physical switch (SO-101s: no switch, wall power). So nothing but the brain, router, screens (and cameras) is on at startup.

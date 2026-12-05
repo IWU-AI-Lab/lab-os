@@ -2,7 +2,7 @@
 
 The rules for every AI coding agent in this repo (Claude Code, Codex, Cursor, …). This is the one copy: `CLAUDE.md` only points here, so change the rules here.
 
-lab-os: one portable "brain" that connects the lab's robots. Its assistant has personas (J.A.R.V.I.S., the Lab Assistant, more later); use "lab-os" for the project, and a persona's name only for that persona. Right now: the hub, voice, and AI driving the SO-101 arms through the brain's tools, for a demo of every feature on 2026-12-03 (`docs/plan/current-focus.md`). The Quest → robot-arm teleop demo works (tag `demo-2026-10-30`).
+lab-os: one portable "brain" that connects the lab's robots. Its assistant has personas (J.A.R.V.I.S., the Lab Assistant, more later); use "lab-os" for the project, and a persona's name only for that persona. Right now: the demos are over (2026-12-03 and 2026-12-04); a cleanup, then the next plan (`docs/plan/current-focus.md`). The Quest → robot-arm teleop demo works (tag `demo-2026-10-30`).
 
 ## Read first, every session
 1. `docs/plan/current-focus.md` — what to work on now (and "Up next").

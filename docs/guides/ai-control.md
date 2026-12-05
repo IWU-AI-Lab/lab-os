@@ -152,7 +152,7 @@ ls -l /dev/serial/by-id/      # so101-white is …5B41532410-if00; the green fol
    Then the full task, with your real measurements:
    > There's a cube 15 cm in front of the base and 5 cm to the left. Pick it up and put it down 10 cm to the left of where it was. Go slowly, one move at a time, and tell me before each move what you'll do.
 5. **Stop:** STOP on any page (or Esc on the Arm Control page) stops it immediately. Ctrl+C in the brain's terminal stops the brain. The SO-101 then goes limp, so hold it if it is lifted.
-6. After: `logs/ai-tools/` has every call of this run. Write in `docs/plan/current-focus.md` (step 2) what worked and what did not.
+6. After: `logs/ai-tools/` has every call of this run. Write in `docs/plan/log.md` what worked and what did not.
 
 ### The green arm (`so101-green`)
 The training set's follower, borrowed from the training project. Its rules are in `AGENTS.md` → "Hard rules". It has the same tools and limits as the white arm.
