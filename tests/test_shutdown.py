@@ -5,7 +5,7 @@ import asyncio
 from dataclasses import replace
 
 import pytest
-from aiohttp import web
+from aiohttp import WSServerHandshakeError, web
 from test_hub_devices import next_of, page  # same folder (pytest puts it on the path)
 from test_hub_server import SRC, VENUE, make_app
 
@@ -90,6 +90,21 @@ async def test_ctrl_c_tells_every_page_lab_os_is_off(aiohttp_client):
     await asyncio.wait_for(stopping, 2)
     await hub.close()
     await monitor.close()
+
+
+async def test_after_shut_down_no_new_link_opens(aiohttp_client):
+    """Issue #589: a page reloads when a link opens after "lab-os is off". In the half second
+    before the brain stops, it refuses new links, so the page keeps the message."""
+    app = make_app()
+    client = await aiohttp_client(app)
+    before = await client.ws_connect("/ws?role=monitor")  # a link opens before
+    await client.post("/api/shutdown", json={"from": "desk"})
+    for path in ("/ws?role=monitor", "/ws", "/ws/hub-device?device=desk", "/ws/voice"):
+        with pytest.raises(WSServerHandshakeError) as refused:
+            await client.ws_connect(path)
+        assert refused.value.status == 503, path
+    assert (await client.get("/api/status")).status == 200  # the rest still answers
+    await before.close()
 
 
 async def test_after_shut_down_the_pages_are_told_once(aiohttp_client):

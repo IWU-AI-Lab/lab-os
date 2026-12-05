@@ -7,6 +7,7 @@
 import { armView } from "/static/arm/arm-feed.js";
 import { KINDS, pageKind } from "/static/arm/kinds.js";
 import { held, jointLabel } from "/web/words.js";
+import { showOff } from "/web/off.js";
 
 const $ = (id) => document.getElementById(id);
 const KIND = pageKind(location.pathname);
@@ -102,6 +103,7 @@ function connect() {
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === "status") show(msg);
+    else if (msg.type === "brain_off") showOff(msg); // "lab-os is off" (issue #589)
   };
 }
 

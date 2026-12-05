@@ -424,6 +424,16 @@ async def _background(app: web.Application):
         app[RECORDER].close()
 
 
+@web.middleware
+async def _no_links_once_off(request: web.Request, handler):
+    """After "lab-os is off" (brain_off), refuse every new WebSocket (issue #589). A page reloads
+    when a link opens (/web/off.js `backOn`): a link that opened in the half second before the
+    brain stopped reloaded the page, and its "lab-os is off" was gone. A new brain accepts them."""
+    if request.app[OFF_TOLD]["told"] and request.headers.get("Upgrade", "").lower() == "websocket":
+        raise web.HTTPServiceUnavailable(text="lab-os is off")
+    return await handler(request)
+
+
 def create_app(
     loop: TeleopLoop,
     recorder: Recorder | None = None,
@@ -435,7 +445,7 @@ def create_app(
     """The teleop server. `root_page=False` leaves `/` free (the brain serves the hub there).
     `local_control_only`: only pages on this computer (and from the addresses in `drive_from`)
     may drive (see the module docstring)."""
-    app = web.Application()
+    app = web.Application(middlewares=[_no_links_once_off])
     app[LOOP] = loop
     app[RECORDER] = recorder
     app[ACCEPT_INPUT] = accept_input

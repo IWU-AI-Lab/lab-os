@@ -6,6 +6,18 @@ Earlier lab reports use the step numbers from the checklist in use that day. See
 
 ---
 
+### 2026-12-04 — The VR hub's clock ran slow on a slow screen: `test_xr_start.py` failed on GitHub (issue #589)
+**What:** the VR hub's clock (`clockNow` in `xr-hub.js`) added at most 50 ms for each frame. Below 20 frames a second, the clock ran slower than real time. GitHub's runner draws the VR hub in software, with other tests on the same CPUs: about 2 frames a second during the jump. The clock then moved about 6 s in 60 s of real time, so the startup did not reach the hub in the test's 60 s. A press 0.7 s after the hub landed came before the hub's 0.6 s guard (on the slow clock), so the restart did nothing. `XR_CPU_SLOW=20` with `-n 4` shows it on the lab desktop.
+**Fix:** the clock is real time. A gap of more than 1 s between frames (the headset taken off, a hidden tab) counts as 1 s. The stars still move by at most 50 ms in each frame. A page clock that tests compare with real time must follow real time, not the frame count.
+
+### 2026-12-04 — The Phone Remote lost "lab-os is off" when a link opened late (issue #589)
+**What:** a page reloads when a link to the brain opens after "lab-os is off" (`backOn` in `/web/off.js`): that means the brain is back. The brain keeps its server up for 0.5 s after it says `brain_off`. The design kit's watcher link on the Phone Remote opens late (after a dynamic `import`). When that link opened in this half second, the brain accepted it, the page reloaded, and the message was gone. On a real shutdown, the reloaded page then found no brain. Also, the Phone Remote's STOP link and the Monitor pages' link ignored `brain_off`.
+**Fix:** after `brain_off`, the brain refuses every new WebSocket (HTTP 503, `_no_links_once_off` in `teleop/server.py`). A new brain accepts them again. The Phone Remote's STOP link and `monitor.js` show "lab-os is off" too.
+
+### 2026-12-04 — A fake program missed Ctrl+C in a short gap (issue #589)
+**What:** `test_stop_is_like_ctrl_c` failed one time. The fake LeRobot printed "connecting" before it entered its `try` block. A SIGINT in that gap stopped it with no "disconnected: torque off" line. The test sends Stop as soon as it reads "connecting", so a busy computer can hit the gap.
+**Fix:** the fake prints "connecting" inside its `try` block. The test still checks that Stop sends SIGINT.
+
 ### 2026-12-04 — raspbot1 runs both programs after each start; `pgrep -f` over ssh finds its own shell (issue #583)
 **What:** (1) At login, raspbot1 starts the Yahboom program (`~/.config/autostart/start_raspbot.desktop` → `raspbot_start.sh` → `python3 /home/pi/project_demo/raspbot/raspbot.pyc &` and `yb-discover.py &`), and the enabled user service `lab-os-raspbot` starts too. On 2026-12-04 both ran. (2) `ssh raspbot1 'pgrep -f /home/pi/…/raspbot.pyc'` also finds the `bash -c` that ssh starts, because that shell's command line holds the same path. A `pkill` the same way would end its own shell. (3) Yahboom's program runs in the desktop session, with `DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-1` and the folder `/home/pi`.
 **Fix:** the Raspbot Control page's Programs panel shows "Both programs" and Start stops the other one. The brain sends its commands as a script on stdin (`ssh raspbot1 bash -s <action>`), so the command line holds no path, and matches `^python3 <path>`. Start runs the same command with the same display and folder. Not tested on raspbot1 in issue #583: lab check R.27.
