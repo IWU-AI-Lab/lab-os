@@ -8,7 +8,7 @@ import shutil
 import pytest
 
 from lab_os import REPO_ROOT, camera_feed, config, devices, simulation
-from lab_os.hub import room, server
+from lab_os.hub import live_devices_api, room, server
 from lab_os.hub.hub_devices import HUB_DEVICES, HubDevices, NoPage
 from lab_os.hub.live_devices import SeenStore
 from lab_os.robots import raspbot
@@ -221,7 +221,7 @@ async def test_unplug_a_robot_and_a_camera(sim, aiohttp_client):
     with pytest.raises(LookupError, match="plugged in"):
         devices.camera_device("so101-white-cam-stand")
     assert not camera_feed.TestPicture("so101-white-cam-stand").grab()
-    got = {d["id"] for d in server.live_entries(app, [], [], [], {})}
+    got = {d["id"] for d in live_devices_api.live_entries(app, [], [], [], {})}
     assert "so101-white-cam-stand" not in got and "raspbot1" not in got
     await client.post("/api/simulation/plug", json={"name": "so101-green", "plugged": True})
     assert loop.left.arm.plugged is True

@@ -104,7 +104,8 @@ def _table_map(args) -> None:
         ) from None
     from lab_os import devices
     from lab_os.tools import table_map
-    from lab_os.tools.robot import Refused, grab_frame
+    from lab_os.tools.robot import Refused
+    from lab_os.tools.robot_pictures import grab_frame
 
     try:
         config.use(args.config)

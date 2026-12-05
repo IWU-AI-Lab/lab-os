@@ -178,4 +178,4 @@ The brain can run the AI's loop itself, with any model in `config/models.yaml`: 
 - **Recovery:** after each step, the brain checks the robot's own numbers (for example "missed"), and the model compares the before and after pictures. After a failed step, the model tries another way, 3 times at most.
 - **Memory:** each robot has its own notes and programs that worked, in `config/local/arm-memory/<robot>/` (not in git). The model reads the newest notes at the start of a task, and the brain keeps a note or a program at the end. The Task panel lists the notes, each with **Delete**.
 
-The code: `src/lab_os/tools/robot.py` (the tools and their limits), `tools/mcp_server.py` (MCP), `tools/program.py`, `tools/table_map.py`, `tools/calllog.py`, `ai/task_loop.py`, `ai/recovery.py`, `ai/robot_memory.py`.
+The code: `src/lab_os/tools/robot.py` (the tools), `tools/robot_rules.py` (their limits and numbers), `tools/robot_pick.py` (`pick_at`), `tools/robot_pictures.py` (the pictures), `tools/mcp_server.py` (MCP), `tools/program.py`, `tools/table_map.py`, `tools/calllog.py`, `ai/task_loop.py`, `ai/recovery.py`, `ai/robot_memory.py`.

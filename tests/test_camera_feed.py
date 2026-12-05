@@ -11,6 +11,7 @@ from test_hub_server import make_app  # same folder (pytest puts it on the path)
 from lab_os import camera_feed, devices
 from lab_os.camera_feed import CameraError, CameraFeeds, arm_cameras
 from lab_os.devices import Device, Registry
+from lab_os.hub import cameras_api
 
 
 class FakeCapture:
@@ -230,14 +231,14 @@ async def test_the_cameras_page(aiohttp_client, monkeypatch):
     switches for each device."""
     from test_hub_server import SRC
 
-    from lab_os.hub import server
+    from lab_os.hub import live_devices_api
 
     # quick job 109: the cameras plugged in now (the live list), not every one in devices.yaml
     cam = {"video": "/dev/video0", "title": "USB Camera", "usb": "1-8", "socket": "usb-0:8"}
     webcam = {"video": "/dev/video2", "title": "HD Webcam C615", "usb": "3-2", "socket": "usb-0:2"}
-    monkeypatch.setattr(server, "scan_system", lambda: ([], [cam, webcam], []))
+    monkeypatch.setattr(live_devices_api, "scan_system", lambda: ([], [cam, webcam], []))
     client = await aiohttp_client(make_app())
-    await server.look_at_devices(client.app)
+    await live_devices_api.look_at_devices(client.app)
     got = (await (await client.get("/api/cameras")).json())["cameras"]
     # socket 8 is the green set's stand camera (the white set's are on its arm's hub, quick job 115)
     assert [c["id"] for c in got] == ["so101-green-cam-stand", "camera-usb-0-2"]
@@ -276,13 +277,13 @@ async def test_the_board_drawn_on_the_live_picture(aiohttp_client, monkeypatch):
         def close_all(self):
             pass
 
-    monkeypatch.setattr(server.table_map, "load", lambda cam: _plain_map(cam))
+    monkeypatch.setattr(cameras_api.table_map, "load", lambda cam: _plain_map(cam))
     cams = [
         {"id": "other-cam", "names": [game.camera, "other-cam"]},  # one socket, two names
         {"id": "wrist-cam", "names": ["wrist-cam"]},
     ]
     monkeypatch.setattr(camera_feed, "all_cameras", lambda: cams)
-    monkeypatch.setattr(server, "live_cameras", lambda app: [dict(c) for c in cams])
+    monkeypatch.setattr(cameras_api, "live_cameras", lambda app: [dict(c) for c in cams])
     app = make_app()
     app[server.FEEDS] = Feeds()
     client = await aiohttp_client(app)
@@ -292,7 +293,7 @@ async def test_the_board_drawn_on_the_live_picture(aiohttp_client, monkeypatch):
     assert drawn != plain
     assert await (await client.get("/api/camera-feed/other-cam")).read() == plain
     assert await (await client.get("/api/camera-feed/wrist-cam?board=1")).read() == plain
-    monkeypatch.setattr(server.table_map, "load", lambda cam: None)  # no table map: no board
+    monkeypatch.setattr(cameras_api.table_map, "load", lambda cam: None)  # no table map: no board
     got = (await (await client.get("/api/cameras")).json())["cameras"]
     assert not any(c["board"] for c in got)
     assert await (await client.get("/api/camera-feed/other-cam?board=1")).read() == plain

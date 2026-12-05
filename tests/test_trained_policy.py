@@ -13,6 +13,7 @@ from test_lerobot_teleop import wait_for, world
 
 from lab_os import lerobot_teleop as lt
 from lab_os import trained_policy as tp
+from lab_os.hub import training_api
 
 
 @pytest.fixture(autouse=True)
@@ -198,7 +199,6 @@ async def test_the_page_and_its_api(aiohttp_client, monkeypatch):
     from test_hub_server import make_app
 
     from lab_os.green import Check
-    from lab_os.hub import server as hub_server
 
     calls = []
     monkeypatch.setattr(tp, "check", lambda **kw: (Check([(False, "unplugged")]), tp.Plan()))
@@ -214,7 +214,7 @@ async def test_the_page_and_its_api(aiohttp_client, monkeypatch):
     monkeypatch.setattr(tp, "check", lambda **kw: (Check([(True, "fine")]), tp.Plan()))
     await client.post("/api/trained-policy/start")
     assert len(calls) == 1
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)  # another screen
+    monkeypatch.setattr(training_api, "is_local", lambda request: False)  # another screen
     assert (await client.post("/api/trained-policy/start")).status == 403
     assert (await client.post("/api/trained-policy/stop")).status == 403
     assert len(calls) == 1

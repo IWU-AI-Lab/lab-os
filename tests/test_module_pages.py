@@ -12,8 +12,8 @@ import pytest
 from aiohttp import web
 from test_hub_server import SRC, make_app
 
-import lab_os.hub.server as hub_server
 from lab_os import config, settings
+from lab_os.hub import settings_api, training_api
 from lab_os.hub.server import TOOLS, side_view_cm
 from lab_os.kinematics import so101_kinematics
 from lab_os.theme import load_theme
@@ -209,7 +209,7 @@ async def test_settings_change_only_from_this_computer(aiohttp_client, home, mon
     bad = await client.post("/api/settings", json={"key": "theme:clock", "value": "25h"})
     assert bad.status == 400 and "one of" in (await bad.json())["message"]
 
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)  # a hallway screen
+    monkeypatch.setattr(settings_api, "is_local", lambda request: False)  # a hallway screen
     assert (
         await client.post("/api/settings", json={"key": "theme:clock", "value": "24h"})
     ).status == 403
@@ -276,7 +276,7 @@ async def test_training_starts_only_when_safe_and_only_here(aiohttp_client, monk
     assert (await (await client.post("/api/green/start")).json())["started"] is True
     assert started == [1]
 
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)  # another screen
+    monkeypatch.setattr(training_api, "is_local", lambda request: False)  # another screen
     assert (await client.post("/api/green/start")).status == 403
     assert started == [1]
 

@@ -10,6 +10,7 @@ from test_hub_devices import next_of, page  # same folder (pytest puts it on the
 from test_hub_server import SRC, VENUE, make_app
 
 from lab_os.hub import server as hub_server
+from lab_os.hub import shutdown_api
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop import cli as teleop_cli
 from lab_os.teleop.loop import InputState, Motion, TeleopLoop
@@ -49,7 +50,7 @@ async def test_also_on_a_public_venue(aiohttp_client):
 async def test_only_from_the_brains_computer(aiohttp_client, monkeypatch):
     app = make_app()
     client = await aiohttp_client(app)
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)  # a hallway screen
+    monkeypatch.setattr(shutdown_api, "is_local", lambda request: False)  # a hallway screen
     r = await (await client.get("/api/shutdown")).json()
     assert not r["allowed"] and "brain's computer" in r["why_not"]
     assert (await client.post("/api/shutdown", json={})).status == 403
@@ -299,7 +300,7 @@ async def test_restart_is_a_shutdown_that_asks_to_start_again(aiohttp_client):
 async def test_restart_only_from_the_brains_computer(aiohttp_client, monkeypatch):
     app = make_app()
     client = await aiohttp_client(app)
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)
+    monkeypatch.setattr(shutdown_api, "is_local", lambda request: False)
     assert (await client.post("/api/restart", json={})).status == 403
     assert not app[hub_server.RESTART]["asked"]
 

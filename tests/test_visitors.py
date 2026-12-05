@@ -18,6 +18,7 @@ from lab_os.ai.assistant import Assistant
 from lab_os.ai.chat import Conversation
 from lab_os.ai.spend import SpendLog
 from lab_os.devices import Device, Registry
+from lab_os.hub import chat_api, settings_api
 from lab_os.hub import server as hub_server
 from lab_os.hub.server import TOOLS, create_brain_app
 from lab_os.hub.visitors import EXIT, START, WAVE, robots_here, spoken_name
@@ -195,7 +196,7 @@ async def hub(aiohttp_server, aiohttp_client, tmp_path, key, monkeypatch):  # no
     seen): put the AI's next replies in `script`; `seen` has every request the chat sent. No arm
     counts as plugged in, even if one is plugged in to this computer."""
     monkeypatch.setattr(
-        hub_server, "robots_here", lambda reg, *a: robots_here(reg, *a, exists=lambda p: False)
+        settings_api, "robots_here", lambda reg, *a: robots_here(reg, *a, exists=lambda p: False)
     )
     script, seen = deque(), []
     setup = setup_for(await aiohttp_server(ai_service(script, seen)))
@@ -288,6 +289,8 @@ async def test_the_ai_waves_only_in_visitor_mode(hub):
 async def test_only_from_the_brains_own_screen(hub, monkeypatch):
     app, client, script, seen = hub
     monkeypatch.setattr(hub_server, "is_local", lambda request: False)
+    monkeypatch.setattr(settings_api, "is_local", lambda request: False)
+    monkeypatch.setattr(chat_api, "is_local", lambda request: False)
     script.extend([("tool", START), ("words", "I can't from here.")])
     await ask(client, "it's demo time")
     assert START not in offered(seen[0])  # not offered: a call is refused
@@ -311,7 +314,7 @@ async def test_settings_start_and_exit_it_without_asking(hub):
 async def test_refuses_a_venue_without_the_brains_arm(hub, monkeypatch):
     app, client, script, seen = hub
     other = Venue("visit-day", ("so101-white",), True, 0.3, visitors=True)
-    monkeypatch.setattr(hub_server, "load_venue", lambda name: other)
+    monkeypatch.setattr(settings_api, "load_venue", lambda name: other)
     script.extend([("tool", START), ("words", "Visitor mode didn't start.")])
     await ask(client, "we have guests!")
     assert "fake-arm isn't one of the visit-day venue's robots" in tool_result(seen[1])

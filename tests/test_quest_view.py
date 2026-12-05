@@ -8,7 +8,7 @@ import pytest
 
 from lab_os import quest_view as qv
 from lab_os.devices import Device, Registry, load_registry
-from lab_os.hub import server as hub_server
+from lab_os.hub import quest_view_api
 from lab_os.hub.server import QUEST_VIEW, QUEST_WIFI, create_brain_app
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
@@ -183,7 +183,7 @@ async def test_the_hub_starts_and_stops_it(aiohttp_client, scrcpy):
 async def test_only_from_the_brains_computer(aiohttp_client, scrcpy, monkeypatch):
     v, started = view(scrcpy)
     client = await aiohttp_client(make_app(v))
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)
+    monkeypatch.setattr(quest_view_api, "is_local", lambda request: False)
     assert not (await (await client.get("/api/quest-view")).json())["here"]
     assert (await client.post("/api/quest-view/start", json={})).status == 403
     assert (await client.post("/api/quest-view/stop")).status == 403
@@ -417,7 +417,7 @@ async def test_the_hub_connects_the_quest_on_wifi(aiohttp_client, scrcpy, monkey
     answers["said"] = qv.QuestViewError("No headset is connected by USB. Connect it by USB first.")
     r = await client.post("/api/quest-view/wifi")
     assert r.status == 400 and "by USB first" in (await r.json())["lines"][0]
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)
+    monkeypatch.setattr(quest_view_api, "is_local", lambda request: False)
     assert (await client.post("/api/quest-view/wifi")).status == 403
 
 

@@ -49,8 +49,8 @@ def test_the_card_and_the_settings_page_change_it():
     page = (SRC / "hub" / "web" / "training.html").read_text()
     assert 'id="tp-duration"' in page and '"place:trained_policy.duration"' in page
     assert "if (!(await saveDuration())) return;" in page  # saved before the start
-    server = (SRC / "hub" / "server.py").read_text()
-    assert '"duration_s": trained_policy.duration()' in server
+    api = (SRC / "hub" / "training_api.py").read_text()
+    assert '"duration_s": trained_policy.duration()' in api
 
 
 WARNING_LINES = """

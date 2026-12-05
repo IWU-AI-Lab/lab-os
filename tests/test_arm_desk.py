@@ -104,7 +104,7 @@ async def desk(tmp_path, monkeypatch):
             return wrist_picture(d, shot["wrist"])
         return shot["jpeg"](d) if callable(shot["jpeg"]) else shot["jpeg"]
 
-    monkeypatch.setattr(robot_tools, "_grab_jpeg", grab)
+    monkeypatch.setattr(robot_tools, "grab_jpeg", grab)
     probe = FakeArm()
     lo, hi = probe.limits["gripper"].low + 3, probe.limits["gripper"].high - 3
     arm = CubeInTheJaws(stop_deg=lo + (hi - lo) * 0.3)

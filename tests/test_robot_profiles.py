@@ -47,7 +47,13 @@ def test_every_robot_kind_has_a_profile():
 def test_the_shared_robot_tools_name_no_robot():
     """Nothing in the shared code names one robot: no SO-101 or xArm names or numbers outside the
     comments and docstrings of the robot tools (their numbers are in the profiles)."""
-    for path in ("src/lab_os/tools/robot.py", "src/lab_os/tools/pose_view.py"):
+    for path in (
+        "src/lab_os/tools/robot.py",
+        "src/lab_os/tools/robot_rules.py",
+        "src/lab_os/tools/robot_pick.py",
+        "src/lab_os/tools/robot_pictures.py",
+        "src/lab_os/tools/pose_view.py",
+    ):
         tree = ast.parse((REPO_ROOT / path).read_text())
         docs = {
             id(n.body[0].value)

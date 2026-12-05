@@ -643,9 +643,9 @@ async def test_display_names_show_in_the_lists_and_open_on_takes_them(aiohttp_cl
     assert out["ok"] and out["device"] == "newline"
     assert out["message"] == "Monitor is open on The Newline."
     # the Devices panel lists the hub page by its display name
-    from lab_os.hub import server
+    from lab_os.hub import live_devices_api
 
-    live = server.live_entries(client.app, [], [], [], set())
+    live = live_devices_api.live_entries(client.app, [], [], [], set())
     assert next(d for d in live if d["id"] == "screen:newline")["name"] == "The Newline"
     await desk.close()
     await newline.close()
