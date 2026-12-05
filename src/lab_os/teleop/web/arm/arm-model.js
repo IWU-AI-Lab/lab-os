@@ -3,7 +3,9 @@
 //
 //   loadArmModel("so101", { style: "mesh" | "stick" })   any model a robot plug-in has (issue #477):
 //   its script (MODELS in /plugins.js, e.g. src/lab_os/plugins/so101/web/model.js) builds it with
-//   the shared parts below (ArmModel, material, stick, ball, addSkeleton).
+//   the shared parts below (ArmModel, material).
+//   "stick" is the light model (issue #608: before, a stick figure): the same URDF and joints with
+//   low-poly meshes. The name stays "stick", because the saved choices and ?xrarm=stick use it.
 //
 // Joint names are shared across arms (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex,
 // wrist_roll, gripper), angles in degrees, exactly as the Python `Arm` driver receives them.
@@ -16,9 +18,6 @@ export const DEG = Math.PI / 180;
 // All colors come from config/theme.yaml (design tokens).
 export const COLORS = {
   body: color("arm3d.body"),
-  joint: color("colors.primary"),
-  stick: color("arm3d.stick"),
-  jaw: color("colors.accent"),
 };
 const HELD_RING = color("colors.text_dim"); // the "held still" ring around the base (dim, quick job 155)
 
@@ -114,41 +113,6 @@ export class ArmModel {
 // ---- Shared helpers --------------------------------------------------------------------
 export function material(color) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.05 });
-}
-
-/** A cylinder from point a to point b (local coordinates of whatever it's added to). */
-export function stick(a, b, radius, color) {
-  const from = new THREE.Vector3(...a);
-  const to = new THREE.Vector3(...b);
-  const length = from.distanceTo(to);
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 12), material(color));
-  mesh.position.copy(from).add(to).multiplyScalar(0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-  return mesh;
-}
-
-export function ball(radius, color) {
-  return new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), material(color));
-}
-
-/** Stick figure from the URDF's own joint frames, so it matches the mesh model exactly. */
-export function addSkeleton(robot) {
-  robot.updateMatrixWorld(true);
-  for (const link of Object.values(robot.links)) {
-    for (const child of link.children) {
-      if (!child.isURDFJoint) continue;
-      link.add(stick([0, 0, 0], child.position.toArray(), 0.006, COLORS.stick));
-      if (child.jointType !== "fixed") child.add(ball(0.011, COLORS.joint));
-    }
-  }
-  // The moving jaw is a leaf link: draw it toward the fixed fingertip (as seen with all joints at 0).
-  const jaw = robot.links.moving_jaw_so101_v1_link;
-  const tip = robot.links.gripper_frame_link;
-  if (jaw && tip) {
-    const tipInJaw = jaw.worldToLocal(tip.getWorldPosition(new THREE.Vector3()));
-    jaw.add(stick([0, 0, 0], tipInJaw.toArray(), 0.005, COLORS.jaw));
-  }
-  (robot.links.base_link || robot.links.xarm_base_link).add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 32), material(COLORS.stick)).rotateX(Math.PI / 2));
 }
 
 

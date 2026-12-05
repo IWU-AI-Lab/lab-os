@@ -31,6 +31,7 @@ import { jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
 import { GrabBar } from "./grab.js";
+import { fitSize } from "./fit.js";
 import { cutRect, drawWay, wayAt, wayWidth } from "./way.js";
 import { wrap } from "./panels.js";
 import { TeleopBar, TeleopOptions } from "./teleop-panel.js";
@@ -87,10 +88,14 @@ export class ModuleButton {
     if (k > 0.05) { g.save(); g.shadowColor = C.primary; g.shadowBlur = 10 * k; icon(g, this.ico, cx, cy, 22 * s, C.primary, 1.6); g.restore(); }
     else icon(g, this.ico, cx, cy, 22 * s, C.primary, 1.6);
     // the name
-    const fs = 1.05 * 0.058 * PX;
-    g.font = `600 ${fs}px ${FONT.ui}`; spaced(g, 0.12); g.textBaseline = "middle"; g.textAlign = "left";
+    // the name: on two lines at the same size when it is too long, smaller only when two are not enough (issue #607)
+    const tx = 4.1 * rem, maxW = w - tx - 0.9 * rem, name = this.title.toUpperCase();
+    const font = (s) => { g.font = `600 ${s}px ${FONT.ui}`; spaced(g, 0.12); };
+    const fs = this.fs || fitSize(g, name, maxW, font, 1.05 * 0.058 * PX);
+    if (globalThis.document?.fonts?.status === "loaded") this.fs = fs;  // measured in the real font: keep it
+    font(fs); g.textBaseline = "middle"; g.textAlign = "left";
     g.fillStyle = k > 0.5 ? C.hot : C.text;
-    const tx = 4.1 * rem, lines = wrap(g, this.title.toUpperCase(), w - tx - 0.9 * rem, 2);
+    const lines = wrap(g, name, maxW, 2);
     lines.forEach((l, i) => g.fillText(l, tx, h / 2 + (i - (lines.length - 1) / 2) * fs * 1.1));
   }
 }
