@@ -309,7 +309,9 @@ export class RaspbotModule {
     const a = yaw * RAD, parent = this.group.parent;
     const at = new THREE.Vector3(p.x - DIST * Math.sin(a), p.y - BELOW_EYES, p.z - DIST * Math.cos(a));
     this.group.position.copy(parent.worldToLocal(at));
-    this.group.rotation.set(0, a - parent.rotation.y, 0);
+    // the parent's turn in the room: the stage's and the hub's place (it can be moved, issue #611)
+    const turn = new THREE.Euler().setFromQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()), "YXZ").y;
+    this.group.rotation.set(0, a - turn, 0);
     this.placed = true;
   }
 

@@ -14,8 +14,13 @@
 // Moving windows (issue #458, xr/grab.js): a details page, Settings and every module window except Arm Control
 // move with the grip (anywhere on the window) or the trigger or a pinch on the grab bar under it. A details
 // page and Settings share one place, kept until you leave VR or AR. The docked core stays at the window's
-// bottom-right corner. Arm Control has no window (the arm's room is around you): there the docked core
-// follows your view, a little to the lower right, and catches up when you look far away.
+// bottom-right corner. In Arm Control the docked core follows your view, a little to the lower right, and
+// catches up when you look far away.
+// Moving the whole hub (issue #611): `place` holds the hub, the core, ⏻ and the module windows (xr-hub.js adds
+// them). The hub's grab bar under the ask line, or the grip anywhere on the hub, moves it all as one. The new
+// place stays in this browser (localStorage); ⏻'s menu → "Put the hub back" puts it back at its first place.
+// The Arm Control window (the status box with its bar and options) moves only with the trigger or a pinch on
+// its grab bar: there the grips are the clutch, and nothing moves while the clutch is held.
 // Units: metres in the stage's space (you at the origin, -z ahead).
 import * as THREE from "three";
 import { C, GLOW, CanvasPlane, FONT, arrive, clamp, glowText, icon, rgba, spaced } from "./draw.js";
@@ -55,6 +60,19 @@ const PAGE_AT = new THREE.Vector3(0, 0.02, -2.2); // where a details page and Se
 const TAB_IN_MODULE = { pos: new THREE.Vector3(-0.62, 1.04, 0.2), turn: 0.4 }; // the tab, in a module window's space
 const TAB_ON_STAGE = { pos: new THREE.Vector3(-0.62, 0.42, -1.35), turn: 0.4 };
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const PLACE_KEY = "lab-os.xr.hub-place"; // where you moved the hub (issue #611): {x, y, z, yaw}, in the stage's space
+
+/** The hub's saved place, or null (never moved, put back, or no storage here). */
+export function loadPlace() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PLACE_KEY) || "null");
+    return p && ["x", "y", "z", "yaw"].every((k) => Number.isFinite(p[k])) ? p : null;
+  } catch { return null; }
+}
+function savePlace(obj) {
+  const p = obj ? { x: obj.position.x, y: obj.position.y, z: obj.position.z, yaw: obj.rotation.y } : null;
+  try { if (p) localStorage.setItem(PLACE_KEY, JSON.stringify(p)); else localStorage.removeItem(PLACE_KEY); } catch { /* private window: this visit only */ }
+}
 
 /** Put `obj` on the curve at azimuth `az` (degrees, + = right), height y, facing you. */
 export function onCurve(obj, az, y, r = R) {
@@ -66,7 +84,11 @@ export class HubView {
   /** @param {{core: import("./core.js").Core, sfx: import("./sfx.js").Sfx, D: number}} o */
   constructor({ core, sfx, D }) {
     this.core = core; this.sfx = sfx; this.D = D;
+    // the whole hub's place (issue #611): the stage holds it, it holds the hub and what moves with it
+    this.place = new THREE.Group();
+    this.resetPlace(loadPlace());
     this.group = new THREE.Group();
+    this.place.add(this.group);
     this.group.visible = false;
     this.group.scale.setScalar(HUB_SCALE);
     this.group.position.z = D * (HUB_SCALE - 1); // the core's place stays D ahead
@@ -119,8 +141,12 @@ export class HubView {
     // the ask line just under the core's ring, the answer under it (xr/ask.js)
     this.ask = new Ask({ sfx });
     this.ask.line.mesh.position.set(0, -0.66, -D + 0.01);
-    this.ask.reply.mesh.position.set(0, -0.9, -D + 0.01);
+    this.ask.reply.mesh.position.set(0, -0.93, -D + 0.01); // a little lower: the hub's grab bar is between (issue #611)
     this.group.add(this.ask.line.mesh, this.ask.reply.mesh);
+    // the hub's grab bar, under the ask line: moves the whole hub (issue #611)
+    this.hubBar = new GrabBar(0.36, 0.045);
+    this.hubBar.mesh.position.set(0, -0.735, -D + 0.012);
+    this.group.add(this.hubBar.mesh);
     // the assistant opens pages here when asked (decision 2026-11-14)
     this.ask.pages = () => this.pagesHere();
     this.ask.onOpen = (id) => this.showPage(id, this.ask.now?.() ?? performance.now());
@@ -202,7 +228,7 @@ export class HubView {
     // Arm Control has its own Back and Exit beside its status box (quick job 102), and Raspbot Control on its
     // window bar (issue #458), so no tab
     if (this.mode === "module") return [...(this._hasTab() ? [this.tab.mesh] : []), ...(this.module?.view.targets?.() || [])];
-    return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.gear.mesh, this.card.mesh, this.ask.mesh];
+    return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.gear.mesh, this.card.mesh, this.ask.mesh, this.hubBar.mesh];
   }
 
   /** The startup is over: everything flies to its place and the panels unfold out from the core. */
@@ -260,6 +286,7 @@ export class HubView {
     if (this.menu.mesh.visible) { // the menu is open: an item, or a press beside it closes it
       this.closeMenu(); this.sfx.blip();
       const id = hit?.what.kind === "menu" ? hit.what.id : null;
+      if (id === "hub-home") { this.resetPlace(null); savePlace(null); return null; }
       return id === "start" ? "power" : id === "exit" ? "exit" : null;
     }
     if (!hit) return null;
@@ -373,24 +400,41 @@ export class HubView {
   }
   _hasTab() { return !!this.module && this.module.id !== "teleop" && !VR_SCRIPTS[this.module.id]; }
 
-  /** The window that a grab moves now: {place, on(hit)}, or null (xr/grab.js). */
+  /** Put the whole hub at `p` ({x, y, z, yaw} in the stage's space), or back at its first place (null). */
+  resetPlace(p) {
+    this.place.position.set(p?.x ?? 0, p?.y ?? 0, p?.z ?? 0);
+    this.place.rotation.set(0, p?.yaw ?? 0, 0);
+    this.grab?.reset();
+  }
+
+  /** The window that a grab moves now: {place, on(hit), opts?}, or null (xr/grab.js). */
   movable() {
     if (this.menu.mesh.visible) return null;
+    // the whole hub: the grip anywhere on it, or the trigger or a pinch on its grab bar (issue #611)
+    if (this.mode === "hub") return { place: this.place, on: (h) => within(h.obj, this.place) };
     if (this.mode === "details" || this.mode === "settings") {
       const mesh = this.mode === "details" ? this.page.mesh : this.settings.mesh;
       return { place: this.pagePlace, on: (h) => within(h.obj, mesh) };
     }
     const v = this.module?.view;
     if (this.mode === "module" && this.module.id !== "teleop" && v?.group) return { place: v.group, on: (h) => within(h.obj, v.group) };
+    // the Arm Control window: only the trigger or a pinch on its grab bar (the grips are the clutch there), and
+    // never while the clutch is held, so moving it never moves the arm (issue #611)
+    if (this.mode === "module" && this.module.id === "teleop" && v?.win) return { place: v.win, on: (h) => within(h.obj, v.win), opts: { grip: false, blocked: !!v.clutch } };
     return null;
   }
   /** Each frame (xr-hub.js): the grip, or a held trigger or pinch on a grab bar, moves the open window. */
   moveWindows(dt, rays, head) {
     const m = this.movable();
-    if (!m) { this.grab.reset(); return false; }
-    const held = this.grab.update(dt, m.place, rays, head, m.on);
+    if (m?.place !== this._grabbing) this.grab.reset(); // another window now: a grab in progress ends
+    this._grabbing = m?.place;
+    if (!m) return false;
+    const held = this.grab.update(dt, m.place, rays, head, m.on, m.opts);
     this.pageBar.held = this.setBar.held = held && m.place === this.pagePlace;
+    this.hubBar.held = held && m.place === this.place;
     if (this.module?.view.grabBar) this.module.view.grabBar.held = held && m.place !== this.pagePlace;
+    if (this._hubHeld && !this.hubBar.held) savePlace(this.place); // let go of the hub: it stays there next time
+    this._hubHeld = this.hubBar.held;
     return held;
   }
 
@@ -495,6 +539,8 @@ export class HubView {
     this.stepLog(now); this.log.opacity = early;
     this.ask.step(now, askHover);
     this.ask.line.opacity = clamp((t - 700) / 400, 0, 1) * this._dim;
+    this.hubBar.hover = this.mode === "hub" && hits.some((h) => h.obj === this.hubBar.mesh);
+    this.hubBar.paint(); this.hubBar.p.opacity = this.ask.line.opacity;
     if (this._dim < 1) this.ask.reply.opacity = Math.min(this.ask.reply.opacity, this._dim);
     this.card.p.opacity = this.card.dev ? this._dim : 0;
     this.frame.userData.set(clamp(t / 700, 0, 1) * (0.4 + 0.6 * this._dim));

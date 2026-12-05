@@ -61,7 +61,7 @@ Page            has an address (/command-center); its name is in All Pages
 | **Module Buttons** | The framed buttons left and right of the Core. Each opens a module in a window. ⚙ → Buttons Around the Core chooses them. A side with no panels can have a second column of them. | page buttons, app buttons, launcher |
 | **Recent Activity log** | The faded lines at the bottom left of the hub: the latest commits and the current step, typed out. It has no title on the page. | typed log, log lines, ticker |
 | **Docked Core** | The small Core in the bottom-right corner while a window is open. In VR it stays at the window's corner when you move the window; in VR Arm Control it stays at the lower right of your view. | mini orb, corner core, mini core |
-| **Grab Bar** | The thin bar under a window in VR. Hold the trigger or pinch on it to move the window. | handle, drag bar |
+| **Grab Bar** | The thin bar under a window in VR, or under the Ask Line to move the whole hub. Hold the trigger or pinch on it to move the window or the hub. | handle, drag bar |
 | **Workspace** | The middle of the Command Center: a card for each device, with its screens. | canvas, stage, wall |
 | **Inspector** | The Command Center's right panel, under Pages: the selected items' details and actions. | sidebar, details panel |
 | **Focus window** | The Command Center's window for one device: its screens, modules, facts and actions. The ⤢ on a card opens it. | focus modal, focus view, device modal, device popup |

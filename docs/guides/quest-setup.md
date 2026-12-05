@@ -106,13 +106,15 @@ In the Quest's browser, open the hub's address (`http://localhost:8080` over USB
 
 After Enter VR (or Enter AR), the startup plays around you. Pull the trigger (or pinch) to start; do it again to skip the startup. Then:
 - Point at a panel and pull the trigger (or pinch) to open its details.
-- **⏻, EXIT and ×** are together, in this order, under the core on the hub, on the tab of an open module, and under the status box in Arm Control. **⏻** opens **Back to the start screen** and **Exit**. **EXIT** leaves VR or AR. **×** closes the open page. **B** also goes back. **Y** does not close a page.
+- **⏻, EXIT and ×** are together, in this order, under the core on the hub, on the tab of an open module, and under the status box in Arm Control. **⏻** opens **Back to the start screen**, **Put the hub back** and **Exit**. **EXIT** leaves VR or AR. **×** closes the open page. **B** also goes back. **Y** does not close a page.
 - **⚙** opens Settings, with the same groups as on the screens. **This Device** is the Quest. A change saves at once, with "✓ Saved". Change names and lists on a screen (VR has no keyboard). The brain's settings change only when the Quest is connected by USB.
 - **Asking:** point at the ask line under the core and hold the trigger (or a pinch) while you talk.
 - **Monitor** and **AI Control** show the arm as a hologram, with each joint's angle, who has control, and STOP. They do not drive. **Cameras** shows the arm cameras.
 - **Arm Control** opens around you. The arm follows your controllers or hands, as on the Arm Control page. The status box says what the arm does, and who has control. Under it are **STOP** and **OPTIONS** (the speed, **Hand → Arm**, the **3D Arm**'s look, **Put the 3D Arm in Front**: the same as **Y**). The arm holds still when you go back, leave VR, or input stops.
 - **Raspbot Control** opens the Raspbot with its camera as your eyes (`docs/guides/raspbot.md` → "Drive it from the Quest").
 - **Move a window:** point at the window and hold the grip, or hold the trigger (or pinch) on the thin bar under it. Move your hand, then release. In Arm Control, the small core stays at the lower right of your view; on a window, at the window's corner.
+- **Move the whole hub:** hold the trigger (or pinch) on the thin bar under the ask line, or point at the hub and hold the grip. The core, the panels and the module buttons move together. The hub stays at the new place the next time you open it in this browser. To put the hub back at its first place, open **⏻** and select **Put the hub back**.
+- **Move the Arm Control window** (the status box with its buttons): hold the trigger (or pinch) on the thin bar under it. The grip does not move it, because the grip is the clutch. The window does not move while you hold the clutch. Moving the window never moves the arm.
 - When the brain stops, or stops answering, the hub shows "lab-os is off" or "lab-os is not reachable", with **EXIT**.
 
 **Tests without a headset:** the Immersive Web Emulator (section 3) also works for `/xr`.

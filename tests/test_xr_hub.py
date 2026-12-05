@@ -178,7 +178,8 @@ async def test_exit_is_on_every_page_of_the_vr_hub(aiohttp_client):
     module hides) and is a target on every page."""
     client = await aiohttp_client(make_app())
     hub = await (await client.get("/hub/xr-hub.js")).text()
-    assert "this.stage.add(this.exit.mesh)" in hub
+    # in the hub's place (issue #611: it moves with the hub), not in the hub's group
+    assert "this.place.add(this.exit.mesh)" in hub and "this.hub.group.add(this.exit" not in hub
     assert "[...this.hub.targets(), this.exit.mesh]" in hub
     assert "session.end()" in hub
     mods = await (await client.get("/hub/xr/modules.js")).text()
@@ -406,7 +407,8 @@ async def test_the_way_out_of_vr_teleop_is_beside_its_status_box(aiohttp_client)
         assert kind in panel, kind
     mods = graph["/hub/xr/modules.js"]
     module = mods.split("export class TeleopModule", 1)[1].split("\n}\n", 1)[0]
-    assert "sc.root.add(m)" in module  # in the teleop room, beside the status box
+    # in the teleop room, beside the status box: one window with it (issue #611)
+    assert "sc.root.add(this.win)" in module and "this.win.add(m)" in module
     assert "this.link = link" in module  # STOP on the bar
     assert "this.tele.xrScene.setStyle(" in module and "this.tele.putInFront()" in module
     hub = graph["/hub/xr/hub.js"]
@@ -519,3 +521,35 @@ async def test_only_b_closes_a_window_in_vr(aiohttp_client):
     assert 'if (this.mode === "module") this.closeModule(now);' in hub
     raspbot = (SRC / "plugins/raspbot/web/xr/raspbot.js").read_text()
     assert '["i-back", "B", "Closes this window"]' in raspbot and "B or Y" not in raspbot
+
+
+async def test_the_whole_hub_and_the_arm_control_window_move_in_vr(aiohttp_client):
+    """Issue #611: a grab bar under the ask line moves the whole hub (the core, the panels, the
+    module buttons and ⏻ as one); the place stays in this browser, and ⏻'s menu puts the hub back.
+    The Arm Control window (the status box, its bar and its options) has a grab bar that moves it
+    with the trigger or a pinch only, never with the grip (the clutch), and not while the clutch is
+    held."""
+    client = await aiohttp_client(make_app())
+    graph = await _module_graph(client, "/hub/xr-hub.js")
+    grab = graph["/hub/xr/grab.js"]
+    assert "{ grip = true, blocked = false } = {}" in grab
+    assert "const gripNow = grip && r.grip" in grab and "if (blocked) this.drag = null;" in grab
+    hub = graph["/hub/xr/hub.js"]
+    assert "this.place.add(this.group);" in hub and "this.resetPlace(loadPlace());" in hub
+    assert "this.hubBar = new GrabBar(" in hub
+    assert 'if (this.mode === "hub") return { place: this.place' in hub
+    assert "opts: { grip: false, blocked: !!v.clutch }" in hub  # Arm Control: trigger or pinch only
+    assert "savePlace(this.place)" in hub and "localStorage.setItem(PLACE_KEY" in hub
+    assert 'if (id === "hub-home") { this.resetPlace(null); savePlace(null); return null; }' in hub
+    mods = graph["/hub/xr/modules.js"]
+    assert '["hub-home", "i-undo", "Put the hub back"]' in mods
+    module = mods.split("export class TeleopModule", 1)[1].split("\n}\n", 1)[0]
+    assert "this.grabBar = new GrabBar(" in module and "this.grabBar.mesh" in module
+    assert "this.clutch = !!this.tele?.feed.status?.clutch" in module
+    show = graph["/hub/xr-hub.js"]
+    assert "this.stage.add(this.sky.mesh, this.stars.group, this.place);" in show
+    assert "this.place.add(this.exit.mesh);" in show
+    assert "this.hub.cameraPos = this.place.worldToLocal(" in show
+    # a plug-in's window placed in front of you turns by its parent's turn in the room
+    rasp = (SRC / "plugins/raspbot/web/xr/raspbot.js").read_text()
+    assert "parent.getWorldQuaternion(" in rasp and "a - parent.rotation.y" not in rasp
