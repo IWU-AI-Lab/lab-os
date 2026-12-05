@@ -36,7 +36,7 @@ export function panelText(feed, noController, source, moving = false, off = null
   const hands = source === "hands";
   const oneToOne = feed.status.mode === "one_to_one";
   const hint = hands ? ["Two arms: controllers only", "now: right arm", "left pinch = move"]
-    : moving ? ["Y held: a grip moves its 3D arm", "the arms hold", "tap Y = put back"]
+    : moving ? ["Y held: a grip moves its 3D arm", "the arms hold", "tap Y = in front of you"]
       : oneToOne ? ["1:1: each hand in its ball", "hold grip = move", "Y + grip = move 3D arm", "A/X = stop both"]
         : ["Grip = move its arm", "trigger = gripper", "Y + grip = move 3D arm", "A/X = stop both"];
   const right = one.release ? "Stopped: let go" : one.state;

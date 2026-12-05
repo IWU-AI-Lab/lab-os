@@ -125,3 +125,33 @@ def test_a_short_tap_of_y_alone_puts_them_back():
     assert moves([[0, True, 0, 0], [900, False, 0, 0]])[1]["reset"] is False  # a long hold
     used = moves([[0, True, 0, 0], [100, True, 1.0, 0], [200, False, 0, 0]])
     assert used[2]["reset"] is False  # a grip was used: it moved a 3D arm
+
+
+# ---------- Y puts the 3D arms in front of you (issue #609) ----------
+
+
+def in_front(head_pos, heading_deg, both):
+    """The 3D arms' places for a head at `head_pos`, turned `heading_deg` (0 = looking along -z)."""
+    return run(
+        "arm-place.js",
+        f"const a = {heading_deg} * Math.PI / 360; "
+        f"const head = {{ pos: {json.dumps(head_pos)}, quat: [0, Math.sin(a), 0, Math.cos(a)] }}; "
+        f"out = m.inFront(head, [0, 0.75, -0.45], {json.dumps(both)}); out.gap = m.LEFT_GAP_M;",
+    )
+
+
+def test_y_puts_the_3d_arm_in_front_of_you_below_your_eyes_turned_your_way():
+    r = in_front([1.0, 1.6, 2.0], 0, False)["right"]
+    base = [r["x"], r["y"] + 0.75, r["z"] - 0.45]  # where the arm's base goes
+    assert base == pytest.approx([1.0, 1.15, 1.5]) and r["yaw"] == pytest.approx(0)
+    # turned 90° to the left (looking along -x): the arm is to the -x side, turned with you
+    r = in_front([0, 1.6, 0], 90, False)["right"]
+    assert [r["x"], r["z"] - 0.45] == pytest.approx([-0.5, 0])
+    assert r["yaw"] == pytest.approx(1.5708, abs=1e-3)
+
+
+def test_with_two_arms_y_puts_both_in_front_of_you_side_by_side():
+    out = in_front([0, 1.6, 0], 0, True)
+    right, left, gap = out["right"], out["left"], out["gap"]
+    assert right["x"] == pytest.approx(gap / 2) and left["x"] == pytest.approx(-gap / 2)
+    assert right["z"] == pytest.approx(left["z"]) and right["yaw"] == left["yaw"]

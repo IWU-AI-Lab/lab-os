@@ -131,7 +131,7 @@ export class TeleopOptions {
         });
       } else {
         box(cx, cy, ctlW, ch, { key: r.key, op: "do" }, false, true);
-        label("Put Back", cx + ctlW / 2, cy + ch / 2, 5.2, C.text, "center", 500);
+        label("In Front", cx + ctlW / 2, cy + ch / 2, 5.2, C.text, "center", 500);
       }
     });
     if (said) { g.font = `400 4.6px ${FONT.lines}`; g.fillStyle = C.ok; g.textAlign = "left"; g.fillText(said, L, h - 5); }
