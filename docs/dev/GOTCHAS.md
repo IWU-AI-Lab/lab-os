@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-05 — Ctrl+C printed uvicorn's error trace while Claude Code was connected (issue #605)
+**What:** at Ctrl+C, the brain ended each AI tool's session (MCP), then told uvicorn to stop. uvicorn checks for the stop only every 0.1 s, and its port stayed open until then. Claude Code opens a new session and its event stream at once when its stream ends. That new stream was open when uvicorn stopped. uvicorn waited 1 s for it, then cut it, and printed "Cancel 1 running task(s)" and "Exception in ASGI application" with a `CancelledError` trace. With no AI tool connected, or with a client that does not reconnect, the stop was clean, so a plain Ctrl+C test did not show it.
+**Fix:** uvicorn's own stop (`_Uvicorn.shutdown` in `tools/mcp_server.py`) closes the port and the idle connections first. Then it ends the sessions, again until every connection is closed. `tests/test_robot_tools.py` has a client that reconnects at once, and checks that uvicorn logs no error.
+
 ### 2026-12-05 — A name on one line looked like three lines to `scrollHeight` (issue #607)
 **What:** the hub's Module Buttons fit each name in two lines (`fitModNames` in `design.html`). The first check was "smaller text when `scrollHeight` is more than two line heights". The letters stick out a little past their line box, so `scrollHeight` was 1 to 2 px larger than the lines. A name on one or two lines got smaller text for no reason ("ARM CONTROL" at 85 %). Also, in the upright layout (`justify-items: center`) the name's box was only as wide as its text, so a word wider than the button showed no overflow ("DIAGNOSTICS" was cut).
 **Fix:** a third line counts only past 2.5 line heights. The name stretches to the button's width. Measure text fit in a real browser (headless Chromium); the page tests cannot measure fonts.

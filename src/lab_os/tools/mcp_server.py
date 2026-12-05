@@ -438,9 +438,45 @@ def add_project_tools(server: MCPServer, project: ProjectTools, calls) -> None:
 
 
 class _Uvicorn(uvicorn.Server):
+    """uvicorn that ends the AI tools' sessions at the right moment when it stops (issue #605)."""
+
+    def __init__(self, config: uvicorn.Config, sessions):
+        super().__init__(config)
+        self.sessions = sessions
+
     @contextlib.contextmanager
     def capture_signals(self):
         yield  # Ctrl+C belongs to the brain, which stops this server itself
+
+    async def shutdown(self, sockets=None) -> None:
+        """Stop taking connections first, then end each AI tool's session, so its open stream
+        closes cleanly; uvicorn would wait for it, then cut it with an error trace. Ending the
+        sessions before the port closed let an AI tool that reconnects at once (Claude Code)
+        open a new stream in the gap, and that one was cut."""
+        for server in self.servers:
+            server.close()
+        for connection in list(self.server_state.connections):
+            connection.shutdown()  # an idle kept-alive connection closes now
+        # A request already on its way can still open a session: end those too, until every
+        # connection is closed (at most STOP_WAIT_S; then uvicorn cuts what is left).
+        deadline = asyncio.get_running_loop().time() + STOP_WAIT_S
+        while True:
+            await self._end_sessions()
+            if not self.server_state.connections or asyncio.get_running_loop().time() > deadline:
+                break
+            await asyncio.sleep(0.05)
+        await super().shutdown(sockets)
+
+    async def _end_sessions(self) -> None:
+        # HACK: the MCP library has no public call to end every session; this reads its own list
+        # (docs/plan/current-focus.md → Hacks). If it moves, uvicorn's STOP_WAIT_S cut still works.
+        for transport in list(getattr(self.sessions, "_server_instances", {}).values()):
+            if transport.is_terminated:
+                continue
+            try:
+                await transport.terminate()
+            except Exception as e:  # the stop must go on
+                log.warning("AI tools (MCP): ending a session: %s", e)
 
 
 class McpHttp:
@@ -456,8 +492,7 @@ class McpHttp:
             lifespan="on",
             timeout_graceful_shutdown=STOP_WAIT_S,
         )
-        self.uvicorn = _Uvicorn(config)
-        self.sessions = server.session_manager
+        self.uvicorn = _Uvicorn(config, server.session_manager)
         self.port = port
         self.url = f"http://{MCP_HOST}:{port}/mcp"
         self.failed = False  # couldn't start (the port is taken): the brain runs on without it
@@ -474,13 +509,5 @@ class McpHttp:
             )
 
     async def shutdown(self) -> None:
-        """Stop: end each AI tool's session first, so its open stream closes cleanly (uvicorn
-        would wait for it, then cut it with an error trace), then the server."""
-        # HACK: the MCP library has no public call to end every session; this reads its own list
-        # (docs/plan/current-focus.md → Hacks). If it moves, uvicorn's STOP_WAIT_S cut still works.
-        for transport in list(getattr(self.sessions, "_server_instances", {}).values()):
-            try:
-                await transport.terminate()
-            except Exception as e:  # the stop must go on
-                log.warning("AI tools (MCP): ending a session: %s", e)
+        """Stop: uvicorn closes the port, ends each AI tool's session, then stops."""
         self.uvicorn.should_exit = True
