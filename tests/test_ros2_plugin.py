@@ -196,3 +196,19 @@ async def test_fake_ros2_on_the_hub_with_its_page_tools_and_card(aiohttp_client)
     assert out["result"] == "done" and desk.driver is None
     await plugins.stop_every_robot(client.app, client.app[ROBOT_PLUGINS])
     assert desk.stops == 1
+
+
+def test_its_startup_summary_line_and_log_tag(monkeypatch):
+    """Issue #604: the ROS2 tag and the ROS 2 line of the startup summary."""
+    from lab_os import config, logparts
+    from lab_os.plugins.ros2.driver import _summary
+
+    assert logparts.tag_of("lab_os.plugins.ros2.rosbridge") == "ROS2"
+    assert _summary(logparts.Start(app={})) is None  # the plug-in is off
+    real = Ros2Desk(Ros2Robot("robot1", "ws://robot1:9090", FAKE_SETTINGS))
+    line = _summary(logparts.Start(app={ROS2: real}))
+    assert line == logparts.Line("ok", "ROS 2", "robot1 at ws://robot1:9090")
+    fake = Ros2Desk(Ros2Robot("fake-ros2", "", FAKE_SETTINGS, fake=True))
+    assert _summary(logparts.Start(app={ROS2: fake})).mark == "off"
+    monkeypatch.setattr(config, "simulating", lambda: True)
+    assert _summary(logparts.Start(app={ROS2: fake})).text == "fake-ros2 (simulated)"

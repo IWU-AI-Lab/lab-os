@@ -30,6 +30,7 @@ import math
 import time
 from dataclasses import dataclass
 
+from lab_os import logparts
 from lab_os.plugins.ros2.rosbridge import Rosbridge
 
 log = logging.getLogger(__name__)
@@ -435,3 +436,23 @@ FAKE_SETTINGS = Settings(
     max_angular=1.0,
     cmd_vel_timeout_s=0.5,
 )
+
+
+def _summary(start: logparts.Start) -> logparts.Line | None:
+    """The ROS 2 robot's line in the startup summary (issue #604). None while its plug-in is off."""
+    from lab_os import config
+    from lab_os.plugins.ros2.page import ROS2
+
+    if start.app is None or ROS2 not in start.app:
+        return None
+    robot = start.app[ROS2].robot
+    if not robot.is_fake:
+        return logparts.Line("ok", "ROS 2", f"{robot.name} at {robot.url}")
+    if config.simulating():
+        return logparts.Line("ok", "ROS 2", f"{robot.name} (simulated)")
+    return logparts.Line("off", "ROS 2", "The fake one (--fake ros2).")
+
+
+# The ROS 2 plug-in's part of the terminal log: its tag, colour and summary line (issue #604).
+# The package's name covers every module of the plug-in.
+logparts.add_part("ROS2", "fg_73", "lab_os.plugins.ros2", basic="cyan", summary=_summary)
