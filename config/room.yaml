@@ -16,7 +16,7 @@
 #   xr                                the VR hub (only on a headset's browser)
 # Change it here (or in local/room.yaml, the place's own copy), then set up the room again.
 #
-# The recommended layout (docs/plan/current-focus.md → item 10; the names from lab check M.1):
+# The recommended layout (docs/archive/focus-2026-12-04-hub-voice-ai-demo.md → item 10; the names from lab check M.1):
 layout:
   newline: core     # the place to talk
   win-1: core       # voice stations on the other side of the room

@@ -27,4 +27,4 @@ The seven files total 3.03 MB.
 At zero, the CAD camera points forward along +X. This is the model pose for
 hardware pan at 90° and tilt at 25°. In the URDF, positive pan rotates about
 +Z toward +Y (left). Positive tilt rotates about −Y toward +Z (up).
-Lab check R.16 compares these directions and the centre pose with the real camera.
+Lab step RB.6 compares these directions and the centre pose with the real camera.

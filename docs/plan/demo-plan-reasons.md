@@ -172,7 +172,7 @@ And say it honestly: "The Command Center is for show today. The idea under it is
 
 ## 6. The workflow (for act 8)
 From the docs (the builder adds what is missing: question 10):
-- **Planning sessions and coding sessions.** A planning session (Claude Code by Remote Control on the lab desktop) edits only `docs/plan/` and the lab checklists. Coding sessions take the quick jobs.
+- **Planning sessions and coding sessions.** A planning session (Claude Code by Remote Control on the lab desktop) edits only `docs/plan/` and the lab checklist. Coding sessions take the quick jobs.
 - **The quick-jobs queue and lanes:** one session at a time, then two lanes (2026-11-20), then three lanes (2026-11-25), each lane its own `git worktree`. A session merges its own pull request when the tests pass on GitHub.
 - **One rules file for every agent** (`AGENTS.md`): Claude Code, Codex and the others read the same rules. The reports fit on one screen, in Simplified Technical English (ASD-STE100).
 - **Other AI tools:** Gemini for research and review; GPT (Codex) for quick jobs, to keep the Claude usage low; three separate UI/UX reviews, merged into one (`docs/plan/ux-review.md`).

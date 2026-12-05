@@ -33,7 +33,7 @@ devices:
     training_calibration: robots/so_follower/sheep.json
     table_z_cm: 0  # stands on the table
     # Reads ~1.8 cm low at its folded rest (GOTCHAS 2026-11-18), so the floor stopped it higher than
-    # so101-white. Lab check T.3 measures it: `lab-os measure-arm so101-green` writes table_z_cm and
+    # so101-white. Lab step AR.3 measures it: `lab-os measure-arm so101-green` writes table_z_cm and
     # joint_offsets_deg here, as quick job 106 did for so101-white (quick job 121).
     notes: >-
       Follower of the SO-101 training set (the builder's training project, LeLab). Drivable by
@@ -92,7 +92,7 @@ devices:
       Follower. Polished teleop demo + second act. Controller board 1a86:55d3, same chip as
       green's: compare the LAST digits of the serial. Board swapped 2026-10-30 (was …2183).
     # It stands on the stand camera's base plate: the table is ~1.6 cm below its z 0 (measured
-    # 2026-11-17, GOTCHAS; lab check 3.2 said ~1.5). Lab check F.2 measures it by touching the table.
+    # 2026-11-17, GOTCHAS; lab check 3.2 said ~1.5; quick job 106 checked it by touching the table).
     table_z_cm: -1.6
     # Its shoulder_lift reads 4.7° too far forward: the jaw tips read 0.3-1.7 cm too low, more the
     # farther out (measured by hand with the motors off, 2026-11-24, quick job 106; GOTCHAS).
