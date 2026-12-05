@@ -7,7 +7,7 @@
 //   auto     Switch to Hands by Itself: off (the default) = the controllers put down, the arm holds
 //            still; on = the hands drive while the controllers are down (kept in this browser)
 //   style    the 3D arm: the full model or the light one (kept in this browser, like the page's)
-//   place    put the 3D arm back at its first place (both 3D arms with two arms)
+//   place    put the 3D arm in front of you, as Y does (both 3D arms, side by side, with two arms)
 
 export const SPEED_STEP = 0.05;
 const MODES = [["relative", "Relative"], ["one_to_one", "1:1"], ["hands", "Hands"]];
@@ -56,8 +56,9 @@ export function optionRows(s, style = "", input = { hands: false, auto: false })
       help: "Light is a simpler copy of the arm. Use it if frames drop.",
     },
     {
-      key: "place", label: "Put the 3D Arm Back", kind: "action", value: "",
-      help: s?.left_arm ? "Both 3D arms go to their first places." : "It goes to its first place. Left Grip moves it.",
+      key: "place", label: "Put the 3D Arm in Front", kind: "action", value: "",
+      help: s?.left_arm ? "Both 3D arms go in front of you, side by side. A tap on Y does the same."
+        : "It goes in front of you. Y does the same. Left Grip moves it.",
     },
   ];
 }

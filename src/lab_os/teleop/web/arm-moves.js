@@ -1,5 +1,6 @@
 // Two arms at once, in the headset (xr.js): hold Y, and each grip moves its own 3D arm instead of driving
-// the real arm. A short tap of Y alone (no grip during it) puts both 3D arms back. While Y is held, and
+// the real arm. A short tap of Y alone (no grip during it) puts both 3D arms in front of you
+// (arm-place.js). While Y is held, and
 // after it until each grip is let go, the brain gets that grip as released, so the real arms hold still
 // and never start to follow by themselves when Y is let go. A grip already held when Y is pressed must
 // be let go before it moves a 3D arm.
@@ -19,7 +20,7 @@ export class ArmMoves {
   }
 
   /** One XR frame. `y`: Y is held; `grips`: {left, right} 0..1 (missing = 0); `now`: ms.
-   * Returns {drag: {left, right}: move that 3D arm now; reset: put both back; send: {left, right}:
+   * Returns {drag: {left, right}: move that 3D arm now; reset: put both in front of you; send: {left, right}:
    * the grip to send to the brain}. */
   step(now, y, grips) {
     const g = { left: grips.left || 0, right: grips.right || 0 };

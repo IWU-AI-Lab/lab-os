@@ -408,7 +408,7 @@ async def test_the_way_out_of_vr_teleop_is_beside_its_status_box(aiohttp_client)
     module = mods.split("export class TeleopModule", 1)[1].split("\n}\n", 1)[0]
     assert "sc.root.add(m)" in module  # in the teleop room, beside the status box
     assert "this.link = link" in module  # STOP on the bar
-    assert "this.tele.xrScene.setStyle(" in module and "this.tele.putBack()" in module
+    assert "this.tele.xrScene.setStyle(" in module and "this.tele.putInFront()" in module
     hub = graph["/hub/xr/hub.js"]
     assert "this.tab.mesh.visible = inModule && this._hasTab()" in hub
     assert 'this.module.id !== "teleop" && !VR_SCRIPTS[this.module.id]' in hub  # #477
