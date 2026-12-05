@@ -156,7 +156,9 @@ body[data-layout="panels"] .mcol { display: contents; }
 .mod .in { display: grid; grid-template-columns: 3em 1fr; align-items: center; gap: 0.6em; padding: 0.6em 0.9em 0.6em 0.5em; }
 .mod .mico { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .mod svg { width: 3em; height: 3em; color: var(--c); overflow: visible; }
-.mod .name { font: 600 1.05em/1.1 var(--f-ui); letter-spacing: 0.1em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }  /* "AI Control" on one line */
+/* the name (issue #607): too long for one line, it goes on two at the same size; only a name that still does
+   not fit gets smaller, just enough (fitModNames). Two lines stay under the icon's 3em: the button keeps its size. */
+.mod .name { font: 600 1.05em/1.1 var(--f-ui); letter-spacing: 0.1em; text-transform: uppercase; overflow: hidden; overflow-wrap: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .mod:hover .cut, .mod:focus-visible .cut { background: color-mix(in srgb, var(--c) 80%, transparent); }
 .mod:hover .name, .mod:focus-visible .name { color: var(--hot); }
 .mod:focus-visible { outline: none; }
@@ -786,7 +788,7 @@ body.q-minimal [data-state="speaking"] #orb { --c: var(--hot); }
   body[data-layout] .mcol { display: contents; }
   .mod { width: 6.4em; }
   .mod .in { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 0.2em; padding: 0.5em 0.3em; }
-  .mod .name { font-size: max(11px, 0.8em); }
+  .mod .name { font-size: max(11px, 0.8em); min-height: 2.2em; justify-self: stretch; }  /* two lines for every name: the row stays even; the full width, so fitModNames sees a word too wide */
   body[data-layout="panels"] .side { display: flex; }
   body[data-layout="panels"] #hub > .chat { height: 22rem; }
   body[data-layout] .arm { display: none; }
@@ -2178,7 +2180,7 @@ function layoutMods() {
     cols.l2.classList.remove("on"); cols.r2.classList.remove("on");
     items.forEach((b, i) => { b.classList.remove("nofit"); (S.layout === "launcher" && i % 2 ? cols.r : cols.l).appendChild(b); });
     layoutMods.sig = "";
-    return;
+    return fitModNames();
   }
   if (!hub.offsetHeight) return;
   // in the hub's own coordinates (offsets), so a folded hub (scaled while a page is open) measures the same
@@ -2223,8 +2225,22 @@ function layoutMods() {
     const h = plan.used[s][c], y0 = clamp(coreY - h / 2, top, Math.max(top, side.bottom - h));
     cols[k].style.marginTop = `${y0 - row1}px`; cols[k].style.height = `${h}px`;
   });
+  fitModNames();
 }
 layoutMods.sig = "";
+// Issue #607: a name that does not fit on two lines (or has a word wider than its button) gets smaller text, in
+// steps of 5 %, just enough to fit (down to half size; then the second line is cut by the CSS). The button's size
+// does not change: the CSS keeps the name at two lines at most.
+function fitModNames() {
+  for (const n of document.querySelectorAll("#mods .mod .name")) {
+    n.style.fontSize = "";
+    if (!n.clientWidth) continue;  // hidden: it is fitted when it shows
+    const cs = getComputedStyle(n), size = parseFloat(cs.fontSize), lh = parseFloat(cs.lineHeight) / size || 1.1;
+    // a third line, or a word wider than the button (the letters stick out a little past 2 lines: half a line of room)
+    const over = (s) => n.scrollHeight > 2.5 * lh * s || n.scrollWidth > n.clientWidth + 1;
+    for (let k = 0.95; k > 0.49 && over(parseFloat(n.style.fontSize) || size); k -= 0.05) n.style.fontSize = `${(size * k).toFixed(2)}px`;
+  }
+}
 function layoutSides() { fitPanels(); layoutMods(); }
 
 /* ---------- typed log: real project lines (the latest commits, the current step) ---------- */
@@ -4630,7 +4646,7 @@ addEventListener("resize", () => { resize(); if (S.booted) { drawFrame(); showTr
 resize();
 readColors();
 setMoney();
-document.fonts && document.fonts.ready.then(() => { PAD = padChar(); setMoney(); if (S.booted) { layoutTraces(); showTraces(); } });
+document.fonts && document.fonts.ready.then(() => { PAD = padChar(); setMoney(); fitModNames(); if (S.booted) { layoutTraces(); showTraces(); } });
 // the commits and the device names are drawn at the screen's real size (quick job 154)
 addEventListener("resize", () => { if (COMMITS.length) drawSpark(commitDays); renderDevices(); });
 // start: the theme and the brain's facts load while the start screen waits

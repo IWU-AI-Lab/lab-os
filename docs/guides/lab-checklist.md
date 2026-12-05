@@ -210,6 +210,7 @@ Open the hub on each screen as `http://192.168.8.130:8080/?device=<its name>`. E
 - **SD.59** Quick job 158. Use the lab desktop on **Full**. Open **Monitor**. → does the hub behind the page look out of focus? (yes / no) Close the page. → does the core fly home with no jump? (yes / no) Open the VR hub on the Quest. → does the core float in front of the panels? (yes / no)
 - **SD.60** Quick jobs 159 to 161. Use the lab desktop on **Full**. Hold the mic and talk, then let go. → do the rings line up flat while you talk, and turn faster while it thinks? (yes / no) Open ⚙ → **Assistant** and choose the other persona. → does its core look different? (yes / no) Open the VR hub. → do the rings tilt there too? (yes / no)
 - **SD.61** Quick job 161. Open a page, then close it. → do the bright arcs and the dashes of the core move smoothly, not in steps? (yes / no) → does the light behind the core go before the core flies home? (yes / no)
+- **SD.62** Issue #607. Open ⚙ → **Buttons Around the Core**. Turn on **Raspbot Control**, **Command Center** and **Diagnostics**. Look at the hub on the lab desktop and on a Pi touchscreen. → is each name complete, on one or two lines? (yes / no: which name is cut) → are all the buttons the same size? (yes / no) In VR, look at the module buttons. → is each name complete? (yes / no)
 
 ## VO. The voice (60 min)
 The USB microphone is in the desktop's front port. Run `uv run lab-os serve --host 0.0.0.0`. Open the hub on the desktop and tap the start screen. Set ⚙ → This device → **Talking to It** to **wake word**.
