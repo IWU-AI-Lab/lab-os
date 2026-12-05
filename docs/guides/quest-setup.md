@@ -159,7 +159,7 @@ After Enter VR (or Enter AR): The startup plays around you, as on the designed h
 - Limits: headless Chrome draws the scene in software at about 7 frames a second. Then teleop's dead-man stop freezes the arm right after the clutch engages (GOTCHAS 2026-10-24), so the arm only follows with the headset. Chrome's fake microphone (`--use-file-for-fake-audio-capture`, GOTCHAS 2026-11-12) can ask a spoken question on the ask line.
 
 ## 6. Two arms at once (preview)
-A preview for the demo (`docs/plan/current-focus.md`, item 7). The right controller drives one arm. The left controller drives a second arm at the same time. One Quest page drives both.
+A preview for the demo (`docs/archive/focus-2026-12-04-hub-voice-ai-demo.md`, item 7). The right controller drives one arm. The left controller drives a second arm at the same time. One Quest page drives both.
 
 ```bash
 uv run lab-os serve --left-arm fake        # two software arms: fake-arm (right hand), fake-left (left hand)
