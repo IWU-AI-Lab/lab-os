@@ -25,7 +25,7 @@ import yaml
 
 from lab_os import config
 from lab_os.activity import Activity
-from lab_os.devices import Registry, socket_on_hub, unknown_camera_name
+from lab_os.devices import Registry, socket_on_hub, sys_text, unknown_camera_name
 
 log = logging.getLogger(__name__)
 
@@ -43,13 +43,6 @@ ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$")
 
 
 # ---------- what the computer sees (Linux; elsewhere nothing) ----------
-def _read(p: Path) -> str:
-    try:
-        return p.read_text().strip()
-    except OSError:
-        return ""
-
-
 def socket_of(usb_name: str) -> str:
     """The USB socket of a sysfs device name, as /dev/v4l/by-path/ writes it: "1-7.2" → "usb-0:7.2"
     (by-path leaves out the bus number; the controller tells two buses apart)."""
@@ -69,19 +62,19 @@ def usb_devices(root: Path = USB_SYS) -> list[dict]:
         if ":" in name or name.startswith("usb"):
             continue  # an interface, or a controller's root hub
         d = root / name
-        if _read(d / "bDeviceClass") == HUB_CLASS or _read(d / "removable") == FIXED:
+        if sys_text(d / "bDeviceClass") == HUB_CLASS or sys_text(d / "removable") == FIXED:
             continue
         try:
-            vid, pid = int(_read(d / "idVendor"), 16), int(_read(d / "idProduct"), 16)
+            vid, pid = int(sys_text(d / "idVendor"), 16), int(sys_text(d / "idProduct"), 16)
         except ValueError:
             continue
         out.append(
             {
                 "vendor_id": vid,
                 "product_id": pid,
-                "serial_number": _read(d / "serial"),
-                "manufacturer": _read(d / "manufacturer"),
-                "product_string": _read(d / "product"),
+                "serial_number": sys_text(d / "serial"),
+                "manufacturer": sys_text(d / "manufacturer"),
+                "product_string": sys_text(d / "product"),
                 "usb": name,
                 "socket": socket_of(name),
             }
@@ -99,12 +92,12 @@ def video_cameras(root: Path = VIDEO_SYS) -> list[dict]:
         return out
     for name in entries:
         v = root / name
-        if _read(v / "index") not in ("", "0"):
+        if sys_text(v / "index") not in ("", "0"):
             continue  # the metadata half of a camera
         usb = (v / "device").resolve().parent.name  # the interface's parent: "1-7"
         if not re.match(r"^\d+-[\d.]+$", usb):
             continue  # not a USB camera
-        out.append({"video": f"/dev/{name}", "title": _read(v / "name"), "usb": usb})
+        out.append({"video": f"/dev/{name}", "title": sys_text(v / "name"), "usb": usb})
     seen, uniq = set(), []
     for c in out:  # one picture device per camera
         if c["usb"] not in seen:

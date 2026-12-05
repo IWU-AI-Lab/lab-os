@@ -36,7 +36,6 @@ log = logging.getLogger(__name__)
 
 DEFAULT_DIR = CONFIG_DIR
 TEMPLATE_DIR = Path(__file__).parent / "place_template"
-PLACE_FILES = ("place.yaml", "devices.yaml", "venues")
 
 _active: Path | None = None
 

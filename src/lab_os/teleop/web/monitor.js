@@ -7,6 +7,7 @@
 import { armView } from "/static/arm/arm-feed.js";
 import { KINDS, pageKind } from "/static/arm/kinds.js";
 import { held, jointLabel } from "/web/words.js";
+import { setPill } from "/static/pill.js";
 import { showOff } from "/web/off.js";
 
 const $ = (id) => document.getElementById(id);
@@ -17,12 +18,6 @@ if (KIND) {
 }
 const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?role=monitor`;
 const rows = {};
-
-function setPill(el, text, cls, why = "") {
-  el.textContent = text;
-  el.className = `pill ${cls}`;
-  el.title = why;
-}
 
 function row(name, lo, hi, box = "joints") {
   const key = `${box}/${name}`;

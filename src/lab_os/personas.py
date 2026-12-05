@@ -72,10 +72,6 @@ class Persona:
         }
 
 
-def persona_dir() -> Path:
-    return config.shared_path("personas")
-
-
 def persona_ids() -> list[str]:
     ids = {p.stem for p in (config.DEFAULT_DIR / "personas").glob("*.yaml")}
     ids |= {p.stem for p in (config.active_dir() / "personas").glob("*.yaml")}

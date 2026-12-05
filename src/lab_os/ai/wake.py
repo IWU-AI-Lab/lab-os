@@ -126,7 +126,6 @@ class WakeModels:
     def __init__(self, folder: Path = MODELS_DIR, verifiers: Path | None = None):
         self.folder = folder
         self._sessions: dict[str, object] = {}
-        self._problem: str | None = None
         self._verifiers_dir = verifiers  # None: the place's config/local/wake/
         self._verifiers: dict[str, tuple[float, Verifier | None]] = {}  # word → (file time, it)
 

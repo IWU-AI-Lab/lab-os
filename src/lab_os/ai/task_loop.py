@@ -467,13 +467,18 @@ def _assistant(reply: Reply) -> dict:
     }
 
 
-def _finish(arguments: str) -> tuple[str, str]:
-    """The finish call's result and the sentence for the page."""
+def _object(arguments: str) -> dict:
+    """A tool call's arguments as a dict ({} when they are not a JSON object)."""
     try:
         a = json.loads(arguments or "{}")
     except ValueError:
-        a = {}
-    a = a if isinstance(a, dict) else {}
+        return {}
+    return a if isinstance(a, dict) else {}
+
+
+def _finish(arguments: str) -> tuple[str, str]:
+    """The finish call's result and the sentence for the page."""
+    a = _object(arguments)
     result = a.get("result") if a.get("result") in ("done", "failed", "cannot") else "failed"
     summary = str(a.get("summary") or "").strip()
     if result == "cannot" and a.get("missing_skill"):
@@ -483,11 +488,7 @@ def _finish(arguments: str) -> tuple[str, str]:
 
 def _lesson(arguments: str) -> dict:
     """The finish call's note for the robot's memory, and whether to keep the last program."""
-    try:
-        a = json.loads(arguments or "{}")
-    except ValueError:
-        a = {}
-    a = a if isinstance(a, dict) else {}
+    a = _object(arguments)
     return {"note": str(a.get("note") or "").strip(), "keep": a.get("keep_program") is True}
 
 

@@ -25,7 +25,7 @@ from lab_os.hub.live_devices import simulated_devices
 from lab_os.hub.raspbot_page import RASPBOT
 from lab_os.robots.fake import FakeArm
 from lab_os.robots.raspbot import FakeRaspbot
-from lab_os.teleop.server import LOOP
+from lab_os.teleop.server import LOOP, json_object
 
 log = logging.getLogger(__name__)
 
@@ -83,16 +83,6 @@ async def _changed(app: web.Application) -> None:
     await app[REFRESH]()
 
 
-async def _json(request: web.Request) -> dict:
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        raise web.HTTPBadRequest(text="send a JSON object")
-    return body
-
-
 async def page(request: web.Request) -> web.FileResponse:
     return web.FileResponse(request.app[WEB_DIR] / WEB)
 
@@ -106,7 +96,7 @@ async def api_state(request: web.Request) -> web.Response:
 
 
 async def api_devices(request: web.Request) -> web.Response:
-    body = await _json(request)
+    body = await json_object(request)
     try:
         st = simulation.set_devices(body.get("devices"))
     except simulation.SimulationError as e:
@@ -116,7 +106,7 @@ async def api_devices(request: web.Request) -> web.Response:
 
 
 async def api_plug(request: web.Request) -> web.Response:
-    body = await _json(request)
+    body = await json_object(request)
     name = str(body.get("name") or "")
     st = simulation.state()
     if name not in {r["name"] for r in _robots(st)}:

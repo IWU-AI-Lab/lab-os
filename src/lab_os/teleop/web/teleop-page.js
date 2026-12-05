@@ -8,18 +8,13 @@ import { gate } from "./control-gate.js";
 import { initCams, pauseCams } from "./cams.js";
 import { deviceName } from "/web/device.js";
 import { held } from "/web/words.js";
+import { setPill } from "./pill.js";
 
 const $ = (id) => document.getElementById(id);
 const link = getLink("input");
 
 // Inside the hub the monitor has its own button, and a new tab would leave full screen.
 if (window.self !== window.top) $("monitor-link").hidden = true;
-
-function setPill(el, text, cls, why = "") {
-  el.textContent = text;
-  el.className = `pill ${cls}`;
-  el.title = why;
-}
 
 link.on("open", () => {
   setPill($("conn"), "Connected", "on");

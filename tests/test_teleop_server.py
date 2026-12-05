@@ -43,6 +43,7 @@ async def test_pages_served(aiohttp_client):
         "/static/desktop-input.js",
         "/static/xr-scene.js",
         "/static/status-text.js",  # the headset status panel's words (quick job 37)
+        "/static/pill.js",  # the status pills of Arm Control, Webcam Control and the Monitor pages
         "/static/arm/arm-feed.js",
         "/static/monitor.js",
         "/web/theme.js",

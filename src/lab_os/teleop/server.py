@@ -90,6 +90,17 @@ DRIVE_FROM = web.AppKey("drive_from", set)  # other computers' addresses that ma
 LOOPBACK = ("127.0.0.1", "::1")
 
 
+async def json_object(request: web.Request) -> dict:
+    """The request's JSON body, which must be an object (else 400 "send a JSON object")."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="send a JSON object")
+    return body
+
+
 def is_local(request: web.Request) -> bool:
     """The page runs on this computer (or reaches it through adb reverse)."""
     remote = request.remote or ""

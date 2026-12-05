@@ -201,7 +201,6 @@ class XArm:
     _prev_goal_t: float = field(default=0.0, repr=False)
     _seen_seq: int = field(default=0, repr=False)
     _vel: dict[str, float] = field(default_factory=dict, repr=False)
-    _last_change_t: float = field(default=-1e9, repr=False)
     _last_send_t: float = field(default=-1e9, repr=False)
     _last_read_t: float = field(default=-1e9, repr=False)
     measured: dict[str, float] = field(default_factory=dict)  # latest real reading (degrees)
@@ -400,8 +399,6 @@ class XArm:
             else:
                 self._vel = {}
             self._prev_goal, self._prev_goal_t, self._seen_seq = goal, now, seq
-            if any(abs(v) > 0.5 for v in self._vel.values()):
-                self._last_change_t = now
         elif now - self._prev_goal_t > 2.5 * self.period_s:
             self._vel = {}  # the goal stopped changing (key released, hand still): no lead
         cap = self.max_deg_per_s * max(speed, 0.05) * self.lead_s  # most a joint may travel

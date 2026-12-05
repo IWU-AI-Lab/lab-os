@@ -196,6 +196,7 @@ from lab_os.teleop.server import (
     close_sockets,
     create_app,
     is_local,
+    json_object,
 )
 from lab_os.theme import load_theme
 from lab_os.tools import table_map, tic_tac_toe
@@ -1237,7 +1238,7 @@ async def api_venue(request: web.Request) -> web.Response:
     computer only)."""
     if not is_local(request):
         raise web.HTTPForbidden(text="Visitor mode is switched on the brain's computer.")
-    body = await _body(request)
+    body = await json_object(request)
     to = body.get("to")
     if to not in ("visitors", "normal"):
         raise web.HTTPBadRequest(text='send {"to": "visitors"} or {"to": "normal"}')
@@ -1887,7 +1888,7 @@ async def api_live_devices(request: web.Request) -> web.Response:
 
 async def api_live_devices_remove(request: web.Request) -> web.Response:
     """Take a device off the list (any page: it changes only what the list shows)."""
-    b = await _body(request)
+    b = await json_object(request)
     live = request.app[LIVE]
     if not live.remove(str(b.get("id", ""))):
         return web.json_response(
@@ -2091,16 +2092,6 @@ async def api_hub_devices(request: web.Request) -> web.Response:
     return web.json_response({"devices": listing, "sent": devices.sent()})
 
 
-async def _body(request: web.Request) -> dict:
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        raise web.HTTPBadRequest(text="send a JSON object")
-    return body
-
-
 def _refused(e: DeviceError) -> web.Response:
     return web.json_response({"ok": False, "message": str(e)}, status=400)
 
@@ -2108,7 +2099,7 @@ def _refused(e: DeviceError) -> web.Response:
 async def api_hub_devices_open(request: web.Request) -> web.Response:
     """Open a module on another device's hub ("open on…"). Any hub page may: it only changes
     what that screen shows, and only on a device that has the hub open."""
-    b = await _body(request)
+    b = await json_object(request)
     try:
         r = await request.app[HUB_DEVICES].open_on(
             str(b.get("module", "")),
@@ -2134,7 +2125,7 @@ async def api_hub_devices_start(request: web.Request) -> web.Response:
     """Start the start screen on every device, or on the windows given (the Command Center, quick
     job 139). A window that has already started does not change. Any page may: it only starts
     the hub there."""
-    b = await _body(request)
+    b = await json_object(request)
     windows = b.get("windows")
     windows = [str(w) for w in windows] if isinstance(windows, list) else None
     n = await request.app[HUB_DEVICES].start(sender="the Command Center", windows=windows)
@@ -2146,7 +2137,7 @@ async def api_hub_devices_start(request: web.Request) -> web.Response:
 
 async def api_hub_devices_idle(request: web.Request) -> web.Response:
     """Put the windows given back on their start screen (the Command Center, quick job 168)."""
-    b = await _body(request)
+    b = await json_object(request)
     windows = b.get("windows")
     if not isinstance(windows, list) or not windows:
         return web.json_response({"ok": False, "message": "Name the screens."}, status=400)
@@ -2160,7 +2151,7 @@ async def api_hub_devices_idle(request: web.Request) -> web.Response:
 
 
 async def api_hub_devices_close(request: web.Request) -> web.Response:
-    b = await _body(request)
+    b = await json_object(request)
     try:
         r = await request.app[HUB_DEVICES].close_on(
             str(b.get("device", "")), str(b.get("window", ""))
@@ -2183,7 +2174,7 @@ async def api_hub_device_settings_post(request: web.Request) -> web.Response:
     """Change a device's own settings; every window of that device gets them at once. Any page
     may (they were per browser before, so any screen could change its own)."""
     name = request.match_info["name"]
-    b = await _body(request)
+    b = await json_object(request)
     status, out = await device_settings(request.app, name, b)
     return web.json_response(out, status=status)
 
@@ -2210,7 +2201,7 @@ async def device_settings(app: web.Application, name: str, changes: dict) -> tup
 async def api_hub_device_rename(request: web.Request) -> web.Response:
     """Another device name for a device (⚙ → This device): its settings move along, and its
     windows open again under the new name. Any page may (each device changes its own)."""
-    b = await _body(request)
+    b = await json_object(request)
     try:
         values = await request.app[HUB_DEVICES].rename(
             request.match_info["name"], str(b.get("to", ""))

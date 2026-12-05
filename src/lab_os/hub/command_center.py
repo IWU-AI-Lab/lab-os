@@ -34,7 +34,7 @@ from aiohttp import web
 from lab_os import config, settings
 from lab_os.activity import ACTIVITY, public_text
 from lab_os.hub.hub_devices import HUB_DEVICES, on_this_computer
-from lab_os.teleop.server import DRIVE_FROM
+from lab_os.teleop.server import DRIVE_FROM, json_object
 
 log = logging.getLogger(__name__)
 
@@ -192,12 +192,7 @@ async def api_state(request: web.Request) -> web.Response:
 async def api_layout(request: web.Request) -> web.Response:
     if (no := _brain_only(request)) is not None:
         return no
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        raise web.HTTPBadRequest(text="send a JSON object")
+    body = await json_object(request)
     try:
         layout = await asyncio.to_thread(request.app[STORE].write, body)
     except OSError as e:
