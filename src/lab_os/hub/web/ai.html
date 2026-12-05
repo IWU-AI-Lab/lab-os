@@ -115,7 +115,7 @@
           <p>No AI tool has used the arm since the brain started.</p>
           <p class="hint">Connect Claude Code on this computer (once):</p>
           <pre id="add-cmd">claude mcp add --transport http lab-os http://127.0.0.1:8081/mcp</pre>
-          <p class="hint">Then ask, e.g. "Use the lab-os tools: read the arm's status." Every move asks you first (docs/guides/ai-control.md).</p>
+          <p class="hint">Then ask, e.g. "Use the lab-os tools: read the arm's status." Moves do not ask first: keep STOP near (docs/guides/ai-control.md).</p>
         </div>
         <div class="memory" id="memory" hidden><span id="memory-text"></span><button id="forget" class="btn small" type="button" title="End the program session: the next program starts with no variables">Forget</button></div>
         <ol id="calls" reversed></ol>

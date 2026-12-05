@@ -19,8 +19,8 @@ gripper:
   # The gripper point is between the two fingers (both move): pick_at aims at the middle.
   open_dir: null
   jaw_side_cm: 0.0
-  jaw_depth_cm: 2.0  # a guess, for the lab check
-  held_pct: 15  # a guess, for the lab check
+  jaw_depth_cm: 2.0  # a guess, for lab step AI.14
+  held_pct: 15  # a guess, for lab step AI.14
   pick_above_cm: 6.0
   pick_height_cm: [0.5, 6.0]
   pick_off_cm: 1.5

@@ -1,5 +1,7 @@
 # Lab checklist: after the demo
 
+**Archived 2026-12-04 (issue #592).** `docs/guides/lab-checklist.md` replaces this list: it has the steps that were not done yet, with new names.
+
 The full checks: edge cases, errors and the details of each feature. Do them after the demo on 2026-12-03. Before the demo, use only `docs/guides/lab-checklist.md` (the demo run). The tags are the same as before (2026-11-23), so older reports still match. Part 0 (update) and the step rules are in `docs/guides/lab-checklist.md`.
 
 Rules:
@@ -365,7 +367,7 @@ These steps were in `docs/guides/lab-checklist.md`. The builder cut the demo run
 ### From P. Plug in every USB device (15 min)
 Quick job 115. Do this part before every other part. Setup: no brain running. Follow `docs/guides/plug-in.md` → "The plan" and steps 1 and 2 of "The order". Put the card reader and the webcam on the Windows desktop.
 - **P.2** Unplug the white wrist camera. Run `uv run lab-os usb` again. Plug the camera in again. → which name went from the list? Is there a line that starts with `!`? (yes / no)
-- **P.5** Stop the brain (Ctrl+C). Unplug the USB cables of the two green arms. Start the brain as in [P.3 of the demo run](lab-checklist.md#p-plug-in-every-usb-device-15-min). → does the line that starts with "Plugged in" name only `so101-white`? (yes / no)
+- **P.5** Stop the brain (Ctrl+C). Unplug the USB cables of the two green arms. Start the brain as in [P.3 of the demo run](lab-checklist-demo-run-2026-12-04.md#p-plug-in-every-usb-device-15-min). → does the line that starts with "Plugged in" name only `so101-white`? (yes / no)
 
 ### From S. The start and the voice (10 min)
 Setup: no brain running, every hub window closed, the USB microphone in the desktop's front port. Quick jobs 110 and 111 add their steps here.
