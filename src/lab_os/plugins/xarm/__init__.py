@@ -53,7 +53,7 @@ PLUGIN = RobotPlugin(
     models={"xarm1s": "/plugins/xarm/model.js"},
     model_choices=(
         ("xarm1s", "mesh", "xArm 1S (URDF meshes)"),
-        ("xarm1s", "stick", "xArm 1S (stick figure)"),
+        ("xarm1s", "stick", "xArm 1S (light)"),
     ),
     requirements=Requirements(files=("models/xarm/xarm.urdf",)),
     web=Path(__file__).parent / "web",

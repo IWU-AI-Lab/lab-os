@@ -13,4 +13,6 @@ Used by the 3D view (`/models/so101/…`, drawn by `web/arm/arm-model.js`) and l
 
 The 3D views draw the leader (`so101-leader` in `config/devices.yaml`) from its own URDF: `loadArmModel("so101-leader")`.
 
-To update: download the new URDFs + their referenced STLs from the same folder, record the new commit here, re-run the tests.
+The light model (issue #608) uses the same URDFs with the low-poly copies in `assets/light/` (about 5 % of the triangles), made by `scripts/make_light_models.py`.
+
+To update: download the new URDFs + their referenced STLs from the same folder, record the new commit here, run `uv run scripts/make_light_models.py`, re-run the tests.

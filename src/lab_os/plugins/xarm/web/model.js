@@ -1,7 +1,7 @@
 // The xArm 1S's 3D model (issue #477: moved from teleop/web/arm/arm-model.js):
 //   loadModel("xarm1s", { style: "mesh" | "stick" })   xArm 1S URDF (models/xarm/; issue #473)
 import * as THREE from "three";
-import { ArmModel, COLORS, DEG, addSkeleton, material, stick } from "/static/arm/arm-model.js";
+import { ArmModel, DEG, material } from "/static/arm/arm-model.js";
 import { loadRobotUrdf, queueModelLoad, zUp } from "/web/robot-urdf.js";
 import { color } from "/web/theme.js";
 
@@ -54,7 +54,7 @@ function zCylinder(r, h, color, pos) {
 
 /** The gripper on the roll joint's frame (z along the arm, +x the arm's front, fingers in ±y), from the
  * boxes model. Returns the two finger frames (they turn about x). */
-function addGripper(roll, stickMode) {
+function addGripper(roll) {
   const C = XARM_COLORS;
   const fingers = [1, -1].map((side) => {
     const g = new THREE.Group();
@@ -64,44 +64,36 @@ function addGripper(roll, stickMode) {
   });
   // the finger's outline: out and up, then the tip curls back in, like the claw
   const fingerPts = (side) => [[0, 0, 0], [0, side * 0.014, 0.045], [0, side * -0.01, GRIP.finger]];
-  if (stickMode) {
-    roll.add(stick([0, -GRIP.pivotY, GRIP.rollToPivot], [0, GRIP.pivotY, GRIP.rollToPivot], 0.004, COLORS.stick));
-    roll.add(stick([0, 0, 0], [0, 0, GRIP.rollToPivot], 0.006, COLORS.stick));
-    for (const [i, side] of [1, -1].entries()) {
-      const [a, b, c] = fingerPts(side);
-      fingers[i].add(stick(a, b, 0.004, COLORS.jaw), stick(b, c, 0.004, COLORS.jaw));
-    }
-  } else {
-    // palm, gear plate, and the gripper servo (servo 1) sticking out the back
-    roll.add(box([0.022, 0.056, 0.012], C.metal, [0, 0, 0.012]));
-    roll.add(box([0.006, 0.044, 0.04], C.metal, [0.01, 0, 0.034]));
-    roll.add(box([0.03, 0.02, 0.04], C.servo, [-0.022, 0, 0.032]));
-    for (const [i, side] of [1, -1].entries()) {
-      const [a, b, c] = fingerPts(side);
-      fingers[i].add(beam(a, b, 0.008, 0.004, C.metal), beam(b, c, 0.008, 0.004, C.metal));
-      fingers[i].add(zCylinder(0.006, 0.004, C.servo, [0, 0, 0]).rotateY(Math.PI / 2));
-    }
+  // palm, gear plate, and the gripper servo (servo 1) sticking out the back
+  roll.add(box([0.022, 0.056, 0.012], C.metal, [0, 0, 0.012]));
+  roll.add(box([0.006, 0.044, 0.04], C.metal, [0.01, 0, 0.034]));
+  roll.add(box([0.03, 0.02, 0.04], C.servo, [-0.022, 0, 0.032]));
+  for (const [i, side] of [1, -1].entries()) {
+    const [a, b, c] = fingerPts(side);
+    fingers[i].add(beam(a, b, 0.008, 0.004, C.metal), beam(b, c, 0.008, 0.004, C.metal));
+    fingers[i].add(zCylinder(0.006, 0.004, C.servo, [0, 0, 0]).rotateY(Math.PI / 2));
   }
   return fingers;
 }
 
 async function loadXarm(style) {
-  const stickMode = style === "stick";
-  const robot = await loadRobotUrdf(XARM_URDF, { parseVisual: !stickMode, packages: XARM_PACKAGES });
-  if (stickMode) addSkeleton(robot);
-  else {
-    for (const [name, part] of Object.entries(XARM_LINK_COLORS)) {
-      const look = new THREE.MeshStandardMaterial({ color: XARM_COLORS[part], roughness: 0.6 });
-      for (const visual of robot.links[name]?.children || []) { // the link's own meshes, not the next links
-        if (!visual.isURDFJoint) visual.traverse((o) => { if (o.isMesh) o.material = look; });
-      }
+  // "stick" is the light model (issue #608): the same URDF with low-poly meshes (models/xarm/meshes/stls/light/),
+  // a material without reflections, and the same gripper (it has few triangles)
+  const light = style === "stick";
+  const robot = await loadRobotUrdf(XARM_URDF, { packages: XARM_PACKAGES, light });
+  for (const [name, part] of Object.entries(XARM_LINK_COLORS)) {
+    const look = light
+      ? new THREE.MeshLambertMaterial({ color: XARM_COLORS[part] })
+      : new THREE.MeshStandardMaterial({ color: XARM_COLORS[part], roughness: 0.6 });
+    for (const visual of robot.links[name]?.children || []) { // the link's own meshes, not the next links
+      if (!visual.isURDFJoint) visual.traverse((o) => { if (o.isMesh) o.material = look; });
     }
   }
   // the gripper on the wrist's horn: the roll joint's frame, turned so its front is the arm's (+y here)
   const roll = new THREE.Group();
   roll.rotation.z = Math.PI / 2;
   robot.links.xarm_2_link.add(roll);
-  const fingers = addGripper(roll, stickMode);
+  const fingers = addGripper(roll);
 
   const joints = {};
   for (const [name, [urdfName, sign, zero]] of Object.entries(XARM_JOINTS)) {

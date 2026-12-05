@@ -52,7 +52,7 @@ PLUGIN = RobotPlugin(
     },
     model_choices=(
         ("so101", "mesh", "SO-101 (URDF meshes)"),
-        ("so101", "stick", "SO-101 (stick figure)"),
+        ("so101", "stick", "SO-101 (light)"),
     ),
     requirements=Requirements(
         extra="so101",

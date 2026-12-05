@@ -10,7 +10,7 @@ uv run lab-os-teleop replay tests/fixtures/sample_clutch.jsonl --loop   # no bro
 To watch the arm, open **http://localhost:8080/monitor/so101**. In VS Code, the Run and Debug panel has a button for each command (`.vscode/launch.json`).
 
 ## What the page shows
-- **The 3D view** shows the joint angles that the arm's driver gets. Select the model in its list: SO-101 or xArm 1S, each as the real meshes or a stick figure. Drag to turn the view. Scroll to zoom. It works offline.
+- **The 3D view** shows the joint angles that the arm's driver gets. Select the model in its list: SO-101 or xArm 1S, each as the real meshes or the light model (fewer triangles). Drag to turn the view. Scroll to zoom. It works offline.
 - **The joint readout** has one row for each joint. A note on a row shows a joint that the driver clamped or holds outside the arm's limits. While the arm is frozen, it is dark red.
 - **The status panel** in the headset shows the state as a coloured label (cyan Holding, green Following, amber No controller, dim Held still, grey Connecting), the gripper's opening, the speed and how to drive.
 - In VR there is a dark room with a table. In AR (passthrough), the arm is a see-through ghost over the real room. For a lighter arm, add `?xrarm=stick` to the address.
