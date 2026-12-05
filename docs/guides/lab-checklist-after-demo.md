@@ -343,10 +343,12 @@ Issue #465. Plug in the four arm cameras. Run the brain on the lab desktop. Turn
 Issue #563. Use the laptop at home. You need no robot and no camera.
 - **SM.1** Run `uv run lab-os serve --simulate`. Change one setting in ⚙ (for example **Name** in The Lab). Press Ctrl+C. Run `uv run lab-os serve`. → is the setting back to its real value? (yes / no)
 - **SM.2** Issue #564. Run `uv run lab-os serve --simulate`. Open **Simulation** in All Pages. Press **Add a device**. Give it two screens: **Newline, 1600 × 900** and **Pi touchscreen, 800 × 480**. Press **Open** on each screen. → does each tab show the hub at its size? (yes / no) Press the device's **Microphone** switch. → does its hub show no microphone? (yes / no)
+- **SM.3** The Simulation page's Quest preset (1280 × 720) is an estimate. In the Quest's browser (not in VR), open `https://whatismyviewport.com`. → what two numbers does it show? (width × height) Write them in the report.
 
 ## RP. After the demo: robot profiles (10 min)
 Issue #565. Plug in `so101-white` and `xarm1`, both with power. Keep one hand at **STOP**.
 - **RP.1** Run `uv run lab-os serve --arm so101-white --left-arm xarm1`. In Claude Code, ask "move so101-white to home". Then ask "move xarm1 to home". → did both move? (yes / no)
+- **RP.2** The xArm's pick numbers in `config/robots/xarm.yaml` are guesses: the reach, the jaw depth, the grip and the sag allowance. Put the cube 18 cm in front of `xarm1`. In Claude Code, ask "pick up the cube with xarm1". → did it grip the cube in the middle of the jaws? (yes / no: too high, too low, too far) → did Claude Code say "arrived" (not "stopped short") at each step? (yes / no)
 
 ## AT. After the demo: the brain runs an AI task (15 min)
 Issue #567. Plug in `so101-white` with power. Put a cube in front of it, in reach. Keep one hand at **STOP**.
@@ -377,7 +379,7 @@ How it works: `docs/archive/guides-2026-11-25/hub.md` → "The assistant moves t
 
 ### From R. The Raspbot (10 min)
 raspbot1 on the router's Wi-Fi, charged, with space around it. Steps: `docs/guides/raspbot.md`. Run `uv run lab-os raspbot deploy`, then `uv run lab-os serve`.
-- **R.3** Quick job 122. On the Quest, open the hub, **Enter VR**, then **Raspbot**. Press **PICTURE**, then **RECORD**. Wait 5 s, then press **RECORD** again. → did the status line give two file names? (yes / no) On the desktop, open `recordings/raspbot/` and double-click the `.mp4` (Firefox opens it). → does it play about 5 s of video at normal speed? (yes / no)
+- **R.23** (was a second R.3, renamed 2026-12-04) Quick job 122. On the Quest, open the hub, **Enter VR**, then **Raspbot**. Press **PICTURE**, then **RECORD**. Wait 5 s, then press **RECORD** again. → did the status line give two file names? (yes / no) On the desktop, open `recordings/raspbot/` and double-click the `.mp4` (Firefox opens it). → does it play about 5 s of video at normal speed? (yes / no)
 - **R.10** Quick job 125. Open **Raspbot** in VR, then in AR. Check that the window opens in front of you. Set **Legacy** to **On**. Turn your head and move the right stick. Set **Head** to **Off** and repeat. → does only the camera turn, and does it ignore your head when **Head** is off? (yes / no) Point at the window. Hold the grip and move your controller. → do the picture and menus move together? (yes / no) Start and stop a recording in the headset. Start and stop one on the desktop Raspbot Control page. Take a picture on the desktop. → do both screens show a red dot and count the seconds? Does the desktop give both file names? (yes / no)
 - **R.12** Open `/raspbot` on a phone. Hold the phone sideways. Press the four corners (the full screen button) if the button is available. → are Drive, the picture and Pan and Tilt side by side with **STOP** in view? (yes / no)
 - **R.16** Quick job 144. Open **Raspbot**. With the car stopped, centre the camera. → do the model camera and the real camera point forward? (yes / no) Use **Pan and Tilt** to turn left and point up. → do the two cameras turn in the same directions? (yes / no)

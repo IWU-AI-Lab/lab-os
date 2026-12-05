@@ -92,7 +92,10 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The lab router:** the GL.iNet Beryl 7 (GL-MT3600BE) arrived on 2026-11-22 and works in the lab (2026-11-23): the hub is at `http://192.168.8.130:8080`. raspbot1 is on its 5 GHz Wi-Fi. The professor approved it, on the wall port too (2026-11-20). [Lab check part N](https://github.com/IWU-AI-Lab/lab-os/blob/2d80940b8c4a38affb4aa811b71378bf0f09a8be/docs/guides/lab-checklist.md) is done (2026-11-23). Then "Up next" below.
 
 ## Waiting on the builder
-- **#456 and #457 (for the showing on Friday 2026-12-04):** each agent proposes its design first. The lead gives the proposal to the builder word for word, and the agent builds only after the builder approves.
+- **The lab results** of the steps in `docs/guides/lab-checklist-after-demo.md`: the next jobs for the arms, the Raspbot and the AI arm control depend on them. The builder is not in the lab for a few days (from 2026-12-04).
+- **An `ANTHROPIC_API_KEY` in `.env`** (optional): the `claude` model setup for AI tasks is not tested without it. `gpt-6-luna` works on the OpenAI key.
+- **Yahboom's autostart on raspbot1** stays for now: after each start, both programs run and the Programs panel shows "Both programs". The builder stops one from the Raspbot Control page, and may turn the autostart off for good later.
+- **The Raspbot's movement calibration:** the 3D Raspbot's wheel speed (1.5 turns per second) is an estimate, and the real moves are not exact. It needs the lab.
 
 ## Hacks to clean up
 - `src/lab_os/lerobot_teleop.py` (`child_env`, quick job 91): `CI=1` for LeRobot's teleop and its Rerun turns off Rerun's anonymous usage data. Rerun 0.33 has no other switch except `rerun analytics disable`, which changes the user's own Rerun setting. Replace it when Rerun has an environment variable for it, or when the builder chooses to switch it off on the lab desktop.
@@ -107,7 +110,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 **New in the lanes** (the builder, 2026-12-03/04): the hub's Module Buttons and panels (#556, lane 1); the test mode for home, `--simulate` and the Simulation page (#563, #564, lane 3); the new AI arm control, modular for any model and any robot (#565 to #569, lane 2, in order).
 
 **Then** (the builder, 2026-12-02, after a review of the workflow):
-- **A cleanup round** before the robot plug-ins (#477): remove the hacks ("Hacks to clean up"), join duplicate code from the lanes, and split files that are too big. Then one cleanup round every 20 to 30 merged issues.
+- **A cleanup round** before the robot plug-ins (#477): #590 (lane 3, runs alone, after #589 fixes three unreliable tests). Then #477 and #478 (lane 2: each waits for the one before). Then one cleanup round every 20 to 30 merged issues.
 - **A light check of each pull request** by the lead before the merge: in `docs/plan/quick-jobs.md` since 2026-12-03.
 - **Later, maybe: a Python type checker** (pyright), kept minimal: new code only at first.
 
