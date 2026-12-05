@@ -54,6 +54,7 @@ function armPanel(p) {
     + `${stat("Motors read", p.read_s_ago === null ? "—" : `${num(p.read_s_ago, 0)} s ago`)}</dl>`;
   return `${lines.join("")}${facts}<table class="motors"><thead><tr><th>Motor</th><th class="n">Position</th><th class="n">Temperature</th><th class="n">Load</th><th class="n">Voltage</th><th>Errors</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
+const STOP_CHECK = { ok: "Yes", failed: "No", checking: "Checking", not_yet: "Before the first drive" };
 const POWER = { ok: ["OK", "ok"], low: ["Low now", "bad"], was_low: ["Was low since the start", "warn"], "?": ["Not known", ""] };
 function robotPanel(p) {
   const pi = p.pi || {};
@@ -62,14 +63,17 @@ function robotPanel(p) {
     ? `<span class="ok">Connected</span>${p.round_trip_ms !== null && p.round_trip_ms !== undefined ? `, ${num(p.round_trip_ms, 0, " ms")}` : ""}`
     : `<span class="bad">Not connected</span>`;
   const wifi = pi.wifi_dbm === undefined ? "—" : `${num(pi.wifi_dbm, 0, " dBm")}${pi.wifi_quality !== undefined ? `, ${pi.wifi_quality}/70` : ""}`;
+  // a robot with a ROS 2 driver (issue #478): the stop check and the battery in place of the Pi's health
+  const ros = p.ros2 && stat("Stops without commands", esc(STOP_CHECK[p.ros2.stop_check] || "—"))
+    + stat("Battery", num(p.ros2.battery_v, 2, " V"));
   return (p.message ? `<p class="what bad">${esc(p.message)}</p>` : "")
     + `<dl class="stats">${stat("Connection", link)}${stat("Address", esc(p.address || (p.fake ? "None (fake)" : "—")))}`
-    + stat("Power", power ? `<span class="${power[1]}">${power[0]}</span>${pi.input_v ? `, ${num(pi.input_v, 2, " V")}` : ""}` : p.connected ? "Not reported (an older program)" : "—")
-    + stat("Temperature", pi.temp_c === undefined ? "—" : num(pi.temp_c, 1, " °C")) + stat("Wi-Fi", wifi)
+    + (ros || stat("Power", power ? `<span class="${power[1]}">${power[0]}</span>${pi.input_v ? `, ${num(pi.input_v, 2, " V")}` : ""}` : p.connected ? "Not reported (an older program)" : "—")
+    + stat("Temperature", pi.temp_c === undefined ? "—" : num(pi.temp_c, 1, " °C")) + stat("Wi-Fi", wifi))
     + stat("Distance", p.distance_mm === null || p.distance_mm === undefined ? "—" : num(p.distance_mm / 10, 1, " cm"))
     + stat("Motion", esc(p.moving ? cap(p.moving.replace(/-/g, " ")) : "Still")) + stat("Control", esc({ free: "Free", you: "This page", other: "Another page" }[p.control] || cap(p.control) || "—"))
     + stat("Camera", p.camera ? "Yes" : "No") + `</dl>`
-    + (power ? `<p class="what">The board has no battery reading. A low battery shows as low power at the Pi.</p>` : "");
+    + (power && !ros ? `<p class="what">The board has no battery reading. A low battery shows as low power at the Pi.</p>` : "");
 }
 function cameraPanel(d, one) {
   const p = d.panel || {};

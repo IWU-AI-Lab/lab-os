@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ROS 2 Control</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/web/design/kit.css">
+  <style>
+    main.bot { min-height: 0; overflow: auto; scrollbar-width: thin; display: grid; gap: 1rem; align-content: start; }
+    .controller { display: grid; grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr); gap: 1rem; }
+    @media (max-width: 40rem) { .controller { grid-template-columns: 1fr; } }
+    .hold { margin: 0; text-align: center; font: var(--w-lines) 0.78rem/1.3 var(--f-lines); color: var(--text-dim); }
+    .pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0.6rem auto; max-width: 15rem;
+      touch-action: none; user-select: none; -webkit-user-select: none; }
+    .pad .btn { min-height: 3.6rem; padding: 0; touch-action: none; font-size: 1.4rem; }
+    .pad .btn.lit { background: var(--c); color: var(--bg); }
+    .pad .stop { min-height: 3.6rem; padding: 0; font-size: 0.75rem; letter-spacing: 0.1em; }
+    .speed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+    .speed input { width: 100%; min-height: 2.6rem; margin: 0; }
+    .speed output { font-variant-numeric: tabular-nums; color: var(--c); }
+    .view { position: relative; aspect-ratio: 4 / 3; max-height: 55vh; width: 100%; background: var(--bg); border: 1px solid var(--line);
+      display: grid; place-items: center; overflow: hidden; }
+    .view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .view .why { margin: 0; padding: 0.25rem; text-align: center; color: var(--text-dim); }
+    .diagnostics .facts { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.6rem 0.75rem; margin: 0; }
+    .diagnostics .facts > div { display: block; }
+    #msg { overflow-wrap: anywhere; }
+  </style>
+</head>
+<!--
+  ROS 2 Control (issue #478): drive a robot with a ROS 2 driver through the brain and rosbridge
+  (lab_os/plugins/ros2/page.py). Hold a button (or an arrow key) to drive; the page sends it again every
+  100 ms while it is held. Let go, and the brain sends a zero velocity. The brain also sends one when the
+  input stops for 0.3 s, and the robot's own driver must stop when the commands stop (the stop check,
+  before the first drive). STOP (or Space) works from every page, also a page that only watches.
+-->
+<body class="ros2">
+<div class="page">
+  <header class="bar">
+    <div class="title"><svg class="ico"><use href="/web/design/icons.svg#i-pi"/></svg><span>ROS 2 Control</span></div>
+    <span class="place"></span>
+    <span class="grow"></span>
+    <span class="clock"></span>
+    <button id="stop" class="stop" type="button" data-hub-stop title="Stop the robot (Space on the keyboard)">STOP<span class="key" aria-hidden="true">(Space)</span></button>
+  </header>
+  <main class="bot">
+    <div class="controller">
+      <section class="card"><div class="in">
+        <h2>Drive</h2>
+        <p class="hold">Hold to drive</p>
+        <div id="drive-pad" class="pad" role="group" aria-label="Hold a button to drive">
+          <span></span>
+          <button class="btn" type="button" data-dir="forward" aria-label="Forward" title="Forward" disabled>↑</button>
+          <span></span>
+          <button class="btn" type="button" data-dir="left" aria-label="Turn left" title="Turn left" disabled>↶</button>
+          <button class="stop pad-stop" type="button" title="Stop the robot (Space on the keyboard)">STOP</button>
+          <button class="btn" type="button" data-dir="right" aria-label="Turn right" title="Turn right" disabled>↷</button>
+          <span></span>
+          <button class="btn" type="button" data-dir="back" aria-label="Back" title="Back" disabled>↓</button>
+          <span></span>
+        </div>
+        <label class="speed"><span>Speed</span><input id="speed" type="range" min="0" max="100" step="5" value="50" disabled><output id="speed-out" for="speed">50%</output></label>
+      </div></section>
+      <section class="card"><div class="in">
+        <h2>Camera</h2>
+        <div class="view">
+          <p id="cam-why" class="why">No camera picture.</p>
+          <img id="cam" alt="The robot's camera" hidden>
+        </div>
+      </div></section>
+    </div>
+    <section class="card diagnostics" aria-label="Diagnostics"><div class="in">
+      <dl class="facts">
+        <div><dt>Robot</dt><dd id="name">Unavailable</dd></div>
+        <div><dt>Connection</dt><dd><span id="state" class="pill off">Connecting</span></dd></div>
+        <div><dt title="The robot's ROS 2 driver stops by itself when the commands stop">Stops without commands</dt><dd><span id="check" class="pill off">Unavailable</span></dd></div>
+        <div><dt>Control</dt><dd><span id="control" class="pill off">Unavailable</span></dd></div>
+        <div><dt>Motion</dt><dd id="moving">Unavailable</dd></div>
+        <div><dt>Distance</dt><dd id="distance">Unavailable</dd></div>
+        <div><dt>Battery</dt><dd id="battery">Unavailable</dd></div>
+      </dl>
+      <p id="msg" class="msg" aria-live="polite"></p>
+    </div></section>
+  </main>
+</div>
+<script type="module" src="/web/design/kit.js"></script>
+<script type="module">
+  import { bindPad } from "/web/hold-pad.js";
+
+  const $ = (s) => document.querySelector(s);
+  const device = new URLSearchParams(location.search).get("device") || "";
+  const KEYS = { ArrowUp: "forward", w: "forward", ArrowDown: "back", s: "back", ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right" };
+  const MOTION = { forward: "Forward", back: "Back", left: "Turning left", right: "Turning right" };
+  const CHECK = { ok: ["Yes", "on"], failed: ["No", "bad"], checking: ["Checking", "warn"], not_yet: ["Before the first drive", "off"] };
+  const pad = $("#drive-pad");
+  const speed = $("#speed");
+  let ws = null, camOn = false, error = "", errorAt = 0, sliding = false;
+
+  function send(msg) { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
+  const drive = bindPad(pad, (dir) => send({ type: "drive", dir }), () => send({ type: "release" }));
+  function stop() { send({ type: "stop", device }); drive.letGo(); }
+  $("#stop").onclick = stop;
+  $(".pad-stop").onclick = stop;
+
+  speed.addEventListener("input", () => {
+    $("#speed-out").textContent = `${speed.value}%`;
+    send({ type: "set_speed", speed: Number(speed.value) / 100 });
+  });
+  speed.addEventListener("pointerdown", () => { sliding = true; });
+  for (const ev of ["pointerup", "pointercancel", "change"]) speed.addEventListener(ev, () => { sliding = false; });
+  speed.addEventListener("pointerup", () => speed.blur());
+  const keyName = (e) => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  addEventListener("keydown", (e) => {
+    if (e.key === " ") { e.preventDefault(); if (!e.repeat) stop(); return; }
+    if (e.target === speed) return;
+    const key = keyName(e);
+    const dir = KEYS[key];
+    if (dir) {
+      e.preventDefault();
+      if (!e.repeat) drive.hold(key, pad.querySelector(`[data-dir="${dir}"]`));
+    }
+  });
+  addEventListener("keyup", (e) => drive.letGo(keyName(e)));
+  addEventListener("blur", () => drive.letGo());
+  addEventListener("pagehide", () => drive.letGo());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) drive.letGo(); });
+
+  function camera(on) {
+    if (on === camOn) return;
+    camOn = on;
+    $("#cam").hidden = !on;
+    $("#cam-why").hidden = on;
+    $("#cam").src = on ? `/api/ros2/camera.mjpg?t=${Date.now()}` : "";
+  }
+  $("#cam").onerror = () => { camOn = false; $("#cam").hidden = true; $("#cam-why").hidden = false; $("#cam-why").textContent = "The camera does not answer."; };
+
+  function pill(el, text, cls) { el.textContent = text; el.className = `pill ${cls}`; }
+  function show(s) {
+    $("#name").textContent = s.name;
+    pill($("#state"), s.fake ? "Fake robot" : s.connected ? "Connected" : "Not connected", s.connected && !s.fake ? "on" : s.fake ? "off" : "bad");
+    const [checkText, checkCls] = CHECK[s.stop_check] || ["Unavailable", "off"];
+    pill($("#check"), checkText, checkCls);
+    pill($("#control"), !s.may_drive ? "View only" : { you: "You", other: "Another page", free: "Free" }[s.control],
+      s.control === "you" ? "on" : s.control === "other" || !s.may_drive ? "warn" : "off");
+    $("#moving").textContent = s.connected ? MOTION[s.moving] || "Still" : "Unavailable";
+    $("#distance").textContent = s.distance_mm != null ? `${(s.distance_mm / 10).toFixed(1)} cm` : "Unavailable";
+    $("#battery").textContent = s.battery_v != null ? `${s.battery_v.toFixed(2)} V` : "Unavailable";
+    const disabled = !s.connected || !s.may_drive || s.stop_check === "failed";
+    if (disabled) drive.letGo();
+    for (const b of pad.querySelectorAll("button[data-dir]")) b.disabled = disabled;
+    speed.disabled = !s.connected || !s.may_drive;
+    if (!sliding && document.activeElement !== speed) {
+      speed.value = Math.round(s.speed * 100);
+      $("#speed-out").textContent = `${speed.value}%`;
+    }
+    if (!s.camera) $("#cam-why").textContent = "No camera picture.";
+    camera(!!(s.camera && s.connected));
+    if (s.stop_check !== "checking" && error.startsWith("Checking")) error = "";  // the check ended
+    const recent = error && Date.now() - errorAt < 3000 ? error : "";
+    $("#msg").textContent = !s.may_drive
+      ? `View only. To drive from this device, allow it in the Command Center on the brain's computer, or add ${s.page_address || "its address"} to drive_from in place.yaml.`
+      : s.message || recent;
+  }
+  function connect() {
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/ros2`);
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === "ros2_status") show(m);
+      else if (m.type === "error") { error = m.message; errorAt = Date.now(); }
+    };
+    ws.onclose = () => {
+      drive.letGo();
+      pill($("#state"), "Brain not reachable", "bad");
+      pill($("#control"), "Unavailable", "off");
+      pill($("#check"), "Unavailable", "off");
+      for (const id of ["#moving", "#distance", "#battery"]) $(id).textContent = "Unavailable";
+      $("#msg").textContent = "";
+      speed.disabled = true;
+      for (const b of pad.querySelectorAll("button[data-dir]")) b.disabled = true;
+      camera(false);
+      setTimeout(connect, 2000);
+    };
+  }
+  connect();
+</script>
+</body>
+</html>

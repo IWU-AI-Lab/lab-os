@@ -140,6 +140,27 @@ devices:
     notes: Yahboom Raspbot v2 (Raspberry Pi 5, user pi), on the router's 5 GHz Wi-Fi. ssh raspbot1.
     ports: []
 
+  # The same car through Yahboom's own ROS 2 driver and rosbridge (issue #478; the ROS 2 Control
+  # page, /ros2; docs/dev/add-a-robot.md → "A robot with a ROS 2 driver"). One program per motor
+  # board: run Yahboom's ROS 2 driver or lab-os's Raspbot program, never both.
+  # The topics are not checked yet: compare them with `ros2 topic list` on the car (lab step RB.19).
+  # cmd_vel_timeout_s: 0 until the lab sees the car stop by itself when the commands stop (RB.20).
+  # Until then, and with no odom topic, the page refuses to drive it.
+  raspbot1-ros:
+    kind: ros2
+    host: 192.168.8.175
+    port: 9090
+    speed: 0.5
+    notes: raspbot1 through Yahboom's ROS 2 driver and rosbridge.
+    ros2:
+      cmd_vel: /cmd_vel
+      camera: /image_raw/compressed
+      range: /ultrasonic
+      urdf: models/raspbot/Raspbot-V2.urdf
+      max_linear: 0.2
+      max_angular: 1.0
+      cmd_vel_timeout_s: 0
+
   # The lab's three Meta Quest 3 headsets (quick job 8, 2026-11-16). No labels on them: tell them
   # apart by serial number (Quest's Settings → About, or `adb devices`). The name is also what the
   # Quest's browser uses for the hub (`/?device=quest-a`).

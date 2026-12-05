@@ -1,0 +1,161 @@
+"""AI tools for a ROS 2 robot (issue #478), through the same desk as the ROS 2 Control page.
+
+They read the robot profile config/robots/ros2.yaml: ros2_status lists its skills, and a tool it
+has no skill for is refused. `Ros2Tools` is the robot for `run_program` and AI tasks too (it has
+`name`, `profile`, `call`, `ai_tools` and `robot_arg`, as the Raspbot's tools have).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Callable
+from typing import Annotated, Literal
+
+from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import Field
+
+from lab_os.plugins.ros2.driver import Ros2Desk
+from lab_os.robots.profiles import profile_for
+from lab_os.tools.calllog import CallLog
+from lab_os.tools.mcp_server import MOVE, READ, STOP
+
+Direction = Literal["forward", "back", "left", "right"]
+DriveSeconds = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+TOOLS = ("status", "camera", "drive", "stop")
+SKILL_TOOLS = {"camera": "ros2_camera", "drive": "ros2_drive", "turn": "ros2_drive"}
+CHECK_WAIT_S = 3.0  # a drive waits this long for the stop check before the first move
+
+
+class Refused(Exception):
+    """The message says why."""
+
+
+class Ros2Tools:
+    def __init__(self, desk: Ros2Desk, calls: CallLog, may_move: Callable[[], bool]) -> None:
+        self.desk, self.calls, self.may_move = desk, calls, may_move
+        self.profile = profile_for("ros2")
+
+    @property
+    def name(self) -> str:
+        return self.desk.name
+
+    robot_arg = None  # one ROS 2 robot: its tools take no robot name
+    look_tools = frozenset(("ros2_status", "ros2_camera"))
+
+    def ai_tools(self) -> list[str]:
+        out = ["ros2_status"]
+        for skill, tool in SKILL_TOOLS.items():
+            if self.profile.has(skill) and tool not in out:
+                out.append(tool)
+        return out
+
+    def _need(self, skill: str, tool: str, args: dict) -> None:
+        if not self.profile.has(skill):
+            why = (
+                f"{self.name} ({self.profile.title}) has no {skill} skill; its skills are "
+                f"{', '.join(self.profile.skills) or 'none'}."
+            )
+            self.calls.write(tool, args, "refused", why)
+            raise Refused(f"Refused: {why}")
+
+    async def status(self) -> dict:
+        status = self.desk.status() | self.profile.summary()
+        return self.calls.write("ros2_status", {}, "ok", status)["result"]
+
+    async def camera(self) -> dict:
+        self._need("camera", "ros2_camera", {})
+        try:
+            jpeg = await self.desk.robot.snapshot()
+        except LookupError as e:
+            self.calls.write("ros2_camera", {}, "refused", str(e))
+            raise Refused(str(e)) from e
+        self.calls.write("ros2_camera", {}, "ok", {"bytes": len(jpeg)})
+        return {"camera": self.name, "image_jpeg": jpeg}
+
+    async def _move(self, direction: str, seconds: float) -> dict:
+        desk = self.desk
+        owner = object()
+        result, message, started = "done", "", False
+        until = 0.0
+        check_until = time.monotonic() + CHECK_WAIT_S
+        try:
+            while True:
+                if not self.may_move():
+                    result, message = "refused", "This venue does not permit motion."
+                    break
+                if started and desk.driver is not owner:
+                    result, message = "stopped", "STOP ended the drive."
+                    break
+                if started and time.monotonic() >= until:
+                    break
+                message = await desk.press(owner, direction, ai=True)
+                if message.startswith("Checking") and time.monotonic() < check_until:
+                    await asyncio.sleep(desk.TICK_S)  # the stop check runs before the first move
+                    continue
+                if message:
+                    result = "refused"
+                    break
+                if not started:
+                    started, until = True, time.monotonic() + seconds
+                await asyncio.sleep(min(desk.TICK_S, max(0, until - time.monotonic())))
+        finally:
+            await desk.release(owner)
+        return {"result": result, "distance_mm": desk.robot.distance_mm, "message": message}
+
+    async def drive(self, direction: str, seconds: float = 0.5) -> dict:
+        args = {"direction": direction, "seconds": seconds}
+        if direction not in ("forward", "back", "left", "right"):
+            raise Refused(f"direction {direction!r}: give forward, back, left or right")
+        if not isinstance(seconds, int | float) or not 0 < seconds <= 1:
+            raise Refused(f"seconds {seconds!r}: give more than 0 and at most 1")
+        self._need("turn" if direction in ("left", "right") else "drive", "ros2_drive", args)
+        out = await self._move(direction, seconds)
+        return self.calls.write("ros2_drive", args, out["result"], out)["result"]
+
+    async def stop(self) -> dict:
+        await self.desk.stop("AI tool")
+        return self.calls.write("ros2_stop", {}, "ok", self.desk.status())["result"]
+
+    async def call(self, tool: str, **args) -> dict:
+        if tool not in TOOLS:
+            raise Refused(f"{self.name} has no {tool} tool; its tools are {', '.join(TOOLS)}")
+        return await getattr(self, tool)(**args)
+
+
+def add_ros2_tools(
+    server: MCPServer, desk: Ros2Desk, calls: CallLog, may_move: Callable[[], bool]
+) -> Ros2Tools:
+    robot = Ros2Tools(desk, calls, may_move)
+
+    async def run(tool: str, **args) -> dict:
+        try:
+            return await robot.call(tool, **args)
+        except Refused as e:
+            raise ToolError(str(e)) from e
+
+    @server.tool(annotations=READ)
+    async def ros2_status() -> dict:
+        """Read the ROS 2 robot: its connection, control, motion, front distance in mm, battery
+        in volts, whether it stops when the commands stop (stop_check), and its skills."""
+        return await run("status")
+
+    @server.tool(annotations=READ)
+    async def ros2_camera() -> Image:
+        """See one JPEG picture from the ROS 2 robot's camera. Keep the robot still while
+        looking."""
+        return Image(data=(await run("camera"))["image_jpeg"], format="jpeg")
+
+    @server.tool(annotations=MOVE)
+    async def ros2_drive(direction: Direction, seconds: DriveSeconds = 0.5) -> dict:
+        """Drive the ROS 2 robot forward or back, or turn it left or right on the spot, for up to
+        one second, then stop. Check the camera and the distance first."""
+        return await run("drive", direction=direction, seconds=seconds)
+
+    @server.tool(annotations=STOP)
+    async def ros2_stop() -> dict:
+        """Press the ROS 2 Control page's STOP, whoever has control."""
+        return await run("stop")
+
+    return robot

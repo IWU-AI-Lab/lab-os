@@ -2,7 +2,7 @@
 
 Since issue #477 (2026-12-05). Each kind of robot is a plug-in: one folder in `src/lab_os/plugins/`. The brain turns a plug-in on when `config/devices.yaml` has a device of one of its kinds. The shared code loops over the plug-ins that are on: the hub, All Pages, the Command Center, the System Map, VR, Monitor, Diagnostics, the Cameras page, the AI tools and `lab-os setup`. A kind with no device in `devices.yaml` adds nothing.
 
-The three kinds now: `raspbot/` (the Raspbot), `so101/` (the SO-101 arms and leaders), `xarm/` (the xArm 1S). The sample in `tests/sample_robot/` is the smallest plug-in. `tests/test_plugins.py` checks it.
+The kinds now: `raspbot/` (the Raspbot), `so101/` (the SO-101 arms and leaders), `xarm/` (the xArm 1S), `ros2/` (a robot with a ROS 2 driver, through rosbridge). The sample in `tests/sample_robot/` is the smallest plug-in. `tests/test_plugins.py` checks it.
 
 ## What a plug-in is
 
@@ -62,6 +62,55 @@ PLUGIN = RobotPlugin(
 ```
 
 With a `sample-bot` device in the registry, the hub lists Sample Control, the Command Center shows `sample1` with the Sample Control module, and the System Map draws its box.
+
+## A robot with a ROS 2 driver
+
+Since issue #478. A robot that has a ROS 2 driver needs no new plug-in. The `ros2` plug-in (`src/lab_os/plugins/ros2/`) talks to `rosbridge_server` on the robot's computer: JSON over a WebSocket. The brain needs no ROS. The robot gets the **ROS 2 Control** page (`/ros2`), the AI tools `ros2_status`, `ros2_camera`, `ros2_drive` and `ros2_stop`, a box on the System Map, a Diagnostics card and its camera on the Cameras page.
+
+### On the robot
+
+1. Start the robot's ROS 2 driver. It must read `geometry_msgs/msg/Twist` on a drive topic (usually `/cmd_vel`).
+2. Start rosbridge beside it: `ros2 launch rosbridge_server rosbridge_websocket_launch.xml`. It listens on port 9090.
+3. Run `ros2 topic list`. Find the drive topic and the other topics.
+
+Do not install anything on a robot without asking the builder. On raspbot1, Yahboom's ROS 2 driver and lab-os's Raspbot program use the same motor board. Run only one of them: stop the lab-os program first (Raspbot Control → Programs).
+
+### In `config/devices.yaml`
+
+```yaml
+  raspbot1-ros:
+    kind: ros2
+    host: 192.168.8.175   # the robot's computer
+    port: 9090            # rosbridge's port
+    speed: 0.5            # the Speed slider at start
+    ros2:
+      cmd_vel: /cmd_vel                  # geometry_msgs/msg/Twist
+      camera: /image_raw/compressed      # sensor_msgs/msg/CompressedImage (JPEG); "" = none
+      range: /ultrasonic                 # sensor_msgs/msg/Range: the distance ahead
+      battery: /battery                  # BatteryState (voltage) or Float32, in volts
+      odom: /odom                        # nav_msgs/msg/Odometry: for the stop check
+      urdf: models/raspbot/Raspbot-V2.urdf   # the 3D model, a file in models/
+      max_linear: 0.2                    # m/s at Speed 100 %
+      max_angular: 1.0                   # rad/s at Speed 100 %
+      cmd_vel_timeout_s: 0               # see "The stop check"
+```
+
+Leave out a topic that the robot does not have. The brain uses the first `kind: ros2` device. `lab-os serve --fake ros2` starts a fake rosbridge with recorded messages (`fake.py`, `recorded.json`) in place of the robot. The test mode does the same.
+
+### The stop check
+
+The shared safety layer stays in charge. STOP sends a zero velocity at once. A page drives only while it sends its button again and again (every 100 ms). The brain sends a zero velocity when that input stops for 0.3 s, and when the page closes.
+
+When the brain or the Wi-Fi stops, nobody sends the zero. So the robot's own driver must stop when the commands stop (a `cmd_vel` timeout). The plug-in checks this before the first drive after each connection:
+- **With an `odom` topic:** the plug-in sends a slow pulse for 0.4 s, then no command. The odometry must show the motion, and then the stop within `cmd_vel_timeout_s` (1 s if it is 0) plus 0.5 s.
+- **With no `odom` topic:** `cmd_vel_timeout_s` above 0 tells the plug-in that the lab saw the robot stop by itself. To check, run `ros2 topic pub --times 5 -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}}"` on the robot. The robot must stop within about 1 s after the last message.
+- **Neither:** the plug-in does not drive the robot. The page says why.
+
+If the robot does not stop, the plug-in refuses to drive it until the next connection. The page's **Stops without commands** fact shows the result.
+
+### What we chose
+
+We looked at `roslibpy`, the rosbridge suite's Python client. It runs a Twisted reactor in its own thread, and that reactor cannot start again after it stops. The brain runs on asyncio. The plug-in uses four rosbridge messages (advertise, publish, subscribe and the incoming publish) on aiohttp, which the brain already has (`rosbridge.py`).
 
 ## A plug-in from another package
 
