@@ -1,0 +1,1538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lab-os · Core concept: Starforge with the real models</title>
+<link rel="stylesheet" href="../../src/lab_os/web/vendor/fonts/fonts.css">
+<!--
+  STARFORGE WITH THE REAL MODELS: a proof of concept for issue #606 (a design study; not wired to the brain).
+  It is a copy of core-redesign-concept-claude-starforge.html. The core, its states, the quality levels and the
+  particle change are the same. Only the shapes are new.
+
+  - The core builds the SO-101 and the Raspbot from their real model files: the URDF and its STL meshes in
+    models/so101/ and models/raspbot/, read in the browser (a small URDF and STL reader here, no library).
+  - Each particle sits at a random point on a triangle of the model, and large triangles get more particles
+    (sampling by area). The particle count stays the same, so any model works.
+  - Each particle keeps its URDF link (the concept's "bone"). The links move with the joints (forward kinematics
+    from the URDF), so the particle arm moves its joints correctly. A short demo motion plays; no brain.
+  - The page reads ../../models/ with fetch. A browser does not let a file:// page read other files. So run
+    python3 -m http.server 8090 --bind 127.0.0.1 --directory ~/lab-os and open
+    http://127.0.0.1:8090/docs/design/core-concept-starforge-real-models.html, or choose the models folder on the page.
+-->
+<style>
+:root{
+  --bg:#05080b; --surface:#0b161c; --line:#1f3d48; --text:#d4eef5; --dim:#6d8c96; --primary:#29d4ff;
+  --hot:#eafcff; --accent:#ff9a2e; --danger:#ff2436; --offline:#56636a; --ok:#3ee07f;
+  --display: Orbitron, 'Chakra Petch', system-ui, sans-serif;
+  --family: 'Chakra Petch', system-ui, sans-serif;
+  --lines: Inter, system-ui, sans-serif;
+  --digits: DSEG7, 'JetBrains Mono', ui-monospace, monospace;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --core-x: 50vw; --core-y: 50vh; --core-r: 30vmin;
+  --arrive: cubic-bezier(0.16, 1, 0.3, 1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--family);font-weight:500;overflow:hidden;
+  -webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#gl{cursor:grab}
+#gl.drag{cursor:grabbing}
+#hud{pointer-events:none}
+.title,.status,#ask,#answer,#controls,#ignite,#nogl{z-index:2}
+
+.title{position:fixed;left:28px;top:22px;pointer-events:none}
+.title h1{margin:0;font:700 18px/1 var(--display);letter-spacing:.18em;color:var(--text)}
+.title p{margin:6px 0 0;font:300 13px/1.3 var(--lines);color:var(--dim);letter-spacing:.02em}
+
+.status{position:fixed;right:28px;top:22px;display:flex;gap:18px;align-items:center;font-size:14px;color:var(--dim);pointer-events:none}
+.status b{font-weight:500;color:var(--text)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--primary);box-shadow:0 0 8px var(--primary);margin-right:8px;vertical-align:1px}
+
+/* the ask line sits just below the core's outer ring (DESIGN.md) */
+#ask{position:fixed;left:var(--core-x);top:calc(var(--core-y) + var(--core-r) + 22px);transform:translateX(-50%);
+  width:min(440px,80vw);display:flex;align-items:center;gap:10px;padding:0 14px;height:44px;
+  background:rgba(11,22,28,.55);border:1px solid var(--line);
+  clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);
+  transition:opacity .4s, border-color .3s, top .6s var(--arrive), left .6s var(--arrive)}
+#ask:focus-within{border-color:var(--primary)}
+#ask svg{flex:none;opacity:.7}
+#ask input{flex:1;background:none;border:0;outline:0;color:var(--text);font:500 16px var(--family);letter-spacing:.01em;caret-color:var(--primary)}
+#ask input::placeholder{color:var(--dim)}
+#ask kbd{font:400 11px var(--mono);color:var(--dim);border:1px solid var(--line);padding:2px 6px}
+#answer{position:fixed;left:var(--core-x);top:calc(var(--core-y) + var(--core-r) + 80px);transform:translateX(-50%);
+  width:min(620px,88vw);text-align:center;font:300 18px/1.45 var(--lines);color:var(--text);pointer-events:none;
+  text-shadow:0 0 18px rgba(41,212,255,.35);transition:opacity 1.2s, top .6s var(--arrive), left .6s var(--arrive);
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#answer.err{color:#ffd9dc;text-shadow:0 0 18px rgba(255,36,54,.5)}
+#answer b{font-weight:400;color:var(--hot)}
+body.dock #ask, body.dock #answer{opacity:0;pointer-events:none}
+
+/* concept controls */
+#controls{position:fixed;left:20px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px;width:250px;
+  padding:7px 12px;background:rgba(5,8,11,.72);border:1px solid var(--line);backdrop-filter:blur(6px);
+  clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);
+  transition:opacity .4s, transform .5s var(--arrive);max-height:calc(100vh - 120px);overflow:auto}
+#controls.hide{opacity:0;transform:translate(-20px,-50%);pointer-events:none}
+.row{display:flex;flex-direction:column;gap:8px}
+.grp{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
+.grp .lab{flex-basis:100%;font-size:11px;color:var(--dim);letter-spacing:.12em;text-transform:uppercase;margin:2px 0 1px}
+button{font:500 13px var(--family);color:var(--dim);background:rgba(11,22,28,.6);border:1px solid var(--line);padding:5px 9px;cursor:pointer;
+  transition:color .12s, border-color .12s, background .12s;min-height:28px}
+#controls button{padding:3px 8px;font-size:12px;min-height:26px}
+button:hover{color:var(--text);border-color:#2f6070}
+button.on{color:var(--bg);background:var(--primary);border-color:var(--primary)}
+button.big{color:var(--text);border-color:#2f6070}
+button.big.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.hint{font:300 11px/1.5 var(--lines);color:var(--dim);letter-spacing:.02em;margin-top:4px}
+[hidden]{display:none!important}
+#ignite{position:fixed;left:0;right:0;top:calc(50% + 34vmin);text-align:center;pointer-events:none;transition:opacity .8s}
+#ignite p{margin:0;font:500 18px var(--family);letter-spacing:.06em;color:var(--text);animation:pulse 2.4s ease-in-out infinite}
+#ignite small{display:block;margin-top:8px;font:300 13px var(--lines);color:var(--dim)}
+@keyframes pulse{50%{opacity:.45}}
+body:not(.pre) #ignite{opacity:0}
+body.pre #ask, body.pre #answer, body.pre #controls, body.pre .status{opacity:0;pointer-events:none}
+#nogl{position:fixed;inset:0;display:none;place-items:center;text-align:center;font:300 18px var(--lines);color:var(--text)}
+@media (max-width:900px){ .title p{display:none} .status{display:none} #controls{left:8px;width:210px} }
+</style>
+</head>
+<body class="pre">
+<div id="ignite"><p>Touch, click or press any key to start</p><small>Sound plays after you start · Use headphones for the best effect</small></div>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+
+<div class="title"><h1>STARFORGE</h1><p>The core builds the real 3D models from particles</p></div>
+<div class="status"><span><span class="dot" id="sdot"></span><b id="sword">Idle</b></span><span id="spersona">Lab Assistant</span><span id="sfps"></span></div>
+
+<label id="ask">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#29d4ff" stroke-width="1.6"><path d="M4 5h16v10H9l-5 4z"/></svg>
+  <input id="q" autocomplete="off" spellcheck="false" placeholder="Ask anything">
+  <kbd>Enter</kbd>
+</label>
+<div id="answer"></div>
+
+<div id="controls">
+  <div class="row">
+    <div class="grp" id="g-state"><span class="lab">State</span>
+      <button data-state="idle">Idle</button><button data-state="listening">Listening</button><button data-state="thinking">Thinking</button>
+      <button data-state="speaking">Speaking</button><button data-state="offline">Offline</button><button data-state="error">Error</button></div>
+    <div class="grp" id="g-shape"><span class="lab">Build</span>
+      <button data-shape="core">Core</button><button data-shape="so101">SO-101</button><button data-shape="raspbot">Raspbot</button></div>
+    <div class="grp" id="g-files" hidden><span class="lab">Model files</span>
+      <span class="hint" id="files-note">This browser cannot read the model files from a file address. Choose the models folder of lab-os.</span>
+      <button id="b-files">Choose the models folder</button><input type="file" id="files" webkitdirectory multiple hidden></div>
+  </div>
+  <div class="row">
+    <div class="grp" id="g-persona"><span class="lab">Persona</span>
+      <button data-persona="lab-assistant">Lab Assistant</button><button data-persona="jarvis">J.A.R.V.I.S.</button></div>
+    <div class="grp" id="g-quality"><span class="lab">Look</span>
+      <button data-q="maximal">Maximal</button><button data-q="full">Full</button><button data-q="reduced">Reduced</button><button data-q="minimal">Minimal</button></div>
+    <div class="grp" id="g-size"><span class="lab">Size</span>
+      <button data-size="stage">Stage</button><button data-size="hub">Hub</button><button data-size="dock">Docked</button></div>
+    <div class="grp"><button class="big" id="b-demo">Play demo</button><button id="b-mic">Microphone</button><button id="b-snd" class="on">Sound</button></div>
+  </div>
+  <div class="hint">Ask about the arm or the Raspbot. Hold Space to talk.<br>Drag to turn the core. Click the core to listen.<br>Esc returns to the core. H hides this panel.</div>
+</div>
+<div id="nogl">This concept needs WebGL 2. Open it in a current Chrome, Edge, Firefox or Safari.</div>
+
+<script type="module">
+// ============================================================================================
+// Tokens (copied from config/theme.yaml)
+// ============================================================================================
+const TOK = {
+  bg: '#05080b', line: '#1f3d48', text: '#d4eef5', dim: '#6d8c96', primary: '#29d4ff', hot: '#eafcff',
+  accent: '#ff9a2e', danger: '#ff2436', offline: '#56636a', ok: '#3ee07f',
+};
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const C = Object.fromEntries(Object.entries(TOK).map(([k, v]) => [k, rgb(v)]));
+const HOT_ERR = [1, 0.82, 0.84], HOT_OFF = [0.62, 0.68, 0.7];
+const TAU = Math.PI * 2, D2R = Math.PI / 180;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const smooth = (t) => t * t * (3 - 2 * t);
+const $ = (s) => document.querySelector(s);
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// a seeded random, so every build of a shape looks the same
+function rng(seed = 1) { let s = seed >>> 0 || 1; return () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) + 0x6d2b79f5 >>> 0) / 4294967296); }
+
+// ============================================================================================
+// Matrices (column-major 4×4) and quaternions [x, y, z, w]
+// ============================================================================================
+const M = {
+  id: () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+  mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    }
+    return o;
+  },
+  chain(...ms) { return ms.reduce((a, b) => M.mul(a, b)); },
+  persp(fovy, asp, n, f) {
+    const t = 1 / Math.tan(fovy / 2);
+    return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, (2 * f * n) / (n - f), 0]);
+  },
+  T(x, y, z) { const m = M.id(); m[12] = x; m[13] = y; m[14] = z; return m; },
+  S(x, y = x, z = x) { const m = M.id(); m[0] = x; m[5] = y; m[10] = z; return m; },
+  X(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]); },
+  Y(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]); },
+  Z(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); },
+  Q([x, y, z, w]) {
+    return new Float32Array([
+      1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+      2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+      2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0, 0, 0, 0, 1]);
+  },
+  apply(m, [x, y, z]) {
+    return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14],
+      m[3] * x + m[7] * y + m[11] * z + m[15]];
+  },
+  m3(m) { return new Float32Array([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]]); },
+};
+const Qt = {
+  axis(ax, deg) { const n = Math.hypot(...ax) || 1, h = (deg * Math.PI) / 360, s = Math.sin(h) / n; return [ax[0] * s, ax[1] * s, ax[2] * s, Math.cos(h)]; },
+  mul(a, b) {
+    return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  },
+  slerp(a, b, t) {
+    let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    if (d < 0) { b = b.map((v) => -v); d = -d; }
+    if (d > 0.9995) { const o = a.map((v, i) => v + (b[i] - v) * t); const n = Math.hypot(...o); return o.map((v) => v / n); }
+    const th = Math.acos(d), s = Math.sin(th), wa = Math.sin((1 - t) * th) / s, wb = Math.sin(t * th) / s;
+    return a.map((v, i) => v * wa + b[i] * wb);
+  },
+  inv(q) { return [-q[0], -q[1], -q[2], q[3]]; },
+};
+const QI = [0, 0, 0, 1];
+
+// ============================================================================================
+// The rings: the hub's ring types, each a circle in 3D on a gimbal (the same idea as web/core-gyro.js)
+// ============================================================================================
+// r = radius; base = radius when folded into the projector pad; part = share of the ring particles; a = line brightness
+const RINGS = [
+  { type: 'bars', r: 1.36, base: 1.30, part: 0.05, a: 0.55, spin: 0.05 },
+  { type: 'ticks', r: 1.25, base: 1.18, part: 0.08, a: 0.5, spin: -0.08 },
+  { type: 'merid', r: 1.14, base: 1.06, part: 0.12, a: 0.75, spin: 0.16 },
+  { type: 'band', r: 1.03, base: 0.94, part: 0.2, a: 0.6, spin: -0.12 },
+  { type: 'seg', r: 0.92, base: 0.82, part: 0.12, a: 0.7, spin: 0.22 },
+  { type: 'arcs', r: 0.81, base: 0.68, part: 0.18, a: 1.0, spin: -0.3 },
+  { type: 'thin', r: 0.7, base: 0.52, part: 0.12, a: 0.45, spin: 0.38 },
+  { type: 'sat', r: 0.6, base: 0.36, part: 0.13, a: 0.65, spin: -0.5 },
+];
+// per persona: p = parent ring (its gimbal turns with it), ax = turn axis, v = degrees a second
+// (with amp: a swing of ±amp degrees, v swings a minute), ph = start angle, slant = [direction, degrees]
+const SETS = {
+  'lab-assistant': { // calm; the outer rings stay near the front, the inner ones turn slowly, all one way
+    turb: 0.55, speed: 1, voice: /Samantha|Ava|Allison|Google US English|en-US/i, pitch: 1.05, rate: 1.02,
+    g: [
+      { ax: [0, 1, 0], amp: 9, v: 2, ph: 0 },
+      { p: 0, ax: [1, 0, 0], amp: 6, v: 3, ph: 90 },
+      { ax: [1, 0, 0], v: 7, ph: 200 },
+      { p: 2, ax: [0, 1, 0], v: 5, ph: 60, slant: [0, 24] },
+      { ax: [0, 1, 0], v: 9, ph: 35 },
+      { p: 4, ax: [1, 0, 0], v: 13, ph: 120 },
+      { ax: [0.7, 0.7, 0], v: 17, ph: 300 },
+      { p: 6, ax: [0, 1, 0], v: 21, ph: 10, slant: [90, 20] },
+    ],
+  },
+  jarvis: { // bolder: larger slants, faster, rings turning against each other
+    turb: 0.95, speed: 1.35, voice: /Daniel|Arthur|Oliver|Google UK English Male|en-GB/i, pitch: 0.92, rate: 1.04,
+    g: [
+      { ax: [0.2, 1, 0], amp: 14, v: 3, ph: 0 },
+      { p: 0, ax: [1, 0, 0], amp: 10, v: 4, ph: 70 },
+      { ax: [1, 0.25, 0], v: 11, ph: 160 },
+      { p: 1, ax: [0, 1, 0], v: -9, ph: 30, slant: [20, 32] },
+      { ax: [0, 1, 0.15], v: -15, ph: 20 },
+      { p: 2, ax: [0, 1, 0], v: 19, ph: 90 },
+      { ax: [0.5, 0.85, 0.2], v: -26, ph: 45 },
+      { p: 5, ax: [1, 0, 0], v: 24, ph: 300, slant: [120, 28] },
+    ],
+  },
+};
+const PERSONA_NAME = { 'lab-assistant': 'Lab Assistant', jarvis: 'J.A.R.V.I.S.' };
+
+// ring line geometry: [angle, radius factor, weight] per vertex, drawn as GL lines
+function ringGeo(type) {
+  const v = [];
+  const L = (a1, r1, a2, r2, w) => v.push(a1 * D2R, r1, w, a2 * D2R, r2, w);
+  const arc = (a0, a1, r, w, step = 1.5) => { for (let a = a0; a < a1; a += step) L(a, r, Math.min(a + step, a1), r, w); };
+  switch (type) {
+    case 'bars':
+      for (let i = 0; i < 360; i += 2) { if (i % 60 > 44) continue; for (const o of [0, 0.35, 0.7]) L(i + o, 0.955, i + o, 1, 0.85); }
+      break;
+    case 'ticks':
+      for (let i = 0; i < 360; i += 2.5) { const maj = i % 15 === 0; L(i, maj ? 0.93 : 0.966, i, 1, maj ? 1 : 0.5); }
+      arc(0, 360, 0.998, 0.22, 2);
+      break;
+    case 'merid':
+      arc(20, 240, 1, 0.75); arc(240, 252, 1, 2.6, 1); L(252, 0.96, 252, 1.04, 2.6);
+      for (let a = 262; a < 372; a += 6) L(a, 1, a + 3, 1, 0.3);
+      break;
+    case 'band':
+      arc(30, 330, 1, 0.7); arc(30, 330, 0.955, 0.5);
+      for (let a = 30; a <= 330; a += 3) L(a, 0.955, a + 1.4, 1, 0.22);
+      L(30, 0.93, 30, 1.02, 1.4); L(330, 0.93, 330, 1.02, 1.4);
+      break;
+    case 'seg':
+      for (let k = 0; k < 4; k++) arc(k * 90 + 10, k * 90 + 80, 1, 0.9);
+      arc(0, 360, 0.975, 0.18, 2);
+      break;
+    case 'arcs':
+      for (let k = 0; k < 3; k++) {
+        for (const r of [1, 0.995, 0.99, 0.985, 0.98]) arc(k * 120 + 20, k * 120 + 84, r, 1.05);
+        const c = k * 120 + 52; // a small marker inside each arc
+        L(c - 3, 0.9, c + 3, 0.9, 1.2); L(c - 3, 0.9, c, 0.85, 1.2); L(c + 3, 0.9, c, 0.85, 1.2);
+      }
+      break;
+    case 'thin': arc(0, 360, 1, 0.5, 1); break;
+    case 'sat':
+      for (let a = 0; a < 360; a += 4) L(a, 1, a + 0.9, 1, 0.75);
+      for (let a = 0; a < 360; a += 30) L(a + 8, 1, a + 12, 1, 2.2);
+      break;
+    case 'shock': arc(0, 360, 1, 1, 1); break;
+  }
+  return v;
+}
+
+// ============================================================================================
+// WebGL 2 setup
+// ============================================================================================
+const canvas = $('#gl');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
+if (!gl) { $('#nogl').style.display = 'grid'; throw new Error('no webgl2'); }
+const HDR = !!gl.getExtension('EXT_color_buffer_float');
+
+function program(vs, fs) {
+  const sh = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) + '\n' + src.split('\n').slice(0, 3).join('\n'));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name); }
+  return { p, u };
+}
+
+const NOISE = `
+float h31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+float vn(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vn(p); p=p*2.07+vec3(3.1,1.7,5.3); a*=.5; } return s; }`;
+
+// ---------- particles: ring dust, the corona, the far dust ----------
+const P_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 aSeed;
+layout(location=1) in vec2 aInfo;
+layout(location=2) in vec4 aShape;
+uniform mat4 uView, uProj;
+uniform mat4 uRing[8];
+uniform float uSpin[8];
+uniform float uBand[8];
+uniform mat3 uHalo;
+uniform mat4 uBone[10];
+uniform float uTime, uMorph, uBirth, uThink, uListen, uLoud, uSpeak, uFlowPh, uDead, uErr, uPx, uGain, uScanY, uScanK, uCz, uDust, uShapeK;
+uniform vec3 uPtr; uniform float uPtrK;
+uniform vec3 uPrim, uHot, uOffC;
+out vec3 vCol;
+const float TAU=6.2831853;
+vec3 swirl(vec3 p,float t){ return vec3(sin(p.y*3.1+t)+sin(p.z*1.7-t*.7), sin(p.z*2.9-t*.8)+sin(p.x*2.3+t*.5), sin(p.x*3.3+t*.6)+sin(p.y*1.9-t*.9))*.5; }
+vec3 sph(vec2 s){ float z=s.x*2.-1., a=s.y*TAU, r=sqrt(max(0.,1.-z*z)); return vec3(r*cos(a), r*sin(a), z); }
+void main(){
+  float g=aInfo.x; int ri=int(aInfo.y+.5); float t=uTime;
+  vec3 pos; float br=1., size=1.;
+  float heat=pow(aSeed.z,9.);
+  if(g<.5){
+    float th=aSeed.x*TAU+uSpin[ri]*(.55+.9*aSeed.w);
+    float rad=1.+(aSeed.y-.5)*(.03+uThink*.08);
+    rad+=uListen*uBand[ri]*.12*sin(th*4.+t*7.+float(ri)*1.7);
+    rad+=uSpeak*uLoud*.07*(.5+.5*sin(th*3.-t*11.));
+    vec3 lp=vec3(cos(th)*rad, sin(th)*rad, (aSeed.z-.5)*.03);
+    pos=(uRing[ri]*vec4(lp,1.)).xyz; br=.85;
+  } else if(g<1.5){
+    vec3 d=sph(aSeed.xy);
+    float rr=mix(.3,.56,pow(aSeed.w,1.6))*(1.-uThink*.12+uSpeak*uLoud*.25+uListen*.06);
+    pos=uHalo*(d*rr);
+    pos+=swirl(pos*3.2+aSeed.w,t*(.5+uThink*2.2))*(.03+uThink*.05);
+    br=.42; size=.8;
+  } else {
+    vec3 d=sph(aSeed.xy);
+    float dist=2.+mod(aSeed.w*8.-uFlowPh*(.6+aSeed.x*.8),8.);
+    float edge=smoothstep(2.,2.8,dist)*smoothstep(10.,8.6,dist);
+    float a=t*.012*(aSeed.z-.5)*4.;
+    d.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*d.xz;
+    pos=d*dist; br=uDust*edge*(.22+heat*2.5); size=1.4;
+  }
+  float m=0.;
+  if(g<1.5 && uMorph>0.){
+    float a=abs(aShape.w)-1.; int b=int(floor(a)); float prm=fract(a);
+    vec3 sp=(uBone[b]*vec4(aShape.xyz,1.)).xyz;
+    float delay=clamp((sp.y+1.2)/2.5,0.,1.)*.75+aSeed.w*.25;
+    m=clamp(uMorph*1.6-delay*.6,0.,1.); m=m*m*(3.-2.*m);
+    float arc=sin(m*3.14159);
+    vec3 p=mix(pos,sp,m);
+    p+=arc*(vec3(-p.z,.15,p.x)*.5+swirl(p*2.,t)*.14);
+    pos=p;
+    br=mix(br,.62*uShapeK,m)*(1.+arc*2.2);
+    br+=m*uScanK*smoothstep(.08,0.,abs(sp.y-uScanY))*2.5;
+    if(prm>.002){ float ang=fract(atan(aShape.z,aShape.x)/TAU*3.); float d=prm-fract(t*.42+ang); d=min(abs(d),1.-abs(d)); br+=m*3.*exp(-d*d*260.); }
+  }
+  if(uBirth<1.){
+    vec3 far=sph(aSeed.wx)*(3.+aSeed.y*7.);
+    float e=clamp(uBirth*1.7-aSeed.w*.7,0.,1.); e=1.-pow(1.-e,3.);
+    pos=mix(far,pos,e); br*=mix(.5,1.,e)*(1.+(1.-e)*e*5.);
+  }
+  if(uErr>0.){ float sl=floor(pos.y*9.)+floor(t*14.); float gl=step(.84,fract(sin(sl*91.7)*4375.5)); pos.x+=uErr*gl*.14*sin(sl*13.); }
+  pos*=1.-uDead*.05;
+  if(g<1.5){ vec3 dp=pos-uPtr; pos+=uPtrK*normalize(dp+1e-4)*.2*exp(-dot(dp,dp)*7.); }
+  vec4 vp=uView*vec4(pos,1.);
+  float near=clamp((vp.z-uCz)*.42+.5,0.,1.);
+  br*=mix(.38,1.,near);
+  if(g<1.5) br+=uThink*step(.993,fract(aSeed.x*97.3+t*(.7+aSeed.y)))*4.;
+  br*=1.+uSpeak*uLoud*.9;
+  vec3 col=mix(uPrim,uHot,clamp(heat+m*.12,0.,1.));
+  if(aShape.w<0. && g<1.5){ col=mix(col,uOffC,m); br*=mix(1.,.55,m); }
+  vCol=col*br*uGain;
+  gl_Position=uProj*vp;
+  gl_PointSize=clamp(uPx*size*(.55+aSeed.y*.9)*(1.+heat*1.4)/max(.1,-vp.z),1.,48.);
+}`;
+const P_FS = `#version 300 es
+precision mediump float;
+in vec3 vCol; out vec4 o;
+void main(){ vec2 p=gl_PointCoord*2.-1.; float d=dot(p,p); if(d>1.) discard; o=vec4(vCol*exp(-d*3.5)*(1.-d),1.); }`;
+
+// ---------- ring hairlines ----------
+const L_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aV;
+uniform mat4 uM, uView, uProj; uniform float uA, uCz, uBand, uListen, uTime, uRi;
+out float vB;
+void main(){
+  float r=aV.y*(1.+uListen*uBand*.1*sin(aV.x*4.+uTime*7.+uRi*1.7));
+  vec4 vp=uView*(uM*vec4(cos(aV.x)*r, sin(aV.x)*r, 0., 1.));
+  float near=clamp((vp.z-uCz)*.42+.5,0.,1.);
+  vB=aV.z*uA*mix(.28,1.,near);
+  gl_Position=uProj*vp;
+}`;
+const L_FS = `#version 300 es
+precision mediump float;
+uniform vec3 uCol; in float vB; out vec4 o;
+void main(){ o=vec4(uCol*vB,1.); }`;
+
+// ---------- synapses (thinking) ----------
+const S_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 aP; layout(location=1) in float aPh;
+uniform mat3 uHalo; uniform mat4 uView, uProj;
+out float vT; out float vPh;
+void main(){ gl_Position=uProj*(uView*vec4(uHalo*aP.xyz,1.)); vT=aP.w; vPh=aPh; }`;
+const S_FS = `#version 300 es
+precision mediump float;
+uniform float uTime, uThink; uniform vec3 uCol;
+in float vT; in float vPh; out vec4 o;
+void main(){
+  float h=fract(uTime*(.45+vPh*.9)+vPh*7.); float d=vT-h;
+  float gate=step(.5,fract(vPh*13.+floor(uTime*(.5+vPh))*.37));
+  float b=.05+exp(-d*d*140.)*1.8*gate;
+  o=vec4(uCol*b*uThink,1.);
+}`;
+
+// ---------- the plasma star ----------
+const PL_VS = `#version 300 es
+uniform vec2 uC, uR; uniform float uExt;
+out vec2 vUv;
+void main(){ vec2 q=vec2(gl_VertexID&1,(gl_VertexID>>1)&1)*2.-1.; vUv=q*uExt; gl_Position=vec4(uC+q*uR*uExt,0.,1.); }`;
+const PL_FS = `#version 300 es
+precision highp float;
+uniform float uTime, uE, uTurb, uLoud, uAbsorb; uniform vec2 uGaze; uniform mat3 uRot;
+uniform vec3 uPrim, uHot;
+in vec2 vUv; out vec4 o;
+${NOISE}
+void main(){
+  vec2 uv=vUv; float r=length(uv); float t=uTime;
+  float fil=0.;
+  if(r<1.){
+    float z=sqrt(1.-r*r);
+    for(int i=0;i<6;i++){
+      float zz=mix(z,-z,(float(i)+.5)/6.);
+      vec3 p=uRot*vec3(uv,zz);
+      float n=fbm(p*1.9+vec3(0.,t*.16*uTurb,t*.11));
+      float rid=pow(1.-abs(n*2.-1.),7.);
+      fil+=rid*smoothstep(1.,.15,length(p));
+    }
+    fil/=6.;
+  }
+  vec2 g=uv-uGaze;
+  float e=uE+uAbsorb;
+  float nuc=exp(-dot(g,g)*mix(30.,13.,clamp(e,0.,1.)))*(1.+uLoud*.8);
+  float inner=exp(-dot(g,g)*4.5)*.3;
+  float rim=smoothstep(.05,0.,abs(r-1.))*.22;
+  float cor=exp(-max(r-.5,0.)*3.)*.12;
+  vec3 c=uPrim*((fil*2.6+inner+cor+rim)*e)+uHot*(nuc*1.7*e+fil*fil*2.4*e);
+  c*=smoothstep(2.2,1.2,r);
+  o=vec4(c,1.);
+}`;
+
+// ---------- post: bloom chain and the final look ----------
+const FS_VS = `#version 300 es
+out vec2 vUv;
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.-1.,0.,1.); }`;
+const PRE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uT; uniform vec2 uTx; uniform float uThr;
+in vec2 vUv; out vec4 o;
+void main(){
+  vec3 s=(texture(uT,vUv+uTx*vec2(-1,-1)).rgb+texture(uT,vUv+uTx*vec2(1,-1)).rgb+texture(uT,vUv+uTx*vec2(-1,1)).rgb+texture(uT,vUv+uTx*vec2(1,1)).rgb)*.25;
+  float b=max(s.r,max(s.g,s.b));
+  o=vec4(s*smoothstep(uThr-.15,uThr+.5,b),1.);
+}`;
+const DOWN_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uT; uniform vec2 uTx;
+in vec2 vUv; out vec4 o;
+void main(){
+  vec3 s=texture(uT,vUv).rgb*4.+texture(uT,vUv-uTx).rgb+texture(uT,vUv+uTx).rgb+texture(uT,vUv+vec2(uTx.x,-uTx.y)).rgb+texture(uT,vUv-vec2(uTx.x,-uTx.y)).rgb;
+  o=vec4(s/8.,1.);
+}`;
+const UP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uT; uniform vec2 uTx;
+in vec2 vUv; out vec4 o;
+void main(){
+  vec2 h=uTx;
+  vec3 s=texture(uT,vUv+vec2(-h.x*2.,0.)).rgb+texture(uT,vUv+vec2(-h.x,h.y)).rgb*2.+texture(uT,vUv+vec2(0.,h.y*2.)).rgb
+        +texture(uT,vUv+vec2(h.x,h.y)).rgb*2.+texture(uT,vUv+vec2(h.x*2.,0.)).rgb+texture(uT,vUv+vec2(h.x,-h.y)).rgb*2.
+        +texture(uT,vUv+vec2(0.,-h.y*2.)).rgb+texture(uT,vUv+vec2(-h.x,-h.y)).rgb*2.;
+  o=vec4(s/12.,1.);
+}`;
+const COMP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uScene, uBloom; uniform float uBloomK, uTime, uErr, uPulse, uAsp, uFlash;
+uniform vec3 uBg, uDanger;
+in vec2 vUv; out vec4 o;
+void main(){
+  vec2 uv=vUv; vec2 d=uv-.5;
+  if(uErr>0.){ float row=floor(uv.y*46.)+floor(uTime*12.); uv.x+=uErr*step(.93,fract(sin(row*78.233)*43758.5))*.012*sin(row); }
+  float ca=.006*dot(d,d);
+  vec3 s=vec3(texture(uScene,uv-d*ca).r, texture(uScene,uv).g, texture(uScene,uv+d*ca).b);
+  vec3 c=s+texture(uBloom,uv).rgb*uBloomK;
+  c+=vec3(.85,.97,1.)*uFlash;
+  c=vec3(1.)-exp(-c*1.15);
+  c*=mix(.5,1.,smoothstep(1.25,.3,length(d*vec2(uAsp,1.))));
+  c=uBg+c*(1.-uBg);
+  float e=max(abs(d.x),abs(d.y));
+  c+=uDanger*uErr*(.35+.65*uPulse)*pow(smoothstep(.4,.5,e),2.)*.45;
+  c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*91.,vec2(12.9898,78.233)))*43758.5453)-.5)*.016;
+  o=vec4(c,1.);
+}`;
+
+const progP = program(P_VS, P_FS), progL = program(L_VS, L_FS), progS = program(S_VS, S_FS), progPl = program(PL_VS, PL_FS);
+const progPre = program(FS_VS, PRE_FS), progDown = program(FS_VS, DOWN_FS), progUp = program(FS_VS, UP_FS), progComp = program(FS_VS, COMP_FS);
+const emptyVao = gl.createVertexArray();
+
+// ring line buffers
+const ringDraw = (() => {
+  const all = [], ranges = {};
+  for (const t of [...new Set(RINGS.map((r) => r.type)), 'shock']) { const g = ringGeo(t); ranges[t] = [all.length / 3, g.length / 3]; all.push(...g); }
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(all), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  return { vao, ranges };
+})();
+
+// synapse web: nodes inside the cage, each linked to its nearest neighbours
+const synapse = (() => {
+  const R = rng(7), nodes = [];
+  for (let i = 0; i < 64; i++) {
+    const z = R() * 2 - 1, a = R() * TAU, s = Math.sqrt(1 - z * z), r = 0.38 + R() * 0.55;
+    nodes.push([s * Math.cos(a) * r, s * Math.sin(a) * r, z * r]);
+  }
+  const data = [];
+  nodes.forEach((p, i) => {
+    const near = nodes.map((q, j) => [Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), j]).filter(([, j]) => j > i).sort((a, b) => a[0] - b[0]).slice(0, 2);
+    for (const [, j] of near) { const ph = R(); const q = nodes[j]; data.push(...p, 0, ph, ...q, 1, ph); }
+  });
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 20, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 20, 16);
+  return { vao, count: data.length / 5 };
+})();
+
+// ============================================================================================
+// Quality levels (theme.yaml → quality)
+// ============================================================================================
+const QUALITY = {
+  maximal: { core: 150000, dust: 26000, bloom: true, dpr: 2, gain: 0.2, px: 11, synapse: true, motion: true },
+  full: { core: 80000, dust: 14000, bloom: true, dpr: 1.5, gain: 0.3, px: 12, synapse: true, motion: true },
+  reduced: { core: 30000, dust: 5000, bloom: false, dpr: 1.25, gain: 0.55, px: 13, synapse: false, motion: true },
+  minimal: { core: 14000, dust: 0, bloom: false, dpr: 1, gain: 0.8, px: 13, synapse: false, motion: false },
+};
+
+// ============================================================================================
+// Particles
+// ============================================================================================
+const parts = { vao: gl.createVertexArray(), seed: gl.createBuffer(), info: gl.createBuffer(), shape: gl.createBuffer(), nCore: 0, n: 0 };
+function buildParticles(q) {
+  const R = rng(1234), nCore = q.core, n = q.core + q.dust;
+  const seed = new Float32Array(n * 4), info = new Float32Array(n * 2);
+  const cum = []; let acc = 0; for (const r of RINGS) cum.push((acc += r.part));
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 4; k++) seed[i * 4 + k] = R();
+    if (i >= nCore) { info[i * 2] = 2; continue; }
+    if (R() < 0.34) { info[i * 2] = 1; continue; }
+    const x = R() * acc; let ri = 0; while (cum[ri] < x) ri++;
+    info[i * 2] = 0; info[i * 2 + 1] = ri;
+  }
+  gl.bindVertexArray(parts.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, parts.seed); gl.bufferData(gl.ARRAY_BUFFER, seed, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, parts.info); gl.bufferData(gl.ARRAY_BUFFER, info, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, parts.shape); gl.bufferData(gl.ARRAY_BUFFER, n * 16, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+  parts.nCore = nCore; parts.n = n;
+}
+function uploadShape(arr) { gl.bindBuffer(gl.ARRAY_BUFFER, parts.shape); gl.bufferSubData(gl.ARRAY_BUFFER, 0, arr); }
+
+// ============================================================================================
+// The real models: the URDF and its STL meshes from models/, read here (no library).
+// Each model link with meshes is one bone (at most 10, the shader's uBone[10]).
+// ============================================================================================
+const MODEL_FILES = { so101: 'so101/so101_new_calib.urdf', raspbot: 'raspbot/Raspbot-V2.urdf' };
+const MODELS_URL = new URL('../../models/', location.href);
+let pickedFiles = null; // the files of the models folder that the viewer chose (a file:// page cannot fetch)
+
+// path is relative to models/, for example 'so101/assets/base_so101_v2.stl'
+async function readFile(path) {
+  if (pickedFiles) {
+    const f = pickedFiles.find((x) => ('/' + x.webkitRelativePath).endsWith('/' + path));
+    if (!f) throw new Error(`${path} is not in the chosen folder`);
+    return f.arrayBuffer();
+  }
+  const r = await fetch(new URL(path, MODELS_URL));
+  if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+  return r.arrayBuffer();
+}
+
+// an STL (binary or ASCII) → its triangles, 9 numbers each
+function parseStl(buf) {
+  const dv = new DataView(buf);
+  if (buf.byteLength >= 84) {
+    const n = dv.getUint32(80, true);
+    if (84 + n * 50 === buf.byteLength) {
+      const out = new Float32Array(n * 9);
+      for (let i = 0; i < n; i++) for (let k = 0; k < 9; k++) out[i * 9 + k] = dv.getFloat32(84 + i * 50 + 12 + k * 4, true);
+      return out;
+    }
+  }
+  const v = [];
+  for (const m of new TextDecoder().decode(buf).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) v.push(+m[1], +m[2], +m[3]);
+  return new Float32Array(v);
+}
+
+const nums = (s, d) => (s ? s.trim().split(/\s+/).map(Number) : d);
+// <origin xyz rpy> → a matrix (URDF: roll about X, then pitch about Y, then yaw about Z, all fixed axes)
+function originM(el) {
+  const o = el.querySelector(':scope > origin');
+  const [x, y, z] = nums(o?.getAttribute('xyz'), [0, 0, 0]), [r, p, yw] = nums(o?.getAttribute('rpy'), [0, 0, 0]);
+  return M.chain(M.T(x, y, z), M.Z(yw), M.Y(p), M.X(r));
+}
+function parseUrdf(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  const robot = doc.documentElement;
+  const links = [...robot.querySelectorAll(':scope > link')].map((l) => ({
+    name: l.getAttribute('name'),
+    visuals: [...l.querySelectorAll(':scope > visual')].map((v) => {
+      const mesh = v.querySelector('geometry > mesh');
+      if (!mesh) return null;
+      const [sx, sy, sz] = nums(mesh.getAttribute('scale'), [1, 1, 1]);
+      return { file: mesh.getAttribute('filename').replace(/^package:\/\/[^/]+\//, ''), m: M.chain(originM(v), M.S(sx, sy, sz)) };
+    }).filter(Boolean),
+  }));
+  const joints = [...robot.querySelectorAll(':scope > joint')].map((j) => ({
+    name: j.getAttribute('name'), type: j.getAttribute('type'),
+    parent: j.querySelector('parent').getAttribute('link'), child: j.querySelector('child').getAttribute('link'),
+    m: originM(j), axis: nums(j.querySelector('axis')?.getAttribute('xyz'), [1, 0, 0]),
+  }));
+  const root = links.find((l) => !joints.some((j) => j.child === l.name)).name;
+  const order = [], todo = [root]; // joints parent first
+  while (todo.length) { const p = todo.shift(); for (const j of joints) if (j.parent === p) { order.push(j); todo.push(j.child); } }
+  return { links, joints: order, root };
+}
+
+// forward kinematics: joint angles (radians, by joint name) → each link's matrix in the model's frame
+function fk(model, q) {
+  const W = { [model.root]: M.id() };
+  for (const j of model.joints) {
+    let m = M.mul(W[j.parent], j.m);
+    const v = q[j.name] || 0;
+    if (j.type === 'revolute' || j.type === 'continuous') m = M.mul(m, M.Q(Qt.axis(j.axis, v / D2R)));
+    else if (j.type === 'prismatic') m = M.mul(m, M.T(j.axis[0] * v, j.axis[1] * v, j.axis[2] * v));
+    W[j.child] = m;
+  }
+  return W;
+}
+
+const MODELS = {}; // name → the loaded model: { urdf, bones (link names), vis, cum, visOf, area, fit }
+const loading = {};
+function loadModel(name) {
+  return (loading[name] ??= (async () => {
+    const path = MODEL_FILES[name], dir = path.slice(0, path.lastIndexOf('/') + 1);
+    const urdf = parseUrdf(new TextDecoder().decode(await readFile(path)));
+    const files = [...new Set(urdf.links.flatMap((l) => l.visuals.map((v) => v.file)))];
+    const meshes = Object.fromEntries(await Promise.all(files.map(async (f) => [f, parseStl(await readFile(dir + f))])));
+    const bones = urdf.links.filter((l) => l.visuals.length).map((l) => l.name);
+    if (bones.length > 10) throw new Error(`${name} has ${bones.length} links with meshes; the concept takes 10`);
+    // every triangle of every mesh, with its area: a particle picks a triangle by area, then a point on it
+    const vis = [];
+    let nTri = 0;
+    urdf.links.forEach((l) => l.visuals.forEach((v) => {
+      const tri = meshes[v.file];
+      vis.push({ bone: bones.indexOf(l.name), m: v.m, tri, start: nTri }); nTri += tri.length / 9;
+    }));
+    const cum = new Float64Array(nTri), visOf = new Uint16Array(nTri);
+    let acc = 0;
+    vis.forEach((v, vi) => {
+      const t = v.tri, m = v.m;
+      for (let i = 0, n = t.length / 9; i < n; i++) {
+        // the area in the link's frame (the visual's scale changes it; its origin does not)
+        const a = M.apply(m, [t[i * 9], t[i * 9 + 1], t[i * 9 + 2]]), b = M.apply(m, [t[i * 9 + 3], t[i * 9 + 4], t[i * 9 + 5]]), c = M.apply(m, [t[i * 9 + 6], t[i * 9 + 7], t[i * 9 + 8]]);
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+        acc += 0.5 * Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
+        cum[v.start + i] = acc; visOf[v.start + i] = vi;
+      }
+    });
+    const model = { name, urdf, bones, vis, cum, visOf, area: acc, nTri, files: files.length };
+    model.fit = fitModel(model);
+    MODELS[name] = model;
+    return model;
+  })());
+}
+
+// N points on the model's surface (sampling by area): [x, y, z in the link's frame, bone + 1]
+function samplePoints(model, N, seed = 99) {
+  const R = rng(seed), out = new Float32Array(N * 4), { cum, visOf, vis, area } = model;
+  for (let i = 0; i < N; i++) {
+    const x = R() * area;
+    let lo = 0, hi = cum.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < x) lo = mid + 1; else hi = mid; }
+    const v = vis[visOf[lo]], t = v.tri, k = (lo - v.start) * 9;
+    let u = R(), w = R(); if (u + w > 1) { u = 1 - u; w = 1 - w; }
+    const q = M.apply(v.m, [0, 1, 2].map((c) => t[k + c] + u * (t[k + 3 + c] - t[k + c]) + w * (t[k + 6 + c] - t[k + c])));
+    out[i * 4] = q[0]; out[i * 4 + 1] = q[1]; out[i * 4 + 2] = q[2]; out[i * 4 + 3] = v.bone + 1;
+  }
+  return out;
+}
+
+// the model's size and centre at its first pose → a matrix that stands it on the projector pad (y up)
+function fitModel(model) {
+  const sh = SHAPES[model.name], W = fk(model.urdf, sh.joints(0)), n = 6000, pts = samplePoints(model, n, 5);
+  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], blo = [1e9, 1e9], bhi = [-1e9, -1e9];
+  for (let i = 0; i < n; i++) {
+    const b = pts[i * 4 + 3] - 1, p = M.apply(W[model.bones[b]], [pts[i * 4], pts[i * 4 + 1], pts[i * 4 + 2]]);
+    for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], p[c]); hi[c] = Math.max(hi[c], p[c]); }
+    if (b === 0) for (let c = 0; c < 2; c++) { blo[c] = Math.min(blo[c], p[c]); bhi[c] = Math.max(bhi[c], p[c]); }
+  }
+  const cx = (blo[0] + bhi[0]) / 2, cy = (blo[1] + bhi[1]) / 2; // it turns about the centre of its base
+  const reach = Math.max(hi[0] - cx, cx - lo[0], hi[1] - cy, cy - lo[1]);
+  const s = Math.min(sh.height / (hi[2] - lo[2]), sh.reach / reach);
+  // URDF is z up and the concept is y up: turn -90° about X (URDF +x stays +x, URDF +z goes up)
+  return M.chain(M.T(0, -1.05, 0), M.S(s), M.X(-Math.PI / 2), M.T(-cx, -cy, -lo[2]));
+}
+
+// the matrices of a built shape at time t: each link (W), the model's place (base) and the bones
+function shapePose(name, t) {
+  const model = MODELS[name], sh = SHAPES[name];
+  const W = fk(model.urdf, sh.joints(t)), base = M.mul(sh.turn(t), model.fit);
+  return { W, base, bones: model.bones.map((l) => M.mul(base, W[l])) };
+}
+
+const SHAPES = {
+  so101: {
+    say: 'Here is the <b>SO-101</b>, built from its real model files. Each particle stays on its part while the joints move.',
+    height: 2.3, reach: 1.25, glow: 1, // glow: the brightness of its particles (a large model spreads them thinner)
+    // a short demo motion in radians, inside the URDF's joint limits
+    joints(t) {
+      return {
+        shoulder_pan: Math.sin(t * 0.35) * 0.6,
+        shoulder_lift: -0.35 + Math.sin(t * 0.5) * 0.45,
+        elbow_flex: 0.45 + Math.sin(t * 0.5 + 1) * 0.5,
+        wrist_flex: 0.35 + Math.sin(t * 0.7 + 2) * 0.45,
+        wrist_roll: Math.sin(t * 0.4) * 1.2,
+        gripper: 0.2 + (Math.sin(t * 0.9) * 0.5 + 0.5) * 1.1,
+      };
+    },
+    turn: (t) => M.Y(-0.5 + Math.sin(t * 0.12) * 0.3),
+    callouts(t) {
+      const { W, base } = shapePose('so101', t), q = this.joints(t);
+      return MODELS.so101.urdf.joints.filter((j) => j.type === 'revolute').map((j) => ({
+        p: M.apply(M.mul(base, W[j.child]), [0, 0, 0]), label: j.name, value: (q[j.name] / D2R).toFixed(1), unit: '°',
+      }));
+    },
+  },
+  raspbot: {
+    say: 'Here is the <b>Raspbot</b>, built from its real model files. The wheels turn, and the camera pans and tilts.',
+    height: 1.3, reach: 1.05, glow: 1.8,
+    wheelRate: 3.2, // radians a second
+    joints(t) {
+      const w = t * this.wheelRate;
+      return { l1_Joint: w, l2_Joint: w, r1_Joint: w, r2_Joint: w, arm1_Joint: Math.sin(t * 0.6) * 0.7, arm2_Joint: Math.sin(t * 0.9) * 0.3 };
+    },
+    turn: (t) => M.chain(M.T(0, Math.sin(t * 3) * 0.008, 0), M.Y(-0.6 + t * 0.22)),
+    callouts(t) {
+      const { W, base } = shapePose('raspbot', t), q = this.joints(t), at = (l) => M.apply(M.mul(base, W[l]), [0, 0, 0]);
+      return [
+        { p: at('arm1_Link'), label: 'Camera pan', value: (q.arm1_Joint / D2R).toFixed(1), unit: '°' },
+        { p: at('arm2_Link'), label: 'Camera tilt', value: (q.arm2_Joint / D2R).toFixed(1), unit: '°' },
+        { p: at('l1_Link'), label: 'Wheels', value: ((this.wheelRate * 60) / TAU).toFixed(0), unit: ' rpm' },
+      ];
+    },
+  },
+};
+
+const sampled = {};
+function sampleShape(name, N) { return (sampled[name + N] ??= samplePoints(MODELS[name], N)); }
+
+// ============================================================================================
+// State of the core
+// ============================================================================================
+const STATES = {
+  idle: { k: 1, turn: 1, energy: 0.62, breath: 5, think: 0, listen: 0, speak: 0, flow: 0, dead: 0, err: 0, word: 'Idle', col: 'primary' },
+  listening: { k: 0, turn: 0.35, energy: 1, breath: 2, think: 0, listen: 1, speak: 0, flow: 0, dead: 0, err: 0, word: 'Listening', col: 'primary' },
+  thinking: { k: 1, turn: 4, energy: 0.85, breath: 1.2, think: 1, listen: 0, speak: 0, flow: 1.3, dead: 0, err: 0, word: 'Thinking', col: 'primary' },
+  speaking: { k: 0.75, turn: 1.6, energy: 0.95, breath: 3, think: 0, listen: 0, speak: 1, flow: -0.7, dead: 0, err: 0, word: 'Speaking', col: 'hot' },
+  offline: { k: 1, turn: 0, energy: 0.26, breath: 7, think: 0, listen: 0, speak: 0, flow: 0, dead: 1, err: 0, word: 'Offline', col: 'offline' },
+  error: { k: 1, turn: 0.05, energy: 0.9, breath: 1 / 1.5, think: 0, listen: 0, speak: 0, flow: 0, dead: 0, err: 1, word: 'Error', col: 'danger' },
+};
+const S = {
+  state: 'idle', persona: 'lab-assistant', quality: REDUCED_MOTION ? 'reduced' : 'maximal', size: 'stage',
+  k: 1, turn: 1, energy: 0.2, think: 0, listen: 0, speak: 0, flow: 0, dead: 0, err: 0, gt: 0,
+  flowPh: 0, time: 0, birth: REDUCED_MOTION ? 1 : 0, loud: 0, absorb: 0, flash: 0, breathPh: 0,
+  ang: new Array(8).fill(0), spin: new Array(8).fill(0), haloQ: QI, plasmaQ: QI,
+  bands: new Array(8).fill(0),
+  morph: 0, mTarget: 0, shape: null, pending: null, shapeT: 0, lockT: -9, locked: false,
+  cam: { yaw: 0, pitch: 0.1, vy: 0, vp: 0, lastTouch: -99 }, sizeFrac: 0.27, centre: [0, 0], ptr: [0, 0, 0], ptrK: 0, gaze: [0, 0],
+  shocks: [], flatT: 0, started: false,
+};
+const SIZES = { stage: { f: 0.27, c: [0, 0.07] }, hub: { f: 0.2, c: [0, 0.07] }, dock: { f: 0.085, c: [0.8, -0.74] } };
+
+function setState(name) {
+  if (!STATES[name] || S.state === name) return;
+  const prev = S.state; S.state = name;
+  $('#sword').textContent = STATES[name].word;
+  const col = TOK[STATES[name].col] || TOK.primary;
+  $('#sdot').style.background = col; $('#sdot').style.boxShadow = `0 0 8px ${col}`;
+  document.querySelectorAll('#g-state button').forEach((b) => b.classList.toggle('on', b.dataset.state === name));
+  sfx.state(name, prev);
+  if (name !== 'speaking') speech.stop();
+}
+
+// ============================================================================================
+// Shape control (the core → projector → shape, and back)
+// ============================================================================================
+function show(name) {
+  document.querySelectorAll('#g-shape button').forEach((b) => b.classList.toggle('on', b.dataset.shape === (name || 'core')));
+  if (name === 'core') name = null;
+  S.wanted = name;
+  if (name && !MODELS[name]) { // the model files are still loading: build it when they are in
+    loadModel(name).then(() => { if (S.wanted === name) show(name); }, (e) => modelError(e));
+    return;
+  }
+  if (name === S.shape && S.mTarget === 1) return;
+  if (S.morph > 0.001 || S.shape) { S.pending = name; S.mTarget = 0; if (S.shape) sfx.unbuild(); return; }
+  startShape(name);
+}
+function startShape(name) {
+  S.pending = null; S.locked = false;
+  if (!name) { S.shape = null; return; }
+  S.shape = name; S.shapeT = 0;
+  uploadShape(sampleShape(name, parts.nCore));
+  S.mTarget = 1; sfx.build();
+}
+
+// ============================================================================================
+// Render targets
+// ============================================================================================
+let W = 0, H = 0, PW = 0, PH = 0, scene = null, mips = [];
+function target(w, h) {
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, HDR ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, HDR ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fbo, w, h };
+}
+function freeTarget(t) { if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); } }
+function resize() {
+  const q = QUALITY[S.quality], dpr = Math.min(devicePixelRatio || 1, q.dpr);
+  W = innerWidth; H = innerHeight; PW = Math.max(2, Math.round(W * dpr)); PH = Math.max(2, Math.round(H * dpr));
+  canvas.width = PW; canvas.height = PH;
+  hud.width = Math.round(W * Math.min(devicePixelRatio || 1, 2)); hud.height = Math.round(H * Math.min(devicePixelRatio || 1, 2));
+  freeTarget(scene); mips.forEach(freeTarget);
+  scene = target(PW, PH); mips = [];
+  let w = PW, h = PH;
+  for (let i = 0; i < 6; i++) { w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); mips.push(target(w, h)); }
+  S.dpr = dpr;
+}
+
+// ============================================================================================
+// The HUD layer (2D): letters flying into the core, callouts, the lock-on brackets
+// ============================================================================================
+const hud = $('#hud'), hx = hud.getContext('2d');
+let VP = M.id(), coreScreen = [0, 0], coreRpx = 100;
+function project(p) {
+  const v = M.apply(VP, p); const w = v[3] || 1;
+  return [(v[0] / w * 0.5 + 0.5) * W, (1 - (v[1] / w * 0.5 + 0.5)) * H, w];
+}
+const letters = []; // flying letter dust
+let letterSprite = null;
+function glowSprite() {
+  const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+  const g = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, 'rgba(234,252,255,1)'); g.addColorStop(0.25, 'rgba(41,212,255,.85)'); g.addColorStop(1, 'rgba(41,212,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 32, 32); return c;
+}
+function dissolve(input) {
+  return new Promise((resolve) => {
+    const text = input.value; if (!text.trim()) return resolve();
+    const r = input.getBoundingClientRect(), cs = getComputedStyle(input);
+    const font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const off = document.createElement('canvas'); const ox = off.getContext('2d', { willReadFrequently: true });
+    ox.font = font; const fs = parseFloat(cs.fontSize);
+    off.width = Math.ceil(ox.measureText(text).width) + 8; off.height = Math.ceil(fs * 1.6);
+    ox.font = font; ox.fillStyle = '#fff'; ox.textBaseline = 'middle'; ox.fillText(text, 2, off.height / 2);
+    const d = ox.getImageData(0, 0, off.width, off.height).data, now = performance.now(), R = rng(text.length * 7 + 3);
+    const [cx, cy] = coreScreen; let last = 0;
+    for (let j = 0; j < off.height; j += 2) for (let i = 0; i < off.width; i += 2) {
+      if (d[(j * off.width + i) * 4 + 3] < 120 || R() > 0.55) continue;
+      const sx = r.left + i - 2, sy = r.top + r.height / 2 - off.height / 2 + j;
+      const delay = (i / off.width) * 520 + R() * 120, dur = 820 + R() * 380;
+      last = Math.max(last, delay + dur);
+      const side = (sx - cx) * 0.35;
+      letters.push({ sx, sy, cx: sx - side + (R() - 0.5) * 140, cy: sy - 80 - R() * coreRpx * 0.7, tx: cx + (R() - 0.5) * 12, ty: cy + (R() - 0.5) * 12, t0: now + delay, dur, hit: false, s: 0.5 + R() * 0.7 });
+    }
+    input.value = '';
+    sfx.whoosh(0.7, true);
+    setTimeout(resolve, last + 60);
+  });
+}
+function drawHud(now) {
+  const dpr = hud.width / W; hx.setTransform(dpr, 0, 0, dpr, 0, 0); hx.clearRect(0, 0, W, H);
+  const [cx, cy] = coreScreen, R = coreRpx;
+  const ui = Math.max(0.75, Math.min(1.25, Math.min(W, H) / 900));
+  const err = S.err > 0.5, colMain = err ? TOK.danger : S.dead > 0.5 ? TOK.offline : TOK.primary;
+
+  // lock-on brackets: close in on birth and when a shape locks
+  const lockAge = S.time - S.lockT, birthK = 1 - S.birth;
+  const close = Math.max(clamp(1 - lockAge / 0.6), birthK);
+  if (S.started && S.size !== 'dock') {
+    const half = R * (1.14 + close * 0.45), len = R * 0.12;
+    hx.strokeStyle = colMain; hx.lineWidth = 1.5; hx.globalAlpha = 0.25 + 0.6 * clamp(close * 1.5) + (S.listen * 0.25);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const x = cx + sx * half, y = cy + sy * half;
+      hx.beginPath(); hx.moveTo(x, y - sy * len); hx.lineTo(x, y); hx.lineTo(x - sx * len, y); hx.stroke();
+    }
+    hx.globalAlpha = 1;
+  }
+
+  // flying letters
+  if (letters.length) {
+    hx.globalCompositeOperation = 'lighter';
+    for (let i = letters.length - 1; i >= 0; i--) {
+      const p = letters[i]; const t = (now - p.t0) / p.dur;
+      if (t < 0) { hx.globalAlpha = 0.9; hx.drawImage(letterSprite, p.sx - 3, p.sy - 3, 6, 6); continue; }
+      if (t >= 1) { if (!p.hit) { p.hit = true; S.absorb = Math.min(S.absorb + 0.004, 0.9); sfx.sparkle(); } letters.splice(i, 1); continue; }
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, u = 1 - e;
+      const x = u * u * p.sx + 2 * u * e * p.cx + e * e * p.tx, y = u * u * p.sy + 2 * u * e * p.cy + e * e * p.ty;
+      const sz = (4 + Math.sin(t * Math.PI) * 6) * p.s;
+      hx.globalAlpha = 0.85 * (1 - t * 0.4);
+      hx.drawImage(letterSprite, x - sz / 2, y - sz / 2, sz, sz);
+    }
+    hx.globalAlpha = 1; hx.globalCompositeOperation = 'source-over';
+  }
+
+  // callouts on a built shape
+  const sh = S.shape && SHAPES[S.shape];
+  const ck = clamp((S.morph - 0.82) / 0.18);
+  if (sh && sh.callouts && ck > 0 && S.size !== 'dock') {
+    const items = sh.callouts(S.shapeT).map((c) => ({ ...c, s: project(c.p) }));
+    hx.globalAlpha = ck;
+    drawCallouts(items, cx, cy, R, ui);
+    hx.globalAlpha = 1;
+  }
+}
+function drawCallouts(items, cx, cy, R, ui) {
+  const labelX = cx + R * 1.28, gap = 50 * ui;
+  const sorted = [...items].sort((a, b) => a.s[1] - b.s[1]);
+  let y = -1e9;
+  const top = cy - ((sorted.length - 1) * gap) / 2;
+  sorted.forEach((it, i) => { it.ly = Math.max(top + i * gap, y + gap); y = it.ly; });
+  for (const it of sorted) {
+    const [ax, ay] = it.s, ly = it.ly, dy = Math.abs(ly - ay);
+    const bx = Math.min(ax + dy, labelX - 24 * ui);
+    hx.strokeStyle = 'rgba(41,212,255,.55)'; hx.lineWidth = 1;
+    hx.beginPath(); hx.moveTo(ax, ay); hx.lineTo(bx, ly); hx.lineTo(labelX, ly); hx.stroke();
+    hx.fillStyle = TOK.hot; hx.beginPath(); hx.arc(ax, ay, 2.6, 0, TAU); hx.fill();
+    hx.fillStyle = TOK.primary; hx.fillRect(labelX - 2, ly - 2, 4, 4);
+    hx.font = `500 ${13 * ui}px "Chakra Petch", sans-serif`; hx.fillStyle = TOK.dim; hx.textBaseline = 'bottom';
+    hx.fillText(it.label, labelX + 10, ly - 3);
+    if (it.value !== '') {
+      hx.font = `${17 * ui}px DSEG7, "JetBrains Mono", monospace`; hx.fillStyle = TOK.text; hx.textBaseline = 'top';
+      hx.fillText(it.value, labelX + 10, ly + 3);
+      const w = hx.measureText(it.value).width;
+      hx.font = `500 ${13 * ui}px "Chakra Petch", sans-serif`; hx.fillStyle = TOK.dim; hx.fillText(it.unit, labelX + 12 + w, ly + 5);
+    } else if (it.unit) {
+      hx.font = `500 ${13 * ui}px "Chakra Petch", sans-serif`; hx.fillStyle = TOK.ok; hx.textBaseline = 'top'; hx.fillText('● ' + it.unit, labelX + 10, ly + 4);
+    }
+  }
+}
+
+// ============================================================================================
+// Sound: everything made in code with WebAudio (theme: idle events, unlock, chimes)
+// ============================================================================================
+const sfx = (() => {
+  let ctx = null, master = null, drone = null, on = true, tickT = 0;
+  const ensure = () => {
+    if (ctx || !on) return ctx;
+    try {
+      ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; lp.Q.value = 0.7;
+      const g = ctx.createGain(); g.gain.value = 0; lp.connect(g); g.connect(master);
+      for (const [f, a] of [[55, 0.6], [82.6, 0.35], [110.4, 0.25]]) { const o = ctx.createOscillator(); o.frequency.value = f; const og = ctx.createGain(); og.gain.value = a; o.connect(og); og.connect(lp); o.start(); }
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.12; const lg = ctx.createGain(); lg.gain.value = 120; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+      drone = { g, lp };
+    } catch { ctx = null; }
+    return ctx;
+  };
+  const tone = (f0, f1, dur, type = 'sine', gain = 0.06, delay = 0) => {
+    if (!ensure()) return;
+    const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + Math.min(0.02, dur / 4)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
+  };
+  const noise = (dur, f0, f1, gain = 0.05, q = 1.2) => {
+    if (!ensure()) return;
+    const t = ctx.currentTime, n = Math.ceil(ctx.sampleRate * dur), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const s = ctx.createBufferSource(); s.buffer = buf; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q;
+    bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + dur * 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(bp); bp.connect(g); g.connect(master); s.start(t);
+  };
+  return {
+    unlock() { ensure(); if (ctx?.state === 'suspended') ctx.resume(); },
+    setOn(v) { on = v; if (ctx) master.gain.setTargetAtTime(v ? 0.5 : 0, ctx.currentTime, 0.1); if (v) ensure(); },
+    get on() { return on; },
+    update(dt) {
+      if (!ctx || !drone) return;
+      const lvl = 0.05 * (0.4 + S.energy * 0.6) * (1 - S.dead * 0.8) * (1 - S.speak * 0.4);
+      drone.g.gain.setTargetAtTime(lvl, ctx.currentTime, 0.3);
+      if (S.think > 0.5 && (tickT -= dt) < 0) { tickT = 0.06 + Math.random() * 0.14; tone(1800 + Math.random() * 2400, 1500, 0.02, 'sine', 0.012); }
+    },
+    state(n) {
+      if (n === 'listening') { tone(520, 780, 0.12, 'sine', 0.05); tone(780, 1170, 0.14, 'sine', 0.04, 0.09); }
+      if (n === 'offline') tone(440, 110, 0.7, 'sine', 0.05);
+      if (n === 'error') { tone(98, 92, 0.18, 'square', 0.03); tone(98, 92, 0.18, 'square', 0.03, 0.26); }
+    },
+    build() { noise(1.1, 300, 4200, 0.05, 1.5); },
+    unbuild() { noise(0.8, 3000, 250, 0.04, 1.5); },
+    lock() { [880, 1108.7, 1318.5].forEach((f, i) => tone(f, f, 0.5, 'triangle', 0.035, i * 0.07)); tone(90, 55, 0.35, 'sine', 0.08); },
+    sparkle() { if (Math.random() < 0.08) tone(1600 + Math.random() * 1800, 2400, 0.05, 'sine', 0.012); },
+    whoosh(d, up) { noise(d, up ? 400 : 3000, up ? 3500 : 400, 0.035); },
+    birth() { noise(2.2, 120, 2600, 0.06, 0.9); tone(55, 220, 2.2, 'sine', 0.06); [660, 990, 1320].forEach((f, i) => tone(f, f, 0.9, 'triangle', 0.03, 2.1 + i * 0.08)); },
+    click() { tone(2400, 1800, 0.03, 'sine', 0.015); },
+  };
+})();
+
+// ============================================================================================
+// Speech: the browser's own voice; each spoken word sends a shock ring
+// ============================================================================================
+const speech = (() => {
+  let timer = null, token = 0;
+  const pulse = () => { S.loud = Math.min(1.2, 0.65 + Math.random() * 0.45); if (S.time - (S.lastShock || 0) > 0.34) { S.lastShock = S.time; S.shocks.push({ t: S.time }); } };
+  return {
+    say(html) {
+      const text = html.replace(/<[^>]+>/g, ''); const my = ++token;
+      return new Promise((resolve) => {
+        const done = () => { if (my !== token) return; clearInterval(timer); timer = null; resolve(); };
+        const fallback = () => { // a voice of syllables when there's no speech (or sound is off)
+          clearInterval(timer); const words = text.split(/\s+/).length; let n = 0;
+          timer = setInterval(() => { if (my !== token) return clearInterval(timer); if (Math.random() < 0.8) pulse(); if (++n > words * 1.25) done(); }, 260);
+        };
+        if (sfx.on && 'speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance(text); const set = SETS[S.persona];
+          const v = speechSynthesis.getVoices().find((v) => set.voice.test(v.name) || set.voice.test(v.lang)); if (v) u.voice = v;
+          u.rate = set.rate; u.pitch = set.pitch;
+          let gotBoundary = false;
+          u.onboundary = () => { gotBoundary = true; pulse(); };
+          u.onend = done; u.onerror = () => { if (!gotBoundary) fallback(); else done(); };
+          speechSynthesis.cancel(); speechSynthesis.speak(u);
+          setTimeout(() => { if (my === token && !gotBoundary && !timer) { timer = setInterval(() => { if (my !== token) return; if (Math.random() < 0.75) pulse(); }, 250); } }, 700);
+          setTimeout(done, 1500 + text.length * 95); // a safety net if the voice never ends
+        } else fallback();
+      });
+    },
+    stop() { token++; clearInterval(timer); timer = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); },
+  };
+})();
+
+// ============================================================================================
+// Microphone: 8 frequency bands, one per ring
+// ============================================================================================
+const mic = { an: null, data: null, on: false, level: 0 };
+async function toggleMic() {
+  if (mic.on) { mic.stream?.getTracks().forEach((t) => t.stop()); mic.on = false; mic.an = null; $('#b-mic').classList.remove('on'); if (S.state === 'listening') setState('idle'); return; }
+  try {
+    sfx.unlock();
+    const ctx = new AudioContext(); mic.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const src = ctx.createMediaStreamSource(mic.stream); mic.an = ctx.createAnalyser(); mic.an.fftSize = 1024; mic.an.smoothingTimeConstant = 0.6;
+    src.connect(mic.an); mic.data = new Uint8Array(mic.an.frequencyBinCount); mic.on = true; $('#b-mic').classList.add('on');
+    setState('listening');
+  } catch { answer('<b>Can\'t use the microphone.</b> The browser said no, so the core listens to a made-up voice instead. Everything else still works.', true); }
+}
+function readBands(dt) {
+  if (mic.on && mic.an) {
+    mic.an.getByteFrequencyData(mic.data);
+    const n = mic.data.length; let sum = 0;
+    for (let b = 0; b < 8; b++) {
+      const lo = Math.floor(2 * Math.pow(n / 2, b / 8)), hi = Math.max(lo + 1, Math.floor(2 * Math.pow(n / 2, (b + 1) / 8)));
+      let s = 0; for (let i = lo; i < hi; i++) s += mic.data[i]; s /= (hi - lo) * 255;
+      const v = clamp((s - 0.12) * 2.2); S.bands[7 - b] += (v - S.bands[7 - b]) * Math.min(1, dt * 14); sum += v;
+    }
+    mic.level = sum / 8;
+  } else {
+    const t = S.time;
+    for (let b = 0; b < 8; b++) {
+      const syl = Math.max(0, Math.sin(t * 5.3 + b * 0.4) * Math.sin(t * 1.7 + b) + 0.2 * Math.sin(t * 11 + b * 2));
+      S.bands[b] += (clamp(syl * 0.9) - S.bands[b]) * Math.min(1, dt * 10);
+    }
+  }
+}
+
+// ============================================================================================
+// Ask: letters dissolve into the core, it thinks, it answers and builds
+// ============================================================================================
+let answerTimer = null;
+function answer(html, isErr = false) {
+  const el = $('#answer'); clearTimeout(answerTimer);
+  el.classList.toggle('err', isErr); el.style.opacity = 1; el.innerHTML = '';
+  const plain = html; let i = 0;
+  const step = () => { // type it out at 40 characters a second, keeping the tags whole
+    if (i >= plain.length) { answerTimer = setTimeout(() => (el.style.opacity = 0), 14000); return; }
+    if (plain[i] === '<') i = plain.indexOf('>', i) + 1; else i++;
+    el.innerHTML = plain.slice(0, i) + (/<b>[^<]*$/.test(plain.slice(0, i)) ? '</b>' : '');
+    answerTimer = setTimeout(step, 25);
+  };
+  step();
+}
+function route(q) {
+  const s = q.toLowerCase();
+  if (/\b(arm|arms|so-?101|gripper|joint|joints|white|green)\b/.test(s)) return { shape: 'so101', say: SHAPES.so101.say };
+  if (/\b(raspbot|car|rover|drive|wheel)/.test(s)) return { shape: 'raspbot', say: SHAPES.raspbot.say };
+  if (/\b(error|broken|fail)/.test(s)) return { error: true };
+  return { shape: null, say: 'I can build the SO-101 and the Raspbot from their real model files. This concept does not reach the brain.' };
+}
+let busy = false;
+async function ask(text) {
+  if (busy) return; busy = true;
+  const input = $('#q');
+  if (text != null) input.value = text;
+  const q = input.value.trim(); if (!q) { busy = false; return; }
+  setState('listening'); await sleep(260);
+  await dissolve(input);
+  setState('thinking'); S.absorb = Math.max(S.absorb, 0.25);
+  const r = route(q);
+  if (S.shape) show('core');
+  await sleep(1300);
+  if (r.error) { await showError(); busy = false; return; }
+  setState('speaking');
+  if (r.shape) show(r.shape);
+  answer(r.say);
+  await speech.say(r.say);
+  if (S.state === 'speaking') setState('idle');
+  busy = false;
+}
+async function showError() {
+  setState('error');
+  answer('<b>Can\'t reach the AI.</b> OpenAI hasn\'t answered for 30 s, so chat is paused. Arm Control, devices and everything else still work. Trying again in 20 s.', true);
+  await sleep(5200);
+  if (S.state === 'error') setState('idle');
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// the demo: a short tour of every state and shape
+let demoRun = 0;
+async function demo() {
+  const my = ++demoRun; const ok = () => my === demoRun;
+  $('#b-demo').classList.add('on'); $('#b-demo').textContent = 'Stop demo';
+  const typeIn = async (s) => { const el = $('#q'); el.value = ''; for (const ch of s) { if (!ok()) return; el.value += ch; await sleep(55 + Math.random() * 40); } await sleep(350); };
+  const steps = [
+    async () => { show('core'); setState('idle'); await sleep(2200); },
+    async () => { await typeIn('Show me the SO-101 arm'); if (ok()) await ask(); await sleep(12000); },
+    async () => { await typeIn('Show me the Raspbot'); if (ok()) await ask(); await sleep(9000); },
+    async () => { show('core'); setState('idle'); answer('That is Starforge with the real models.'); await sleep(2000); },
+  ];
+  for (const s of steps) { if (!ok()) break; await s(); }
+  if (ok()) stopDemo();
+}
+function stopDemo() { demoRun++; busy = false; $('#b-demo').classList.remove('on'); $('#b-demo').textContent = 'Play demo'; }
+
+// ============================================================================================
+// Update + render
+// ============================================================================================
+function approach(cur, tgt, rate, dt) { return cur + (tgt - cur) * Math.min(1, dt * rate); }
+
+function update(dt) {
+  const q = QUALITY[S.quality], st = STATES[S.state], set = SETS[S.persona];
+  const motion = q.motion && !REDUCED_MOTION;
+  S.time += dt;
+  if (S.started && S.birth < 1) S.birth = Math.min(1, S.birth + dt / 3.2);
+  for (const k of ['think', 'listen', 'speak', 'dead', 'err']) S[k] = approach(S[k], st[k], 3, dt);
+  const flatten = S.flatT > 0 ? ((S.flatT -= dt), 0) : st.k;
+  const kT = flatten + (S.state === 'speaking' ? S.loud * 0.4 : 0);
+  S.k = approach(S.k, kT, S.state === 'listening' || S.flatT > 0 ? 5 : 2.2, dt);
+  S.turn = approach(S.turn, motion ? st.turn * set.speed : 0, 2, dt);
+  S.flow = approach(S.flow, motion ? st.flow : 0, 1.5, dt);
+  S.flowPh += S.flow * dt;
+  S.breathPh += dt / st.breath;
+  const breath = motion ? 0.86 + 0.14 * Math.sin(S.breathPh * TAU) : 1;
+  S.energy = approach(S.energy, st.energy * breath * (0.2 + 0.8 * S.birth), 4, dt);
+  S.loud *= Math.exp(-dt * 6);
+  S.absorb *= Math.exp(-dt * 2.2);
+  S.flash *= Math.exp(-dt * 5);
+  S.gt += dt * S.turn;
+  readBands(dt);
+  if (mic.on && S.state === 'listening') S.energy += mic.level * 0.6;
+
+  // gimbals
+  set.g.forEach((g, i) => {
+    S.ang[i] = g.amp ? g.ph + g.amp * Math.sin((S.gt * g.v * TAU) / 60) : (g.ph + g.v * S.gt) % 360;
+    S.spin[i] += RINGS[i].spin * dt * (0.35 + S.turn * 0.9) * (motion ? 1 : 0);
+  });
+  const full = [];
+  const of = (i) => {
+    if (full[i]) return full[i];
+    const g = set.g[i]; let qq = Qt.axis(g.ax, S.ang[i]);
+    if (g.p != null) qq = Qt.mul(of(g.p), qq);
+    if (g.slant) { const d = g.slant[0] * D2R; qq = Qt.mul(qq, Qt.axis([Math.cos(d), Math.sin(d), 0], g.slant[1])); }
+    return (full[i] = qq);
+  };
+  // the face-on pose follows the camera, so listening faces you wherever you turned the core
+  const qFace = Qt.mul(Qt.axis([0, 1, 0], -S.cam.yaw / D2R), Qt.axis([1, 0, 0], -S.cam.pitch / D2R));
+  const qBase = Qt.axis([1, 0, 0], -90);
+  const mb = smooth(clamp(S.morph * 2.2));
+  S.ringM = RINGS.map((r, i) => {
+    let qq = Qt.slerp(qFace, of(i), clamp(S.k));
+    qq = Qt.slerp(qq, qBase, mb);
+    const rad = lerp(r.r, r.base, mb) * (1 + S.speak * S.loud * 0.04);
+    return M.chain(M.T(0, -1.12 * mb - i * 0.004 * mb, 0), M.Q(qq), M.S(rad));
+  });
+  S.haloQ = Qt.mul(S.haloQ, Qt.axis([0.3, 1, 0.2], dt * (14 + S.think * 60) * S.turn / Math.max(0.3, set.speed)));
+  S.plasmaQ = Qt.mul(S.plasmaQ, Qt.axis([0.2, 1, 0.1], dt * 9 * (0.4 + S.turn * 0.6) * set.turb));
+
+  // morph
+  if (S.mTarget > S.morph) {
+    S.morph = Math.min(S.mTarget, S.morph + dt / 2.6);
+    if (S.morph >= 1 && !S.locked) { S.locked = true; S.lockT = S.time; S.flash = 0.25; S.shocks.push({ t: S.time, big: true }); sfx.lock(); }
+  } else if (S.mTarget < S.morph) {
+    S.morph = Math.max(0, S.morph - dt / 1.6);
+    if (S.morph <= 0) { S.shape = null; if (S.pending !== undefined) startShape(S.pending); }
+  }
+  if (S.shape) S.shapeT += dt * (motion ? 1 : 0);
+  S.bones = S.shape ? shapePose(S.shape, S.shapeT).bones : [M.id()];
+
+  // camera
+  const c = S.cam;
+  if (!drag) {
+    c.yaw += c.vy; c.pitch += c.vp; c.vy *= 0.92; c.vp *= 0.92;
+    if (S.time - c.lastTouch > 6) { c.yaw = approach(c.yaw, Math.round(c.yaw / TAU) * TAU, 0.6, dt); c.pitch = approach(c.pitch, 0.1, 0.6, dt); }
+  }
+  c.pitch = clamp(c.pitch, -0.9, 0.9);
+  const sz = SIZES[S.size];
+  S.sizeFrac = approach(S.sizeFrac, sz.f, 4, dt);
+  S.centre = [approach(S.centre[0], sz.c[0], 4, dt), approach(S.centre[1], sz.c[1], 4, dt)];
+  // the shapes stand a little higher than the core, so lift the view while one is built
+  S.lookY = 0;
+
+  // gaze and pointer
+  const gzT = ptrIn ? [clamp((ptrNdc[0] - S.centre[0]) * 0.5, -0.3, 0.3), clamp((ptrNdc[1] - S.centre[1]) * 0.5, -0.3, 0.3)] : [0, 0];
+  const gk = 0.35 + S.listen * 0.65;
+  S.gaze = [approach(S.gaze[0], gzT[0] * gk, 3, dt), approach(S.gaze[1], gzT[1] * gk, 3, dt)];
+  S.ptrK = approach(S.ptrK, ptrIn && !drag && q.motion ? 1 : 0, 4, dt);
+
+  S.shocks = S.shocks.filter((s) => S.time - s.t < (s.big ? 1.6 : 1.1));
+  sfx.update(dt);
+}
+
+let camD = 6;
+function matrices() {
+  const fov = 30 * D2R, asp = W / H, tf = Math.tan(fov / 2);
+  const portrait = W < H;
+  let halfH = (1.36 * (H / 2)) / (S.sizeFrac * Math.min(W, H));
+  camD = halfH / tf; S.camD = camD;
+  const proj = M.persp(fov, asp, 0.1, 60);
+  proj[8] -= S.centre[0]; proj[9] -= S.centre[1];
+  const view = M.chain(M.T(0, S.lookY || 0, -camD), M.X(S.cam.pitch), M.Y(S.cam.yaw));
+  return { proj, view, portrait };
+}
+
+function render() {
+  const q = QUALITY[S.quality];
+  const { proj, view } = matrices();
+  VP = M.mul(proj, view);
+  const cz = M.apply(view, [0, 0, 0])[2];
+  const err = S.err, dead = S.dead;
+  const prim = mix3(mix3(C.primary, C.danger, err), C.offline, dead);
+  const hot = mix3(mix3(C.hot, HOT_ERR, err), HOT_OFF, dead);
+  const errPulse = 0.5 + 0.5 * Math.sin(S.breathPh * TAU);
+
+  // pointer in world space: on the plane through the core, facing the camera
+  const tf = Math.tan(15 * D2R);
+  const pv = [(ptrNdc[0] - S.centre[0]) * camD * tf * (W / H), (ptrNdc[1] - S.centre[1]) * camD * tf - (S.lookY || 0), 0];
+  const inv = M.chain(M.Y(-S.cam.yaw), M.X(-S.cam.pitch));
+  S.ptr = M.apply(inv, pv).slice(0, 3);
+
+  // core centre on screen (for the HUD and the ask line)
+  const cs = project([0, 0, 0]); coreScreen = [cs[0], cs[1]];
+  coreRpx = (1.36 / (camD * tf)) * (H / 2);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fbo); gl.viewport(0, 0, PW, PH);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+
+  // particles
+  gl.useProgram(progP.p); const u = progP.u;
+  gl.uniformMatrix4fv(u.uView, false, view); gl.uniformMatrix4fv(u.uProj, false, proj);
+  const rings = new Float32Array(16 * 8); S.ringM.forEach((m, i) => rings.set(m, i * 16));
+  gl.uniformMatrix4fv(u.uRing, false, rings);
+  gl.uniform1fv(u.uSpin, S.spin); gl.uniform1fv(u.uBand, S.bands);
+  gl.uniformMatrix3fv(u.uHalo, false, M.m3(M.Q(S.haloQ)));
+  const bones = new Float32Array(16 * 10); S.bones.forEach((m, i) => bones.set(m, i * 16));
+  gl.uniformMatrix4fv(u.uBone, false, bones);
+  const scanBuild = S.mTarget === 1 && !S.locked;
+  const frontier = clamp((S.morph * 1.6 - 0.5) / 0.6) / 0.75 * 2.5 - 1.2;
+  const scanY = scanBuild ? frontier : -1.25 + ((S.time * 0.35) % 1) * 2.8;
+  gl.uniform1f(u.uScanY, scanY); gl.uniform1f(u.uScanK, scanBuild ? 1.2 : 0.55);
+  gl.uniform1f(u.uTime, S.time); gl.uniform1f(u.uMorph, S.morph); gl.uniform1f(u.uBirth, S.birth);
+  gl.uniform1f(u.uThink, S.think); gl.uniform1f(u.uListen, S.listen); gl.uniform1f(u.uLoud, S.loud); gl.uniform1f(u.uSpeak, S.speak);
+  gl.uniform1f(u.uFlowPh, S.flowPh); gl.uniform1f(u.uDead, dead); gl.uniform1f(u.uErr, err);
+  gl.uniform1f(u.uPx, q.px * S.dpr * (Math.min(W, H) / 900) * (S.sizeFrac / 0.3) * camD / 6);
+  gl.uniform1f(u.uGain, q.gain); gl.uniform1f(u.uCz, cz); gl.uniform1f(u.uDust, (1 - dead * 0.7) * (S.size === 'dock' ? 0 : 1));
+  gl.uniform3fv(u.uPtr, S.ptr); gl.uniform1f(u.uPtrK, S.ptrK);
+  gl.uniform1f(u.uShapeK, S.shape ? SHAPES[S.shape].glow : 1);
+  gl.uniform3fv(u.uPrim, prim); gl.uniform3fv(u.uHot, hot); gl.uniform3fv(u.uOffC, C.offline);
+  gl.bindVertexArray(parts.vao); gl.drawArrays(gl.POINTS, 0, parts.n);
+
+  // ring hairlines
+  gl.useProgram(progL.p); const l = progL.u;
+  gl.uniformMatrix4fv(l.uView, false, view); gl.uniformMatrix4fv(l.uProj, false, proj);
+  gl.uniform1f(l.uCz, cz); gl.uniform1f(l.uListen, S.listen); gl.uniform1f(l.uTime, S.time);
+  gl.uniform3fv(l.uCol, prim.map((v, i) => lerp(v, hot[i], 0.15)));
+  gl.bindVertexArray(ringDraw.vao);
+  const lineK = (0.55 + S.energy * 0.6) * S.birth * (1 + S.listen * 0.4) * (1 + S.speak * S.loud * 0.8);
+  RINGS.forEach((r, i) => {
+    const [first, count] = ringDraw.ranges[r.type];
+    gl.uniformMatrix4fv(l.uM, false, S.ringM[i]); gl.uniform1f(l.uA, r.a * lineK * (1 - clamp(S.morph * 2.2) * 0.35));
+    gl.uniform1f(l.uBand, S.bands[i]); gl.uniform1f(l.uRi, i);
+    gl.drawArrays(gl.LINES, first, count);
+  });
+  // shock rings: one per spoken word, a big one when a shape locks
+  const [sf, sc] = ringDraw.ranges.shock;
+  const face = M.chain(M.Y(-S.cam.yaw), M.X(-S.cam.pitch));
+  gl.uniform1f(l.uListen, 0);
+  for (const s of S.shocks) {
+    const a = (S.time - s.t) / (s.big ? 1.6 : 1.1), e = 1 - Math.pow(1 - a, 3);
+    const R0 = s.big ? 0.4 : 0.7, R1 = s.big ? 3.2 : 1.9;
+    const m = s.big && S.morph > 0.5 ? M.chain(M.T(0, -1.12, 0), M.X(-Math.PI / 2), M.S(lerp(R0, R1, e))) : M.chain(face, M.S(lerp(R0, R1, e)));
+    gl.uniformMatrix4fv(l.uM, false, m); gl.uniform1f(l.uA, (1 - a) * (s.big ? 2.2 : 1.1));
+    gl.drawArrays(gl.LINES, sf, sc);
+  }
+
+  // synapses while thinking
+  if (q.synapse && S.think > 0.01) {
+    gl.useProgram(progS.p); const s = progS.u;
+    gl.uniformMatrix4fv(s.uView, false, view); gl.uniformMatrix4fv(s.uProj, false, proj);
+    gl.uniformMatrix3fv(s.uHalo, false, M.m3(M.Q(S.haloQ))); gl.uniform1f(s.uTime, S.time); gl.uniform1f(s.uThink, S.think * (1 - S.morph));
+    gl.uniform3fv(s.uCol, prim.map((v, i) => lerp(v, hot[i], 0.3)));
+    gl.bindVertexArray(synapse.vao); gl.drawArrays(gl.LINES, 0, synapse.count);
+  }
+
+  // the plasma star (it sinks into the projector pad while a shape is built)
+  gl.useProgram(progPl.p); const p = progPl.u;
+  const mb = smooth(clamp(S.morph * 2.2));
+  const c3 = [0, -1.12 * mb, 0];
+  const cv = M.apply(view, c3); const cc = M.apply(proj, cv);
+  const rad = lerp(0.42, 0.3, mb) * (1 + S.speak * S.loud * 0.12 + S.absorb * 0.3) * (0.3 + 0.7 * smooth(S.birth));
+  gl.uniform2f(p.uC, cc[0] / cc[3], cc[1] / cc[3]);
+  gl.uniform2f(p.uR, (rad * proj[0]) / cc[3], (rad * proj[5] * lerp(1, 0.28, mb)) / cc[3]);
+  gl.uniform1f(p.uExt, 2.2); gl.uniform1f(p.uTime, S.time * (QUALITY[S.quality].motion ? 1 : 0));
+  gl.uniform1f(p.uE, S.energy * (1 + S.listen * 0.15)); gl.uniform1f(p.uTurb, SETS[S.persona].turb * (1 + S.think * 2.5));
+  gl.uniform1f(p.uLoud, S.loud * S.speak); gl.uniform1f(p.uAbsorb, S.absorb);
+  gl.uniform2fv(p.uGaze, S.gaze); gl.uniformMatrix3fv(p.uRot, false, M.m3(M.Q(S.plasmaQ)));
+  gl.uniform3fv(p.uPrim, prim); gl.uniform3fv(p.uHot, hot);
+  gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  // bloom
+  gl.disable(gl.BLEND);
+  const pass = (prog, src, dst, extra) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo); gl.viewport(0, 0, dst.w, dst.h); gl.useProgram(prog.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex); gl.uniform1i(prog.u.uT, 0);
+    gl.uniform2f(prog.u.uTx, 0.5 / src.w, 0.5 / src.h); extra?.(prog.u);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  gl.bindVertexArray(emptyVao);
+  if (q.bloom) {
+    pass(progPre, scene, mips[0], (u) => gl.uniform1f(u.uThr, 0.32));
+    for (let i = 0; i < mips.length - 1; i++) pass(progDown, mips[i], mips[i + 1]);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    for (let i = mips.length - 1; i > 0; i--) pass(progUp, mips[i], mips[i - 1]);
+    gl.disable(gl.BLEND);
+  }
+
+  // composite
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, PW, PH); gl.useProgram(progComp.p);
+  const cu = progComp.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, scene.tex); gl.uniform1i(cu.uScene, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, mips[0].tex); gl.uniform1i(cu.uBloom, 1);
+  gl.uniform1f(cu.uBloomK, q.bloom ? 1.05 : 0); gl.uniform1f(cu.uTime, S.time); gl.uniform1f(cu.uErr, err);
+  gl.uniform1f(cu.uPulse, errPulse); gl.uniform1f(cu.uAsp, W / H); gl.uniform1f(cu.uFlash, S.flash);
+  gl.uniform3fv(cu.uBg, C.bg); gl.uniform3fv(cu.uDanger, C.danger);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE0);
+
+  // keep the ask line under the core
+  const root = document.documentElement.style;
+  root.setProperty('--core-x', coreScreen[0].toFixed(1) + 'px');
+  root.setProperty('--core-y', coreScreen[1].toFixed(1) + 'px');
+  root.setProperty('--core-r', Math.max(60, coreRpx).toFixed(1) + 'px');
+}
+
+// ============================================================================================
+// Input
+// ============================================================================================
+let drag = null, ptrIn = false, ptrNdc = [0, 0], spaceHeld = false;
+canvas.addEventListener('pointerdown', (e) => {
+  sfx.unlock(); drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('drag');
+});
+addEventListener('pointermove', (e) => {
+  ptrIn = true; ptrNdc = [(e.clientX / W) * 2 - 1, -((e.clientY / H) * 2 - 1)];
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+  S.cam.yaw += dx * 0.006; S.cam.pitch += dy * 0.005; S.cam.vy = dx * 0.006; S.cam.vp = dy * 0.005; S.cam.lastTouch = S.time;
+});
+addEventListener('pointerup', () => {
+  if (!drag) return;
+  if (drag.moved < 6) { // a tap: on the core it listens (or returns from a shape); elsewhere nothing
+    const d = Math.hypot(ptrNdc[0] * W / 2 - (coreScreen[0] - W / 2), -ptrNdc[1] * H / 2 - (coreScreen[1] - H / 2));
+    if (d < coreRpx * 1.1) { if (S.shape) show('core'); else setState(S.state === 'listening' ? 'idle' : 'listening'); }
+  }
+  drag = null; canvas.classList.remove('drag');
+});
+document.addEventListener('pointerleave', () => (ptrIn = false));
+canvas.addEventListener('wheel', (e) => { S.cam.yaw += e.deltaX * 0.002; S.cam.lastTouch = S.time; }, { passive: true });
+
+const input = $('#q');
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); stopDemo(); ask(); } if (e.key === 'Escape') input.blur(); });
+input.addEventListener('focus', () => { if (S.state === 'idle') setState('listening'); });
+input.addEventListener('blur', () => { if (S.state === 'listening' && !busy && !spaceHeld && !mic.on) setState('idle'); });
+addEventListener('keydown', (e) => {
+  sfx.unlock();
+  if (document.activeElement === input) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape') { stopDemo(); show('core'); return; }
+  if (e.code === 'Space') { e.preventDefault(); if (!spaceHeld) { spaceHeld = true; setState('listening'); } return; }
+  if (e.key === 'h' || e.key === 'H') { $('#controls').classList.toggle('hide'); return; }
+  if (e.key.length === 1 && S.size !== 'dock') { input.focus(); } // typing anywhere goes into the ask line
+});
+addEventListener('keyup', (e) => { if (e.code === 'Space' && spaceHeld) { spaceHeld = false; if (S.state === 'listening' && !mic.on) setState('idle'); } });
+
+// controls
+const pick = (sel, attr, fn) => document.querySelectorAll(sel).forEach((b) => b.addEventListener('click', () => { sfx.unlock(); sfx.click(); fn(b.dataset[attr]); }));
+pick('#g-state button', 'state', (v) => { stopDemo(); if (v === 'error') showError(); else setState(v); if (v === 'speaking') { const t = 'This is the speaking state. Every word sends out a ring.'; answer(t); speech.say(t).then(() => S.state === 'speaking' && setState('idle')); } });
+pick('#g-shape button', 'shape', (v) => { stopDemo(); show(v); if (v !== 'core' && SHAPES[v]?.say) answer(SHAPES[v].say); });
+pick('#g-persona button', 'persona', (v) => setPersona(v));
+pick('#g-quality button', 'q', (v) => setQuality(v));
+pick('#g-size button', 'size', (v) => setSize(v));
+$('#b-demo').addEventListener('click', () => { sfx.unlock(); if ($('#b-demo').classList.contains('on')) stopDemo(); else demo(); });
+$('#b-mic').addEventListener('click', toggleMic);
+$('#b-snd').addEventListener('click', () => { const v = !sfx.on; sfx.setOn(v); $('#b-snd').classList.toggle('on', v); if (!v) speech.stop(); });
+
+function setPersona(v) {
+  S.persona = v; S.flatT = 0.55; // the rings line up, then open into the new set
+  $('#spersona').textContent = PERSONA_NAME[v];
+  document.querySelectorAll('#g-persona button').forEach((b) => b.classList.toggle('on', b.dataset.persona === v));
+}
+function setQuality(v) {
+  S.quality = v; buildParticles(QUALITY[v]); resize();
+  if (S.shape) uploadShape(sampleShape(S.shape, parts.nCore));
+  document.querySelectorAll('#g-quality button').forEach((b) => b.classList.toggle('on', b.dataset.q === v));
+}
+function setSize(v) {
+  S.size = v; document.body.classList.toggle('dock', v === 'dock');
+  document.querySelectorAll('#g-size button').forEach((b) => b.classList.toggle('on', b.dataset.size === v));
+}
+
+// ============================================================================================
+// Start
+// ============================================================================================
+letterSprite = glowSprite();
+buildParticles(QUALITY[S.quality]);
+resize();
+addEventListener('resize', resize);
+setPersona('lab-assistant'); S.flatT = 0;
+setQuality(S.quality); setSize('stage');
+document.querySelectorAll('#g-state button').forEach((b) => b.classList.toggle('on', b.dataset.state === 'idle'));
+document.querySelectorAll('#g-shape button').forEach((b) => b.classList.toggle('on', b.dataset.shape === 'core'));
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
+// the ignition screen: a still star field and the dark core; any input starts it (and unlocks the sound)
+function ignite() {
+  if (S.started) return; S.started = true; document.body.classList.remove('pre');
+  sfx.unlock(); if (S.birth < 1) sfx.birth();
+  setTimeout(() => { S.flash = 0.35; S.shocks.push({ t: S.time, big: true }); }, 2900);
+}
+if (S.birth >= 1) ignite();
+addEventListener('pointerdown', ignite, { capture: true });
+addEventListener('keydown', (e) => { if (!S.started) { e.preventDefault(); e.stopImmediatePropagation(); ignite(); } }, { capture: true });
+
+let last = performance.now(), fpsN = 0, fpsT = last;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  update(dt); render(); drawHud(now);
+  fpsN++;
+  if (now - fpsT >= 1000) { S.fps = Math.round((fpsN * 1000) / (now - fpsT)); fpsN = 0; fpsT = now; $('#sfps').textContent = `${S.fps} fps`; }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// the model files: load both at the start, so a build starts at once
+function modelError(e) {
+  console.warn(e);
+  if (location.protocol === 'file:' && !pickedFiles) { $('#g-files').hidden = false; answer('<b>Choose the models folder.</b> A page opened from a file cannot read other files.', true); }
+  else answer(`<b>Can't read the model files.</b> ${String(e.message || e).replace(/</g, '&lt;')}`, true);
+  show('core');
+}
+function preload() { for (const n of Object.keys(MODEL_FILES)) loadModel(n).catch(() => {}); }
+if (location.protocol === 'file:') $('#g-files').hidden = false; else preload();
+$('#b-files').addEventListener('click', () => $('#files').click());
+$('#files').addEventListener('change', (e) => {
+  pickedFiles = [...e.target.files].filter((f) => /\.(urdf|stl)$/i.test(f.name));
+  for (const k of Object.keys(loading)) delete loading[k];
+  $('#g-files').hidden = true; preload();
+});
+
+// the API the hub would call
+window.core = { setState, show, loadModel, MODELS, say: (t) => { answer(t); setState('speaking'); return speech.say(t).then(() => setState('idle')); }, ask, demo, state: S };
+</script>
+</body>
+</html>

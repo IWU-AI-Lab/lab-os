@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-05 — A design concept opened from a file cannot read the model files; a hidden browser window draws 1.5 frames a second (issue #606)
+**What:** the concepts in `docs/design/` open from a file address (`file:///…`). The Starforge concept with the real models reads `models/so101/` and `models/raspbot/` with `fetch`. A browser refuses `fetch` (and module imports) from a `file://` page, so the vendored three.js loaders do not help there either. Also, a measurement of the frame rate in a Chromium window on the lab desktop's screen (`DISPLAY=:1`) gave 1.5 fps, for the old concept too: the screen is locked, so the browser slows the hidden window.
+**Fix:** the page reads the URDF and the STL files with its own small readers. From a local web server (`python3 -m http.server` in the repository folder) it fetches them; from a file address it shows a "Choose the models folder" button. Measure the frame rate in headless Chromium with the GPU (`--use-angle=gl --ignore-gpu-blocklist`): it uses the RTX 5070 and draws at 60 fps.
+
 ### 2026-12-05 — Ctrl+C printed uvicorn's error trace while Claude Code was connected (issue #605)
 **What:** at Ctrl+C, the brain ended each AI tool's session (MCP), then told uvicorn to stop. uvicorn checks for the stop only every 0.1 s, and its port stayed open until then. Claude Code opens a new session and its event stream at once when its stream ends. That new stream was open when uvicorn stopped. uvicorn waited 1 s for it, then cut it, and printed "Cancel 1 running task(s)" and "Exception in ASGI application" with a `CancelledError` trace. With no AI tool connected, or with a client that does not reconnect, the stop was clean, so a plain Ctrl+C test did not show it.
 **Fix:** uvicorn's own stop (`_Uvicorn.shutdown` in `tools/mcp_server.py`) closes the port and the idle connections first. Then it ends the sessions, again until every connection is closed. `tests/test_robot_tools.py` has a client that reconnects at once, and checks that uvicorn logs no error.
