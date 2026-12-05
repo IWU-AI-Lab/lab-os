@@ -38,6 +38,15 @@ BY_PATH_DIR = "/dev/v4l/by-path/"  # cameras by USB socket: identical cameras sh
 SYS_DIR = "/sys"  # Linux's device tree: which hub and USB controller a device is on (quick job 115)
 
 
+def sys_text(path: str | os.PathLike) -> str:
+    """One small file of /sys, stripped ("" when it is not there or can't be read)."""
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 class PortNotAllowed(RuntimeError):
     """Raised when code tries to use a port it must not open."""
 

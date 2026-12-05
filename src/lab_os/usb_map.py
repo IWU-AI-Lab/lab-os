@@ -30,11 +30,7 @@ class UsbDevice:
 
 
 def _read(folder: str, file: str) -> str:
-    try:
-        with open(os.path.join(folder, file)) as f:
-            return f.read().strip()
-    except OSError:
-        return ""
+    return devices.sys_text(os.path.join(folder, file))
 
 
 def scan(sys_dir: str = devices.SYS_DIR) -> tuple[dict[str, str], list[UsbDevice]]:

@@ -9,6 +9,7 @@ import { getLink } from "./link.js";
 import { gate } from "./control-gate.js";
 import { deviceName } from "/web/device.js";
 import { held } from "/web/words.js";
+import { setPill } from "./pill.js";
 import { FilesetResolver, HandLandmarker } from "/web/vendor/mediapipe/vision_bundle.mjs";
 import { WebcamHands, gripAmount, handAxes, pinchAmount, sidesOf, wristPosition } from "./webcam-hands.js";
 import { color } from "/web/theme.js";
@@ -53,11 +54,6 @@ function stored(key) {
   } catch {
     return null;
   }
-}
-function setPill(el, text, cls, why = "") {
-  el.textContent = text;
-  el.className = `pill ${cls}`;
-  el.title = why;
 }
 const say = (text) => ($("msg").textContent = text);
 

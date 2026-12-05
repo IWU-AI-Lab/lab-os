@@ -3,7 +3,6 @@ couple of well-known addresses (IP numbers, so no DNS needed). Nothing is sent."
 
 import asyncio
 import logging
-import time
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +33,6 @@ class InternetCheck:
         self.every_s = every_s
         self.targets = targets
         self.online: bool | None = None
-        self.checked_at: float | None = None
 
     async def run(self) -> None:
         while True:
@@ -50,5 +48,5 @@ class InternetCheck:
             online = await check_once(self.targets)
         if online != self.online:
             log.info("internet: %s", "online" if online else "offline")
-        self.online, self.checked_at = online, time.time()
+        self.online = online
         return online
