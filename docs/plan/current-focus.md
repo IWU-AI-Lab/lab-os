@@ -3,12 +3,12 @@
 **Read this at the start of every Claude Code session.** A short focus until the builder and the planning session write the next one from the builder's ideas (2026-12-04). The demos are over: Thursday 2026-12-03 and Friday 2026-12-04 (`docs/plan/log.md`). Probably no more demos this semester, unless more people come to the AI club next Thursday (2026-12-10). The demo focus, with every step's history: `docs/archive/focus-2026-12-04-hub-voice-ai-demo.md`. What already works: `FEATURES.md`. The jobs: GitHub issues (`docs/plan/quick-jobs.md`). Ideas: `docs/plan/ideas.md`.
 
 ## Now, in order
-1. **Unreliable tests:** #589 (lane 3).
-2. **The cleanup round:** #590 (lane 3, runs alone). Then one cleanup round every 20 to 30 merged issues.
-3. **One lab checklist and slimmer guides:** #592 (lane 1, waits for #590).
-4. **The terminal log:** #593 (lane 3).
-5. **Robots as plug-ins, then a ROS 2 plug-in:** #477 (lane 2, waits for #590 and #593, runs alone), then #478 (waits for #477).
-6. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file.
+1. **The cleanup** (done 2026-12-05): #589, #590, #592, #593, then #477 and #478.
+2. **Fixes after the showing** (2026-12-05):
+   - Lane 3: #603 (the wake word goes listening, idle, listening; first, because the log of 2026-12-04 is deleted after 4 days), #604 (the ROS 2 start summary line and tag), #605 (Ctrl+C prints no traceback), #606 (a Starforge concept with the real 3D models, separate from the system).
+   - Lane 1: #607 (long Module Button names wrap).
+   - Lane 2: #608 (more accurate light 3D arms), #609 (Y puts the 3D arms in front of you), #610 (only B closes a VR window), #611 (move the whole VR hub and the Arm Control window).
+3. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
 
 ## Rules for this focus
 The rules of the demo focus stay (`docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` → "Rules for this focus"): grow out of the existing code, fake first and offline first, only claim what's real, the design for every page, secrets only in `.env`, portable, the green arms' rules, nothing place-specific in code. From Saturday 2026-12-05, a pull request that changes a safety rule stays open for the builder (`AGENTS.md`).
@@ -17,9 +17,10 @@ The rules of the demo focus stay (`docs/archive/focus-2026-12-04-hub-voice-ai-de
 The Current Project panel reads this list: each step's **bold title** is what the hub shows. A finished step gets `(done YYYY-MM-DD)` right after its title.
 
 1. **The demos** (done 2026-12-04). Thursday 2026-12-03 and Friday 2026-12-04.
-2. **Cleanup.** #589, #590, #592, #593.
-3. **Robot plug-ins.** #477, #478.
-4. **The next plan.** From the builder's ideas.
+2. **Cleanup** (done 2026-12-05). #589, #590, #592, #593.
+3. **Robot plug-ins** (done 2026-12-05). #477, #478.
+4. **Fixes after the showing.** #603 to #611.
+5. **The next plan.** From the builder's ideas.
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
