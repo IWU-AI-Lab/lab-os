@@ -81,7 +81,7 @@ The window opens in front of you: the camera's picture in the middle, the 3D Ras
 - **Centre** (or press the right stick) centres the camera. With head control on, the direction you look becomes the new centre.
 - **LABELS:** the labels as on the page. They are off each time you open **Raspbot**.
 - **Move the window:** point at the window and hold the grip, or hold the trigger (or pinch) on the thin bar under it. Move your hand, then release.
-- **STOP** (or A / X) stops the car. **B**, **Y**, **×** or **EXIT** closes the module, and the car stops.
+- **STOP** (or A / X) stops the car. **B**, **×** or **EXIT** closes the module, and the car stops.
 
 The camera's mount has two servos: servo 1 turns left and right (0° to 180°, centre 90°), servo 2 up and down (0° to 110°, centre 25°). The program keeps each servo inside these limits. If a servo turns the wrong way, change `PAN_SIGN` or `TILT_SIGN` in `robots/raspbot/lab_os_raspbot.py`, then deploy again.
 

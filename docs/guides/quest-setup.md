@@ -106,7 +106,7 @@ In the Quest's browser, open the hub's address (`http://localhost:8080` over USB
 
 After Enter VR (or Enter AR), the startup plays around you. Pull the trigger (or pinch) to start; do it again to skip the startup. Then:
 - Point at a panel and pull the trigger (or pinch) to open its details.
-- **⏻, EXIT and ×** are together, in this order, under the core on the hub, on the tab of an open module, and under the status box in Arm Control. **⏻** opens **Back to the start screen** and **Exit**. **EXIT** leaves VR or AR. **×** closes the open page. **B** or **Y** also goes back.
+- **⏻, EXIT and ×** are together, in this order, under the core on the hub, on the tab of an open module, and under the status box in Arm Control. **⏻** opens **Back to the start screen** and **Exit**. **EXIT** leaves VR or AR. **×** closes the open page. **B** also goes back. **Y** does not close a page.
 - **⚙** opens Settings, with the same groups as on the screens. **This Device** is the Quest. A change saves at once, with "✓ Saved". Change names and lists on a screen (VR has no keyboard). The brain's settings change only when the Quest is connected by USB.
 - **Asking:** point at the ask line under the core and hold the trigger (or a pinch) while you talk.
 - **Monitor** and **AI Control** show the arm as a hologram, with each joint's angle, who has control, and STOP. They do not drive. **Cameras** shows the arm cameras.

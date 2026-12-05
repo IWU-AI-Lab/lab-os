@@ -506,3 +506,16 @@ async def test_the_vr_raspbot_window_and_windows_you_can_move(aiohttp_client):
     mods = graph["/hub/xr/modules.js"]
     assert "this.grabBar = new GrabBar()" in mods and "export function floorGrid()" in mods
     assert "this.grabBar = new GrabBar()" in graph["/hub/xr/cameras.js"]
+
+
+async def test_only_b_closes_a_window_in_vr(aiohttp_client):
+    """Issue #610: B (the right controller's upper button) closes every window in the VR hub; Y
+    (the left one's) closes nothing and keeps its own uses, for example Arm Control's Y."""
+    client = await aiohttp_client(make_app())
+    show = await (await client.get("/hub/xr-hub.js")).text()
+    assert 'const b = key === "right" && !!src.gamepad?.buttons[5]?.pressed;' in show
+    assert "B or Y" not in show
+    hub = await (await client.get("/hub/xr/hub.js")).text()
+    assert 'if (this.mode === "module") this.closeModule(now);' in hub
+    raspbot = (SRC / "plugins/raspbot/web/xr/raspbot.js").read_text()
+    assert '["i-back", "B", "Closes this window"]' in raspbot and "B or Y" not in raspbot

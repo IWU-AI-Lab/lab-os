@@ -356,10 +356,10 @@ export class HubView {
     this.sfx.close();
     this.t0 = Math.min(this.t0, (now ?? 0) - 5000); // the hub comes straight back
   }
-  /** B (or Y, but not while teleop uses Y) closes what's open. */
-  back(now, key) {
+  /** B closes what's open (issue #610: only B; Y keeps its own uses, for example Arm Control's). */
+  back(now) {
     if (this.menu.mesh.visible) return this.closeMenu();
-    if (this.mode === "module") { if (!(this.module.id === "teleop" && key === "left")) this.closeModule(now); }
+    if (this.mode === "module") this.closeModule(now);
     else if (this.mode === "settings") this.closeSettings(now);
     else this.closeDetails(now);
   }

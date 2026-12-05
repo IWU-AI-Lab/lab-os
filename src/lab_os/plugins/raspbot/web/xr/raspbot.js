@@ -16,7 +16,7 @@
 //   - The direction you look when the module opens is the camera's centre. CENTRE (or a press on the
 //     right stick) sets it again. The Raspbot keeps each servo inside its own limits.
 //   - PICTURE saves one picture and RECORD starts and stops a recording, on the brain's computer; the
-//     status line says where. STOP (or A / X) stops the car. B or Y closes the module, as do × and EXIT.
+//     status line says where. STOP (or A / X) stops the car. B closes the module, as do × and EXIT.
 //   - LABELS (quick job 128; off each time the window opens) puts a thin box around each object the camera sees,
 //     with its name and how sure the detector is; the object in front of the car also gets the ultrasonic
 //     distance. The brain detects (lab_os/object_labels.py) and sends the boxes; `/web/object-labels.js` draws.
@@ -409,7 +409,7 @@ export class RaspbotModule {
       const rows = this.legacy
         ? [["i-pad", "Left stick", "Drives the car"], ["i-pad", "Right stick", "Turns the camera"]]
         : [["i-pad", "Left stick", "Moves the car"], ["i-pad", "Right stick", "Turns the car"]];
-      rows.push(["i-back", "B or Y", "Closes this window"]);
+      rows.push(["i-back", "B", "Closes this window"]);
       g.fillStyle = rgba(C.line, 1); g.fillRect(pad, hintTop, U - 2 * pad, 0.6);
       rows.forEach(([ico, a, b], i) => {
         const y = hintTop + 14 + i * 16;

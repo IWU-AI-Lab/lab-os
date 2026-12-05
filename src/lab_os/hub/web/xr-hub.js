@@ -12,7 +12,7 @@
 //            and the core shows the assistant's real state (/api/status)
 // The trigger (or a pinch) starts it and skips the startup while it plays; on the hub it presses what
 // the controller or hand points at (xr/pointer.js). ⏻ under the core goes back to the start (and the
-// jump), B or Y closes a page. Units: metres; the stage (everything) is placed where your head is,
+// jump), B closes a page (issue #610: Y closes nothing). Units: metres; the stage (everything) is placed where your head is,
 // facing where you look, at the start and at each jump.
 // "Preview on this screen" runs the same scene without a headset (drag to look around, click to press).
 // "Shut down lab-os" (quick job 44): the brain says so first ("brain_off" on /ws); the hub around you goes
@@ -208,8 +208,8 @@ class Show {
     this.hub.ask.V?.off();
     this.sfx.close?.();
   }
-  /** B or Y: back (closes an open page or module; in Arm Control only B, Y is teleop's). */
-  back(now, key) { if (this.phase === "hub") this.hub.back(now, key); }
+  /** B: back (closes an open page or module; issue #610: only B, Y keeps its own uses). */
+  back(now) { if (this.phase === "hub") this.hub.back(now); }
 
   startJump(now) {
     this.phase = "jump";
@@ -445,7 +445,7 @@ async function poll(show) {
   show.hub.ask.setStatus(show.facts.status);
 }
 
-/* ---------- pointing in the headset: each controller's (or hand's) ray, B / Y = back ---------- */
+/* ---------- pointing in the headset: each controller's (or hand's) ray, B = back ---------- */
 const FWD = new THREE.Vector3();
 const backWas = {};
 function xrPointers(show, frame, r, now) {
@@ -468,8 +468,8 @@ function xrPointers(show, frame, r, now) {
     const hit = show.pointer.update(key, origin, dir, teleop ? "on-hit" : true);
     // for moving windows (xr/grab.js): the grip (the side button), and a held trigger or pinch
     show.rays[key] = { origin, dir, hit, grip: (src.gamepad?.buttons[1]?.value ?? 0) > 0.6, pinch: !!show.pinch[key] };
-    const b = !!src.gamepad?.buttons[5]?.pressed; // B (right) / Y (left)
-    if (b && !backWas[key]) show.back(now, key);
+    const b = key === "right" && !!src.gamepad?.buttons[5]?.pressed; // B (right) only; Y (left) closes nothing (issue #610)
+    if (b && !backWas[key]) show.back(now);
     backWas[key] = b;
   }
   if (on && !show.off && VR_SCRIPTS[show.hub.module?.id] && show.hub.module.view.input) { // a plug-in's window drives
@@ -553,7 +553,7 @@ async function start(mode) {
     });
     addEventListener("pointerup", (e) => { if (moving) { moving = false; aim(e); return; } if (holding) { holding = false; show.hub.ask.pressEnd(); return; } if (drag && !drag.moved) { aim(e); show.press(clockNow(), show.pointer.hitOf("mouse")); } drag = null; });
     addEventListener("keydown", (e) => {
-      if (e.key === "Escape") return show.hub.mode !== "hub" || show.hub.menu.mesh.visible ? show.back(clockNow(), "right") : location.reload();
+      if (e.key === "Escape") return show.hub.mode !== "hub" || show.hub.menu.mesh.visible ? show.back(clockNow()) : location.reload();
       if (show.phase !== "hub") show.press(clockNow());
     });
     r.setAnimationLoop(frame);
