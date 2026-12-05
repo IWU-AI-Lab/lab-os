@@ -1071,6 +1071,7 @@ class VoiceLink:
         if self._mic_off:
             return  # it hears nothing
         if self.hearing is not None:
+            self._last_audio = now  # not a gap for the wake word (issue #603: the log said so)
             self.hearing.feed(pcm)
             if self._turn_watch is not None and self.from_wake and self._turn_watch.feed(pcm):
                 asyncio.get_running_loop().create_task(
