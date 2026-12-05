@@ -2,11 +2,13 @@
 // brain, and renders the session's scene (ghost arm, hand markers, status panel: xr-scene.js).
 // Message format: docs/dev/protocol.md.
 //   - Controllers: right grip = clutch, trigger = gripper, A/X = stop, right thumbstick up/down =
-//     speed. Left grip held = move and turn the 3D arm (e.g. onto the real one), Y = put it back.
+//     speed. Left grip held = move and turn the 3D arm (e.g. onto the real one), Y = put it in
+//     front of you (arm-place.js).
 //   - Two arms at once (the brain's status has `left_arm`; preview 3): each controller drives its
 //     own arm, grip = clutch, trigger = gripper, A or X stops both. Hold Y: each grip moves its own
-//     3D arm instead, and the real arms hold (arm-moves.js); a short tap of Y puts both back. Each
-//     hand's position is sent from its own 3D arm's base. Bare hands drive only the right arm.
+//     3D arm instead, and the real arms hold (arm-moves.js); a short tap of Y puts both in front of
+//     you, side by side. Each hand's position is sent from its own 3D arm's base. Bare hands drive
+//     only the right arm.
 //   - Hands (Hands chosen in the hub's Arm Control options; hand-choice.js): right wrist = the controller,
 //     left pinch = clutch, right pinch = gripper. Sent as a "right controller" with grip/trigger from
 //     the pinches (source "hands"). Controllers put down: the arm holds still, unless "Switch to
@@ -15,9 +17,10 @@
 //     once it sits on the real arm, the gripper moves the way the hand moves in the room, from any
 //     side, and in the 1:1 mode it goes exactly where the hand is (grab the 3D gripper to start).
 import * as THREE from "three";
-import { XRScene } from "./xr-scene.js";
+import { ARM_BASE, XRScene } from "./xr-scene.js";
 import { getArmFeed } from "./arm/arm-feed.js";
 import { ArmMoves } from "./arm-moves.js";
+import { inFront, leftOf } from "./arm-place.js";
 import { loadHandChoice, pickSource, saveHandChoice } from "./hand-choice.js";
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v || 0));
@@ -27,8 +30,7 @@ const PINCH_SHUT_M = 0.015;
 const SPEED_STEP = 0.05; // per thumbstick flick
 const PLACE_KEY = "lab-os.xr-arm-place"; // where the 3D arm was put, kept in this browser
 const LEFT_PLACE_KEY = "lab-os.xr-arm-place-left"; // two arms: where the left 3D arm was put
-const LEFT_GAP_M = 0.4; // two arms: the left 3D arm starts this far to the left of the right one
-const START = { x: 0, y: 0, z: 0, yaw: 0 };
+const START = { x: 0, y: 0, z: 0, yaw: 0 }; // until the headset knows where you are
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 function loadPlace(key = PLACE_KEY) {
@@ -42,10 +44,6 @@ function savePlace(p, key = PLACE_KEY) {
   try {
     localStorage.setItem(key, JSON.stringify(p));
   } catch {}
-}
-// Two arms: the left 3D arm's first place, LEFT_GAP_M to the right arm's left (turned with it).
-export function leftStart(right) {
-  return { x: right.x - LEFT_GAP_M * Math.cos(right.yaw), y: right.y, z: right.z + LEFT_GAP_M * Math.sin(right.yaw), yaw: right.yaw };
 }
 // The controller's heading around the vertical (radians), for turning the 3D arm.
 function yawOf(quat) {
@@ -140,7 +138,7 @@ function initOptions() {
   if (reset) {
     reset.onclick = () => {
       try { localStorage.removeItem(PLACE_KEY); localStorage.removeItem(LEFT_PLACE_KEY); } catch { /* nothing kept */ }
-      reset.textContent = "Put back: it starts at its first place";
+      reset.textContent = "Done: in the headset, it starts in front of you";
     };
   }
 }
@@ -223,10 +221,14 @@ export class TeleopSession {
     this.leftFeed = getArmFeed(link, "left"); // two arms at once: the left controller's arm
     this.xrScene = new XRScene(this.feed, { ar, style }, this.leftFeed);
     if (refType === "local") this.xrScene.setFloorOffset(-1.4);
-    this.place = loadPlace() || { ...START };
+    // no kept place: the 3D arms go in front of you at the first frame that knows where you are
+    const kept = loadPlace();
+    this.placeFirst = !kept;
+    this.place = kept || { ...START };
     this.xrScene.setPlacement(this.place);
-    this.placeLeft = loadPlace(LEFT_PLACE_KEY) || leftStart(this.place); // two arms at once
+    this.placeLeft = loadPlace(LEFT_PLACE_KEY) || leftOf(this.place); // two arms at once
     this.xrScene.setPlacement(this.placeLeft, "left");
+    this.head = null; // where you are and look: {pos, quat}, each frame
     // while a grip moves a 3D arm: where it and the controller started, per 3D arm
     this.drag = { right: null, left: null };
     this.moves = new ArmMoves();
@@ -258,16 +260,19 @@ export class TeleopSession {
     this.drag[slot] = null;
     savePlace(slot === "left" ? this.placeLeft : this.place, slot === "left" ? LEFT_PLACE_KEY : PLACE_KEY);
   }
-  /** Put the 3D arm back at its first place (both 3D arms with two arms): the hub's Arm Control options. */
-  putBack() {
-    this._putBack(!!this.leftFeed.status);
+  /** Put the 3D arm in front of you (both 3D arms, side by side, with two arms): Y, and the hub's
+   * Arm Control options. Only the 3D arms move; the real arms do not. */
+  putInFront() {
+    this._putInFront(!!this.leftFeed.status);
   }
-  _putBack(both) {
-    this.place = { ...START };
+  _putInFront(both) {
+    if (!this.head) return; // the headset doesn't know where you are yet
+    // in the hands' space (under the scene's root, as armBase()), so the hands stay right for the arm
+    const at = inFront(this.head, ARM_BASE.toArray(), both);
+    this.place = at.right;
     this.xrScene.setPlacement(this.place);
     savePlace(this.place);
-    if (!both) return;
-    this.placeLeft = leftStart(this.place);
+    this.placeLeft = at.left;
     this.xrScene.setPlacement(this.placeLeft, "left");
     savePlace(this.placeLeft, LEFT_PLACE_KEY);
   }
@@ -281,6 +286,12 @@ export class TeleopSession {
   /** Returns {hands, source} (what was read, for a readout). */
   frame(t, frame, refSpace) {
     const { link, feed, xrScene } = this;
+    const view = frame.getViewerPose(refSpace);
+    if (view) {
+      const p = view.transform.position, o = view.transform.orientation;
+      this.head = { pos: [p.x, p.y, p.z], quat: [o.x, o.y, o.z, o.w] };
+      if (this.placeFirst) { this.placeFirst = false; this._putInFront(!!this.leftFeed.status); }
+    }
     let hands = {};
     const bare = {};
     for (const src of frame.session.inputSources) {
@@ -298,20 +309,20 @@ export class TeleopSession {
     const y = !!left?.buttons.b;
     let grips = null; // two arms: the grips the brain gets (0 while Y moves the 3D arms)
     if (source === "controllers" && twoArms) {
-      // hold Y: each grip moves its own 3D arm; a short tap of Y alone puts both back
+      // hold Y: each grip moves its own 3D arm; a short tap of Y alone puts both in front of you
       const m = this.moves.step(t, y, { left: left?.grip, right: right?.grip });
       for (const slot of ["left", "right"]) {
         if (m.drag[slot] && hands[slot]?.pos) this._dragArm(slot, hands[slot]);
         else this._endDrag(slot);
       }
-      if (m.reset) this._putBack(true);
+      if (m.reset) this._putInFront(true);
       grips = m.send;
       this.moving = y;
     } else if (source === "controllers") {
       // left grip: drag and turn the 3D arm (not while the right clutch is held: no jumps)
       if (left?.pos && left.grip > 0.6 && !(right && right.grip > 0.4)) this._dragArm("right", left);
       else this._endDrag("right");
-      if (y && !this.yWas) this._putBack(false);
+      if (y && !this.yWas) this._putInFront(false);
       this.moving = false;
     }
     this.yWas = y;

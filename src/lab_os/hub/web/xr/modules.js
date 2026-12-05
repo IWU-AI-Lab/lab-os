@@ -546,7 +546,7 @@ export class TeleopModule {
       try { localStorage.setItem(this.styleKey, what.value); } catch { /* private window: this session only */ }
       this.tele.xrScene.setStyle(what.value);
     }
-    if (what.key === "place") { this.tele.putBack(); this.said = { text: "The 3D arm is back at its first place.", t: performance.now() }; }
+    if (what.key === "place") { this.tele.putInFront(); this.said = { text: "The 3D arm is in front of you.", t: performance.now() }; }
   }
   step(dt, now, cameraPos, hits) {
     if (!this.tele) return;

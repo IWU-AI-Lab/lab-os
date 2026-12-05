@@ -21,7 +21,7 @@ With the controllers:
 - **Trigger:** the gripper. Released = open. Fully pressed = closed.
 - **A or X:** stop.
 - **Right thumbstick** up or down: the speed, in 5 % steps, up to the venue's top speed. The Speed slider on the page does the same.
-- **Left grip** (hold): move and turn the 3D arm onto the real arm. **Y** puts it back. The Quest's browser keeps the position. Then a hand move toward the front of the arm moves the gripper forward, from any side.
+- **Left grip** (hold): move and turn the 3D arm onto the real arm. **Y** puts it in front of you, a little below your eyes, turned the way you look. The real arm does not move. The Quest's browser keeps the position. Then a hand move toward the front of the arm moves the gripper forward, from any side.
 
 The arm freezes when you release the grip, when tracking stops, when the connection drops, or when the session ends. After a freeze, release the grip and press it again.
 
@@ -110,7 +110,7 @@ After Enter VR (or Enter AR), the startup plays around you. Pull the trigger (or
 - **⚙** opens Settings, with the same groups as on the screens. **This Device** is the Quest. A change saves at once, with "✓ Saved". Change names and lists on a screen (VR has no keyboard). The brain's settings change only when the Quest is connected by USB.
 - **Asking:** point at the ask line under the core and hold the trigger (or a pinch) while you talk.
 - **Monitor** and **AI Control** show the arm as a hologram, with each joint's angle, who has control, and STOP. They do not drive. **Cameras** shows the arm cameras.
-- **Arm Control** opens around you. The arm follows your controllers or hands, as on the Arm Control page. The status box says what the arm does, and who has control. Under it are **STOP** and **OPTIONS** (the speed, **Hand → Arm**, the **3D Arm**'s look, **Put the 3D Arm Back**). The arm holds still when you go back, leave VR, or input stops.
+- **Arm Control** opens around you. The arm follows your controllers or hands, as on the Arm Control page. The status box says what the arm does, and who has control. Under it are **STOP** and **OPTIONS** (the speed, **Hand → Arm**, the **3D Arm**'s look, **Put the 3D Arm in Front**: the same as **Y**). The arm holds still when you go back, leave VR, or input stops.
 - **Raspbot Control** opens the Raspbot with its camera as your eyes (`docs/guides/raspbot.md` → "Drive it from the Quest").
 - **Move a window:** point at the window and hold the grip, or hold the trigger (or pinch) on the thin bar under it. Move your hand, then release. In Arm Control, the small core stays at the lower right of your view; on a window, at the window's corner.
 - When the brain stops, or stops answering, the hub shows "lab-os is off" or "lab-os is not reachable", with **EXIT**.
@@ -129,7 +129,7 @@ uv run --extra so101 lab-os serve --arm so101-white --left-arm so101-green --spe
 ```
 - **Each grip** is the clutch of its hand's arm. **Each trigger** is that arm's gripper.
 - **A or X**, and STOP on any page, stop both arms. The thumbstick and the Speed slider set the speed of both.
-- **Y** (hold) **and a grip** move and turn that hand's 3D arm; the real arms hold still. After you release Y, release the grip and hold it again to drive. A short tap on **Y** puts both 3D arms back.
+- **Y** (hold) **and a grip** move and turn that hand's 3D arm; the real arms hold still. After you release Y, release the grip and hold it again to drive. A short tap on **Y** puts both 3D arms in front of you, side by side.
 - **Hand → arm** sets the mode of both arms. In 1:1, each 3D arm has its own green ball.
 - Bare hands, desktop control and the AI tools drive only the right arm. While an AI tool moves the right arm, the left arm holds.
 - The status panel shows two labels, the left arm on the left. The pages show "Right arm" and "Left arm", the left one 40 cm to the left.

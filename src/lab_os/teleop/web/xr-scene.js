@@ -16,7 +16,7 @@ import { panelText } from "./status-text.js";
 import { offMessage } from "/web/off.js";
 
 const TABLE_TOP = 0.75;
-const ARM_BASE = new THREE.Vector3(0, TABLE_TOP, -0.45);
+export const ARM_BASE = new THREE.Vector3(0, TABLE_TOP, -0.45); // place 0 puts the 3D arm's base here (xr.js)
 // Arm/marker and VR room colors from config/theme.yaml (arm3d, vr_room).
 const CLUTCH_COLOR = color("colors.ok");
 const IDLE_COLOR = color("arm3d.idle_marker");

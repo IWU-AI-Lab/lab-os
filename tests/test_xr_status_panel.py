@@ -144,7 +144,8 @@ def test_two_arms_hint_and_short_frozen_words():
 
 def test_two_arms_y_held_says_the_grips_move_the_3d_arms():
     p = panel(status=TWO, moving=True)
-    assert p["hint"][0] == "Y held: a grip moves its 3D arm" and "tap Y = put back" in p["hint"]
+    assert p["hint"][0] == "Y held: a grip moves its 3D arm"
+    assert "tap Y = in front of you" in p["hint"]
 
 
 def test_two_arms_in_1_to_1_each_arm_says_where_its_hand_is():
