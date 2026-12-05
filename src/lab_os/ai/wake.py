@@ -225,7 +225,8 @@ class WakeDetector:
         windows = np.stack(
             [spec[i : i + MEL_FRAMES] for i in range(0, spec.shape[0] - MEL_FRAMES + 1, 8)]
         )
-        self._features = models.embed(windows)
+        self._quiet = models.embed(windows)  # reset() goes back to these (issue #603)
+        self._features = self._quiet.copy()
         self._chunks = 0
         self.last = 0.0  # the best score of the last feed
         self.verified = False  # the last feed fired only with the verifier's help
@@ -269,6 +270,11 @@ class WakeDetector:
         return score
 
     def reset(self) -> None:
-        """Forget what was heard (after a wake, or while the answer is spoken)."""
+        """Forget what was heard (after a wake, or while the answer is spoken): the phrase's
+        features too. Issue #603: they stayed, and the first audio after the question woke it
+        again at 0.9+, which stopped the question just asked."""
         self._pending = np.zeros(0, np.int16)
+        self._audio = np.zeros(0, np.int16)
+        self._mel = np.ones((MEL_FRAMES, 32), np.float32)
+        self._features = self._quiet.copy()
         self._chunks = self._run = 0
