@@ -88,14 +88,8 @@ Each move's before and after camera pictures are in the result's "pictures" (fil
 Two arms at once: arm_status lists "other_arms"; give a tool's `arm` to drive another one (the
 first arm is the default). The hub's buttons are tools too: hub_screens and open_on_device ("Open
 on…"), bring_back, set_up_the_room, list_settings and change_setting, change_device_setting,
-visitor_mode, quest_view, say_aloud, teleop_speed and teleop_mode, wave_arm, the Training page's
-training_lelab and training_lerobot_teleop, restart_lab_os and shut_down_lab_os (only when asked).
-
-Raspbot: when asked to drive raspbot1, start with raspbot_status and raspbot_camera. Use
-raspbot_drive for short moves and check the picture between moves. When the requested object is
-straight ahead in the camera and in the ultrasonic sensor's path, use raspbot_approach to stop
-at the 20 cm threshold. The sensor measures the nearest object in its beam. It cannot tell
-objects apart. Do not resume after a stop unless the user asks. Use raspbot_stop for STOP.
+visitor_mode, quest_view, say_aloud, teleop_speed and teleop_mode, wave_arm, restart_lab_os and
+shut_down_lab_os (only when asked).
 
 Project tools (read only): project_status (the current focus and its steps), list_docs, read_doc
 (one doc, or one section of it), search_docs, git_status, git_log, list_devices. Use them instead
@@ -113,12 +107,16 @@ def create_mcp_server(
     other_arms: Callable[[], list[RobotTools]] = list,
     more_robots: Callable[[], list[ProgramRobot]] = list,
     sessions: ProgramSessions | None = None,
+    more_instructions: list[str] | tuple[str, ...] = (),
 ) -> MCPServer:
     """`tools`: the first arm's (the default); `other_arms`: the tools of every other connected
     arm (two arms at once), reached by naming the arm (quick job 80). `more_robots`: the other
-    robots a program may drive (the Raspbot); `sessions`: the program sessions (the AI Control
-    page shows them and ends them)."""
-    server = MCPServer(name="lab-os", instructions=INSTRUCTIONS)
+    robots a program may drive (the robot plug-ins', the Raspbot's); `sessions`: the program
+    sessions (the AI Control page shows them and ends them). `more_instructions`: the robot
+    plug-ins' lines in the instructions."""
+    # each robot plug-in that is on adds its lines (`RobotPlugin.instructions`, issue #477)
+    text = "\n\n".join([INSTRUCTIONS.rstrip(), *more_instructions]) + "\n"
+    server = MCPServer(name="lab-os", instructions=text)
     if project:
         add_project_tools(server, project, tools.calls)
     sessions = sessions if sessions is not None else ProgramSessions()

@@ -1,0 +1,178 @@
+"""The description of a robot plug-in (issue #477): what one kind of robot adds to the brain.
+
+Each kind is one folder, `src/lab_os/plugins/<name>/`, whose `__init__.py` makes one `RobotPlugin`
+called `PLUGIN`. The description imports nothing heavy: each hook imports the kind's own modules
+(its driver, its page) only when the brain calls it. The shared code loops over the plug-ins that
+`config/devices.yaml` turns on (`lab_os.plugins.active`). How to add one: docs/dev/add-a-robot.md.
+
+The safety layer stays shared (AGENTS.md): STOP, the freeze when input stops, one controller at a
+time, who may drive, the soft limits and the speed caps. A plug-in only says how its robot stops
+(`stop`, required): the shared layer calls it.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import shutil
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from lab_os import REPO_ROOT
+
+
+@dataclass(frozen=True)
+class Page:
+    """A page that a plug-in adds. All Pages lists it, the hub can have a button for it, "Open on…"
+    and the Command Center show it, and its icon is the same everywhere."""
+
+    id: str  # the module's id: "raspbot", "monitor-raspbot" (theme hub.modules, page-groups.js)
+    path: str  # its address: "/raspbot"
+    title: str  # "Raspbot Control"
+    line: str  # its one line in All Pages
+    icon: str = "i-screen"  # an icon of /web/design/icons.svg
+    file: str = ""  # its HTML file in the plug-in's web/ folder; "" = the plug-in's start adds it
+    keep_open: bool = False  # the Command Center's "All to the Start Screen" leaves it open
+    vr: str = ""  # its VR hub module: a script that exports `VrModule` ("" = none in VR)
+    vr_icon: str = ""  # its icon in VR's module list ("" = `icon`)
+    # the Monitor page has a card for it: a script that exports `watchCount(show)` (show(n): how
+    # many of its robots are connected); "" = no card
+    monitor_card: str = ""
+
+
+@dataclass(frozen=True)
+class MonitorKind:
+    """An arm kind's Monitor page, /monitor/<id> (the shared teleop/web/monitor.html)."""
+
+    id: str  # "so101": /monitor/so101 and the hub's module monitor-so101
+    title: str  # "SO-101 Monitor"
+    robot: str  # "SO-101 arm", as the page names one
+    models: tuple[str, ...]  # the drivers' `model` values of this kind ("so101")
+    line: str = ""  # its one line in All Pages
+
+
+@dataclass(frozen=True)
+class Requirements:
+    """What the plug-in needs on the brain's computer. `RobotPlugin.check` reads it, changes
+    nothing; `lab-os setup` prints what is missing."""
+
+    extra: str = ""  # the Python extra: `uv sync --extra <extra>`
+    modules: tuple[str, ...] = ()  # Python modules that the extra brings ("lerobot")
+    programs: tuple[tuple[str, str, str], ...] = ()  # (program, Ubuntu package, what for)
+    files: tuple[str, ...] = ()  # files of the repo that it needs (its 3D model)
+
+
+@dataclass
+class Parts:
+    """What the brain gives a plug-in's `start`: the parts it may add to."""
+
+    server: Any  # the MCP server (FastMCP): the plug-in adds its AI tools to it
+    calls: Any  # the AI tools' call log (lab_os.tools.calllog.CallLog)
+    motion_allowed: Callable[[], bool]  # the venue allows motion now
+    robot: Any = None  # its robot from `lab-os serve` (`connect`); None: start makes its fake
+
+
+def stop_arms(app, models: tuple[str, ...], why: str = "STOP") -> None:
+    """An arm plug-in's stop: the shared teleop loop freezes each arm of these driver models (the
+    loop's STOP: the driver must let go and take the clutch again; the first arm's STOP freezes
+    the left arm too, as on the pages)."""
+    from lab_os.teleop.server import LOOP
+
+    loop = app.get(LOOP)
+    if loop is None:
+        return
+    if loop.arm.model in models:
+        loop.stop(why)
+    elif loop.left is not None and loop.left.arm.model in models:
+        loop.left.stop(why)
+
+
+async def _no_stop(_app) -> None:  # pragma: no cover (a plug-in must give its own)
+    return None
+
+
+@dataclass(frozen=True)
+class RobotPlugin:
+    """One kind of robot. Only `name`, `title`, `kinds` and `stop` are needed; every other part
+    is there only when the kind has it."""
+
+    name: str  # its folder: "raspbot"
+    title: str  # as a page says it: "Raspbot"
+    kinds: tuple[str, ...]  # the `kind:` values in devices.yaml that turn it on
+    # how its robots stop (STOP, the brain's end): the shared layer calls it, always
+    stop: Callable[[Any], Awaitable[None]]
+    # how many STOPs its robots had so far (an AI task ends when the number grows)
+    stops: Callable[[Any], int] = lambda _app: 0
+    # the kind of device the Command Center and Diagnostics show: "arm" or "robot"
+    live_kind: str = "robot"
+    pages: tuple[Page, ...] = ()
+    monitor: MonitorKind | None = None
+    # the Command Center: the modules a device of the live kind opens (more than the shared ones)
+    modules: tuple[str, ...] = ()
+    # its 3D models: the driver's `model` → a script (exports `loadModel(model, {style})`)
+    models: dict[str, str] = field(default_factory=dict)
+    requirements: Requirements = Requirements()
+    instructions: str = ""  # its lines in the instructions to the AI
+    tool_titles: dict[str, str] = field(default_factory=dict)  # AI Control's words for its tools
+    remote_refused: frozenset[str] = frozenset()  # chat actions only from the brain's computer
+    web: Path | None = None  # its web/ folder: served at /plugins/<name>/
+    # the brain starts it: routes, tasks and AI tools. Returns its robot tools (or None).
+    start: Callable[[Any, Parts], Any] | None = None
+    # `lab-os serve`: its real robot from devices.yaml (or None); start gets it in Parts.robot
+    connect: Callable[[Any], Any] | None = None
+    diagnostics: Callable[[Any], list[dict]] | None = None  # its Diagnostics cards
+    cameras: Callable[[Any], list[dict]] | None = None  # its Cameras page entries
+    # its devices on the live device list (gets the app and the registry)
+    live: Callable[[Any, Any], list[dict]] | None = None
+    # the test mode: its fake robots plugged in or not (gets the app and the unplugged names)
+    simulate: Callable[[Any, set[str]], None] | None = None
+    # `lab-os setup`: its lines (gets the registry, and False for --no-<extra>)
+    setup: Callable[[Any, bool], list] | None = None
+    # `lab-os <command>`: add its sub-commands (gets the parsers), returns {command: run(args)}
+    commands: Callable[[Any], dict[str, Callable[[Any], int]]] | None = None
+    # arms: the kinds it drives as an arm → how the welcome says one aloud ("SO-101 arm")
+    arm_kinds: dict[str, str] = field(default_factory=dict)
+    leader_kinds: tuple[str, ...] = ()  # arms: its leader arms' kinds (they drive nothing)
+    # arms: a driver for a device of its arm kinds (name, device) → Arm
+    make_arm: Callable[[str, Any], Any] | None = None
+    # arms: the test mode's software arm for a device of its kinds (name) → Arm
+    simulated_arm: Callable[[str], Any] | None = None
+    # arms: the 3D model choices of the arm view's menu: (model, style, label)
+    model_choices: tuple[tuple[str, str, str], ...] = ()
+    # arms: its software arms by name ("fake-xarm1"), for `--arm` and `--fake`
+    fake_arms: dict[str, Callable[[str], Any]] = field(default_factory=dict)
+    # the arm (driver name) that `lab-os serve --fake <name>` drives; "" for a robot with a page
+    fake_arm: str = ""
+    labels: bool = False  # its camera uses the object labels (config/labels.yaml)
+    picture_tools: frozenset[str] = frozenset()  # read tools that answer with a picture
+
+    def __post_init__(self) -> None:
+        if not self.name or not self.kinds:
+            raise ValueError("A robot plug-in needs a name and at least one kind.")
+        if self.stop is None or self.stop is _no_stop:
+            raise ValueError(f"The {self.name} plug-in has no stop: every robot must stop.")
+
+    def check(self) -> list[str]:
+        """What is missing on this computer, one sentence each. Only reads."""
+        req = self.requirements
+        out = []
+        for m in req.modules:
+            if importlib.util.find_spec(m) is None:
+                how = f": uv sync --extra {req.extra}" if req.extra else ""
+                out.append(f"The Python module {m} is missing{how}.")
+        for program, package, why in req.programs:
+            if shutil.which(program) is None:
+                out.append(f"The program {program} is missing ({why}): apt package {package}.")
+        for f in req.files:
+            if not (REPO_ROOT / f).is_file():
+                out.append(f"The file {f} is missing.")
+        return out
+
+    def all_pages(self) -> tuple[Page, ...]:
+        """Its pages, with its Monitor page (an arm kind's) first."""
+        m = self.monitor
+        if m is None:
+            return self.pages
+        page = Page(f"monitor-{m.id}", f"/monitor/{m.id}", m.title, m.line)
+        return (page, *self.pages)

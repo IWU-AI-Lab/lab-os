@@ -8,8 +8,7 @@ from aiohttp import web
 
 from lab_os.ai.task_loop import TaskRefused
 from lab_os.hub.app_state import AI_TASK, BRAIN, MCP, PROGRAMS, TOOLS
-from lab_os.hub.raspbot_page import RASPBOT
-from lab_os.teleop.server import DRIVE_FROM, LOOP, is_local
+from lab_os.teleop.server import DRIVE_FROM, LOOP, ROBOT_PLUGINS, is_local
 
 
 async def api_ai_calls(request: web.Request) -> web.Response:
@@ -60,12 +59,11 @@ async def api_ai_task(request: web.Request) -> web.Response:
 
 
 def _stops(app: web.Application) -> int:
-    """Every STOP so far, on any page: the arms' (both) and the Raspbot's. An AI task ends when
-    it grows."""
+    """Every STOP so far, on any page: the arms' (both) and each robot plug-in's (the
+    Raspbot's). An AI task ends when it grows."""
     loop = app[LOOP]
     left = loop.left.stops if loop.left else 0
-    car = app.get(RASPBOT)
-    return loop.stops + left + (car.stops if car is not None else 0)
+    return loop.stops + left + sum(p.stops(app) for p in app.get(ROBOT_PLUGINS, ()))
 
 
 def _may_start_task(request: web.Request) -> bool:

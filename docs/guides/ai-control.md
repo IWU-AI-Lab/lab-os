@@ -106,7 +106,7 @@ Do this only with the builder at the arm, with a hand near STOP. In a coding ses
 `so101-green` is the training set's follower. Its rules are in `AGENTS.md` → "Hard rules". It has the same tools and limits as the white arm: `uv run --extra so101 lab-os serve --arm so101-green --speed 0.3`.
 - **Close LeLab first,** and stop any recording or training run. If another program has the green port open, the brain refuses with a sentence that names it, and opens nothing.
 - **The calibration:** lab-os drives with its own copy of the training calibration (`calibration/so101-green/`, `calibration/so101-green-leader/`). It refuses if the copy is different from the training file (the sentence gives the `cp` command), or if the motors hold a different calibration.
-- **Name it:** the green arm is never the default arm. With two arms, the tools drive it when they name it. To only read it: `uv run --extra so101 python -m lab_os.robots.so101 so101-green --watch`.
+- **Name it:** the green arm is never the default arm. With two arms, the tools drive it when they name it. To only read it: `uv run --extra so101 python -m lab_os.plugins.so101.driver so101-green --watch`.
 - When the brain connects, it writes LeRobot's usual settings (PID gains, acceleration, the gripper's current limit) to the motors, as LeLab does. Never IDs, baud rate, firmware or calibration.
 
 ## Looking through a camera

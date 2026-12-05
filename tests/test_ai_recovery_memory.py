@@ -10,7 +10,7 @@ from lab_os import config
 from lab_os.ai import recovery
 from lab_os.ai.robot_memory import MAX_ENTRIES, RobotMemory
 from lab_os.hub.server import AI_TASK, TOOLS
-from lab_os.robots.raspbot import FakeRaspbot, RaspbotDesk
+from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 
 LOOK = {"arm_status", "camera_snapshot"}
 KEEP = {"note": "One program did it.", "keep_program": True}

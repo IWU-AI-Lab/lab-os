@@ -8,7 +8,7 @@ import yaml
 from test_hub_devices import page, settle  # same folder (pytest puts it on the path)
 from test_hub_server import SRC, make_app
 
-from lab_os import config
+from lab_os import config, plugins
 from lab_os.activity import ACTIVITY, Activity
 from lab_os.hub import command_center, hub_devices
 from lab_os.hub.command_center import LayoutStore, clean_layout
@@ -155,8 +155,13 @@ def test_a_page_opens_at_once_and_follows_other_devices():
     assert 'label: one ? "Open"' not in js and not re.search(r"S\.page\b", js)
     assert "function choosePage(id) {\n  const targets = selectedScreens(" in js
     assert "syncPageSelects();" in js and "refreshFocus();" in js and "markTiles();" in js
-    keep = '["teleop", "webcam", "raspbot", "ai", "training", "command"]'
-    assert f"const KEEP_OPEN = new Set({keep});" in js
+    # the pages that stay open: the shared ones and each plug-in's `keep_open` (issue #477)
+    groups = (SRC / "hub" / "web" / "page-groups.js").read_text()
+    shared = 'export const KEEP_OPEN = new Set(["teleop", "webcam", "ai", "command", ...PLUGIN'
+    assert shared in groups
+    assert "import { KEEP_OPEN, PAGE_GROUPS, VIEW_ICON }" in js
+    keep = {pg.id for p in plugins.active() for pg in p.all_pages() if pg.keep_open}
+    assert keep == {"raspbot", "training"}
     assert 'id="all-idle"' in html and "All to the Start Screen" in html  # quick job 168
     assert '"/api/hub-devices/idle"' in js
     assert "part(s ? `${sw} (${esc(sd.title)})` : sw, soundBlock(sd))" in js  # job 174: + mic
@@ -316,7 +321,7 @@ def test_a_module_opens_in_a_new_window_with_the_pop_out_icon():
     """Issue #516: "Own window" is a pop-out icon with no word (a square with an arrow out of its
     top-right corner), with a tooltip and a label for screen readers. Open LeLab has it too."""
     html = (SRC / "hub" / "web" / "command-center.html").read_text()
-    training = (SRC / "hub" / "web" / "training.html").read_text()
+    training = (SRC / "plugins" / "so101" / "web" / "training.html").read_text()
     icons = (SRC / "web" / "design" / "icons.svg").read_text()
     assert '<symbol id="i-popout"' in icons
     assert "Own window" not in html

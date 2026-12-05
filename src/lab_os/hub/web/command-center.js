@@ -24,7 +24,8 @@
 // The positions are plain 2D numbers in the workspace's own units, kept apart from the drawing, so a 3D
 // view of the lab can use the same layout later (the spec's "keep the design open to 3D").
 
-import { PAGE_GROUPS, VIEW_ICON } from "./page-groups.js";
+import { KEEP_OPEN, PAGE_GROUPS, VIEW_ICON } from "./page-groups.js";
+import { PLUGINS } from "/plugins.js";
 import { screenPreview, screenTitle as shows } from "/hub/screen-preview.js";
 import { getLink } from "/static/link.js";
 
@@ -44,7 +45,8 @@ const KIND_ICON = { hub: "i-pc", arm: "i-arm", leader: "i-leader", camera: "i-ca
 const KIND_WORD = { hub: "Computer or screen", arm: "Arm", leader: "Leader arm", camera: "Camera", robot: "Robot", headset: "Headset", usb: "USB device" };
 // the modules that match a kind of device (examples from the spec; only views the brain has are shown)
 // (quick job 135: every device has Diagnostics, made to fit it: /diagnostics?show=<id>)
-const KIND_MODULES = { hub: ["diagnostics"], arm: ["teleop", "ai", "diagnostics"], leader: ["teleop", "diagnostics"], robot: ["raspbot", "diagnostics"],
+// (issue #477: a robot plug-in adds its own first: an arm kind's Monitor page, the Raspbot's Raspbot Control)
+const KIND_MODULES = { hub: ["diagnostics"], arm: ["teleop", "ai", "diagnostics"], leader: ["teleop", "diagnostics"], robot: ["diagnostics"],
   camera: ["cameras", "diagnostics"], headset: ["teleop", "diagnostics"], usb: ["diagnostics"] };
 // the Pages list: its groups, in order (a page in none goes in "Other"), the pages that cannot open on
 // another screen, and the short names of the tiles (the full name is the tile's title)
@@ -888,7 +890,6 @@ async function toStartScreen(targets) {
 }
 // every screen that is not in use back to the start screen (quick jobs 167, 168): the hub and the pages that only
 // show information go; the pages that drive a robot and the Command Center itself stay
-const KEEP_OPEN = new Set(["teleop", "webcam", "raspbot", "ai", "training", "command"]);
 const toIdleAll = (scr) => scr.filter((s) => s.w.stage !== "start" && !s.w.remote && !KEEP_OPEN.has(s.w.showing?.id));
 $("#all-idle").addEventListener("click", () => {
   const targets = toIdleAll(screens(devices()));
@@ -1029,10 +1030,16 @@ function deviceFacts(d) {
   if (d.gone) return [["Kind", KIND_WORD[d.kind]], ["Connected", "Not now"], ["Last seen", d.lastSeen]];
   return [["Kind", KIND_WORD[d.kind]], ["What", d.what], ["Connected", d.live?.via || (d.kind === "hub" ? "The hub is open" : "")], ["Address", d.address || ""]];
 }
-// the modules that match a device: an arm's Monitor page is its kind's (quick job 147)
+// a device's robot plug-in (by its devices.yaml kind): its modules, and an arm's Monitor page (quick job 147)
+function pluginModules(d) {
+  const kind = String(d.live?.model || "");
+  const p = PLUGINS.find((x) => x.kinds.includes(kind) || (x.monitor && x.monitor.models.includes(kind)));
+  if (!p) return [];
+  return [...(d.kind === "arm" && p.monitor ? [`monitor-${p.monitor.id}`] : []), ...(d.kind === "leader" ? [] : p.modules)];
+}
+// the modules that match a device: its plug-in's first, then its kind's
 function modulesOf(d) {
-  const monitor = d.kind === "arm" ? [String(d.live?.model || "").startsWith("xarm") ? "monitor-xarm" : "monitor-so101"] : [];
-  return [...monitor, ...(KIND_MODULES[d.kind] || [])].map((id) => S.views.find((v) => v.id === id)).filter((v) => v?.page)
+  return [...pluginModules(d), ...(KIND_MODULES[d.kind] || [])].map((id) => S.views.find((v) => v.id === id)).filter((v) => v?.page)
     .map((v) => (v.id === "diagnostics" ? { ...v, page: `${v.page}?show=${encodeURIComponent(d.id)}` } : v));
 }
 function moduleButtons(box, mods) {

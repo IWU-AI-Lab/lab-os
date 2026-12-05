@@ -118,7 +118,7 @@ class _FakeArm:
 
 
 def test_run_reads_each_point_and_writes(tmp_path, monkeypatch):
-    import lab_os.robots.so101 as so101
+    import lab_os.plugins.so101.driver as so101
 
     path = tmp_path / "devices.yaml"
     shutil.copy(DEVICES, path)

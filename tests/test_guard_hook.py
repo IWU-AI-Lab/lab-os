@@ -37,7 +37,7 @@ def decision(command: str) -> str:
         f"ls -l {GREEN}",
         "ls -l /dev/serial/by-id/",
         "uv run --extra so101 lab-os serve --arm so101-green --speed 0.3",
-        f"uv run python -m lab_os.robots.so101 so101-green  # reads {GREEN}",
+        f"uv run python -m lab_os.plugins.so101.driver so101-green  # reads {GREEN}",
         f"ls -l {CAL}/",
         f"cat {CAL}/green.json",
         f"jq . {CAL}/green.json 2>/dev/null",

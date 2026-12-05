@@ -1,11 +1,11 @@
 // The Raspbot's 3D model in VR and AR (issue #458), drawn as the SO-101s are in Monitor (xr/modules.js →
 // HoloArm): a see-through hologram with bright edges on a round floor grid with a scan ring. It moves as the
 // real car does: the camera's head turns and tilts (pan_deg, tilt_deg) and the wheels turn while it drives
-// (wheel_speeds), from the same status as the Raspbot Control page's 3D view (/web/raspbot-view.js).
+// (wheel_speeds), from the same status as the Raspbot Control page's 3D view (/plugins/raspbot/raspbot-view.js).
 import * as THREE from "three";
-import { loadRaspbotModel, WHEEL_JOINTS, WHEEL_SIGNS, WHEEL_TURNS_AT_CAP } from "/web/raspbot-model.js";
-import { C, GLOW } from "./draw.js";
-import { floorGrid } from "./modules.js";
+import { loadRaspbotModel, WHEEL_JOINTS, WHEEL_SIGNS, WHEEL_TURNS_AT_CAP } from "/plugins/raspbot/raspbot-model.js";
+import { C, GLOW } from "/hub/xr/draw.js";
+import { floorGrid } from "/hub/xr/modules.js";
 
 const SIZE = 0.3; // the model's longest side, metres
 const HEAD = new Set(["arm1_Link", "arm2_Link"]); // the camera's head: drawn brighter

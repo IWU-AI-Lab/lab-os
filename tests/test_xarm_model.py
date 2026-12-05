@@ -1,7 +1,8 @@
 """The real xArm 1S model (issue #473): models/xarm/xarm.urdf with lab-os's joint mapping
-(XARM_JOINTS in arm-model.js). Forward kinematics of the URDF, through the mapping, against the
-earlier boxes model (docs/archive/xarm-primitive-model-2026-11-30): each arm segment points the same
-way at the same angles, so the signs and the zero offsets are right. No browser, no arm."""
+(XARM_JOINTS in plugins/xarm/web/model.js). Forward kinematics of the URDF, through the
+mapping, against the earlier boxes model (docs/archive/xarm-primitive-model-2026-11-30): each arm
+segment points the same way at the same angles, so the signs and the zero offsets are right. No
+browser, no arm."""
 
 import math
 import re
@@ -13,7 +14,7 @@ import pytest
 from lab_os import REPO_ROOT
 
 URDF = REPO_ROOT / "models/xarm/xarm.urdf"
-MODEL_JS = REPO_ROOT / "src/lab_os/teleop/web/arm/arm-model.js"
+MODEL_JS = REPO_ROOT / "src/lab_os/plugins/xarm/web/model.js"
 
 
 def mapping() -> dict[str, tuple[str, int, float]]:

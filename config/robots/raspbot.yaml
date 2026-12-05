@@ -1,5 +1,5 @@
 # The Raspbot car's robot profile (docs/dev/robot-profiles.md). Its tools are the raspbot_* ones
-# (src/lab_os/tools/raspbot.py): each skill turns some of them on.
+# (src/lab_os/plugins/raspbot/tools.py): each skill turns some of them on.
 title: Raspbot car
 kind: car
 models: [raspbot]

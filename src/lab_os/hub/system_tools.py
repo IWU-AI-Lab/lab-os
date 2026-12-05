@@ -44,7 +44,6 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
         quest_view_api,
         settings_api,
         shutdown_api,
-        training_api,
     )
     from lab_os.hub import server as hub  # DEVICE_VIEWS (imported late: a cycle)
     from lab_os.hub.hub_devices import DeviceError
@@ -57,7 +56,7 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
     def hub_screens() -> dict:
         """The devices with the hub open now: each device, its windows (monitors) and what each
         shows; the pages that can open on a device ("views"). For open_on_device."""
-        views = {vid: title for vid, (title, _) in hub.DEVICE_VIEWS.items()}
+        views = {vid: title for vid, (title, _) in hub.device_views(app[hub.ROBOT_PLUGINS]).items()}
         devices = app[hub.HUB_DEVICES]
         return {"devices": devices.listing(), "sent": devices.sent(), "views": views}
 
@@ -193,18 +192,3 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
         except ValueError as e:
             raise ToolError(str(e)) from None
         return {"ok": True, "message": "Waving now."}
-
-    # ---------- the Training page ----------
-
-    @server.tool(annotations=ACT)
-    async def training_lelab(on: bool) -> dict:
-        """The Training page's LeLab (the green arms' training setup): on = check the green
-        ports again, then start LeLab in a terminal on the brain's computer; off = stop the LeLab
-        that was started so. It refuses while lab-os or another program has a green port."""
-        return await (training_api.green_start() if on else training_api.green_stop())
-
-    @server.tool(annotations=ACT)
-    async def training_lerobot_teleop(on: bool) -> dict:
-        """The Training page's LeRobot Control (the green leader drives the green follower, with
-        the Rerun view): start after its checks, or stop."""
-        return await (training_api.lerobot_start(app) if on else training_api.lerobot_stop(app))

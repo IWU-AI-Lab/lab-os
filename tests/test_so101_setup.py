@@ -5,8 +5,8 @@ import os
 import pytest
 
 from lab_os.devices import Device, InUse, PortNotAllowed, Registry, UsbId, load_registry
-from lab_os.robots import so101_setup as setup
-from lab_os.robots.so101_setup import MOTORS
+from lab_os.plugins.so101 import setup
+from lab_os.plugins.so101.setup import MOTORS
 
 WHITE = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B41532410-if00"
 GREEN = "usb-1a86_USB_Single_Serial_5B41533501-if00"  # the green follower

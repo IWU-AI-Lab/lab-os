@@ -7,9 +7,9 @@ import subprocess
 import pytest
 from test_hub_server import SRC, make_app
 
-from lab_os.hub.raspbot_page import PROGRAMS, RASPBOT
-from lab_os.robots import raspbot_programs as rp
-from lab_os.robots.raspbot import FakeRaspbot, TcpRaspbot
+from lab_os.plugins.raspbot import programs as rp
+from lab_os.plugins.raspbot.driver import FakeRaspbot, TcpRaspbot
+from lab_os.plugins.raspbot.page import PROGRAMS, RASPBOT
 
 
 def test_the_script_output_says_what_it_did_and_what_runs():
@@ -148,7 +148,7 @@ async def test_a_page_that_only_watches_cannot_press_them(aiohttp_client):
 
 
 def test_the_page_disables_them_for_a_page_that_only_watches():
-    html = (SRC / "hub" / "web" / "raspbot.html").read_text()
+    html = (SRC / "plugins" / "raspbot" / "web" / "raspbot.html").read_text()
     for action in rp.ACTIONS:
         assert f'data-program="{action}"' in html
     assert "Only a page that may drive the Raspbot can start or stop its programs." in html

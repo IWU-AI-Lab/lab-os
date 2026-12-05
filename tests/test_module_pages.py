@@ -13,9 +13,10 @@ from aiohttp import web
 from test_hub_server import SRC, make_app
 
 from lab_os import config, settings
-from lab_os.hub import settings_api, training_api
+from lab_os.hub import settings_api
 from lab_os.hub.server import TOOLS, side_view_cm
 from lab_os.kinematics import so101_kinematics
+from lab_os.plugins.so101 import training as training_api
 from lab_os.theme import load_theme
 from lab_os.venues import load_venue
 
@@ -34,7 +35,11 @@ async def test_the_pages(aiohttp_client):
         "/monitor": ['id="kinds"', "/static/monitor-list.js", "/web/design/kit.css"],
         "/monitor/so101": ['id="joints"', 'data-role="monitor"', "/web/design/kit.css"],
         "/monitor/xarm": ['id="joints"', 'data-role="monitor"', "/web/design/kit.css"],
-        "/monitor/raspbot": ['id="raspbot-model"', 'id="stop"', "/hub/raspbot-monitor.js"],
+        "/monitor/raspbot": [
+            'id="raspbot-model"',
+            'id="stop"',
+            "/plugins/raspbot/raspbot-monitor.js",
+        ],
         "/ai": ["/hub/ai.js", 'id="calls"'],
         "/settings": ["/hub/settings.js", 'id="list"'],
     }
@@ -373,9 +378,10 @@ def test_no_long_press_menu_on_the_hub_pages():
 
 async def test_every_page_is_listed(aiohttp_client):
     """Quick job 67: every page the brain serves is in ⚙ → All Pages (two taps from the hub)."""
-    from lab_os.hub.server import PAGES
+    from lab_os.hub.server import ROBOT_PLUGINS, pages_now
 
     app = make_app()
+    PAGES = pages_now(app[ROBOT_PLUGINS])  # with the robot plug-ins' pages (issue #477)
     client = await aiohttp_client(app)
     served = set()
     for r in app.router.routes():

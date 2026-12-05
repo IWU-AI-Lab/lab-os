@@ -4,9 +4,10 @@ its kind, for the Diagnostics page (`/diagnostics`; `?show=` shows one device).
 - **An arm** the brain drives: each motor's position, temperature, load, voltage and error flags
   (the teleop loop reads the servos every few seconds; the fake arm has no motors to read).
 - **A camera:** its picture rate and size while it is open (it opens while a page shows it).
-- **The Raspbot:** the connection (a diagnostics question and its answer, in ms), the Pi's power
-  (the board has no battery reading: a low battery shows as under-voltage at the Pi), its 5 V
-  input, temperature and Wi-Fi, the distance, the motion and the control.
+- **A robot plug-in's robot** (issue #477): its own cards (`RobotPlugin.diagnostics`). The
+  Raspbot's: the connection (a diagnostics question and its answer, in ms), the Pi's power (the
+  board has no battery reading: a low battery shows as under-voltage at the Pi), its 5 V input,
+  temperature and Wi-Fi, the distance, the motion and the control.
 - **A screen** (a computer with the hub open): each window's monitor, resolution and page.
 - **The others** (the Quest, a USB device): what the live list knows.
 
@@ -85,24 +86,6 @@ def arm_panel(each, now: float | None = None) -> dict:
     }
 
 
-def raspbot_panel(desk) -> dict:
-    bot = desk.bot
-    status = desk.status()
-    return {
-        "fake": bot.is_fake,
-        "connected": bot.connected,
-        "address": getattr(bot, "host", ""),
-        "round_trip_ms": getattr(bot, "round_trip_ms", None),
-        "message": status.get("message", ""),
-        "pi": dict(getattr(bot, "pi", {}) or {}),
-        "distance_mm": status.get("distance_mm"),
-        "moving": status.get("moving", ""),
-        "control": status.get("control", ""),
-        "camera": status.get("camera", False),
-        "speed": status.get("speed"),
-    }
-
-
 def screen_panel(screen: dict) -> dict:
     wins = []
     for w in screen.get("windows", []):
@@ -145,21 +128,10 @@ def collect(app: web.Application, keys: dict) -> list[dict]:
                 "panel": panel,
             }
         )
-    desk = app.get(keys["raspbot"])
-    if desk is not None:
-        panel = raspbot_panel(desk)
-        name = desk.bot.name
-        have.add(name)
-        out.append(
-            {
-                "id": name,
-                "name": name,
-                "kind": "robot",
-                "connected": panel["connected"],
-                "what": "",
-                "panel": panel,
-            }
-        )
+    for p in app.get(keys["plugins"], ()):  # each robot plug-in's own cards
+        for entry in p.diagnostics(app) if p.diagnostics else ():
+            have.add(entry["id"])
+            out.append(entry)
     screens = {s["name"]: s for s in app[keys["hub_devices"]].listing()}
     feeds = app.get(keys["feeds"])
     live: LiveDevices = app[keys["live"]]

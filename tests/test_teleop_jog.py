@@ -3,8 +3,8 @@
 import pytest
 
 from lab_os.kinematics import XArmKinematics
+from lab_os.plugins.xarm.driver import XArm, load_limits
 from lab_os.robots.fake import FakeArm
-from lab_os.robots.xarm import XArm, load_limits
 from lab_os.teleop.jog import JogMapper
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.mapping import ClutchMapper

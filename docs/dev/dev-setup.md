@@ -139,7 +139,7 @@ def _summary(start: logparts.Start) -> logparts.Line:  # start.app: the brain's 
 logparts.add_part("GRIPPY", "fg_141", __name__, basic="purple", summary=_summary)
 ```
 
-The tag has 8 letters or fewer. The colour is a `colorlog` name (`fg_0` to `fg_255`); `basic` is one of the 8 basic colours, for the old Windows console. Do not use amber or red: they are for warnings and errors. The loggers named (and the loggers under them) get the tag. The summary line comes after the Arms line. The Raspbot does this in `src/lab_os/robots/raspbot.py`.
+The tag has 8 letters or fewer. The colour is a `colorlog` name (`fg_0` to `fg_255`); `basic` is one of the 8 basic colours, for the old Windows console. Do not use amber or red: they are for warnings and errors. The loggers named (and the loggers under them) get the tag. The summary line comes after the Arms line. The Raspbot does this in `src/lab_os/plugins/raspbot/driver.py`.
 
 ---
 

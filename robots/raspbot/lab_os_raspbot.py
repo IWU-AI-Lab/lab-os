@@ -5,7 +5,7 @@ Robots stay thin: this one file, the Python 3 of the Raspbot and Yahboom's own `
 (installed on the factory image). It is deployed from the lab-os repo (`lab-os raspbot deploy`);
 never edit it on the Raspbot.
 
-    TCP  :8765   the brain's commands, one JSON line each (lab_os/robots/raspbot.py):
+    TCP  :8765   the brain's commands, one JSON line each (lab_os/plugins/raspbot/driver.py):
                  {"drive": [fl, rl, fr, rr]} or {"drive": [left, right]} (-1.0 … 1.0),
                  {"stop": true},
                  {"look": [pan, tilt]}: the camera's two servos, degrees from their centre

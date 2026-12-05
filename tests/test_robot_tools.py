@@ -413,7 +413,7 @@ PAST_SOFT_LIMIT: dict[tuple[str, str, str], float] = {}
 
 
 def test_every_named_pose_is_inside_the_limits_and_above_the_floor():
-    from lab_os.robots.xarm import XArm
+    from lab_os.plugins.xarm.driver import XArm
     from lab_os.teleop.mapping import soft_bounds
     from lab_os.venues import load_venue
 

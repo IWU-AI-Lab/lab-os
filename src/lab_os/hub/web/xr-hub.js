@@ -28,7 +28,7 @@ import { Core, RING_ORDER } from "./xr/core.js";
 import { C, PASS, arrive, clamp, loadFonts, loadIcons } from "./xr/draw.js";
 import { Ignition } from "./xr/ignition.js";
 import { Network } from "./xr/network.js";
-import { WayOut } from "./xr/modules.js";
+import { VR_SCRIPTS, WayOut } from "./xr/modules.js";
 import { OffCard } from "./xr/off.js";
 import { Sfx } from "./xr/sfx.js";
 import { HubView, venueName } from "./xr/hub.js";
@@ -412,8 +412,10 @@ async function getJSON(url, ms = 6000) {
 async function loadFacts(show) {
   const [hub, hello, st, arm] = await Promise.all([getJSON("/api/hub"), getJSON("/api/greeting"), getJSON("/api/status"), getJSON("/api/arm")]);
   if (hub?.title) { show.facts.title = hub.title; show.title.text = hub.title; }
-  // the Raspbot Control module is in VR and AR only (quick job 107): the screen hub has the Raspbot Control page in All Pages
-  show.hub.setModules([...(hub?.modules || []).map((m) => m.id), "raspbot"]);
+  // a robot plug-in's VR window is a button in VR and AR only (the Raspbot's, quick job 107; issue #477): the screen
+  // hub has its page in All Pages
+  const own = (hub?.modules || []).map((m) => m.id);
+  show.hub.setModules([...own, ...Object.keys(VR_SCRIPTS).filter((id) => !own.includes(id))]);
   if (hello?.text) show.facts.greeting = hello.text;
   show.facts.status = st; show.facts.arm = arm;
   if (st) show.heard();
@@ -470,7 +472,7 @@ function xrPointers(show, frame, r, now) {
     if (b && !backWas[key]) show.back(now, key);
     backWas[key] = b;
   }
-  if (on && !show.off && show.hub.module?.id === "raspbot") {
+  if (on && !show.off && VR_SCRIPTS[show.hub.module?.id] && show.hub.module.view.input) { // a plug-in's window drives
     show.hub.module.view.input(frame, ref, now);
   }
 }

@@ -6,6 +6,8 @@ GET /webcam      webcam teleop (preview 2): a bare hand in front of a webcam, sa
                  Quest's bare hands (docs/archive/guides-2026-11-25/webcam-teleop.md)
 GET /monitor     the list of the Monitor pages: a card for each kind of robot (quick job 147)
 GET /monitor/<kind>  live view of the arms of one kind (so101, xarm), for the onlooker screen
+GET /plugins.js  the robot plug-ins that are on (lab_os.plugins, issue #477), for the pages
+GET /plugins/<name>/...  a robot plug-in's own scripts and pages (src/lab_os/plugins/<name>/web/)
 GET /static/...  the teleop pages' own scripts
 GET /web/...     web files every page shares (vendored libraries, theme.js): src/lab_os/web/
 GET /models/...  robot models (URDF + meshes) for the 3D view
@@ -44,6 +46,7 @@ from pathlib import Path
 from aiohttp import WSCloseCode, WSMsgType, web
 
 from lab_os import REPO_ROOT
+from lab_os import plugins as robot_plugins
 from lab_os.activity import note
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.messages import parse_frame, parse_joint_frame
@@ -64,6 +67,7 @@ CLOSE_WAIT_S = 1.0  # at most this long for the pages to answer the close, when 
 log = logging.getLogger(__name__)
 
 LOOP = web.AppKey("loop", TeleopLoop)
+ROBOT_PLUGINS = web.AppKey("robot_plugins", list)  # the robot plug-ins that are on (issue #477)
 RECORDER = web.AppKey("recorder", Recorder | None)
 ACCEPT_INPUT = web.AppKey("accept_input", bool)
 CLIENTS = web.AppKey("clients", set)
@@ -130,9 +134,11 @@ async def webcam(_request: web.Request) -> web.FileResponse:
     return await _page("webcam.html")
 
 
-# The kinds of robot with a Monitor page of their own (quick job 147): kind → its title. A new
-# kind is one more entry here and in KINDS (web/arm/kinds.js).
-MONITOR_KINDS = {"so101": "SO-101 Monitor", "xarm": "xArm Monitor"}
+def monitor_kinds(app: web.Application) -> dict[str, str]:
+    """The kinds of robot with a Monitor page of their own (quick job 147): kind → its title. Each
+    arm plug-in that is on has one (`RobotPlugin.monitor`, issue #477); web/arm/kinds.js gets the
+    same list (`kinds_js`)."""
+    return {k.id: k.title for k in robot_plugins.monitor_kinds(app[ROBOT_PLUGINS]).values()}
 
 
 async def monitor_list(_request: web.Request) -> web.FileResponse:
@@ -140,9 +146,28 @@ async def monitor_list(_request: web.Request) -> web.FileResponse:
 
 
 async def monitor(request: web.Request) -> web.FileResponse:
-    if request.match_info["kind"] not in MONITOR_KINDS:
+    if request.match_info["kind"] not in monitor_kinds(request.app):
         raise web.HTTPNotFound(text=f"No Monitor page for {request.match_info['kind']!r}.")
     return await _page("monitor.html")
+
+
+async def plugins_js(request: web.Request) -> web.Response:
+    """/plugins.js: the robot plug-ins that are on, for the pages' scripts (issue #477)."""
+    return web.Response(
+        text=robot_plugins.plugins_js(request.app[ROBOT_PLUGINS]),
+        content_type="text/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+async def kinds_js(request: web.Request) -> web.Response:
+    """/static/arm/kinds.js with the Monitor kinds of the arm plug-ins that are on."""
+    template = (WEB_DIR / "arm" / "kinds.js").read_text()
+    return web.Response(
+        text=robot_plugins.kinds_js(request.app[ROBOT_PLUGINS], template),
+        content_type="text/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 async def _no_stale_files(request: web.Request, response: web.StreamResponse) -> None:
@@ -453,10 +478,12 @@ def create_app(
     root_page: bool = True,
     local_control_only: bool = False,
     drive_from: frozenset[str] = frozenset(),
+    plugins: list | None = None,
 ) -> web.Application:
     """The teleop server. `root_page=False` leaves `/` free (the brain serves the hub there).
     `local_control_only`: only pages on this computer (and from the addresses in `drive_from`)
-    may drive (see the module docstring)."""
+    may drive (see the module docstring). `plugins`: the robot plug-ins that are on (default:
+    devices.yaml's; issue #477)."""
     app = web.Application(middlewares=[_no_links_once_off])
     app[LOOP] = loop
     app[RECORDER] = recorder
@@ -473,6 +500,7 @@ def create_app(
     app[OFF_TOLD] = {"told": False}
     app[LOCAL_CONTROL_ONLY] = local_control_only
     app[DRIVE_FROM] = set(drive_from)
+    app[ROBOT_PLUGINS] = list(robot_plugins.active() if plugins is None else plugins)
     if root_page:
         app.router.add_get("/", index)
     app.router.add_get(ARM_CONTROL_PAGE, index)
@@ -482,7 +510,12 @@ def create_app(
     app.router.add_get("/webcam", webcam)
     app.router.add_get("/theme.json", theme)
     app.router.add_get("/ws", websocket)
+    app.router.add_get("/plugins.js", plugins_js)
+    app.router.add_get("/static/arm/kinds.js", kinds_js)  # before /static: made from the plug-ins
     app.router.add_static("/static", WEB_DIR)
+    for p in robot_plugins.discover().values():  # each plug-in's scripts and models (its 3D model)
+        if p.web is not None and p.web.is_dir():
+            app.router.add_static(f"/plugins/{p.name}", p.web)
     app.router.add_static("/web", SHARED_WEB_DIR)
     app.router.add_static("/models", MODELS_DIR)
     app.cleanup_ctx.append(_background)

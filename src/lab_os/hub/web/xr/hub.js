@@ -22,9 +22,8 @@ import { C, GLOW, CanvasPlane, FONT, arrive, clamp, glowText, icon, rgba, spaced
 import { minimal } from "./look.js";
 import { cutRect } from "./way.js";
 import { Ask } from "./ask.js";
-import { RaspbotModule } from "./raspbot.js";
 import { CamerasModule } from "./cameras.js";
-import { ArmHologram, ModuleButton, ModuleTab, PowerMenu, TeleopModule, VR_MODULES } from "./modules.js";
+import { ArmHologram, ModuleButton, ModuleTab, PowerMenu, TeleopModule, VR_MODULES, VR_SCRIPTS } from "./modules.js";
 import { Grab, GrabBar, within } from "./grab.js";
 import { Callout, DetailsPage, DeviceCard, REM_M, devicesFrom } from "./panels.js";
 import { SettingsPage } from "./settings.js";
@@ -331,8 +330,9 @@ export class HubView {
       this.module.scene = scene;
       this.scene.add(scene);
     } else {
-      view = this.views[id] ||= id === "raspbot" ? new RaspbotModule() : id === "cameras" ? new CamerasModule() : new ArmHologram(id);
-      if (id !== "raspbot") { // the Raspbot window places itself in front of you (xr/raspbot.js)
+      // a robot plug-in's own window (issue #477): its script, loaded the first time
+      view = this.views[id] ||= VR_SCRIPTS[id] ? new (await import(VR_SCRIPTS[id])).VrModule() : id === "cameras" ? new CamerasModule() : new ArmHologram(id);
+      if (!VR_SCRIPTS[id]) { // a plug-in's window places itself in front of you (the Raspbot's: plugins/raspbot/web/xr/raspbot.js)
         view.group.position.set(0, -0.62, -1.55);
         view.group.rotation.set(0, 0, 0);
         this._putTab(view.group); // the tab moves with the window
@@ -371,7 +371,7 @@ export class HubView {
     this.tab.mesh.position.copy(at.pos);
     this.tab.mesh.rotation.set(0, at.turn, 0);
   }
-  _hasTab() { return !!this.module && this.module.id !== "teleop" && this.module.id !== "raspbot"; }
+  _hasTab() { return !!this.module && this.module.id !== "teleop" && !VR_SCRIPTS[this.module.id]; }
 
   /** The window that a grab moves now: {place, on(hit)}, or null (xr/grab.js). */
   movable() {

@@ -17,8 +17,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from lab_os.object_labels import shared_detector
+from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.robots.profiles import profile_for
-from lab_os.robots.raspbot import RaspbotDesk
 from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import MOVE, READ, STOP

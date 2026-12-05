@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import {
   loadRaspbotModel, WHEEL_JOINTS, WHEEL_SIGNS, WHEEL_TURNS_AT_CAP,
-} from "/web/raspbot-model.js";
+} from "/plugins/raspbot/raspbot-model.js";
 import { drawRes } from "/web/screen.js";
 import { color } from "/web/theme.js";
 

@@ -2,7 +2,7 @@
 arm clamped, area clear, power plug in reach. If the servos are limp after power-on, press the
 board's "Run" button first (it poses the arm upright; docs/dev/GOTCHAS.md).
 
-    uv run python -m lab_os.robots.xarm_motion_test [--joint wrist_roll] [--degrees 10]
+    uv run python -m lab_os.plugins.xarm.motion_test [--joint wrist_roll] [--degrees 10]
 
 Steps: (1) one 1 s move of +degrees and back, polling every 0.25 s (faster polling makes the
 board drop moves), reporting first-motion delay and where it stopped; (2) a 2 s ramp streamed at
@@ -13,7 +13,7 @@ import argparse
 import time
 
 from lab_os.devices import default_device
-from lab_os.robots.xarm import SERVO_IDS, XArm
+from lab_os.plugins.xarm.driver import SERVO_IDS, XArm
 
 MAX_DEGREES = 10.0  # hard cap for this test
 

@@ -411,7 +411,7 @@ async def test_the_way_out_of_vr_teleop_is_beside_its_status_box(aiohttp_client)
     assert "this.tele.xrScene.setStyle(" in module and "this.tele.putBack()" in module
     hub = graph["/hub/xr/hub.js"]
     assert "this.tab.mesh.visible = inModule && this._hasTab()" in hub
-    assert 'this.module.id !== "teleop" && this.module.id !== "raspbot"' in hub
+    assert 'this.module.id !== "teleop" && !VR_SCRIPTS[this.module.id]' in hub  # #477
     assert 'if (w.kind === "tele" || w.kind === "rasp")' in hub
     main = graph["/hub/xr-hub.js"]
     # a module: the way out is on its tab
@@ -472,17 +472,22 @@ async def test_the_vr_raspbot_window_and_windows_you_can_move(aiohttp_client):
     but Arm Control's room. In Arm Control the docked core follows your view; on a window it stays
     at the window's corner."""
     client = await aiohttp_client(make_app())
+    # the Raspbot plug-in's VR module (issue #477): the hub imports it by its plug-in's address
+    hub = await (await client.get("/plugins.js")).text()
+    assert '"vr": "/plugins/raspbot/xr/raspbot.js"' in hub
     graph = await _module_graph(client, "/hub/xr-hub.js")
-    for url in ("/hub/xr/grab.js", "/hub/xr/raspbot-holo.js", "/web/raspbot-model.js"):
+    graph |= await _module_graph(client, "/plugins/raspbot/xr/raspbot.js")
+    for url in ("/hub/xr/grab.js", "/plugins/raspbot/xr/raspbot-holo.js"):
         assert url in graph
-    rasp = graph["/hub/xr/raspbot.js"]
+    assert "/plugins/raspbot/raspbot-model.js" in graph
+    rasp = graph["/plugins/raspbot/xr/raspbot.js"]
     assert "new RaspbotHolo()" in rasp and "this.holo.step(dt, now, this.status)" in rasp
     assert "new GrabBar()" in rasp and "this.coreDock" in rasp
     assert "wayAt(" in rasp and "drawWay(" in rasp  # ⏻, EXIT and × on its window bar
     assert 'return { kind: "stop" }' in rasp  # STOP over the full width of the right wing
     assert 'this.link.send({ type: "stop" })' in rasp  # A / X still stop the car
     assert "moveWindow" not in rasp  # one way to move windows: xr/grab.js
-    holo = graph["/hub/xr/raspbot-holo.js"]
+    holo = graph["/plugins/raspbot/xr/raspbot-holo.js"]
     assert 'setJointValue("arm1_Joint"' in holo and 'setJointValue("arm2_Joint"' in holo
     assert "status.wheel_speeds" in holo and "floorGrid()" in holo  # the SO-101 hologram's grid
     grab = graph["/hub/xr/grab.js"]

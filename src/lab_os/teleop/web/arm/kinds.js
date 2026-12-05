@@ -1,6 +1,7 @@
-// The kinds of robot with a Monitor page of their own (quick job 147): /monitor/<kind>. A new kind is
-// one more entry here and in MONITOR_KINDS (src/lab_os/teleop/server.py). `models`: the arm drivers'
-// `model` values (status.arm.model) of that kind. No imports, so tests run it with node.
+// The kinds of robot with a Monitor page of their own (quick job 147): /monitor/<kind>. The brain
+// serves this file with KINDS made from the arm plug-ins that are on (`RobotPlugin.monitor`,
+// lab_os.plugins.kinds_js, issue #477); the KINDS below are only the file's own example. `models`:
+// the arm drivers' `model` values (status.arm.model) of that kind. No imports, so tests run it with node.
 export const KINDS = {
   so101: { title: "SO-101 Monitor", robot: "SO-101 arm", models: ["so101"] },
   xarm: { title: "xArm Monitor", robot: "xArm", models: ["xarm1s"] },

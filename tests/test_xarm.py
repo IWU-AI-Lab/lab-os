@@ -5,9 +5,9 @@ import time
 import pytest
 
 from lab_os.devices import PortNotAllowed, find_usb_device, load_registry
-from lab_os.robots import xarm
+from lab_os.plugins.xarm import driver as xarm
+from lab_os.plugins.xarm.driver import MotionDisabled, XArm
 from lab_os.robots.base import Arm  # noqa: F401  (interface the driver follows)
-from lab_os.robots.xarm import MotionDisabled, XArm
 
 XARM_SERIAL = "720710C0D60063300023D4D4"
 

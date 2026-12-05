@@ -160,7 +160,7 @@
   </style>
 </head>
 <!--
-  Raspbot (quick job 72): drive raspbot1 through the brain (lab_os/hub/raspbot_page.py). Hold a
+  Raspbot (quick job 72): drive raspbot1 through the brain (lab_os/plugins/raspbot/page.py). Hold a
   button (or an arrow key) to drive; the page sends it again every 100 ms while it is held. Let go,
   and the car stops. The brain stops the car when the input stops for 0.3 s (a page that hangs, lost
   Wi-Fi), and the program on the Raspbot stops it after 0.5 s without a command. STOP (or Space)
@@ -271,7 +271,7 @@
 </div>
 <script type="module" src="/web/design/kit.js"></script>
 <script type="module">
-  import { raspbotMotion } from "/web/raspbot-status.js";
+  import { raspbotMotion } from "/plugins/raspbot/raspbot-status.js";
   import { labelsSwitch } from "/web/object-labels.js";
   import { bindPad } from "/web/hold-pad.js";
 
@@ -285,7 +285,7 @@
 
   let modelView, lastStatus;
   const modelCanvas = $("#raspbot-model");
-  import("/web/raspbot-view.js")
+  import("/plugins/raspbot/raspbot-view.js")
     .then(({ createRaspbotView }) => createRaspbotView(modelCanvas))
     .then((view) => { modelView = view; view.update(lastStatus); })
     .catch(() => { modelCanvas.hidden = true; $("#model-error").hidden = false; });

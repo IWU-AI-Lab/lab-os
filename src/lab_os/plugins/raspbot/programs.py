@@ -19,7 +19,7 @@ import asyncio
 import contextlib
 import logging
 
-from lab_os.robots.raspbot import deploy_commands
+from lab_os.plugins.raspbot.driver import deploy_commands
 
 log = logging.getLogger(__name__)
 

@@ -1,7 +1,7 @@
 # The xArm 1S's robot profile (docs/dev/robot-profiles.md).
 title: xArm 1S arm
 kind: arm
-models: [xarm1s]  # lab_os.robots.xarm
+models: [xarm1s]  # lab_os.plugins.xarm.driver
 joints: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
 kinematics:
   # Modelled by hand, with the same sizes, signs and zeros as the 3D view (web/arm/arm-model.js).

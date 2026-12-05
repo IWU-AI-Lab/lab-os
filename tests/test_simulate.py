@@ -8,9 +8,10 @@ import shutil
 import pytest
 
 from lab_os import REPO_ROOT, camera_feed, config, devices, settings
-from lab_os.hub import live_devices_api, server, training_api
+from lab_os.hub import live_devices_api, server
 from lab_os.hub.live_devices import LiveDevices, SeenStore
-from lab_os.robots import raspbot
+from lab_os.plugins.raspbot import driver as raspbot
+from lab_os.plugins.so101 import training as training_api
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop import cli as teleop_cli
 from lab_os.teleop.loop import InputState, TeleopLoop
@@ -209,7 +210,7 @@ def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, caplog):
     def no_real_arm(**kw):
         raise AssertionError("the test mode made a real arm")
 
-    monkeypatch.setattr("lab_os.robots.so101.SO101Arm", no_real_arm)
+    monkeypatch.setattr("lab_os.plugins.so101.driver.SO101Arm", no_real_arm)
     monkeypatch.setattr("asyncio.run", lambda coro: coro.close())
     seen = {}
     real = cli.create_brain_app
@@ -224,7 +225,7 @@ def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, caplog):
     assert config.simulating()
     assert seen["loop"].arm.name == "so101-white" and seen["loop"].left.arm.name == "so101-green"
     assert seen["adb_reverse"] is None and seen["find_arm"] is None
-    assert isinstance(seen["raspbot"].bot, raspbot.FakeRaspbot)
+    assert isinstance(seen["robots"]["raspbot"].bot, raspbot.FakeRaspbot)
     assert "TEST MODE" in caplog.text  # the log file; the startup summary says it (#593)
     assert not (lab / "local").exists()  # nothing written to the real folder
 

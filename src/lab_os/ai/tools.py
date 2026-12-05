@@ -26,11 +26,18 @@ NEVER = {
 NOT_FOR_CHAT = {
     "pose_view",
     "camera_snapshot",
-    "raspbot_camera",
     "table_point",
     "find_object",
-    "raspbot_find_object",
-}  # read tools about a picture: the chat takes text
+}  # read tools about a picture: the chat takes text (and each robot plug-in's `picture_tools`)
+
+
+def not_for_chat() -> set[str]:
+    """NOT_FOR_CHAT and the robot plug-ins' picture tools (the Raspbot's camera; issue #477)."""
+    from lab_os import plugins
+
+    return NOT_FOR_CHAT.union(*(p.picture_tools for p in plugins.discover().values()))
+
+
 MAX_RESULT_CHARS = 14_000
 
 
@@ -47,6 +54,7 @@ class ChatTools:
         """The tools for one question (`skip`: names the chat has its own tool for). `only`:
         exactly these tools, whatever Full Access says (an AI task's robot tools, issue #567)."""
         full = self.full_access()
+        hidden = not_for_chat()
         tools = []
         for t in await self.server.list_tools():
             ann = t.annotations
@@ -55,7 +63,7 @@ class ChatTools:
             if only is not None:
                 if t.name not in only:
                     continue
-            elif not full and (t.name in NEVER | NOT_FOR_CHAT or not (ann and ann.read_only_hint)):
+            elif not full and (t.name in NEVER | hidden or not (ann and ann.read_only_hint)):
                 continue
             tools.append(
                 {

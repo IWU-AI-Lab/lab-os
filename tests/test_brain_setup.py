@@ -4,11 +4,17 @@ the sudo commands to paste."""
 import os
 
 from lab_os import brain_setup as bs
-from lab_os import object_labels
+from lab_os import object_labels, plugins
+from lab_os.plugins.raspbot import checks as raspbot_checks
+from lab_os.plugins.so101 import checks as so101_checks
+from lab_os.plugins.xarm import checks as xarm_checks
 
 
 def test_a_missing_program_gives_its_apt_package():
-    lines = bs.check_apt_programs(which=lambda p: None if p == "ffmpeg" else f"/usr/bin/{p}")
+    on = plugins.active()  # ffmpeg: the Raspbot plug-in's (issue #477)
+    lines = bs.check_apt_programs(
+        which=lambda p: None if p == "ffmpeg" else f"/usr/bin/{p}", plugins=on
+    )
     ffmpeg = next(line for line in lines if line.part == "ffmpeg")
     assert ffmpeg.state == bs.TODO and ffmpeg.apt == "ffmpeg"
     assert all(line.state == bs.OK for line in lines if line.part != "ffmpeg")
@@ -21,14 +27,14 @@ def test_the_sudo_commands_come_together_and_never_run():
         bs.Line(bs.TODO, "g", "", sudo="sudo usermod -aG dialout $USER", log_out=True),
         bs.Line(bs.TODO, "c", "", sudo="sudo usermod -aG video $USER", log_out=True),
         bs.Line(bs.TODO, "ssh", "", run="ssh-copy-id raspbot1"),
-        bs.Line(bs.OPTIONAL, "LeLab", "", run=bs.LELAB),
+        bs.Line(bs.OPTIONAL, "LeLab", "", run=so101_checks.LELAB),
     ]
     steps = bs.next_steps(lines)
     assert "  sudo apt install ffmpeg adb" in steps
     assert "  sudo usermod -aG dialout,video $USER" in steps
     assert any("log out" in s for s in steps)
     assert "  ssh-copy-id raspbot1" in steps
-    assert not any(bs.LELAB in s for s in steps)  # optional: only on its own line
+    assert not any(so101_checks.LELAB in s for s in steps)  # optional: only on its own line
     assert steps[-1] == "Then run this again: uv run lab-os setup"
 
 
@@ -103,16 +109,16 @@ def test_no_cameras_is_fine(tmp_path):
 
 def test_the_xarm_rule(tmp_path):
     rule = tmp_path / "99-xarm.rules"
-    line = bs.check_xarm_rule(rule)
+    line = xarm_checks.check_xarm_rule(rule)
     assert line.state == bs.TODO and f"sudo tee {rule}" in line.sudo
-    rule.write_text(bs.XARM_RULE_TEXT)
-    assert bs.check_xarm_rule(rule).state == bs.OK
+    rule.write_text(xarm_checks.XARM_RULE_TEXT)
+    assert xarm_checks.check_xarm_rule(rule).state == bs.OK
 
 
 def test_the_raspbots_ssh_name_is_added(tmp_path):
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh" / "id_ed25519").write_text("key")
-    lines = bs.check_raspbot_ssh(
+    lines = raspbot_checks.check_raspbot_ssh(
         "raspbot1", "192.168.8.175", hostname=lambda n: n, answers=lambda n: "yes", home=tmp_path
     )
     text = (tmp_path / ".ssh" / "config").read_text()
@@ -122,18 +128,18 @@ def test_the_raspbots_ssh_name_is_added(tmp_path):
 
 def test_the_raspbot_without_a_key_or_an_answer(tmp_path):
     known = lambda n: "192.168.8.175"  # noqa: E731
-    lines = bs.check_raspbot_ssh(
+    lines = raspbot_checks.check_raspbot_ssh(
         "raspbot1", "x", hostname=known, answers=lambda n: "yes", home=tmp_path
     )
     assert lines[0].run == "ssh-keygen -t ed25519"
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh" / "id_ed25519").write_text("key")
-    lines = bs.check_raspbot_ssh(
+    lines = raspbot_checks.check_raspbot_ssh(
         "raspbot1", "x", hostname=known, answers=lambda n: "key", home=tmp_path
     )
     assert lines == [lines[0]] and lines[0].run == "ssh-copy-id raspbot1"
     assert not (tmp_path / ".ssh" / "config").exists()  # it had its name: nothing added
-    lines = bs.check_raspbot_ssh(
+    lines = raspbot_checks.check_raspbot_ssh(
         "raspbot1", "x", hostname=known, answers=lambda n: "off", home=tmp_path
     )
     assert lines[0].state == bs.TODO and "switch the Raspbot on" in lines[0].text
@@ -143,7 +149,7 @@ def test_the_raspbot_without_a_key_or_an_answer(tmp_path):
 def test_the_browser_and_lelab_and_icon(tmp_path):
     assert bs.check_browser(command=lambda url: None).sudo.startswith("wget")
     assert bs.check_browser(command=lambda url: ["/usr/bin/chromium", url]).state == bs.OK
-    assert bs.check_lelab(find=lambda: None).state == bs.OPTIONAL
+    assert so101_checks.check_lelab(find=lambda: None).state == bs.OPTIONAL
     assert bs.check_icon(tmp_path).state == bs.OPTIONAL
 
 
@@ -151,8 +157,8 @@ def test_lerobot_missing(monkeypatch):
     import importlib.util
 
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
-    assert bs.check_lerobot(True).run == "uv sync --extra so101"
-    assert bs.check_lerobot(False).state == bs.OPTIONAL
+    assert so101_checks.check_lerobot(True).run == "uv sync --extra so101"
+    assert so101_checks.check_lerobot(False).state == bs.OPTIONAL
 
 
 def test_the_install_script_runs_the_setup():

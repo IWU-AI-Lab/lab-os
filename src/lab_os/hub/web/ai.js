@@ -3,6 +3,7 @@
 import { getLink } from "/static/link.js";
 import { drawRes } from "/web/screen.js";
 import { cap, jointLabel } from "/web/words.js";
+import { PLUGINS } from "/plugins.js";
 
 const $ = (s) => document.querySelector(s);
 const link = getLink("monitor");  // a watcher: it can only stop
@@ -15,7 +16,7 @@ const TOOL = {
   run_program: "Program", preview_move: "Checked a move",
   ai_task: "Task", ai_says: "The AI said", // the brain's own loop (issue #567)
   ai_check: "Checked the step", ai_memory: "Kept in memory", // its recovery and memory (issue #569)
-  raspbot_status: "Read the Raspbot", raspbot_camera: "Took a picture", raspbot_drive: "Drive", raspbot_approach: "Approach",
+  ...Object.assign({}, ...PLUGINS.map((p) => p.tool_titles)), // each robot plug-in's (the Raspbot's; issue #477)
 };
 const WHEN = { before: "Before", after: "After" };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));

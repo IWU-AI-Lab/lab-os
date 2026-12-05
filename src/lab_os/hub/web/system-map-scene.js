@@ -18,7 +18,7 @@ import * as THREE from "three";
 import { Core } from "./xr/core.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { loadArmModel } from "/static/arm/arm-model.js";
-import { loadRaspbotModel } from "/web/raspbot-model.js";
+import { MODELS } from "/plugins.js";
 import { drawRes } from "/web/screen.js";
 import { color, theme } from "/web/theme.js";
 import { currentLook } from "/hub/persona-table.js";
@@ -100,11 +100,12 @@ const tickGeometry = new THREE.BufferGeometry().setFromPoints(Array.from({ lengt
 const decorLines = [dropGeometry, footGeometry, tickGeometry];
 const TRACE_POINTS = 25;  // the trace as a polyline, so it can draw itself in
 
-const modelTypes = { so101: "so101", "so101-leader": "so101-leader", xarm1s: "xarm1s", raspbot: "raspbot" };
+// every robot plug-in's 3D models, by devices.yaml kind (issue #477)
+const modelTypes = Object.fromEntries(Object.keys(MODELS).map((k) => [k, k]));
 const models = new Map();
 function modelFor(type) {
   if (!models.has(type)) {
-    const load = type === "raspbot" ? loadRaspbotModel() : loadArmModel(type);
+    const load = loadArmModel(type);
     models.set(type, load.then(({ object }) => {
       object.updateMatrixWorld(true);
       const bounds = new THREE.Box3().setFromObject(object);

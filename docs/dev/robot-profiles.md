@@ -1,6 +1,6 @@
 # Robot profiles: how to add a robot
 
-Since issue #565 (2026-12-04). A robot profile says what one kind of robot is and what it can do. The AI tools read the profile. The shared code (`src/lab_os/tools/robot.py` with `robot_rules.py`, `robot_pick.py` and `robot_pictures.py`, `src/lab_os/tools/raspbot.py`, `src/lab_os/tools/pose_view.py`) names no robot. A new robot is a driver plus a profile.
+Since issue #565 (2026-12-04). A robot profile says what one kind of robot is and what it can do. The AI tools read the profile. The shared code (`src/lab_os/tools/robot.py` with `robot_rules.py`, `robot_pick.py` and `robot_pictures.py`, `src/lab_os/plugins/raspbot/tools.py`, `src/lab_os/tools/pose_view.py`) names no robot. A new robot is a driver plus a profile.
 
 ## Where the profiles are
 
@@ -8,9 +8,9 @@ One YAML file for each kind of robot, in `config/robots/`:
 
 | File | Robot | Drivers' `model` |
 |---|---|---|
-| `so101.yaml` | SO-101 arm | `so101` (`lab_os.robots.so101`, and the fake arm by default) |
-| `xarm.yaml` | xArm 1S arm | `xarm1s` (`lab_os.robots.xarm`) |
-| `raspbot.yaml` | Raspbot car | `raspbot` (`lab_os.robots.raspbot`) |
+| `so101.yaml` | SO-101 arm | `so101` (`lab_os.plugins.so101.driver`, and the fake arm by default) |
+| `xarm.yaml` | xArm 1S arm | `xarm1s` (`lab_os.plugins.xarm.driver`) |
+| `raspbot.yaml` | Raspbot car | `raspbot` (`lab_os.plugins.raspbot.driver`) |
 | `fake.yaml` | A bare software robot: joints and a gripper only | `fake` |
 
 A place can add a file or replace one in its own `robots/` folder (`docs/dev/places.md`). A file with the same name replaces the repository's file. `lab_os.robots.profiles` loads them. `profile_for(model)` gives the profile for a driver's `model`. A model with no profile gets a bare profile with the skills `move_joints` and `go_to_pose`, and the brain logs a warning.
@@ -47,7 +47,7 @@ The loader checks the skills. `move_to` needs `kinematics`. `pick_at` needs `kin
 
 ## Add a robot
 
-1. Write the driver in `src/lab_os/robots/`. It implements `Arm` (`src/lab_os/robots/base.py`) with the shared joint names, and gives a new `model`. Make it work on a fake first (`AGENTS.md` → "Fake robot first").
+1. Write the driver in its plug-in folder, `src/lab_os/plugins/<name>/` (`docs/dev/add-a-robot.md`). It implements `Arm` (`src/lab_os/robots/base.py`) with the shared joint names, and gives a new `model`. Make it work on a fake first (`AGENTS.md` → "Fake robot first").
 2. Copy `config/robots/fake.yaml` to `config/robots/<name>.yaml`. Set `title` and `models`.
 3. If the robot has a URDF with the shared joint names, add `kinematics` (`urdf`, `tip`) and `urdf`. Then add `move_to` and `pose_view` to `skills`.
 4. If the robot has a gripper, set the `gripper` numbers. Add `pick_at` to `skills` after the numbers are checked on the fake arm.

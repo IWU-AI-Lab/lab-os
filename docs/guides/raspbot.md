@@ -11,7 +11,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - A small program runs on the Raspbot: `robots/raspbot/lab_os_raspbot.py`. It uses Yahboom's own motor and servo library (`Raspbot_Lib`). The car moves only when the brain sends a command.
 - The brain connects to the program on port 8765. The program sends the camera's picture on port 8766. The brain passes the picture on to the pages, the recordings and the labels, with one connection to the camera.
 - The Raspbot's address and the starting speed are in `config/devices.yaml` → `raspbot1` (`host`, `speed`).
-- Without a Raspbot in `devices.yaml`, the page drives a fake Raspbot with no camera.
+- Without a Raspbot in `devices.yaml`, the brain has no Raspbot pages (issue #477). To try the page without the car, run `uv run lab-os serve --fake raspbot`: the page drives a fake Raspbot with no camera.
 
 ## Safety
 - **STOP** (or Space on the keyboard) stops the car at once, on every page that shows the Raspbot, also on a page that only watches. After STOP, let go of the button and press it again to drive.

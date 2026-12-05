@@ -260,8 +260,8 @@ def test_arm_must_be_in_the_device_list(home, no_run, monkeypatch):
     def no_driver(*a, **kw):
         raise AssertionError("a real driver was made")
 
-    monkeypatch.setattr("lab_os.robots.so101.SO101Arm", no_driver)
-    monkeypatch.setattr("lab_os.robots.xarm.XArm", no_driver)
+    monkeypatch.setattr("lab_os.plugins.so101.driver.SO101Arm", no_driver)
+    monkeypatch.setattr("lab_os.plugins.xarm.driver.XArm", no_driver)
     at_home = ["serve", "--config", str(home), "--quiet"]
     with pytest.raises(SystemExit, match="fake, fake-xarm1 or an arm from devices.yaml: none"):
         cli.main([*at_home, "--arm", "so101-white"])  # the lab's arm isn't at this place
@@ -277,7 +277,7 @@ def test_the_green_follower_is_driven_like_the_white_one_at_the_lab(no_run, monk
         made.append(kw)
         raise RuntimeError("stop here: no real arm in tests")
 
-    monkeypatch.setattr("lab_os.robots.so101.SO101Arm", driver)
+    monkeypatch.setattr("lab_os.plugins.so101.driver.SO101Arm", driver)
     with pytest.raises(RuntimeError, match="stop here"):
         cli.main(["serve", "--quiet", "--arm", "so101-green"])
     assert made == [{"name": "so101-green", "allow_motion": True}]
@@ -325,7 +325,7 @@ def test_a_port_in_use_stops_serve_with_a_sentence(no_run, monkeypatch):
         def connect(self):
             raise InUse("so101-green is in use by lelab (pid 42): one program per port. …")
 
-    monkeypatch.setattr("lab_os.robots.so101.SO101Arm", Busy)
+    monkeypatch.setattr("lab_os.plugins.so101.driver.SO101Arm", Busy)
     with pytest.raises(SystemExit, match="--arm so101-green: not opened. so101-green is in use"):
         cli.main(["serve", "--quiet", "--arm", "so101-green"])
     assert no_run == []

@@ -16,10 +16,10 @@ from lab_os.hub.visitors import VisitorDesk
 from lab_os.hub.voice import VoiceDesk
 from lab_os.personas import Persona
 from lab_os.quest_view import QuestView
+from lab_os.teleop.server import ROBOT_PLUGINS  # noqa: F401 (the shared keys in one place)
 from lab_os.tools.mcp_server import McpHttp
 from lab_os.tools.program import ProgramSessions
 from lab_os.tools.project import ProjectTools
-from lab_os.tools.raspbot import RaspbotTools
 from lab_os.tools.robot import RobotTools
 from lab_os.venues import Venue
 
@@ -64,7 +64,8 @@ TOOLS_PROJECT = web.AppKey("tools_project", ProjectTools)
 TOOLS_LEFT = web.AppKey("tools_left", object)
 MCP = web.AppKey("mcp", McpHttp | None)
 PROGRAMS = web.AppKey("programs", ProgramSessions)  # run_program's sessions (issue #566)
-RASPBOT_TOOLS = web.AppKey("raspbot_tools", RaspbotTools)
+# the robot plug-ins' robot tools (the Raspbot's): programs and AI tasks drive them (issue #477)
+ROBOT_TOOLS = web.AppKey("robot_tools", list)
 AI_TASK = web.AppKey("ai_task", TaskLoop)  # AI Control's Task panel: the brain's own loop (#567)
 WAVES = web.AppKey("waves", set)  # waves playing (kept so they aren't dropped half way)
 QUEST_VIEW = web.AppKey("quest_view", QuestView)

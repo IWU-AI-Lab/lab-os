@@ -14,6 +14,7 @@ from pathlib import Path
 from aiohttp import web
 
 from lab_os import REPO_ROOT, config, term
+from lab_os import plugins as robot_plugins
 from lab_os.devices import PortNotAllowed, load_registry, plugged_in_arms, table_z_cm
 from lab_os.kinematics import kinematics_for
 from lab_os.robots.base import Arm, MotorsNotAnswering
@@ -86,31 +87,34 @@ def _make_printer(out=sys.stdout):
     return on_tick
 
 
-SOFTWARE_ARMS = ("fake", "fake-xarm1")  # built in, at every place
-DRIVERS = {"so101": "SO-101 (LeRobot: uv sync --extra so101)", "xarm1s": "xArm 1S (USB HID)"}
+def software_arms() -> dict[str, Callable[[str], Arm]]:
+    """The software arms, at every place: the shared fake arm (a software SO-101) and each robot
+    plug-in's ("fake-xarm1": the same model, limits and IK as the real xArm; issue #477)."""
+    out: dict[str, Callable[[str], Arm]] = {"fake": lambda _name: FakeArm()}  # named fake-arm
+    for p in robot_plugins.discover().values():
+        out |= p.fake_arms
+    return out
 
 
-def _fake_xarm(name: str = "fake-xarm1") -> FakeArm:
-    """A software xArm: the same model, limits and IK as the real one."""
-    from lab_os.robots.xarm import XArm
-
-    x = XArm()
-    home = dict.fromkeys(x.joint_names, 0.0) | {"elbow_flex": 70.0, "wrist_flex": 30.0}
-    return FakeArm(name=name, model=x.model, limits=x.limits, joints=home | {"gripper": 30.0})
+def _driver(kind: str):
+    """The plug-in that drives a devices.yaml kind as an arm, or None."""
+    p = robot_plugins.for_kind(kind)
+    return p if p is not None and p.make_arm and kind in p.arm_kinds else None
 
 
-def simulated_arm(name: str) -> FakeArm:
+def simulated_arm(name: str) -> Arm:
     """The test mode (`lab-os serve --simulate`, issue #563): a software arm with the name of an
     arm in devices.yaml. It opens no port and reads no calibration file (the green arms' rules)."""
     registry = load_registry()
     device = registry.devices.get(name)
-    if device is None or device.off_limits or device.kind not in DRIVERS:
-        arms = [d.name for d in registry.devices.values() if d.kind in DRIVERS and not d.off_limits]
+    plugin = _driver(device.kind) if device is not None else None
+    if device is None or device.off_limits or plugin is None:
+        arms = [d.name for d in registry.devices.values() if _driver(d.kind) and not d.off_limits]
         raise SystemExit(
-            f"--arm {name}: not an arm in devices.yaml. Choose {', '.join(SOFTWARE_ARMS)} "
+            f"--arm {name}: not an arm in devices.yaml. Choose {', '.join(software_arms())} "
             f"or a simulated arm: {', '.join(arms) or 'none listed'}"
         )
-    return _fake_xarm(name) if device.kind == "xarm1s" else FakeArm(name=name)
+    return plugin.simulated_arm(name) if plugin.simulated_arm else FakeArm(name=name)
 
 
 def simulated_arms() -> list[str]:
@@ -121,36 +125,29 @@ def simulated_arms() -> list[str]:
 
 
 def _make_arm(name: str, venue) -> Arm:
-    if name == "fake":
-        return FakeArm()
-    if name == "fake-xarm1":  # software xArm: same model, limits and IK as the real one
-        return _fake_xarm()
+    soft = software_arms()
+    if name in soft:
+        return soft[name](name)
     if config.simulating():  # never a real arm in the test mode, even one plugged in
         return simulated_arm(name)
     device = load_registry().devices.get(name)
-    if device is None or device.off_limits or device.kind not in DRIVERS:
+    if device is None or device.off_limits or _driver(device.kind) is None:
         usable = [  # a borrowed arm (the lab's green one, at every place) only where it's active
             d.name
             for d in load_registry().devices.values()
-            if d.kind in DRIVERS
+            if _driver(d.kind)
             and not d.off_limits
             and (not d.borrowed or d.name in venue.active_devices)
         ]
         raise SystemExit(
-            f"--arm {name}: not an arm lab-os can drive here. Choose {', '.join(SOFTWARE_ARMS)} "
+            f"--arm {name}: not an arm lab-os can drive here. Choose {', '.join(software_arms())} "
             f"or an arm from devices.yaml: {', '.join(usable) or 'none listed'}"
         )
     if name not in venue.active_devices:
         raise SystemExit(f"{name} is not active in venue {venue.name!r} (venues/)")
     if not venue.motion_allowed:
         raise SystemExit(f"venue {venue.name!r} doesn't allow motion")
-    if device.kind == "so101":
-        from lab_os.robots.so101 import SO101Arm
-
-        return SO101Arm(name=name, allow_motion=True)
-    from lab_os.robots.xarm import XArm
-
-    return XArm(name=name, device_name=name, allow_motion=True)
+    return _driver(device.kind).make_arm(name, device)
 
 
 def use_config(args, say=print) -> None:

@@ -26,9 +26,8 @@ import math
 import subprocess
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
-from lab_os import logparts
+from lab_os import REPO_ROOT, logparts
 
 log = logging.getLogger(__name__)
 
@@ -443,7 +442,8 @@ class RaspbotDesk:
 
 
 def from_registry(registry) -> RaspbotDesk:
-    """The first `kind: raspbot` device in devices.yaml, or the fake one when there is none. The
+    """The first `kind: raspbot` device in devices.yaml, or the fake one when there is none (only
+    with `lab-os serve --fake raspbot`: the plug-in is off without a device). The
     test mode (`lab-os serve --simulate`, issue #563): a fake one with that device's name."""
     from lab_os import config
 
@@ -455,17 +455,19 @@ def from_registry(registry) -> RaspbotDesk:
     return RaspbotDesk(FakeRaspbot())
 
 
-def _summary(start: logparts.Start) -> logparts.Line:
-    """The Raspbot's line in the startup summary (issue #593)."""
+def _summary(start: logparts.Start) -> logparts.Line | None:
+    """The Raspbot's line in the startup summary (issue #593). None while its plug-in is off."""
     from lab_os import config
-    from lab_os.hub.raspbot_page import RASPBOT
+    from lab_os.plugins.raspbot.page import RASPBOT
 
+    if RASPBOT not in start.app:
+        return None
     bot = start.app[RASPBOT].bot
     if isinstance(bot, TcpRaspbot):
         return logparts.Line("ok", "Raspbot", f"{bot.name} at {bot.host}:{bot.port}")
     if config.simulating():
         return logparts.Line("ok", "Raspbot", f"{bot.name} (simulated)")
-    return logparts.Line("off", "Raspbot", "None in devices.yaml: the fake one.")
+    return logparts.Line("off", "Raspbot", "The fake one (--fake raspbot).")
 
 
 # The Raspbot's part of the terminal log: its tag, colour and summary line (issue #593)
@@ -473,15 +475,15 @@ logparts.add_part(
     "RASPBOT",
     "fg_75",
     __name__,
-    "lab_os.robots.raspbot_programs",
-    "lab_os.hub.raspbot_page",
-    "lab_os.tools.raspbot",
+    "lab_os.plugins.raspbot.programs",
+    "lab_os.plugins.raspbot.page",
+    "lab_os.plugins.raspbot.tools",
     "lab_os.object_labels",
     basic="blue",
     summary=_summary,
 )
 
-ONBOARD_DIR = Path(__file__).parents[3] / "robots" / "raspbot"
+ONBOARD_DIR = REPO_ROOT / "robots" / "raspbot"
 SERVICE = "lab-os-raspbot"
 HEALTH = "lab-os-health"  # the health log (lab_os_health.py), for raspbot1's stops
 WIFI_FILES = ("lab-os-wifi.sh", "lab-os-wifi.service", "install-wifi.sh")

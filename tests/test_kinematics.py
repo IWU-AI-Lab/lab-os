@@ -13,9 +13,9 @@ from lab_os.kinematics import (
     so101_kinematics,
     solve_ik,
 )
+from lab_os.plugins.xarm.driver import XArm, load_limits
 from lab_os.robots.base import JointLimit
 from lab_os.robots.fake import so101_limits
-from lab_os.robots.xarm import XArm, load_limits
 from lab_os.teleop.mapping import ClutchMapper
 from lab_os.teleop.messages import ControllerState
 

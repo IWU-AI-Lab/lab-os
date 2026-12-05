@@ -21,13 +21,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from lab_os import plugins
 from lab_os.devices import Registry
 from lab_os.venues import Venue
 
 log = logging.getLogger(__name__)
 
 START, EXIT, WAVE = "start_visitor_mode", "exit_visitor_mode", "wave"
-ARM_KINDS = {"so101": "SO-101 arm", "xarm1s": "xArm"}  # robots the welcome names, as said aloud
 
 NO_ARGS = {"type": "object", "properties": {}}
 TOOLS = {
@@ -53,7 +53,7 @@ def tool(name: str) -> dict:
 
 def spoken_name(name: str, kind: str) -> str:
     """A robot as said aloud: so101-white → "the white SO-101 arm"."""
-    label = ARM_KINDS.get(kind, kind)
+    label = plugins.arm_kinds().get(kind, kind)  # each arm plug-in's words (issue #477)
     rest = name.removeprefix(f"{kind}-")
     return f"the {rest.replace('-', ' ')} {label}" if rest != name else f"the {label} {name}"
 
@@ -66,7 +66,7 @@ def robots_here(
     software arm aren't robots here."""
     out = []
     for d in registry.devices.values():
-        if d.kind not in ARM_KINDS:
+        if d.kind not in plugins.arm_kinds():
             continue
         if (d.name == driven and driven_connected) or any(exists(p) for p in d.ports):
             out.append(d.name)

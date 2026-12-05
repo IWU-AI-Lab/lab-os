@@ -242,6 +242,13 @@ def calc_answer(arguments: str) -> str:
     return json.dumps(answer, ensure_ascii=False)
 
 
+def remote_refused() -> frozenset[str]:
+    """The robot plug-ins' tools that the chat offers only on the brain's computer."""
+    from lab_os import plugins
+
+    return frozenset().union(*(p.remote_refused for p in plugins.discover().values()))
+
+
 class Conversation:
     def __init__(
         self,
@@ -437,9 +444,8 @@ class Conversation:
         if self.tools:
             rules = f"{rules}\n\n{TOOL_RULES}"
             if self.tools.full_access():
-                from lab_os.tools.mcp_server import INSTRUCTIONS
-
-                rules = f"{rules}\n\n{FULL_RULES}{INSTRUCTIONS}"
+                # the MCP server's own: with the robot plug-ins' lines (issue #477)
+                rules = f"{rules}\n\n{FULL_RULES}{self.tools.server.instructions}"
         if self.screens:
             try:
                 rules = f"{rules}\n\n{SCREENS_RULES.format(screens=self.screens(device))}"
@@ -534,9 +540,8 @@ class Conversation:
         action_names = {t["function"]["name"] for t in actions}
         full = bool(self.tools and self.tools.full_access())
         max_rounds = FULL_ACCESS_ROUNDS if full else MAX_TOOL_ROUNDS
-        hidden_tools = (
-            action_names if local else action_names | {"raspbot_drive", "raspbot_approach"}
-        )
+        # a robot plug-in's moves only from the brain's computer (the Raspbot's drive, issue #477)
+        hidden_tools = action_names if local else action_names | remote_refused()
         tools = await self.tools.openai_tools(skip=hidden_tools) if self.tools else []
         strong = self.strong_setup()
         tools = [*tools, CALC_TOOL]

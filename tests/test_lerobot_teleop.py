@@ -12,7 +12,7 @@ import pytest
 
 from lab_os import lerobot_teleop as lt
 from lab_os.devices import Device, Registry
-from lab_os.hub import training_api
+from lab_os.plugins.so101 import training as training_api
 
 FOLLOWER = "usb-1a86_USB_Single_Serial_5B41533501-if00"
 LEADER = "usb-1a86_USB_Single_Serial_5B41531599-if00"

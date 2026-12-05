@@ -1,7 +1,7 @@
 """SO-101 follower over LeRobot's Feetech bus. Same interface as FakeArm / XArm (see base.py).
 
 Needs the optional extra (`uv sync --extra so101`) and a calibration in
-calibration/<name>/<name>.json: lab-os's own from `python -m lab_os.robots.so101_setup calibrate`,
+calibration/<name>/<name>.json: lab-os's own from `python -m lab_os.plugins.so101.setup calibrate`,
 or, for a borrowed arm with `training_calibration:` in devices.yaml (the greens), lab-os's COPY
 of the training project's file.
 The training file in LeRobot's cache (~/.cache/huggingface/lerobot/calibration/…) is the source of
@@ -30,9 +30,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lab_os.devices import Device, PortNotAllowed, default_device
+from lab_os.plugins.so101.setup import CALIBRATION_DIR, guarded_port
 from lab_os.robots.base import JointLimit, MotorsNotAnswering
 from lab_os.robots.fake import SO101_JOINTS, so101_limits
-from lab_os.robots.so101_setup import CALIBRATION_DIR, guarded_port
 
 log = logging.getLogger(__name__)
 
@@ -106,7 +106,7 @@ def check_training_copy(device: Device, copy: Path, root: Path | None = None) ->
 def lerobot_follower(name: str, port: str, calibration_dir: Path):
     """LeRobot's SO-101 follower object, for its bus (opened later) and calibration (loaded now,
     from calibration_dir/<name>.json)."""
-    from lab_os.robots.so101_setup import _require_lerobot
+    from lab_os.plugins.so101.setup import _require_lerobot
 
     _require_lerobot()
     from lerobot.robots.so_follower import SO101Follower, SO101FollowerConfig
@@ -166,7 +166,7 @@ class SO101Arm:
         if not robot.calibration:
             raise RuntimeError(
                 f"{self.name} has no calibration in {folder}: run "
-                "uv run --extra so101 python -m lab_os.robots.so101_setup calibrate"
+                "uv run --extra so101 python -m lab_os.plugins.so101.setup calibrate"
             )
         try:
             robot.bus.connect()  # checks all six motors answer
@@ -362,7 +362,8 @@ def watch(arm: SO101Arm, hz: float = 10.0) -> None:
 
 
 def main() -> None:
-    """Read-only check: uv run --extra so101 python -m lab_os.robots.so101 [--watch] [arm name]
+    """Read-only check: uv run --extra so101 python -m lab_os.plugins.so101.driver [--watch]
+    [arm name]
     (joint positions + reads/second, or --watch: live until Ctrl+C; nothing is written to the
     motors)."""
     args = [a for a in sys.argv[1:] if a != "--watch"]

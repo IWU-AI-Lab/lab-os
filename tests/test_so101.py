@@ -9,10 +9,10 @@ import pytest
 
 from lab_os import devices
 from lab_os.devices import InUse, load_registry
-from lab_os.robots import so101
+from lab_os.plugins.so101 import driver as so101
+from lab_os.plugins.so101.driver import MotionDisabled, SO101Arm, calibrated_limits
 from lab_os.robots.base import Arm  # noqa: F401  (interface the driver follows)
 from lab_os.robots.fake import SO101_JOINTS, so101_limits
-from lab_os.robots.so101 import MotionDisabled, SO101Arm, calibrated_limits
 
 PORT = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B41532410-if00"
 
@@ -348,8 +348,8 @@ def test_a_port_in_use_is_refused_before_lerobot_is_touched(monkeypatch):
     def must_not_run(*a):
         raise AssertionError("the port must not open")
 
-    monkeypatch.setattr("lab_os.robots.so101_setup.os.path.exists", lambda p: True)
-    monkeypatch.setattr("lab_os.robots.so101_setup.usb_serial_of", lambda p, root=None: None)
+    monkeypatch.setattr("lab_os.plugins.so101.setup.os.path.exists", lambda p: True)
+    monkeypatch.setattr("lab_os.plugins.so101.setup.usb_serial_of", lambda p, root=None: None)
     monkeypatch.setattr(devices, "users_of", lambda path, proc=None: ["lelab (pid 42)"])
     with pytest.raises(InUse, match="so101-green is in use by lelab \\(pid 42\\)"):
         SO101Arm(name="so101-green", make_robot=must_not_run).connect()

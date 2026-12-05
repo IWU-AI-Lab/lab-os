@@ -17,8 +17,8 @@ With motion on, a worker thread owns the USB device (docs/dev/GOTCHAS.md 2026-10
   (it ignores errors of a few units). When the goal stops changing, the aim is the goal itself,
   and `stop()` sends "hold where you are" at once, so nothing coasts on.
 - Limits come from `calibration/<name>/limits.yaml` (measured by hand: `python -m
-  lab_os.robots.xarm calibrate`), otherwise from conservative defaults. Driving a servo into a hard
-  stop makes it switch itself off (goes limp).
+  lab_os.plugins.xarm.driver calibrate`), otherwise from conservative defaults. Driving a servo
+  into a hard stop makes it switch itself off (goes limp).
 """
 
 import logging
@@ -510,7 +510,8 @@ def calibrate(name: str | None = None, seconds: float = 60.0) -> None:
     path = CALIBRATION_DIR / name / "limits.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {
-        "note": "Measured by hand with the servos limp (python -m lab_os.robots.xarm calibrate).",
+        "note": "Measured by hand with the servos limp "
+        "(python -m lab_os.plugins.xarm.driver calibrate).",
         "measured": time.strftime("%Y-%m-%d"),
         "limits_deg": {j: [round(lo[j], 1), round(hi[j], 1)] for j in lo},
     }
@@ -519,8 +520,8 @@ def calibrate(name: str | None = None, seconds: float = 60.0) -> None:
 
 
 def main() -> None:
-    """Read-only check: python -m lab_os.robots.xarm  (positions + reads/second).
-    `python -m lab_os.robots.xarm calibrate` measures joint limits by hand."""
+    """Read-only check: python -m lab_os.plugins.xarm.driver  (positions + reads/second).
+    `python -m lab_os.plugins.xarm.driver calibrate` measures joint limits by hand."""
     if sys.argv[1:2] == ["calibrate"]:
         calibrate()
         return

@@ -8,13 +8,10 @@ from aiohttp import web
 
 from lab_os import camera_feed, config
 from lab_os.hub.app_state import FEEDS, LIVE
-from lab_os.hub.raspbot_page import RASPBOT
 from lab_os.teleop.loop import TeleopLoop
-from lab_os.teleop.server import LOOP
+from lab_os.teleop.server import LOOP, ROBOT_PLUGINS
 from lab_os.tools import table_map, tic_tac_toe
 from lab_os.tools.table_map import TableMap
-
-RASPBOT_CAMERA = "raspbot1-cam"  # the Cameras page's name for the Raspbot's camera
 
 
 async def api_arm_cameras(request: web.Request) -> web.Response:
@@ -34,7 +31,8 @@ async def api_arm_cameras(request: web.Request) -> web.Response:
 
 async def api_cameras(request: web.Request) -> web.Response:
     """Every camera plugged in now, one per USB socket (the live device list, quick job 109), and
-    the Raspbot's while it is connected, for the Cameras page (quick job 93). A camera devices.yaml
+    each robot plug-in's (the Raspbot's while it is connected; issue #477), for the Cameras
+    page (quick job 93). A camera devices.yaml
     doesn't list (the webcam) is there by its socket's name. Opens nothing: the pictures come from
     /api/camera-feed (the Raspbot's: its relay), only for the cameras shown."""
     cams = live_cameras(request.app)
@@ -45,24 +43,17 @@ async def api_cameras(request: web.Request) -> web.Response:
 
 
 def live_cameras(app: web.Application) -> list[dict]:
-    """The cameras on the live list now: {id, names, title, known} (+ stream for the Raspbot)."""
+    """The cameras on the live list now: {id, names, title, known}, and each robot plug-in's
+    (+ stream: the Raspbot's comes through the brain)."""
     out = [
         {"id": d["name"], "names": d["names"], "title": d["what"], "known": d["known"]}
         for d in app[LIVE].connected()
         if d["kind"] == "camera"
     ]
     out.sort(key=lambda c: (not c["known"], c["id"]))
-    bot = app[RASPBOT].bot if RASPBOT in app else None
-    if bot is not None and bot.connected and getattr(bot, "camera_port", 0):
-        out.append(
-            {
-                "id": RASPBOT_CAMERA,
-                "names": [bot.name],
-                "title": f"{bot.name}'s camera",
-                "known": True,
-                "stream": "/api/raspbot/camera.mjpg",
-            }
-        )
+    for p in app.get(ROBOT_PLUGINS, ()):
+        if p.cameras:
+            out += p.cameras(app)
     return out
 
 

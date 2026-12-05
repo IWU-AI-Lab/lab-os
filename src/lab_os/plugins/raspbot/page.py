@@ -2,7 +2,8 @@
 
 GET /raspbot                 the touch controller: Drive, camera, Pan and Tilt, STOP, diagnostics
 GET /monitor/raspbot         read-only view of the camera, model and status, with STOP
-WS  /ws/raspbot              the page's buttons → lab_os.robots.raspbot.RaspbotDesk; status at 5 Hz
+WS  /ws/raspbot              the page's buttons → lab_os.plugins.raspbot.driver.RaspbotDesk;
+                             status at 5 Hz
 GET /api/raspbot/camera.mjpg the Raspbot's camera, relayed (the page needs no route to the car)
 
 The brain keeps one connection to the camera (`CameraShare`), however many pages, recordings and
@@ -20,12 +21,12 @@ A recording ends as an .mp4 that every player and browser plays (`to_mp4`, quick
 
 Programs (issue #583): {"type": "program", "action": "start-yahboom" | "stop-yahboom" |
 "start-lab" | "stop-lab" | "deploy"} starts or stops a program on the Raspbot
-(`lab_os.robots.raspbot_programs`); the page gets {"type": "programs", "message": ...}, and the
+(`lab_os.plugins.raspbot.programs`); the page gets {"type": "programs", "message": ...}, and the
 status says which program runs now ("programs").
 
 Who may drive: the same rule as the arm. A page on this computer, or from an address in
 `drive_from` (`--drive-from`, place.yaml), drives the real Raspbot; any other page watches and can
-STOP. The fake Raspbot (no Raspbot in devices.yaml) may be driven from anywhere.
+STOP. The fake Raspbot (`lab-os serve --fake raspbot`, and the tests) may be driven from anywhere.
 """
 
 import asyncio
@@ -43,8 +44,8 @@ from aiohttp import WSMsgType, web
 from lab_os.activity import note
 from lab_os.config import recordings_dir
 from lab_os.object_labels import LabelFeed
-from lab_os.robots.raspbot import RaspbotDesk
-from lab_os.robots.raspbot_programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
+from lab_os.plugins.raspbot.driver import RaspbotDesk
+from lab_os.plugins.raspbot.programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
 from lab_os.teleop.server import DRIVE_FROM, is_local
 
 log = logging.getLogger(__name__)
