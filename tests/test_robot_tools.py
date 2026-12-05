@@ -3,10 +3,12 @@ log, the named poses, and the MCP server (in memory and over HTTP). No hardware,
 
 import asyncio
 import json
+import logging
 import math
 import socket
 from dataclasses import replace
 
+import aiohttp
 import pytest
 from mcp import Client
 
@@ -503,6 +505,61 @@ async def test_mcp_over_http_on_localhost(rig):
     finally:
         await http.shutdown()
         await asyncio.wait_for(task, 5)
+
+
+async def _reconnecting_client(url: str) -> None:
+    """An AI tool like Claude Code: it opens a session and its event stream, and when the
+    stream ends it opens a new session at once."""
+    headers = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
+    hello = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None)) as http:
+        while True:
+            try:
+                async with http.post(url, json=hello, headers=headers) as r:
+                    session = {"mcp-session-id": r.headers["mcp-session-id"]}
+                    await r.read()
+                done = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                async with http.post(url, json=done, headers=headers | session) as r:
+                    await r.read()
+                async with http.get(url, headers=headers | session) as stream:
+                    await stream.read()
+            except (aiohttp.ClientError, KeyError):
+                await asyncio.sleep(0.01)
+
+
+async def test_mcp_stops_with_no_error_trace_while_an_ai_tool_reconnects(rig):
+    """Ctrl+C with Claude Code connected printed uvicorn's error trace (issue #605): the
+    sessions ended before the port closed, so the AI tool opened a new stream in the gap."""
+    errors: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: errors.append(record.getMessage())
+    handler.setLevel(logging.ERROR)
+    http = McpHttp(create_mcp_server(rig), _free_port())
+    task = asyncio.create_task(http.serve())
+    for _ in range(50):
+        if http.uvicorn.started:
+            break
+        await asyncio.sleep(0.05)
+    logging.getLogger("uvicorn.error").addHandler(handler)  # uvicorn's own logger, set at start
+    clients = [asyncio.create_task(_reconnecting_client(http.url)) for _ in range(3)]
+    try:
+        await asyncio.sleep(0.5)
+        await http.shutdown()
+        await asyncio.wait_for(task, 3)
+    finally:
+        logging.getLogger("uvicorn.error").removeHandler(handler)
+        for c in clients:
+            c.cancel()
+    assert errors == []
 
 
 # ---------- the arm's USB unplugged (quick job 27) ----------

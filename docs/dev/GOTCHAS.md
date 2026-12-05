@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-05 — Ctrl+C printed uvicorn's error trace while Claude Code was connected (issue #605)
+**What:** at Ctrl+C, the brain ended each AI tool's session (MCP), then told uvicorn to stop. uvicorn checks for the stop only every 0.1 s, and its port stayed open until then. Claude Code opens a new session and its event stream at once when its stream ends. That new stream was open when uvicorn stopped. uvicorn waited 1 s for it, then cut it, and printed "Cancel 1 running task(s)" and "Exception in ASGI application" with a `CancelledError` trace. With no AI tool connected, or with a client that does not reconnect, the stop was clean, so a plain Ctrl+C test did not show it.
+**Fix:** uvicorn's own stop (`_Uvicorn.shutdown` in `tools/mcp_server.py`) closes the port and the idle connections first. Then it ends the sessions, again until every connection is closed. `tests/test_robot_tools.py` has a client that reconnects at once, and checks that uvicorn logs no error.
+
 ### 2026-12-04 — The VR hub's clock ran slow on a slow screen: `test_xr_start.py` failed on GitHub (issue #589)
 **What:** the VR hub's clock (`clockNow` in `xr-hub.js`) added at most 50 ms for each frame. Below 20 frames a second, the clock ran slower than real time. GitHub's runner draws the VR hub in software, with other tests on the same CPUs: about 2 frames a second during the jump. The clock then moved about 6 s in 60 s of real time, so the startup did not reach the hub in the test's 60 s. A press 0.7 s after the hub landed came before the hub's 0.6 s guard (on the slow clock), so the restart did nothing. `XR_CPU_SLOW=20` with `-n 4` shows it on the lab desktop.
 **Fix:** the clock is real time. A gap of more than 1 s between frames (the headset taken off, a hidden tab) counts as 1 s. The stars still move by at most 50 ms in each frame. A page clock that tests compare with real time must follow real time, not the frame count.
