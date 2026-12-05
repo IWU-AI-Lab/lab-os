@@ -15,4 +15,6 @@ lab-os's joint names, signs and zero offsets are in `arm-model.js` (`XARM_JOINTS
 
 Do not use [gblike/ros2_lewansoul_xarm](https://github.com/gblike/ros2_lewansoul_xarm): it has gripper meshes, but no license.
 
-To update: download the new URDF and its STLs from the same folder, record the new commit here, and run the tests.
+The light model (issue #608) uses the same URDF with the low-poly copies in `meshes/stls/light/` (about 4 % of the triangles; `link5.stl` stays full), made by `scripts/make_light_models.py`.
+
+To update: download the new URDF and its STLs from the same folder, record the new commit here, run `uv run scripts/make_light_models.py`, and run the tests.

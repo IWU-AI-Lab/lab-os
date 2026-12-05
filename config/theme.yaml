@@ -131,8 +131,7 @@ quality:                 # what each level keeps. minimal = the lightweight mode
   minimal: { idle: false, glow: false, blur: false, particles: false, network: still }
 
 arm3d:                   # the 3D arm (desktop panel + headset), on a dark background
-  body: "#8fa3ab"        # SO-101 meshes: light steel, so cyan joints and amber jaws stand out
-  stick: "#4f7380"       # stick-figure links, base disc
+  body: "#8fa3ab"        # SO-101 meshes (full and light): light steel
   grid: "#1f3d48"        # floor grid (desktop view)
   grid_center: "#2f6070" # floor grid center lines
   light_sky: "#ffffff"   # the light from above (the desktop 3D views: arm, Raspbot)

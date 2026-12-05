@@ -53,7 +53,7 @@ export function optionRows(s, style = "", input = { hands: false, auto: false })
     {
       key: "style", label: "3D Arm", kind: "choice", value: style === "stick" ? "stick" : "",
       choices: STYLES.map(([value, label]) => ({ value, label, enabled: true })),
-      help: "Light is a stick figure. Use it if frames drop.",
+      help: "Light is a simpler copy of the arm. Use it if frames drop.",
     },
     {
       key: "place", label: "Put the 3D Arm Back", kind: "action", value: "",

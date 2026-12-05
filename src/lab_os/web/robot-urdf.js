@@ -10,13 +10,19 @@ export function queueModelLoad(load) {
   return next;
 }
 
-/** `packages`: where `package://<name>/` meshes are ({name: url}), as URDFLoader takes it. */
-export function loadRobotUrdf(url, { parseVisual = true, packages = "" } = {}) {
+/** `packages`: where `package://<name>/` meshes are ({name: url}), as URDFLoader takes it.
+ * `light`: each STL's low-poly copy, in the `light/` folder next to it (scripts/make_light_models.py,
+ * issue #608). The URDF and its joints stay the same, so the light model moves as the full one. */
+export function loadRobotUrdf(url, { parseVisual = true, packages = "", light = false } = {}) {
   return new Promise((resolve, reject) => {
     const manager = new THREE.LoadingManager();
     const loader = new URDFLoader(manager);
     loader.parseVisual = parseVisual;
     loader.packages = packages;
+    if (light) {
+      const full = loader.loadMeshCb;
+      loader.loadMeshCb = (path, ...rest) => full(path.replace(/\/([^/]+\.stl)$/i, "/light/$1"), ...rest);
+    }
     let robot;
     manager.onLoad = () => (robot ? resolve(robot) : reject(new Error(`could not load ${url}`)));
     manager.onError = (failedUrl) => reject(new Error(`could not load ${failedUrl}`));

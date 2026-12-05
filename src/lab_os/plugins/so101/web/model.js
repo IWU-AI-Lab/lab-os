@@ -2,8 +2,9 @@
 //   loadModel("so101", { style: "mesh" | "stick" })   the follower (models/so101/)
 //   loadModel("so101-leader", { style })              the leader: a handle and a trigger in place of the
 //                                                      jaw (models/so101/, issue #449)
+// "stick" is the light model (issue #608): the same URDF with low-poly meshes (models/so101/assets/light/).
 import * as THREE from "three";
-import { ArmModel, COLORS, DEG, addSkeleton } from "/static/arm/arm-model.js";
+import { ArmModel, COLORS, DEG } from "/static/arm/arm-model.js";
 import { loadRobotUrdf, queueModelLoad, zUp } from "/web/robot-urdf.js";
 
 const SO101_URDF = "/models/so101/so101_new_calib.urdf";
@@ -11,11 +12,15 @@ const SO101_LEADER_URDF = "/models/so101/so101_leader_new_calib.urdf";
 
 async function loadSo101(style, kind = "so101") {
   const url = kind === "so101-leader" ? SO101_LEADER_URDF : SO101_URDF;
-  const robot = await loadRobotUrdf(url, { parseVisual: style === "mesh" });
+  const light = style === "stick";
+  const robot = await loadRobotUrdf(url, { light });
 
-  if (style === "stick") addSkeleton(robot);
+  // the light model: a material without the full model's reflections (less work for each pixel)
+  const look = () => light
+    ? new THREE.MeshLambertMaterial({ color: COLORS.body })
+    : new THREE.MeshStandardMaterial({ color: COLORS.body, roughness: 0.7 });
   robot.traverse((o) => {
-    if (o.isMesh && style === "mesh") o.material = new THREE.MeshStandardMaterial({ color: COLORS.body, roughness: 0.7 });
+    if (o.isMesh) o.material = look();
   });
 
   const joints = {};
