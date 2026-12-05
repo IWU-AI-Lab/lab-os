@@ -1,0 +1,79 @@
+{
+ "_note": "Messages as rosbridge sends them (JSON; a uint8[] as base64). Written by hand for the fake rosbridge (issue #478), in the form of a Raspbot V2 with Yahboom's ROS 2 driver. Replace them with a real recording when one exists.",
+ "camera": {
+  "header": {
+   "stamp": {
+    "sec": 0,
+    "nanosec": 0
+   },
+   "frame_id": "camera_link"
+  },
+  "format": "jpeg",
+  "data": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAB4AKADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDlBycChlKsVYEEcEHtVzRcDW7HIBH2iPg/7wrYtrSNZdPu/I2SNeW53AsQwfLHknnGB9OhJqiTmqK3odPtctthacBE8sopfzgc7nxuXGCAPbv61BYmO3n1XyZpoY0iIV48FwPNQDoQD+dAGRRXS3xvTNbnTN5QqpmZejtxhpPYrtPPHJ96jlAe1nW2EkVqBKY3U7onXcxAYdn6AHr93jvQM56itYi6j0EtLHIYZQFjAU7VAbJcnpkn5R7Z9qlg0+N/IVbPzI2jVxOXYb227mXHfnIwOeOtAjEorok0+yW+aKS2ysk9rGAWZTGJEJbHPXPrnpUcFlZzQx3C2rF5IlYQRhn/AI3UtjcD/CvfvQMwaK2orO1fYkUAkL3U6hmc5KIqkD5Tgnk9OvQGqWrW8dtqDRRIUXZG2054LICRyT3J70CKVFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFS2yLJcKrjIOePwqKp7L/j6T8f5VM/hZrRSdSKfdF77JB/zz/U0fZIP+ef6mpqK4eeXc+g9hS/lX3Ih+yQf88/1NH2SD/nn+pqaijnl3D2FL+VfcjMvI0ilCoMDbnrVerWof69f93+pqrXbTd4q54OJSVWSQUUUVZgFFFFABRRRQAUUUUAFFFFABRRRQAVPZf8fSfj/KoKnsv+PpPx/lUz+Fm1D+LH1X5mpRRRXnH0oUUUUAZ2of69f93+pqrVrUP9ev+7/U1Vr0KXwI+cxX8aQUUUVZzhRRRQAUUUUAbdFFFYGoUUUUAFFFFABRRRSaurFQlyyUuwUUUVn7JHf/AGhL+UKKKKPZIP7Ql/KFFFFaJWVjhqT55OT6hRRRTICiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD/9k="
+ },
+ "range": {
+  "header": {
+   "stamp": {
+    "sec": 0,
+    "nanosec": 0
+   },
+   "frame_id": "ultrasonic_link"
+  },
+  "radiation_type": 0,
+  "field_of_view": 0.26,
+  "min_range": 0.02,
+  "max_range": 4.0,
+  "range": 0.8
+ },
+ "battery": {
+  "header": {
+   "stamp": {
+    "sec": 0,
+    "nanosec": 0
+   },
+   "frame_id": ""
+  },
+  "voltage": 7.9,
+  "percentage": 0.8,
+  "present": true
+ },
+ "odom": {
+  "header": {
+   "stamp": {
+    "sec": 0,
+    "nanosec": 0
+   },
+   "frame_id": "odom"
+  },
+  "child_frame_id": "base_footprint",
+  "pose": {
+   "pose": {
+    "position": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0
+    },
+    "orientation": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0,
+     "w": 1.0
+    }
+   }
+  },
+  "twist": {
+   "twist": {
+    "linear": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0
+    },
+    "angular": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0
+    }
+   }
+  }
+ }
+}

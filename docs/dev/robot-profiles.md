@@ -11,6 +11,7 @@ One YAML file for each kind of robot, in `config/robots/`:
 | `so101.yaml` | SO-101 arm | `so101` (`lab_os.plugins.so101.driver`, and the fake arm by default) |
 | `xarm.yaml` | xArm 1S arm | `xarm1s` (`lab_os.plugins.xarm.driver`) |
 | `raspbot.yaml` | Raspbot car | `raspbot` (`lab_os.plugins.raspbot.driver`) |
+| `ros2.yaml` | A robot with a ROS 2 driver | `ros2` (`lab_os.plugins.ros2.driver`, issue #478) |
 | `fake.yaml` | A bare software robot: joints and a gripper only | `fake` |
 
 A place can add a file or replace one in its own `robots/` folder (`docs/dev/places.md`). A file with the same name replaces the repository's file. `lab_os.robots.profiles` loads them. `profile_for(model)` gives the profile for a driver's `model`. A model with no profile gets a bare profile with the skills `move_joints` and `go_to_pose`, and the brain logs a warning.

@@ -1,0 +1,11 @@
+# A robot with a ROS 2 driver, through rosbridge (issue #478; docs/dev/robot-profiles.md). Its
+# tools are the ros2_* ones (src/lab_os/plugins/ros2/tools.py): each skill turns some of them on.
+# A robot without a camera topic: remove `camera` in a place's own robots/ros2.yaml.
+title: ROS 2 robot
+kind: car
+models: [ros2]
+cameras: [front]  # its camera topic (ros2: camera in devices.yaml)
+skills:
+  - drive  # ros2_drive forward and back
+  - turn  # ros2_drive left and right (turns on the spot)
+  - camera  # ros2_camera

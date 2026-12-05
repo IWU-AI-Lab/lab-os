@@ -113,6 +113,9 @@ class Device:
     # Headsets: the address on the router's Wi-Fi, for Quest view without the cable (quick job 103)
     port: int = 0  # network robots: the port its program listens on; 0 = the robot's default
     speed: float = 0.5  # the Raspbot: the Speed slider at start, 0 … 1 of its program's speed cap
+    # a ROS 2 robot (issue #478): its `ros2:` settings (topics, URDF, speed caps) as (key, value)
+    # pairs, so the frozen Device stays hashable. lab_os.plugins.ros2.driver reads them.
+    ros2: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -174,6 +177,7 @@ def _read_devices(path: Path) -> dict[str, Device]:
             host=str(spec.get("host") or ""),
             port=int(spec.get("port") or 0),
             speed=float(spec.get("speed", 0.5)),
+            ros2=tuple((str(k), str(v)) for k, v in (spec.get("ros2") or {}).items()),
         )
         for name, spec in (raw.get("devices") or {}).items()
     }
