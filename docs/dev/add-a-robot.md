@@ -22,6 +22,7 @@ The folder's `__init__.py` makes one `RobotPlugin` called `PLUGIN` (`src/lab_os/
 | Its setup lines | `setup`, `requirements` | `ssh raspbot1`; `ffmpeg`, `ssh`, `rsync` |
 | An arm's driver and its fakes | `make_arm`, `simulated_arm`, `fake_arms`, `fake_arm` | `XArm`; `fake-xarm1` |
 | Its commands | `commands` | `lab-os raspbot deploy` |
+| Its tag in the terminal log, its line in the startup summary | `logparts.add_part(...)` in its driver (not a field) | the tag `RASPBOT` and the summary's Raspbot line |
 
 The web files are in the folder's `web/`. The brain serves them at `/plugins/<name>/`.
 
@@ -37,7 +38,8 @@ The web files are in the folder's `web/`. The brain serves them at `/plugins/<na
 8. Add `live` and `diagnostics`, so that the Command Center, the System Map and Diagnostics show the robot.
 9. Add a device of the new kind to `config/devices.yaml`.
 10. Start the brain with the fake robot: `uv run lab-os serve --fake <name>`.
-11. Add a test like `tests/test_plugins.py` → the sample plug-in.
+11. Give the plug-in its tag in the terminal log and its line in the startup summary. Call `logparts.add_part(...)` in its driver with the package's name (`lab_os.plugins.<name>`) and a `summary` (`docs/dev/dev-setup.md` → "The terminal log"). An arm plug-in has the `ARM` tag and the summary's Arms line instead (`src/lab_os/logparts.py`). The test `test_each_plug_in_has_its_log_tag_and_summary_line` in `tests/test_plugins.py` fails when a plug-in has no tag or no summary line.
+12. Add a test like `tests/test_plugins.py` → the sample plug-in.
 
 ## The sample
 

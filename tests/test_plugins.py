@@ -2,12 +2,15 @@
 its pages, tools and cards; add a kind (the sample plug-in in tests/sample_robot/), and the hub,
 the Command Center and the System Map show it with no change to their code."""
 
+import contextlib
+import importlib
 import json
+import pkgutil
 
 import pytest
 import sample_robot
 
-from lab_os import plugins
+from lab_os import logparts, plugins
 from lab_os.devices import Device, Registry
 from lab_os.hub.server import BRAIN, create_brain_app
 from lab_os.plugins import Page, RobotPlugin
@@ -67,6 +70,32 @@ def test_the_three_kinds_are_plug_ins():
     assert plugins.for_kind("so101-leader").name == "so101"
     with pytest.raises(ValueError, match="No robot plug-in called nothing"):
         plugins.active(Registry(LAB), ["nothing"])
+
+
+def _modules(package: str) -> list[str]:
+    """The package and every module in it, imported (a module that needs an extra is left out)."""
+    names = [package]
+    path = importlib.import_module(package).__path__
+    for info in pkgutil.walk_packages(path, package + "."):
+        with contextlib.suppress(ImportError):  # an extra (lerobot): its name gets the tag still
+            importlib.import_module(info.name)
+        names.append(info.name)
+    return names
+
+
+@pytest.mark.parametrize("name", sorted(plugins._built_in()))
+def test_each_plug_in_has_its_log_tag_and_summary_line(name):
+    """Issue #604: a new plug-in cannot miss its terminal log tag or its startup summary line
+    (docs/dev/add-a-robot.md). An arm plug-in has the ARM tag and the summary's Arms line."""
+    package = f"lab_os.plugins.{name}"
+    for module in _modules(package):
+        assert logparts.tag_of(module) not in ("HUB", logparts.DEFAULT_TAG), module
+    part = logparts.part_of(package)
+    if plugins.discover()[name].arm_kinds:
+        assert part.tag == "ARM"
+    else:
+        assert part.summary is not None, f"{name}: no startup summary line"
+        assert part.tag != "ARM"
 
 
 def test_a_plug_in_cannot_leave_out_stop():

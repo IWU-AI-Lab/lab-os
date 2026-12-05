@@ -474,10 +474,7 @@ def _summary(start: logparts.Start) -> logparts.Line | None:
 logparts.add_part(
     "RASPBOT",
     "fg_75",
-    __name__,
-    "lab_os.plugins.raspbot.programs",
-    "lab_os.plugins.raspbot.page",
-    "lab_os.plugins.raspbot.tools",
+    "lab_os.plugins.raspbot",  # every module of the plug-in (brain.py, checks.py too: issue #604)
     "lab_os.object_labels",
     basic="blue",
     summary=_summary,
