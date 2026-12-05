@@ -355,7 +355,7 @@ async def test_the_status_report_and_api_have_the_left_arm(aiohttp_client):
 
 
 def test_a_venue_switch_reaches_the_left_arm():
-    from lab_os.hub.server import switch_venue
+    from lab_os.hub.settings_api import switch_venue
 
     right, left = two_arms()
     app = brain_app(right)

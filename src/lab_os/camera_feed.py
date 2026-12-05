@@ -158,7 +158,7 @@ class _Feed:
 
     def _settle(self, frame) -> None:
         """These cameras start black, then auto-exposure overshoots to white: settled once the
-        brightness has held still for a few frames (as `tools.robot.grab_frame`)."""
+        brightness has held still for a few frames (as `tools.robot_pictures.grab_frame`)."""
         level = self.level(frame)
         before = self._last_level
         self._steady = self._steady + 1 if before is not None and abs(level - before) < 3 else 0

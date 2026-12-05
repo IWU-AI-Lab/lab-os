@@ -1,0 +1,137 @@
+"""AI Control's endpoints (/api/ai-calls, /api/ai-pictures, /api/ai-programs, /api/ai-task, /api/ai-
+memory).
+"""
+
+import json
+
+from aiohttp import web
+
+from lab_os.ai.task_loop import TaskRefused
+from lab_os.hub.app_state import AI_TASK, BRAIN, MCP, PROGRAMS, TOOLS
+from lab_os.hub.raspbot_page import RASPBOT
+from lab_os.teleop.server import DRIVE_FROM, LOOP, is_local
+
+
+async def api_ai_calls(request: web.Request) -> web.Response:
+    """The robot tools' calls this run (newest last), for the AI Control page."""
+    try:
+        after = float(request.query.get("after", 0))
+    except ValueError:
+        raise web.HTTPBadRequest(text="after must be a number (epoch seconds)") from None
+    app = request.app
+    tools = app[TOOLS]
+    calls = [c for c in tools.calls.entries if c["t"] > after]
+    mcp = app[MCP]
+    return web.json_response(
+        {
+            "calls": calls[-50:],
+            "mcp": mcp.url if mcp and not mcp.failed else None,
+            "motion_allowed": app[BRAIN].venue.motion_allowed,
+            "control": tools.who_has_control(),
+            "programs": app[PROGRAMS].summary(),
+        },
+        dumps=lambda o: json.dumps(o, default=str),
+    )
+
+
+async def api_ai_picture(request: web.Request) -> web.Response:
+    """A move's before or after picture in the AI tool log (issue #566), for AI Control."""
+    jpeg = request.app[TOOLS].calls.picture(request.match_info["name"])
+    if jpeg is None:
+        raise web.HTTPNotFound(text="no such picture in this run's AI tool log")
+    return web.Response(body=jpeg, content_type="image/jpeg")
+
+
+async def api_ai_programs_end(request: web.Request) -> web.Response:
+    """AI Control's Forget: end a program session (its variables and pictures go)."""
+    try:
+        name = str((await request.json()).get("session") or "")
+    except (ValueError, AttributeError):
+        name = ""
+    ended = request.app[PROGRAMS].end(name)
+    return web.json_response({"ok": ended, "programs": request.app[PROGRAMS].summary()})
+
+
+async def api_ai_task(request: web.Request) -> web.Response:
+    """AI Control's Task panel (issue #567): on or off, the limits, the setups and robots, the
+    task now or the last one, and whether this page may start one."""
+    out = request.app[AI_TASK].status() | {"may_start": _may_start_task(request)}
+    return web.json_response(out, dumps=lambda o: json.dumps(o, default=str))
+
+
+def _stops(app: web.Application) -> int:
+    """Every STOP so far, on any page: the arms' (both) and the Raspbot's. An AI task ends when
+    it grows."""
+    loop = app[LOOP]
+    left = loop.left.stops if loop.left else 0
+    car = app.get(RASPBOT)
+    return loop.stops + left + (car.stops if car is not None else 0)
+
+
+def _may_start_task(request: web.Request) -> bool:
+    """A task moves a robot: only from this computer, or a device that may drive (drive_from)."""
+    return is_local(request) or (request.remote or "") in request.app[DRIVE_FROM]
+
+
+async def api_ai_task_start(request: web.Request) -> web.Response:
+    """{"task", "model", "robot"}: the brain runs the AI's loop for this task (Start)."""
+    if not _may_start_task(request):
+        return web.json_response(
+            {"ok": False, "message": "Start a task on the brain's computer."}, status=403
+        )
+    try:
+        body = await request.json()
+        body = body if isinstance(body, dict) else {}
+    except ValueError:
+        body = {}
+    try:
+        status = request.app[AI_TASK].start(
+            str(body.get("task") or ""), body.get("model") or None, str(body.get("robot") or "")
+        )
+    except TaskRefused as e:
+        return web.json_response({"ok": False, "message": str(e)}, status=409)
+    return web.json_response({"ok": True} | status, dumps=lambda o: json.dumps(o, default=str))
+
+
+async def api_ai_memory(request: web.Request) -> web.Response:
+    """AI Control's Memory list (issue #569): the chosen robot's notes and programs, newest
+    first, and whether this page may delete one."""
+    robot = request.query.get("robot", "")
+    try:
+        entries = request.app[AI_TASK].memory.entries(robot)
+    except ValueError:
+        entries = []
+    out = {"robot": robot, "entries": entries, "may_delete": _may_start_task(request)}
+    return web.json_response(out)
+
+
+async def api_ai_memory_delete(request: web.Request) -> web.Response:
+    """{"robot", "id"}: delete one note or program from the robot's memory (Delete)."""
+    if not _may_start_task(request):
+        return web.json_response(
+            {"ok": False, "message": "Delete a note on the brain's computer."}, status=403
+        )
+    try:
+        body = await request.json()
+        body = body if isinstance(body, dict) else {}
+    except ValueError:
+        body = {}
+    robot, entry = str(body.get("robot") or ""), str(body.get("id") or "")
+    memory = request.app[AI_TASK].memory
+    try:
+        gone = memory.delete(robot, entry)
+    except ValueError:
+        gone = False
+    if not gone:
+        return web.json_response({"ok": False, "message": "There is no such note."}, status=404)
+    return web.json_response({"ok": True, "entries": memory.entries(robot)})
+
+
+def add_routes(app: web.Application) -> None:
+    app.router.add_get("/api/ai-calls", api_ai_calls)
+    app.router.add_get("/api/ai-pictures/{name}", api_ai_picture)
+    app.router.add_post("/api/ai-programs/end", api_ai_programs_end)
+    app.router.add_get("/api/ai-task", api_ai_task)
+    app.router.add_post("/api/ai-task/start", api_ai_task_start)
+    app.router.add_get("/api/ai-memory", api_ai_memory)
+    app.router.add_post("/api/ai-memory/delete", api_ai_memory_delete)

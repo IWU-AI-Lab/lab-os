@@ -7,8 +7,9 @@ import yaml
 
 from lab_os import devices
 from lab_os.devices import Device, Registry, UsbId
-from lab_os.hub import live_devices
+from lab_os.hub import live_devices, live_devices_api
 from lab_os.hub.live_devices import LiveDevices, SeenStore, identify
+from lab_os.teleop.server import LINKS
 
 WHITE = Device(
     "so101-white",
@@ -175,11 +176,11 @@ async def test_the_brain_list_and_its_users(aiohttp_client, monkeypatch, tmp_pat
     assistant's list_devices tell the same story."""
     from test_hub_server import make_app
 
-    from lab_os.hub import server
+    from lab_os.hub import live_devices_api, server
 
     usb, video = _sysfs(tmp_path)
     monkeypatch.setattr(
-        server,
+        live_devices_api,
         "scan_system",
         lambda: (live_devices.usb_devices(usb), live_devices.video_cameras(video), []),
     )
@@ -187,14 +188,14 @@ async def test_the_brain_list_and_its_users(aiohttp_client, monkeypatch, tmp_pat
     app = client.app
     async with client.ws_connect("/ws/hub-device?device=desk&window=w-test1") as ws:
         await ws.receive_json()  # welcome
-        await server.look_at_devices(app)  # (the brain's own look may have come first)
+        await live_devices_api.look_at_devices(app)  # (the brain's own look may have come first)
         names: set = set()
         while "desk" not in names:  # the screen that just opened is on the list too
             msg = await ws.receive_json(timeout=5)
             if msg["type"] == "live-devices":
                 names = {d["name"] for d in msg["devices"]}
         assert {"so101-white", "Reader", "camera-usb-0-2", "desk"} <= names
-        assert not await server.look_at_devices(app)  # nothing new: no message
+        assert not await live_devices_api.look_at_devices(app)  # nothing new: no message
     got = (await (await client.get("/api/live-devices")).json())["devices"]
     arm = next(d for d in got if d["id"] == "so101-white")
     assert arm["connected"] and arm["kind"] == "arm"
@@ -216,7 +217,7 @@ async def test_the_brain_list_and_its_users(aiohttp_client, monkeypatch, tmp_pat
 
 
 def test_the_motors_power_of_a_driven_arm():
-    from lab_os.hub.server import _arm_power
+    from lab_os.hub.live_devices_api import _arm_power
 
     class Loop:
         arm_connected, arm_problem, health_ok, health = True, None, None, None
@@ -256,8 +257,8 @@ def test_a_quest_by_its_teleop_page_and_an_arm_in_use(monkeypatch):
 
     quest = Device("quest-a", "quest", serial="2G97", host="192.168.8.180")
     reg = Registry({d.name: d for d in (WHITE, quest)})
-    monkeypatch.setattr(server, "load_registry", lambda: reg)
-    monkeypatch.setattr(server, "users_of", lambda port: ["lelab (pid 42)"])
+    monkeypatch.setattr(live_devices_api, "load_registry", lambda: reg)
+    monkeypatch.setattr(live_devices_api, "users_of", lambda port: ["lelab (pid 42)"])
 
     class Loop:
         left = None
@@ -272,7 +273,7 @@ def test_a_quest_by_its_teleop_page_and_an_arm_in_use(monkeypatch):
     app = {
         server.LOOP: Loop(),
         server.HUB_DEVICES: Hub(),
-        server.LINKS: {
+        LINKS: {
             1: {"remote": "192.168.8.180", "agent": quest_ua, "device": ""},
             2: {"remote": "192.168.8.99", "agent": quest_ua, "device": ""},
             3: {"remote": "127.0.0.1", "agent": "Chrome desktop", "device": "desk"},
@@ -280,13 +281,13 @@ def test_a_quest_by_its_teleop_page_and_an_arm_in_use(monkeypatch):
     }
     usb = [{"vendor_id": 0x1A86, "product_id": 0x55D3, "serial_number": "5B41532410",
             "usb": "1-3", "socket": "usb-0:3"}]  # fmt: skip
-    in_use = server.ports_in_use(usb)
+    in_use = live_devices_api.ports_in_use(usb)
     assert in_use == {"so101-white": ["lelab (pid 42)"]}
-    got = {d["id"]: d for d in server.live_entries(app, usb, [], ["2G97"], in_use)}
+    got = {d["id"]: d for d in live_devices_api.live_entries(app, usb, [], ["2G97"], in_use)}
     assert got["so101-white"]["power"] == "in use" and "lelab" in got["so101-white"]["problem"]
     assert got["quest-a"]["via"] == "adb (USB)"  # adb first; its teleop page adds no second one
     assert got["quest:192.168.8.99"]["known"] is False
     assert len([d for d in got.values() if d["kind"] == "headset"]) == 2
-    got = {d["id"]: d for d in server.live_entries(app, usb, [], [], {})}
+    got = {d["id"]: d for d in live_devices_api.live_entries(app, usb, [], [], {})}
     assert got["quest-a"]["via"] == "Arm Control page (network)"
     assert "power" not in got["so101-white"]

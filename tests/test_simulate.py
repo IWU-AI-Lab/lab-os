@@ -7,7 +7,7 @@ import shutil
 import pytest
 
 from lab_os import REPO_ROOT, camera_feed, config, devices, settings
-from lab_os.hub import server
+from lab_os.hub import live_devices_api, server, training_api
 from lab_os.hub.live_devices import LiveDevices, SeenStore
 from lab_os.robots import raspbot
 from lab_os.robots.fake import FakeArm
@@ -152,7 +152,7 @@ def test_every_robot_and_camera_is_on_the_list_as_simulated(sim):
             return []
 
     app = {server.LOOP: loop, server.HUB_DEVICES: Hub()}
-    got = {d["id"]: d for d in server.live_entries(app, [], [], [], {})}
+    got = {d["id"]: d for d in live_devices_api.live_entries(app, [], [], [], {})}
     want = {
         d.name
         for d in registry.devices.values()
@@ -178,7 +178,7 @@ async def test_the_status_says_simulated(sim, aiohttp_client):
     client = await aiohttp_client(app)
     assert (await (await client.get("/api/status")).json())["simulated"] is True
     assert "simulated" in server.lab_status(app)
-    green = await server.green_start()
+    green = await training_api.green_start()
     assert green["started"] is False and "test mode" in green["said"]
     assert isinstance(app[server.LIVE], LiveDevices)
 

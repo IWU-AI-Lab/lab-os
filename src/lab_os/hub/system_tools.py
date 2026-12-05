@@ -1,12 +1,13 @@
 """The rest of the system as MCP tools (quick job 80): each action a button on a hub page does,
 for Claude Code, Codex and the hub's assistant with Full Access on.
 
-Each tool calls the same function as its button (`lab_os.hub.server`: `change_setting`,
-`stop_brain`, `visitor_mode`, `quest_view_start`, …; `HubDevices.open_on` and `close_on`; the
-room's `set_up`; the teleop server's `handle_message` for the speed and the mode), so a check
-the button has, the tool has too. Nothing new for safety: the wave goes through the robot tools
-like every move (STOP, the soft limits, the floor, one controller at a time). They run in the
-brain's own process, as the brain's own computer, like a button pressed on its screen.
+Each tool calls the same function as its button (`lab_os.hub.settings_api.change_setting`,
+`shutdown_api.stop_brain`, `settings_api.visitor_mode`, `quest_view_api.quest_view_start`, …;
+`HubDevices.open_on` and `close_on`; the room's `set_up`; the teleop server's `handle_message`
+for the speed and the mode), so a check the button has, the tool has too. Nothing new for
+safety: the wave goes through the robot tools like every move (STOP, the soft limits, the floor,
+one controller at a time). They run in the brain's own process, as the brain's own computer,
+like a button pressed on its screen.
 """
 
 import asyncio
@@ -38,7 +39,14 @@ def _out(status_and_answer) -> dict:
 
 def add_system_tools(server: MCPServer, app: web.Application) -> None:
     from lab_os import settings
-    from lab_os.hub import server as hub  # the buttons' own functions (imported late: a cycle)
+    from lab_os.hub import (  # the buttons' own functions
+        hub_devices_api,
+        quest_view_api,
+        settings_api,
+        shutdown_api,
+        training_api,
+    )
+    from lab_os.hub import server as hub  # DEVICE_VIEWS (imported late: a cycle)
     from lab_os.hub.hub_devices import DeviceError
     from lab_os.hub.room import set_up
     from lab_os.teleop.server import handle_message
@@ -101,7 +109,7 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
     async def change_setting(key: str, value: bool | int | float | str | list[str]) -> dict:
         """Change one setting, like ⚙ (key and the values it takes: list_settings). A setting
         that applies on a restart says so ("restart_needed"); restart_lab_os then applies it."""
-        return _out(await hub.change_setting(app, key, value, by=ASKER))
+        return _out(await settings_api.change_setting(app, key, value, by=ASKER))
 
     @server.tool(annotations=ACT)
     async def change_device_setting(device: str, key: str, value: bool | int | str) -> dict:
@@ -109,7 +117,7 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
         `voice`: push-to-talk, dictation or wake word; `wake_sensitivity` 1-9; `sound`;
         `quality`; `display_name`: the name people read, e.g. "Windows desktop 3"). Every window
         of that device gets it at once."""
-        return _out(await hub.device_settings(app, device, {key: value}))
+        return _out(await hub_devices_api.device_settings(app, device, {key: value}))
 
     # ---------- the brain ----------
 
@@ -118,14 +126,14 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
         """Restart lab-os, like ⚙ → Restart Now: stop any move, let go of the arms (an SO-101
         goes limp: if it's lifted, it drops), and start again with the same options. Every page
         comes back by itself. This connection ends too."""
-        return await hub.stop_brain(app, restart=True, asker=ASKER)
+        return await shutdown_api.stop_brain(app, restart=True, asker=ASKER)
 
     @server.tool(annotations=STOPS)
     async def shut_down_lab_os() -> dict:
         """Shut lab-os down, like ⚙ → Shut Down: stop any move, let go of the arms (an SO-101
         goes limp: if it's lifted, it drops), tell every page it's off. It doesn't start again
         by itself."""
-        return await hub.stop_brain(app, restart=False, asker=ASKER)
+        return await shutdown_api.stop_brain(app, restart=False, asker=ASKER)
 
     # ---------- visitor mode, the Quest's view, the voice ----------
 
@@ -133,15 +141,15 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
     async def visitor_mode(on: bool) -> dict:
         """Visitor mode on (the visit-day venue: its cards, Settings and the AI spend hidden) or
         off (back to the venue the brain started in), like ⚙ → Visitor Mode."""
-        return _out(await hub.visitor_mode(app, on))
+        return _out(await settings_api.visitor_mode(app, on))
 
     @server.tool(annotations=ACT)
     async def quest_view(on: bool, headset: str | None = None) -> dict:
         """Show what the Quest sees in a window on the brain's computer (scrcpy), or close it,
         like the strip's Quest view button. `headset`: which one, when several are plugged in."""
         if not on:
-            return await hub.quest_view_stop(app)
-        return _out(await hub.quest_view_start(app, headset))
+            return await quest_view_api.quest_view_stop(app)
+        return _out(await quest_view_api.quest_view_start(app, headset))
 
     @server.tool(annotations=ACT)
     async def say_aloud(text: str, device: str | None = None) -> dict:
@@ -181,7 +189,7 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
         """The arm's fixed, gentle wave, like visitor mode's "Ask me to wave" card. Through the
         robot tools' checks; STOP ends it."""
         try:
-            await hub._wave(app)
+            await settings_api._wave(app)
         except ValueError as e:
             raise ToolError(str(e)) from None
         return {"ok": True, "message": "Waving now."}
@@ -193,10 +201,10 @@ def add_system_tools(server: MCPServer, app: web.Application) -> None:
         """The Training page's LeLab (the green arms' training setup): on = check the green
         ports again, then start LeLab in a terminal on the brain's computer; off = stop the LeLab
         that was started so. It refuses while lab-os or another program has a green port."""
-        return await (hub.green_start() if on else hub.green_stop())
+        return await (training_api.green_start() if on else training_api.green_stop())
 
     @server.tool(annotations=ACT)
     async def training_lerobot_teleop(on: bool) -> dict:
         """The Training page's LeRobot Control (the green leader drives the green follower, with
         the Rerun view): start after its checks, or stop."""
-        return await (hub.lerobot_start(app) if on else hub.lerobot_stop(app))
+        return await (training_api.lerobot_start(app) if on else training_api.lerobot_stop(app))

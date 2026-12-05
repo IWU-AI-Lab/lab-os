@@ -12,6 +12,7 @@ import pytest
 
 from lab_os import lerobot_teleop as lt
 from lab_os.devices import Device, Registry
+from lab_os.hub import training_api
 
 FOLLOWER = "usb-1a86_USB_Single_Serial_5B41533501-if00"
 LEADER = "usb-1a86_USB_Single_Serial_5B41531599-if00"
@@ -268,7 +269,6 @@ async def test_the_page_and_its_api(aiohttp_client, monkeypatch):
     from test_hub_server import make_app
 
     from lab_os.green import Check
-    from lab_os.hub import server as hub_server
 
     calls = []
     monkeypatch.setattr(lt, "check", lambda **kw: (Check([(False, "unplugged")]), lt.Plan()))
@@ -283,7 +283,7 @@ async def test_the_page_and_its_api(aiohttp_client, monkeypatch):
     monkeypatch.setattr(lt, "check", lambda **kw: (Check([(True, "fine")]), lt.Plan()))
     await client.post("/api/lerobot-teleop/start")
     assert len(calls) == 1
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)  # another screen
+    monkeypatch.setattr(training_api, "is_local", lambda request: False)  # another screen
     assert (await client.post("/api/lerobot-teleop/start")).status == 403
     assert (await client.post("/api/lerobot-teleop/stop")).status == 403
     assert len(calls) == 1

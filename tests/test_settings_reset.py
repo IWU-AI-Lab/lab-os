@@ -5,7 +5,7 @@ import pytest
 from test_hub_server import make_app  # same folder (pytest puts it on the path)
 
 from lab_os import config, settings
-from lab_os.hub import server as hub_server
+from lab_os.hub import settings_api
 
 KEY = "venue:ai_tools.max_move_cm"
 
@@ -69,7 +69,7 @@ async def test_the_page_resets_several_at_once(aiohttp_client, monkeypatch):
 
 
 async def test_reset_only_from_the_brains_computer(aiohttp_client, monkeypatch):
-    monkeypatch.setattr(hub_server, "is_local", lambda request: False)
+    monkeypatch.setattr(settings_api, "is_local", lambda request: False)
     client = await aiohttp_client(make_app())
     assert (await client.post("/api/settings/reset", json={"keys": ["theme:clock"]})).status == 403
 

@@ -33,7 +33,8 @@ import yaml
 
 from lab_os import config
 from lab_os.tools import table_map
-from lab_os.tools.robot import DOWN_DEG, Refused, RobotTools
+from lab_os.tools.robot import Refused, RobotTools
+from lab_os.tools.robot_rules import DOWN_DEG
 from lab_os.tools.table_map import TableMap
 
 log = logging.getLogger(__name__)

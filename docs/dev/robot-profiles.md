@@ -1,6 +1,6 @@
 # Robot profiles: how to add a robot
 
-Since issue #565 (2026-12-04). A robot profile says what one kind of robot is and what it can do. The AI tools read the profile. The shared code (`src/lab_os/tools/robot.py`, `src/lab_os/tools/raspbot.py`, `src/lab_os/tools/pose_view.py`) names no robot. A new robot is a driver plus a profile.
+Since issue #565 (2026-12-04). A robot profile says what one kind of robot is and what it can do. The AI tools read the profile. The shared code (`src/lab_os/tools/robot.py` with `robot_rules.py`, `robot_pick.py` and `robot_pictures.py`, `src/lab_os/tools/raspbot.py`, `src/lab_os/tools/pose_view.py`) names no robot. A new robot is a driver plus a profile.
 
 ## Where the profiles are
 

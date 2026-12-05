@@ -33,6 +33,9 @@ refuses; it never trusts the numbers it's given:
   draw tool the robot has no skill for is refused; arm_status lists the skills. Nothing here names
   one robot.
 
+The parts (issue #590): the numbers, the refusal and the limits are in robot_rules, pick_at in
+robot_pick, the pictures in robot_pictures.
+
 Positions: cm from the arm's base (origin on the table under the base's turning axis), x forward
 (where the arm faces at shoulder_pan 0), y to the arm's left, z up from the table: an arm standing
 on a plate has `table_z_cm` in devices.yaml (so101-white: -1.6), and every height here (move_to,
@@ -41,17 +44,10 @@ the gripper's tilt in degrees, 0 = pointing up, 90 = forward, 180 = straight dow
 """
 
 import asyncio
-import contextvars
 import logging
 import math
-import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, fields, replace
-from pathlib import Path
 
-import yaml
-
-from lab_os import config
 from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
 from lab_os.object_labels import shared_detector
 from lab_os.robots.base import JointLimit
@@ -62,131 +58,38 @@ from lab_os.tools import find_object as finder
 from lab_os.tools import pose_view as pv
 from lab_os.tools import table_map, tic_tac_toe
 from lab_os.tools.calllog import CallLog
+from lab_os.tools.robot_pick import PickTools
+from lab_os.tools.robot_pictures import frame_jpeg, grab_jpeg, take_pictures
+from lab_os.tools.robot_rules import (
+    ANGLE_TOLERANCE_DEG,
+    BIG_SWING_DEG,
+    FLOOR_SAMPLES,
+    HOLD_S,
+    IN_MOVE,
+    LIMIT_MARGIN_DEG,
+    LINE_STEP_CM,
+    MAX_WAYPOINT_JUMP_DEG,
+    MOVE_TOOLS,
+    PREVIEW,
+    PREVIEW_MAX,
+    REACH_TOLERANCE_CM,
+    SETTLE_S,
+    SHORT_PCT,
+    SUBSTEP_DEG,
+    AiLimits,
+    Refused,
+    angle_diff,
+    check_finite,
+    check_marks,
+    load_gestures,
+    load_poses,
+)
 from lab_os.venues import Venue
 
 log = logging.getLogger(__name__)
 
-LIMIT_MARGIN_DEG = 3.0  # moves stay this far inside each joint limit (same as teleop)
-LINE_STEP_CM = 1.0  # move_to: one IK waypoint per cm, so the gripper moves in a straight line
-REACH_TOLERANCE_CM = 0.5  # "reached" = the IK lands this close...
-ANGLE_TOLERANCE_DEG = 5.0  # ...with the tool angle this close
-SUBSTEP_DEG = 5.0  # near full stretch 1 cm can need ~20° of joint motion: split such steps so
-# the gripper stays on the line between waypoints
-MAX_WAYPOINT_JUMP_DEG = 30.0  # more than this for 1 cm of path = a flip of the arm: refuse
-HOLD_S = 0.5  # after the last waypoint, keep sending it this long so trailing servos catch up
-SETTLE_S = 0.2  # after the hold and the freeze, before reading where the arm really is
-# The pick numbers (hover height, jaw depth, the jaws' side, tool angles, "holding"), the
-# allowances ("stopped short") and the skills are each robot's: its profile in config/robots/.
-DOWN_DEG = 180.0  # tool angle: pointing straight down
-SHORT_PCT = 5.0  # the gripper's opening ended further than this from the one asked for
-FLOOR_SAMPLES = 20  # points checked along a joint-space move
-# The move tools: a picture before and after each call, and what preview_move checks.
-MOVE_TOOLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at")
-PREVIEW_MAX = 20  # moves in one preview
-BIG_SWING_DEG = 45.0  # preview: a joint that turns more than this in one move gets a warning
-PICTURE_WAIT_S = 4.0  # a camera that gives no picture this long is left out
-PICTURE_WIDTH_PX = 640
-# In this task: a preview's planned joints (nothing moves), or a move tool already running (its
-# own steps take no pictures). Per task, so a real move and a preview at once never mix.
-_PREVIEW: contextvars.ContextVar[dict | None] = contextvars.ContextVar("preview", default=None)
-_IN_MOVE: contextvars.ContextVar[bool] = contextvars.ContextVar("in_move", default=False)
 
-
-class Refused(Exception):
-    """A request the brain won't carry out. The message tells the AI why and what to do."""
-
-
-@dataclass(frozen=True)
-class AiLimits:
-    """Per-call limits, from the venue's `ai_tools` section (config/venues/)."""
-
-    max_joint_change_deg: float = 30.0
-    max_move_cm: float = 10.0
-    min_z_cm: float = 1.0
-    deg_per_s: float = 60.0  # the fastest joint's speed at speed scale 1 (venue scale on top)
-
-    @classmethod
-    def from_venue(cls, venue: Venue) -> "AiLimits":
-        known = {f.name for f in fields(cls)}
-        for key in set(venue.ai_tools) - known:
-            log.warning("venue %s: unknown ai_tools setting %r (ignored)", venue.name, key)
-        limits = cls(**{k: float(v) for k, v in venue.ai_tools.items() if k in known})
-        if not venue.per_move_limit:  # switched off in the venue (Settings → Robots)
-            limits = replace(limits, max_joint_change_deg=math.inf, max_move_cm=math.inf)
-        if not venue.floor:
-            limits = replace(limits, min_z_cm=-math.inf)
-        return limits
-
-    def per_call(self) -> dict:
-        """For arm_status: the numbers, or "off" for a limit that's switched off."""
-        values = {
-            "max_joint_change_deg": self.max_joint_change_deg,
-            "max_move_cm": self.max_move_cm,
-            "min_z_cm": self.min_z_cm,
-        }
-        return {k: v if math.isfinite(v) else "off" for k, v in values.items()}
-
-
-def load_poses(path: Path | None = None) -> dict[str, dict[str, dict[str, float]]]:
-    """Named poses per arm model (poses.yaml: the place's own, else config/poses.yaml)."""
-    raw = yaml.safe_load((path or config.shared_path("poses.yaml")).read_text()) or {}
-    return {
-        model: {name: {j: float(v) for j, v in joints.items()} for name, joints in poses.items()}
-        for model, poses in raw.items()
-    }
-
-
-def load_gestures(path: Path | None = None) -> dict[str, dict[str, dict]]:
-    """Fixed moves per arm model (gestures.yaml: the place's own, else config/gestures.yaml):
-    {model: {name: {"from": pose, "steps": [{joint: degrees relative to the pose}]}}}."""
-    path = path or config.shared_path("gestures.yaml")
-    raw = (yaml.safe_load(path.read_text()) if path.is_file() else None) or {}
-    return {
-        model: {
-            name: {
-                "from": str(g["from"]),
-                "steps": [{j: float(v) for j, v in step.items()} for step in g.get("steps") or []],
-            }
-            for name, g in gestures.items()
-        }
-        for model, gestures in raw.items()
-    }
-
-
-def _angle_diff(a: float, b: float) -> float:
-    return (a - b + 180.0) % 360.0 - 180.0
-
-
-def _check_marks(marks: list) -> list[dict]:
-    """pose_view's marks: points (cm) to draw, e.g. where the AI thinks the cube is."""
-    if not isinstance(marks, list) or len(marks) > pv.MAX_MARKS:
-        raise Refused(f"marks must be a list of at most {pv.MAX_MARKS} points")
-    out = []
-    for m in marks:
-        if not isinstance(m, dict) or not {"x_cm", "y_cm", "z_cm"} <= set(m):
-            raise Refused(
-                'each mark needs x_cm, y_cm and z_cm, e.g. {"x_cm": 15, "y_cm": 5, '
-                '"z_cm": 1.5, "label": "cube", "size_cm": 3}'
-            )
-        _finite(**{k: m[k] for k in ("x_cm", "y_cm", "z_cm")})
-        size = m.get("size_cm") or 0
-        _finite(size_cm=size)
-        if not 0 <= size <= 30 or any(abs(m[k]) > 200 for k in ("x_cm", "y_cm", "z_cm")):
-            raise Refused("marks must be within 200 cm of the base, size_cm 0–30")
-        out.append(
-            {k: m[k] for k in ("x_cm", "y_cm", "z_cm")}
-            | {"label": str(m.get("label") or "")[:30], "size_cm": float(size)}
-        )
-    return out
-
-
-def _finite(**values: float) -> None:
-    for name, v in values.items():
-        if not isinstance(v, int | float) or not math.isfinite(v):
-            raise Refused(f"{name} must be a number, got {v!r}")
-
-
-class RobotTools:
+class RobotTools(PickTools):
     """The tools for one arm, driven through `loop`. `control` is the teleop server's CONTROL dict
     (`{"ws": the driving page or None}`), so the tools know when teleop has the arm."""
 
@@ -208,7 +111,7 @@ class RobotTools:
         self.use_arm(table_z_cm)
         self.calls = calls or CallLog()
         # the before and after pictures: {camera: JPEG} from these cameras (tests replace it)
-        self.take_pictures: Callable[[list[str]], Awaitable[dict[str, bytes]]] = _take_pictures
+        self.take_pictures: Callable[[list[str]], Awaitable[dict[str, bytes]]] = take_pictures
         # find_object's detector, loaded at its first use (tests replace it)
         self.detector: Callable[[], object] = shared_detector
 
@@ -258,7 +161,7 @@ class RobotTools:
 
     def _joints_now(self) -> dict[str, float]:
         """Where the joints are: in a preview, where the moves before it would end."""
-        sim = _PREVIEW.get()
+        sim = PREVIEW.get()
         return dict(sim["joints"]) if sim is not None else self.arm.read_joints()
 
     def _measured(self) -> dict[str, float]:
@@ -405,7 +308,7 @@ class RobotTools:
                 f"no 3D model to draw for the {self.arm.model} model ({self.arm.name} has no "
                 "pose_view skill)"
             )
-        marks = _check_marks(marks or [])
+        marks = check_marks(marks or [])
         joints = self._measured()
         where = self._where(joints)
         p = where["gripper_point_cm"]
@@ -456,10 +359,10 @@ class RobotTools:
             # open for a page under any of its names: its newest frame (quick jobs 63 and 116)
             live = FEEDS.frame(camera)
             if live is not None:
-                jpeg = await asyncio.to_thread(_frame_jpeg, live, width_px)
+                jpeg = await asyncio.to_thread(frame_jpeg, live, width_px)
             else:
                 path = devices.camera_device(camera)  # nobody else has it (one program per camera)
-                jpeg = await asyncio.to_thread(_grab_jpeg, path, width_px, camera)
+                jpeg = await asyncio.to_thread(grab_jpeg, path, width_px, camera)
         except (KeyError, LookupError, devices.InUse, devices.PortNotAllowed, Refused) as e:
             if game is None and isinstance(e, Refused):
                 raise
@@ -493,7 +396,7 @@ class RobotTools:
         m = table_map.load(camera)
         if m is None:
             raise Refused(f"{camera} has no table map (lab-os table-map {camera})")
-        _finite(x_px=x_px, y_px=y_px, width_px=width_px)
+        check_finite(x_px=x_px, y_px=y_px, width_px=width_px)
         try:
             x, y = m.to_table(float(x_px), float(y_px), int(width_px))
         except ValueError as e:
@@ -537,7 +440,7 @@ class RobotTools:
 
     def _check_can_move(self, arm: str | None) -> None:
         self._check_arm(arm)
-        sim = _PREVIEW.get()
+        sim = PREVIEW.get()
         if sim is not None:  # a preview: say why it can't move now, and check the rest
             try:
                 self._check_now()
@@ -619,7 +522,7 @@ class RobotTools:
         speed up and slow down at the end (moves to a named pose, quick job 118). `pendulum`: each
         step between two waypoints starts and ends gently (the wave, issue #455). In a preview,
         nothing moves: it says where the arm would end."""
-        if (sim := _PREVIEW.get()) is not None:
+        if (sim := PREVIEW.get()) is not None:
             return self._would_run(sim, path, notes, aim)
         motion = Motion(
             path=path,
@@ -752,7 +655,7 @@ class RobotTools:
             raise Refused(
                 f"unknown joints {sorted(unknown)}; this arm has {list(self.arm.joint_names)}"
             )
-        _finite(**joints)
+        check_finite(**joints)
         current = self._joints_now()
         notes: list[str] = []
         target = {j: current[j] + v if relative else v for j, v in joints.items()}
@@ -765,7 +668,7 @@ class RobotTools:
         self._check_arm(arm)
         self._need("gripper")
         self._check_can_move(arm)
-        _finite(open_pct=open_pct)
+        check_finite(open_pct=open_pct)
         notes: list[str] = []
         pct = min(max(open_pct, 0.0), 100.0)
         if pct != open_pct:
@@ -803,9 +706,9 @@ class RobotTools:
         self._check_can_move(arm)
         if not self.kin:
             raise Refused(f"no kinematics for the {self.arm.model} model; use move_joints")
-        _finite(x_cm=x_cm, y_cm=y_cm, z_cm=z_cm)
+        check_finite(x_cm=x_cm, y_cm=y_cm, z_cm=z_cm)
         if tool_angle_deg is not None:
-            _finite(tool_angle_deg=tool_angle_deg)
+            check_finite(tool_angle_deg=tool_angle_deg)
         if z_cm < self.limits.min_z_cm:
             raise Refused(
                 f"z {z_cm:g} cm is below the {self.limits.min_z_cm:g} cm floor; nothing moved"
@@ -815,7 +718,7 @@ class RobotTools:
         start = (tx * 100, ty * 100, tz * 100)
         goal = (x_cm, y_cm, z_cm)
         angle1 = angle0 if tool_angle_deg is None else tool_angle_deg
-        d_angle = _angle_diff(angle1, angle0)
+        d_angle = angle_diff(angle1, angle0)
         dist = math.dist(start, goal)
         notes: list[str] = []
         k = min(
@@ -844,7 +747,7 @@ class RobotTools:
             q = solve_ik(self.kin, seed, tuple(v / 100 for v in p_cm), a, bounds, iterations=80)
             (rx, ry, rz), ra = self.kin.fk(q)
             miss = math.dist(p_cm, (rx * 100, ry * 100, rz * 100))
-            if miss > REACH_TOLERANCE_CM or abs(_angle_diff(ra, a)) > ANGLE_TOLERANCE_DEG:
+            if miss > REACH_TOLERANCE_CM or abs(angle_diff(ra, a)) > ANGLE_TOLERANCE_DEG:
                 on_the_way = "" if k == 1.0 and f == 1.0 else f" (on the way to {goal} cm)"
                 raise Refused(
                     f"can't reach ({p_cm[0]:.1f}, {p_cm[1]:.1f}, {p_cm[2]:.1f}) cm with tool angle "
@@ -872,166 +775,9 @@ class RobotTools:
             seed = q
         self._check_floor(current, [current | wp for wp in path])
         aim = (end, angle0 + d_angle * k)
-        if _PREVIEW.get() is None:
+        if PREVIEW.get() is None:
             self.last_target = aim
         return await self._run(path, notes, aim=aim)
-
-    def _reaches(self, seed: dict, point_cm: tuple, angle: float) -> dict | None:
-        """The joints that put the gripper point at `point_cm` with `angle`, or None."""
-        bounds = {
-            j: JointLimit(lo, hi)
-            for j, (lo, hi) in soft_bounds(self.arm.limits, seed, LIMIT_MARGIN_DEG).items()
-        }
-        q = solve_ik(self.kin, seed, tuple(v / 100 for v in point_cm), angle, bounds, 120)
-        (rx, ry, rz), ra = self.kin.fk(q)
-        miss = math.dist(point_cm, (rx * 100, ry * 100, rz * 100))
-        if miss > REACH_TOLERANCE_CM or abs(_angle_diff(ra, angle)) > ANGLE_TOLERANCE_DEG:
-            return None
-        return q
-
-    def _fixed_jaw_beside(
-        self, current: dict, x_cm: float, y_cm: float, z_cm: float, angle: float = DOWN_DEG
-    ):
-        """Where the gripper point goes so the object at (x, y) stands between the open jaws: the
-        profile's jaw_side_cm from it, against the moving jaw's opening direction (open_dir), at
-        tool angle `angle`. Only grippers with open_dir on kinematics with frames (the SO-101's
-        gripper point is on its fixed jaw); others aim at (x, y)."""
-        side, open_dir = self.grip.jaw_side_cm, self.grip.open_dir
-        if not hasattr(self.kin, "frames") or open_dir is None or not side:
-            return x_cm, y_cm
-        gx, gy = x_cm, y_cm
-        for _ in range(3):  # the direction turns with shoulder_pan: settle it
-            q = self._reaches(current, (gx, gy, z_cm), angle)
-            if q is None:
-                return gx, gy  # the checks below refuse it with their own sentence
-            rot = self.kin.frames(q)["wrist_roll"][1]
-            dx, dy = (sum(rot[i][k] * open_dir[k] for k in range(3)) for i in range(2))
-            n = math.hypot(dx, dy)
-            if n < 1e-6:
-                return gx, gy
-            gx = x_cm - side * dx / n
-            gy = y_cm - side * dy / n
-        return gx, gy
-
-    def pick_plan(
-        self, x_cm: float, y_cm: float, height_cm: float, seed: dict | None = None
-    ) -> tuple[float, tuple, tuple] | None:
-        """How pick_at takes the object at (x, y), starting from the joints `seed` (default: where
-        the arm is): (tool angle, the point above it, the grip point), with the steepest of the
-        profile's pick_angles_deg that reaches both points and keeps the arm above the floor.
-        None: out of reach (quick job 117)."""
-        current = seed or self._joints_now()
-        g = self.grip
-        for angle in g.pick_angles_deg:
-            z_above = height_cm + g.pick_above_cm
-            gx, gy = self._fixed_jaw_beside(current, x_cm, y_cm, z_above, angle)
-            above = (gx, gy, z_above)
-            grip = (gx, gy, max(height_cm - g.jaw_depth_cm, self.limits.min_z_cm))
-            q_above = self._reaches(current, above, angle)
-            q_grip = q_above and self._reaches(q_above, grip, angle)
-            if q_grip and self._lowest_z_cm(q_grip) >= self.limits.min_z_cm - REACH_TOLERANCE_CM:
-                return angle, above, grip
-        return None
-
-    async def pick_at(
-        self,
-        x_cm: float,
-        y_cm: float,
-        height_cm: float = 2.5,
-        open_pct: float = 100.0,
-        arm: str | None = None,
-    ) -> dict:
-        """Pick up the object standing at (x, y) on the table: open, go above it pointing
-        down (tilted up to 60° when straight down can't reach it: `pick_plan`), go straight
-        down as deep as the jaws reach (the profile's jaw_depth_cm below its top, never below
-        the floor), close, lift. Every point is checked before anything moves; each step is logged
-        (and shown on AI Control) before it moves."""
-        self._check_arm(arm)
-        self._need("pick_at")
-        self._check_can_move(arm)
-        if not self.kin:
-            raise Refused(f"no kinematics for the {self.arm.model} model; pick with move_joints")
-        _finite(x_cm=x_cm, y_cm=y_cm, height_cm=height_cm, open_pct=open_pct)
-        g = self.grip
-        lo_h, hi_h = g.pick_height_cm
-        if not lo_h <= height_cm <= hi_h:
-            raise Refused(
-                f"height_cm {height_cm:g}: pick_at takes objects {lo_h:g}–{hi_h:g} cm tall"
-            )
-        plan = self.pick_plan(x_cm, y_cm, height_cm)
-        if plan is None:
-            tilt = DOWN_DEG - min(g.pick_angles_deg)
-            raise Refused(
-                f"can't reach ({x_cm:g}, {y_cm:g}) with the gripper pointing down or tilted up to "
-                f"{tilt:g}°; nothing moved. Too near the base or too far out: pick something else "
-                "or move it."
-            )
-        angle, above, grip = plan
-        current = self._joints_now()
-        (tx, ty, tz), _ = self.kin.fk(current)
-        here = (tx * 100, ty * 100, tz * 100)
-        far = math.dist(here, above)
-        if far > self.limits.max_move_cm:
-            raise Refused(
-                f"the point above the object ({above[0]:.1f}, {above[1]:.1f}, {above[2]:.1f}) cm "
-                f"is {far:.1f} cm from the gripper; pick_at starts within "
-                f"{self.limits.max_move_cm:g} cm of it. Nothing moved: move_to near it first "
-                f"(tool angle {angle:g}), then pick_at."
-            )
-        steps: list[dict] = []
-
-        preview = _PREVIEW.get() is not None
-
-        async def step(n: int, say: str, tool: str, **args) -> dict:
-            if not preview:
-                self.calls.write("pick_at", {"step": f"{n}/5 {say}"}, "next", say)
-            r = await self.call(tool, **args)
-            steps.append({"step": f"{n}/5 {say}", "result": r.get("result")} | _brief(r))
-            return r
-
-        def ended(why: str, r: dict) -> dict:
-            out = {"result": r.get("result"), "steps": steps, "message": why}
-            if preview:
-                return out | self._where(self._joints_now())
-            return out | (r if self._disconnected() else self._where())
-
-        r = await step(1, "open the gripper", "gripper", open_pct=open_pct)
-        if r["result"] in ("stopped", "disconnected"):
-            return ended(f"{r['result']} at step 1. Don't move again until the user says so.", r)
-        moves = [(2, f"go above it, tool angle {angle:g}°", above), (3, "go straight down", grip)]
-        for n, say, (x, y, z) in moves:
-            r = await step(n, say, "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
-            if r["result"] in ("stopped", "disconnected"):
-                why = f"{r['result']} at step {n}. Don't move again until the user says so."
-                return ended(why, r)
-            if r.get("off_by_cm", 0.0) > g.pick_off_cm:
-                return ended(
-                    f"step {n} ended {r['off_by_cm']} cm off, so the pick stopped there with the "
-                    "gripper open. Look (wrist camera), then move_to and pick_at again.",
-                    r,
-                )
-        r = await step(4, "close the gripper", "gripper", open_pct=0)
-        if r["result"] in ("stopped", "disconnected"):
-            return ended(f"{r['result']} at step 4. Don't move again until the user says so.", r)
-        x, y, z = above
-        r = await step(5, "lift", "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
-        if r["result"] in ("stopped", "disconnected"):
-            return ended(f"{r['result']} at step 5. Don't move again until the user says so.", r)
-        if preview:
-            why = "every step can go; whether it holds the object shows only after the move"
-            return ended(why, r) | {"result": "would_pick", "tool_angle_deg": angle}
-        held = r.get("gripper_open_pct", 0.0) > g.held_pct
-        out = ended(
-            f"holding something: the gripper stopped at {r['gripper_open_pct']:.0f} % open. "
-            "Check with the wrist camera."
-            if held
-            else "closed on nothing (the gripper shut all the way): missed. Look with the "
-            "cameras before trying again.",
-            r,
-        )
-        out["result"] = "holding" if held else "missed"
-        out["tool_angle_deg"] = angle
-        return out
 
     def use_venue(self, venue: Venue) -> None:
         """Another venue while running (the hub's visitor mode, quick job 35): its limits."""
@@ -1096,7 +842,7 @@ class RobotTools:
         if self._disconnected():
             raise Refused(self._disconnected())
         sim = {"joints": self.arm.read_joints(), "now": None}
-        token = _PREVIEW.set(sim)
+        token = PREVIEW.set(sim)
         out: list[dict] = []
         result = "ok"
         try:
@@ -1118,7 +864,7 @@ class RobotTools:
                     result = "clipped"
                 out.append({"move": i, "tool": move["tool"]} | r)
         finally:
-            _PREVIEW.reset(token)
+            PREVIEW.reset(token)
         if len(out) < len(moves):
             out.append({"not_checked": f"moves {len(out) + 1} to {len(moves)}: after a refusal"})
         return {
@@ -1134,13 +880,13 @@ class RobotTools:
     async def call(self, tool: str, **args) -> dict:
         """Run a tool by name and log it. Refusals raise `Refused` after logging. A move tool
         takes a picture from each of the robot's cameras before and after (in the log)."""
-        if _PREVIEW.get() is not None:  # a preview's own steps (pick_at): no log, no pictures
+        if PREVIEW.get() is not None:  # a preview's own steps (pick_at): no log, no pictures
             return await getattr(self, tool)(**args)
         pictures: dict = {}
-        cameras = self.cameras() if tool in MOVE_TOOLS and not _IN_MOVE.get() else []
+        cameras = self.cameras() if tool in MOVE_TOOLS and not IN_MOVE.get() else []
         if cameras:
             before = await self.take_pictures(cameras)
-        token = _IN_MOVE.set(True) if cameras else None
+        token = IN_MOVE.set(True) if cameras else None
         try:
             result = await getattr(self, tool)(**args)
         except Refused as e:
@@ -1151,7 +897,7 @@ class RobotTools:
             raise
         finally:
             if token is not None:
-                _IN_MOVE.reset(token)
+                IN_MOVE.reset(token)
         if cameras:
             after = await self.take_pictures(cameras)
             pictures = {
@@ -1180,102 +926,3 @@ class RobotTools:
         logged.pop("pictures", None)  # the entry's own "pictures" names them
         self.calls.write(tool, args, outcome, logged, pictures)
         return result
-
-
-async def _take_pictures(cameras: list[str]) -> dict[str, bytes]:
-    """A picture from each camera through the brain's camera feeds ({camera: JPEG}). A camera
-    that is busy, unplugged or slow is left out: a picture never holds up or stops a move."""
-    from lab_os.camera_feed import FEEDS
-
-    async def one(name: str) -> bytes | None:
-        try:
-            jpeg = await asyncio.wait_for(asyncio.to_thread(FEEDS.jpeg, name), PICTURE_WAIT_S)
-            return await asyncio.to_thread(_shrink, jpeg, PICTURE_WIDTH_PX)
-        except Exception as e:  # the move goes on without this picture
-            log.info("no picture from %s for the AI tool log: %s", name, e)
-            return None
-
-    got = await asyncio.gather(*(one(n) for n in cameras))
-    return {n: j for n, j in zip(cameras, got, strict=True) if j}
-
-
-def _shrink(jpeg: bytes, width_px: int) -> bytes:
-    """A JPEG at most `width_px` wide."""
-    import io
-
-    from PIL import Image
-
-    with Image.open(io.BytesIO(jpeg)) as img:
-        if img.width <= width_px:
-            return jpeg
-        small = img.convert("RGB").resize((width_px, round(img.height * width_px / img.width)))
-    out = io.BytesIO()
-    small.save(out, "JPEG", quality=80)
-    return out.getvalue()
-
-
-def _brief(r: dict) -> dict:
-    """What a pick step's own result says that matters afterwards."""
-    keep = ("off_by_cm", "message", "gripper_open_pct", "gripper_point_cm")
-    return {k: r[k] for k in keep if k in r}
-
-
-def _grab_jpeg(path: str, width_px: int, camera: str) -> bytes:
-    """One settled frame of `camera` at `path` as a JPEG `width_px` wide. It opens through the
-    brain's camera feeds, so a page that shows the camera now shares it (quick job 116)."""
-    from lab_os.camera_feed import FEEDS, CameraError
-
-    try:
-        return _frame_jpeg(FEEDS.grab(camera, path), width_px)
-    except CameraError as e:
-        raise Refused(str(e)) from e
-
-
-def _frame_jpeg(frame, width_px: int) -> bytes:
-    """A frame as a JPEG `width_px` wide (at most its own width)."""
-    try:
-        import cv2  # headless OpenCV, imported late
-    except ImportError:  # the test mode on a laptop (issue #563): Pillow does it
-        from lab_os.camera_feed import pil_jpeg
-
-        return pil_jpeg(frame, width_px)
-
-    h, w = frame.shape[:2]
-    if w > width_px:
-        frame = cv2.resize(frame, (width_px, round(h * width_px / w)), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
-    if not ok:
-        raise Refused("couldn't encode the picture")
-    return buf.tobytes()
-
-
-def grab_frame(path: str):
-    """One settled frame (BGR array, the camera's own size) from the camera at `path`."""
-    import cv2
-
-    cap = cv2.VideoCapture(path, cv2.CAP_V4L2)
-    try:
-        if not cap.isOpened():
-            raise Refused(f"couldn't open the camera at {path}")
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))  # as camera_feed: USB time
-        frame = None
-        last = None
-        steady = 0
-        start = time.monotonic()
-        # These cameras start black, then auto-exposure overshoots to white: keep reading until
-        # the brightness has held still for a few frames (at most ~6 s).
-        while time.monotonic() - start < 6:
-            ok, got = cap.read()
-            if not ok:
-                continue
-            frame = got
-            level = float(got.mean())
-            steady = steady + 1 if last is not None and abs(level - last) < 3 else 0
-            last = level
-            if steady >= 4 and 8 < level < 245:
-                break
-        if frame is None:
-            raise Refused(f"the camera at {path} gave no picture")
-    finally:
-        cap.release()
-    return frame

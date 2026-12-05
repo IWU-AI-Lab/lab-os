@@ -92,6 +92,6 @@ def _fake_arm_needs_no_settling(monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_live_device_scan(monkeypatch):
     """The live device list (quick job 109) sees nothing of the computer the tests run on."""
-    from lab_os.hub import server
+    from lab_os.hub import live_devices_api
 
-    monkeypatch.setattr(server, "scan_system", lambda: ([], [], []))
+    monkeypatch.setattr(live_devices_api, "scan_system", lambda: ([], [], []))
