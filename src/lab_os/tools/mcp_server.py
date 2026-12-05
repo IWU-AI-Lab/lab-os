@@ -397,9 +397,10 @@ def add_project_tools(server: MCPServer, project: ProjectTools, calls) -> None:
     def list_docs() -> dict:
         """The project's docs: name, file, title. In folders by who reads them: plan/
         (current-focus: what's being worked on; quick-jobs; ideas: the backlog, incl. "On hold";
-        log: plan, decisions, devices), guides/ (hub, voice, ai-control, lab-checklist,
-        …), dev/ (GOTCHAS: surprises and fixes; protocol, places, chat, personas, …), design/DESIGN
-        (the hub's design), archive/ (history); plus README, CHANGELOG, SAFETY, AGENTS."""
+        log: plan, decisions, devices), guides/ (lab-checklist, ai-control, plug-in, quest-setup,
+        raspbot, …), dev/ (GOTCHAS: surprises and fixes; protocol, places, chat, personas, …),
+        design/DESIGN (the hub's design), archive/ (history); plus README, CHANGELOG, SAFETY,
+        AGENTS."""
         return run("list_docs")
 
     @server.tool(annotations=READ)

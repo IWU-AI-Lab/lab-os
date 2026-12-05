@@ -14,7 +14,7 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 - Start with the one check at the start of the job (`AGENTS.md`). Then do the job completely: branch and worktree, tests without hardware, docs, `FEATURES.md`, the pull request, the merge.
 - **An agent that a lead session started waits for the lead's check before the merge** (the builder, 2026-12-03). Merge `main` into the branch and fix the conflicts. When the tests pass on GitHub, do not merge. Send the lead the pull request's number, and stop. Merge when the lead says "Merge". If the lead names a problem, fix it, and send the number again. (2026-12-04: the agents of #543 and #565 merged with no check. Read this rule before your merge.)
 - **A pull request that changes `.claude/`:** do not merge it. The permissions refuse an agent's `gh pr merge` there, and `AGENTS.md` keeps it for the builder. Send the lead the number and the files in `.claude/` that it changes.
-- Lab steps: a demo moment goes to `docs/guides/lab-checklist.md`, everything else to `docs/guides/lab-checklist-after-demo.md` (at most 3 questions in one step).
+- Lab steps: every lab step goes to `docs/guides/lab-checklist.md`, at the end of the group of its device or area (at most 3 questions in one step; the rules are at the top of the checklist).
 - **Lane 2 and the label `lab-desktop`** need the lab desktop (the arms, the cameras, `ssh raspbot1`, the brain's log). On another computer, skip those issues. When a device is off, use the fake device and leave the real test to the lab step.
 
 ## How the lead session works

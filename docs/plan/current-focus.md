@@ -25,7 +25,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
 
 ## Waiting on the builder
-- **The lab results** of the steps in `docs/guides/lab-checklist-after-demo.md`: the next jobs for the arms, the Raspbot and the AI arm control depend on them. The builder is not in the lab for a few days (from 2026-12-04).
+- **The lab results** of the steps in `docs/guides/lab-checklist.md`: the next jobs for the arms, the Raspbot and the AI arm control depend on them. The builder is not in the lab for a few days (from 2026-12-04).
 - **The ideas backlog**, for the next focus.
 - **An `ANTHROPIC_API_KEY` in `.env`** (optional): the `claude` model setup for AI tasks is not tested without it. `gpt-6-luna` works on the OpenAI key.
 - **Yahboom's autostart on raspbot1** stays for now: after each start, both programs run and the Programs panel shows "Both programs". The builder stops one from the Raspbot Control page, and may turn the autostart off for good later.
