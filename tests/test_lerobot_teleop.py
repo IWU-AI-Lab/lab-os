@@ -150,10 +150,12 @@ def test_the_command_line(tmp_path):
         shutil.rmtree(copy)
 
 
+# "run": the KeyboardInterrupt handler is in place before "connecting" (issue #589: a SIGINT right
+# after "connecting", before the `try`, ended the fake with no "torque off", and the test failed)
 FAKE_LEROBOT = """
 import sys, time
-print("connecting", flush=True)
 if sys.argv[1] == "calibrate":
+    print("connecting", flush=True)
     print("Mismatch between calibration values in the motor and the calibration file", flush=True)
     print("Press ENTER to use provided calibration file associated with the id sheep, or type 'c'",
           flush=True)
@@ -165,6 +167,7 @@ if sys.argv[1] == "calibrate":
     time.sleep(30)
 else:
     try:
+        print("connecting", flush=True)
         while True:
             time.sleep(0.05)
     except KeyboardInterrupt:

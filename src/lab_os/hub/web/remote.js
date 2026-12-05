@@ -11,6 +11,7 @@ import { connectDevice, deviceName } from "/web/device.js";
 import { fsElement, goFullscreen, isFull } from "/web/fullscreen.js";
 import { WAKE_QUIET_MS, assistantLanguage, createVoice, silenceWatch } from "/web/voice.js";
 import { createCore } from "/hub/remote-core.js";
+import { showOff } from "/web/off.js";
 
 const $ = (s) => document.querySelector(s);
 const body = document.body;
@@ -540,6 +541,8 @@ function connectStop() {
   ws.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
+    // this link hears "lab-os is off" too (issue #589: the page may hear it here before its device link is open)
+    if (m.type === "brain_off") return showOff(m);
     if (m.type !== "status") return;
     const names = [m.arm?.name, m.left_arm?.name].filter(Boolean);
     $("#stop").title = names.length ? `Stop ${names.join(" and ")} (works from every page)` : "Stop the arms (works from every page)";

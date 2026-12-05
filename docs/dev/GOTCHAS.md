@@ -6,6 +6,18 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-04 — The VR hub's clock ran slow on a slow screen: `test_xr_start.py` failed on GitHub (issue #589)
+**What:** the VR hub's clock (`clockNow` in `xr-hub.js`) added at most 50 ms for each frame. Below 20 frames a second, the clock ran slower than real time. GitHub's runner draws the VR hub in software, with other tests on the same CPUs: about 2 frames a second during the jump. The clock then moved about 6 s in 60 s of real time, so the startup did not reach the hub in the test's 60 s. A press 0.7 s after the hub landed came before the hub's 0.6 s guard (on the slow clock), so the restart did nothing. `XR_CPU_SLOW=20` with `-n 4` shows it on the lab desktop.
+**Fix:** the clock is real time. A gap of more than 1 s between frames (the headset taken off, a hidden tab) counts as 1 s. The stars still move by at most 50 ms in each frame. A page clock that tests compare with real time must follow real time, not the frame count.
+
+### 2026-12-04 — The Phone Remote lost "lab-os is off" when a link opened late (issue #589)
+**What:** a page reloads when a link to the brain opens after "lab-os is off" (`backOn` in `/web/off.js`): that means the brain is back. The brain keeps its server up for 0.5 s after it says `brain_off`. The design kit's watcher link on the Phone Remote opens late (after a dynamic `import`). When that link opened in this half second, the brain accepted it, the page reloaded, and the message was gone. On a real shutdown, the reloaded page then found no brain. Also, the Phone Remote's STOP link and the Monitor pages' link ignored `brain_off`.
+**Fix:** after `brain_off`, the brain refuses every new WebSocket (HTTP 503, `_no_links_once_off` in `teleop/server.py`). A new brain accepts them again. The Phone Remote's STOP link and `monitor.js` show "lab-os is off" too.
+
+### 2026-12-04 — A fake program missed Ctrl+C in a short gap (issue #589)
+**What:** `test_stop_is_like_ctrl_c` failed one time. The fake LeRobot printed "connecting" before it entered its `try` block. A SIGINT in that gap stopped it with no "disconnected: torque off" line. The test sends Stop as soon as it reads "connecting", so a busy computer can hit the gap.
+**Fix:** the fake prints "connecting" inside its `try` block. The test still checks that Stop sends SIGINT.
+
 ### 2026-12-04 — Three docs said the opposite of the code (issue #592)
 **What:** a check of the active guides, `SAFETY.md` and `FEATURES.md` against the code found: (1) AI Control's hint said "Every move asks you first", but the move tools are on the allow list and ask nothing (decision 2026-11-13). (2) `SAFETY.md` said Shut down lab-os never works on a public venue, but the brain allows it on any venue, only from its own computer (`_shutdown_check`). (3) `SAFETY.md` said the hub's chat can't move anything, but Full Access, The Assistant May Move the Arm and the wave let it move an arm. (4) `FEATURES.md` said the brain never takes the green set unless named, but it takes the green follower as the left arm beside the white arm (`plugged_in_arms(borrowed=True)`).
 **Fix:** the hint and the three docs now say what the code does. When a doc states a rule, check the code that keeps it.

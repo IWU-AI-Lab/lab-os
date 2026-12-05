@@ -50,8 +50,15 @@ const V_DRIFT = 0.8, V_MAX = 110; // star speed, m/s (the hub crosses its depth 
 const BOOT_SCALE = 1.3; // the core during the startup, as on the screen (then 1 on the hub)
 // ?slow=10: everything ten times slower, silent (to look at each moment of the startup, and for tests)
 const SLOW = Math.max(1, Number(params.get("slow")) || 1);
-let vnow = 0; // the show's clock (ms): frame time, divided by SLOW
-const clockNow = () => vnow;
+// The show's clock (ms), divided by SLOW: real time without pauses (issue #589). A gap of more than PAUSE_MS
+// between frames (the headset taken off, a hidden tab) counts as PAUSE_MS. Before, each frame added at most
+// 50 ms: below 20 frames a second (a slow screen; GitHub's software renderer drew about 2) the startup took
+// longer than its design, and a press 0.6 s after the hub landed was too early. The stars still move by at
+// most 50 ms in a frame (`dt` in `frame`).
+const PAUSE_MS = 1000;
+let vnow = 0; // the clock at the last frame
+let lastFrame = performance.now(); // performance.now() at the last frame
+const clockNow = () => vnow + Math.min(PAUSE_MS, performance.now() - lastFrame) / SLOW;
 // waits on the show's clock, so the startup's steps stay in step with its frames
 const timers = [];
 const wait = (ms) => new Promise((r) => timers.push({ at: vnow + ms, r }));
@@ -495,12 +502,12 @@ async function start(mode) {
   const timer = setInterval(() => poll(show), 1500), timer2 = setInterval(() => pollPanels(show), 20000);
   const r = makeRenderer(ar);
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
-  let last = performance.now();
+  lastFrame = performance.now();
   vnow = 0;
   const frame = (time, xrFrame) => {
-    const real = performance.now(), dt = Math.min(0.05, (real - last) / 1000) / SLOW;
-    last = real;
-    vnow += dt * 1000;
+    const real = performance.now(), gap = real - lastFrame, dt = Math.min(0.05, gap / 1000) / SLOW;
+    lastFrame = real;
+    vnow += Math.min(PAUSE_MS, gap) / SLOW;
     runTimers();
     const now = vnow;
     if (xrFrame) xrPointers(show, xrFrame, r, now);
