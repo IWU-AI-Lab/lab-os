@@ -83,6 +83,7 @@ from lab_os.hub.greeting import HELLOS, time_of_day
 from lab_os.hub.hub_devices import address_key
 from lab_os.personas import Persona
 from lab_os.teleop.server import is_local
+from lab_os.term import ROUTINE
 
 log = logging.getLogger(__name__)
 
@@ -737,7 +738,7 @@ class VoiceDesk:
 
     def keep_timing(self, timing: "TurnTiming") -> None:
         self.timings.append(timing.summary())
-        log.info("%s", timing.line())
+        log.info("%s", timing.line(), extra=ROUTINE)
 
     def active(self) -> bool:
         return any(link.active() for link in self.links)
@@ -1155,6 +1156,7 @@ class VoiceLink:
                         best,
                         self._it_takes(),
                         db,
+                        extra=ROUTINE,
                     )
                 if db >= MISS_LOUD_DB:
                     if self._loud is None:
@@ -1188,6 +1190,7 @@ class VoiceLink:
             self._it_takes(),
             dbs[-1],
             dbs[len(dbs) // 2],
+            extra=ROUTINE,
         )
 
     def _follow_floor(self, rms: float) -> None:
@@ -1362,6 +1365,7 @@ class VoiceLink:
             "finished" if score >= FINISHED else "not finished",
             score,
             ", but the words go on" if going_on and score >= FINISHED else "",
+            extra=ROUTINE,
         )
         if score >= FINISHED and not going_on:
             if self.timing:

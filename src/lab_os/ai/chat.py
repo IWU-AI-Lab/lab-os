@@ -37,6 +37,7 @@ from lab_os.ai.models import NoSetup, Setup, load_setups, pick
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.tools import ChatTools
 from lab_os.personas import Persona
+from lab_os.term import ROUTINE
 from lab_os.tools.program import calculate
 
 log = logging.getLogger(__name__)
@@ -675,6 +676,7 @@ class Conversation:
             usage.tokens_out,
             " (estimated)" if usage.estimated else "",
             cost,
+            extra=ROUTINE,
         )
         self.messages.append({"role": "assistant", "content": answer.strip()})
         if welcomed:

@@ -2,6 +2,7 @@
 devices.yaml, opens no real device, and saves everything in its own folder. No hardware."""
 
 import argparse
+import logging
 import shutil
 
 import pytest
@@ -202,7 +203,7 @@ def test_the_pages_show_the_mark():
     assert '". Simulated"' in monitor
 
 
-def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, capsys):
+def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, caplog):
     from lab_os import cli
 
     def no_real_arm(**kw):
@@ -218,10 +219,41 @@ def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, capsys):
         return real(loop, venue, **kw)
 
     monkeypatch.setattr(cli, "create_brain_app", spy)
+    caplog.set_level(logging.INFO)
     cli.main(["serve", "--simulate", "--config", str(lab), "--mcp-port", "0"])
     assert config.simulating()
     assert seen["loop"].arm.name == "so101-white" and seen["loop"].left.arm.name == "so101-green"
     assert seen["adb_reverse"] is None and seen["find_arm"] is None
     assert isinstance(seen["raspbot"].bot, raspbot.FakeRaspbot)
-    assert "TEST MODE" in capsys.readouterr().out
+    assert "TEST MODE" in caplog.text  # the log file; the startup summary says it (#593)
     assert not (lab / "local").exists()  # nothing written to the real folder
+
+
+def test_the_startup_summary_says_the_test_mode_and_the_simulated_robots(lab, monkeypatch):
+    """Issue #593: the summary block names what the brain runs with; the Raspbot's line comes
+    from its own module (`logparts.add_part`)."""
+    from types import SimpleNamespace
+
+    from lab_os import cli, logparts, startup_summary
+
+    monkeypatch.setattr("asyncio.run", lambda coro: coro.close())
+    apps = []
+    real = cli.create_brain_app
+    monkeypatch.setattr(
+        cli, "create_brain_app", lambda *a, **kw: apps.append(real(*a, **kw)) or apps[-1]
+    )
+    cli.main(["serve", "--simulate", "--config", str(lab), "--mcp-port", "0"])
+    args = SimpleNamespace(port=8080, host="0.0.0.0", mcp_port=0)
+    lines = startup_summary.lines(
+        logparts.Start(app=apps[0], args=args), config.load_place(), devices.load_registry()
+    )
+    by_label = {line.label: line for line in lines}
+    assert by_label["Hub"].text.startswith("http://localhost:8080/")
+    assert by_label["Other devices"].mark == "ok"
+    assert by_label["Test mode"].mark == "warn"
+    assert by_label["Arms"].text == "so101-white (simulated), so101-green (left, simulated)"
+    assert by_label["Raspbot"].text == "raspbot1 (simulated)"
+    assert " simulated: so101-" in by_label["Cameras"].text
+    assert by_label["AI tools"].mark == "off"
+    labels = [line.label for line in lines]
+    assert labels.index("Arms") < labels.index("Raspbot") < labels.index("Cameras")

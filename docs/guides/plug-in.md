@@ -21,7 +21,7 @@ Each camera and the USB microphone send their data on a fixed timetable. One USB
    - A camera on an arm's hub shows `[beside: …, hub_port: "…"]`. If a white camera shows "not in devices.yaml", or the wrong name, change its `hub_port` in `config/devices.yaml` to the number that the command shows.
    - A line that starts with `!` tells you that too many cameras and microphones share one controller. Move a camera or the microphone to a socket on another controller.
 4. Start the brain with no arm options: `uv run --extra so101 lab-os serve --host 0.0.0.0`.
-   - With the white set and the green follower plugged in, the terminal says "Driving so101-white and so101-green". The right controller drives the white arm, and the left controller drives the green arm. The AI tools drive the white arm.
+   - With the white set and the green follower plugged in, the Arms line of the summary in the terminal says "so101-white (real), so101-green (left, real)". The right controller drives the white arm, and the left controller drives the green arm. The AI tools drive the white arm.
    - With only the white set plugged in, the brain drives the white arm alone. The green arm is never the only arm unless you name it.
 5. Open the Cameras page. Make sure that each picture is under the correct name.
 

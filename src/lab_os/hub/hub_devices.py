@@ -63,6 +63,7 @@ from aiohttp import WSMsgType, web
 
 from lab_os import config
 from lab_os.activity import Activity
+from lab_os.term import ROUTINE
 
 log = logging.getLogger(__name__)
 
@@ -855,7 +856,13 @@ class HubDevices:
                 w.remote, w.stage, w.showing = True, "hub", REMOTE
             first = not self.of(w.key)
         self.windows[wid] = w
-        log.info("device %s connected (%s, window %s)", name or "(no name)", w.address, wid)
+        log.info(  # a page connecting: the log file only (issue #593)
+            "device %s connected (%s, window %s)",
+            name or "(no name)",
+            w.address,
+            wid,
+            extra=ROUTINE,
+        )
         if first:
             self._note(w, "opened the Phone Remote" if w.remote else "opened the hub")
         try:
@@ -910,7 +917,7 @@ class HubDevices:
                     self._idle_later(w)
             if w.back_timer is not None:
                 w.back_timer.cancel()
-            log.info("device %s left (window %s)", name or "(no name)", wid)
+            log.info("device %s left (window %s)", name or "(no name)", wid, extra=ROUTINE)
             if not self.of(w.key):
                 self._note(w, "closed the Phone Remote" if w.remote else "closed the hub")
             await self.broadcast()
