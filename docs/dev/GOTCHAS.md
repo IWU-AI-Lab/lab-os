@@ -13,6 +13,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 **Fix:** to prove "nothing to wait for", check that the event loop did not run between the two steps, not the times. To prove "no wait for other screens", make that wait longer than the test. To prove "the page is in this state now", look once with `page.evaluate`: it has no time-out, and it is stricter, because a wait also passes when the state was wrong at first. Use `wait_for_function` only for a state that comes later.
 
+### 2026-12-06 — Tests started with `&` in a script fail the "it got SIGINT" checks (issue #637)
+**What:** `uv run pytest &` in a bash script failed `test_stop_is_like_ctrl_c` and `test_loading_until_the_first_action_then_running` each time. Without `&`, both passed. A bash script starts a `&` command with SIGINT ignored, and every program that command starts inherits this. So the fake LeRobot did not get the Ctrl+C that Stop sends.
+**Fix:** do not start the tests with `&` in a script. Use `xargs -P` for parallel runs, or a second terminal.
+
 ### 2026-12-06 — A stop command that "worked" while the motors had no power (issue #623)
 **What:** the teleop loop showed an arm as stopped also when its stop command failed, and a second STOP sent nothing. Two drivers also hid the failure. The SO-101's stop reads the positions, then writes the goals (`sync_write`). The motors never answer that write, so it works also when they have no power. The xArm's `stop()` only sets a flag: its worker thread sends the stop, and it dropped a stop that it could not send.
 **Fix:** the loop has `stop_failed`, and STOP always sends the command. The SO-101's `stop()` sends the goals, then raises when the reading failed. The xArm's worker sets the driver's `stop_failed`. A new arm driver does one of the two (`lab_os/robots/base.py` → `Arm.stop`).
