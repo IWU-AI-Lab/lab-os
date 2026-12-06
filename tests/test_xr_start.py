@@ -78,10 +78,17 @@ STATE = f"""() => {{ const s = {SHOW}; return {{ phase: s.phase, ign: s.ign.grou
   asked: !!s.hub.ask.greeting, state: s.hub.ask.state, speaking: !!s.hub.ask.V?.speaking() }}; }}"""
 
 
-async def clean(page, timeout=3_000):
-    """The start screen, clean (else the test says what is left)."""
+async def clean_now(page):
+    """The start screen is clean now: one look, with no waiting and no time-out. A time-out here
+    measured how busy the page was, not its state (issue #637)."""
+    look = await page.evaluate(f"() => ({{ clean: ({AT_START})(), state: ({STATE})() }})")
+    assert look["clean"], f"not a clean start screen: {look['state']}"
+
+
+async def clean(page):
+    """The start screen gets clean after a restart (else the test says what is left)."""
     try:
-        await page.wait_for_function(AT_START, timeout=timeout)
+        await page.wait_for_function(AT_START, timeout=3_000)
     except Exception:
         pytest.fail(f"not a clean start screen: {await page.evaluate(STATE)}")
 
@@ -121,7 +128,7 @@ async def test_fast_starts_and_restarts_leave_one_clean_state(
             await restart(page)
             await clean(page)
         await asyncio.sleep(7)  # longer than a whole startup: nothing of one may come back
-        await clean(page, 1_000)
+        await clean_now(page)
         await page.evaluate(COUNT)
         before = len(greetings(said))
         await press(page)
@@ -170,7 +177,7 @@ async def test_a_restart_stops_the_greeting(
         await clean(page)
         n = await page.evaluate(played)
         await asyncio.sleep(16)  # longer than a held greeting waits: the start screen stays quiet
-        await clean(page, 1_000)
+        await clean_now(page)
         assert await page.evaluate(played) == n
     finally:
         await browser.close()
@@ -229,7 +236,7 @@ async def test_a_reload_on_the_hub_greets_again(
         assert greetings(said) == [QUEST]
         await page.reload()  # on the hub
         await ready(page)
-        await clean(page, 1_000)
+        await clean_now(page)
         await page.evaluate(COUNT)
         await press(page)
         await vr_on_hub(page)

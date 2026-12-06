@@ -218,9 +218,23 @@ async def test_one_screen_answers_at_once_warm_and_timed(
     aiohttp_server,
     key,
     tmp_path,
+    monkeypatch,
 ):
     """One screen listening: no waiting for others; the hearing was connected ahead of time; each
     step's time is logged and kept for /api/voice/timings."""
+    # a wait for other screens would last longer than this test waits for "listening"
+    monkeypatch.setattr("lab_os.hub.voice.WAKE_WINDOW_S", 60)
+    # the steps in order, and whether the event loop ran after "listening": any wait lets it run
+    order: list[str] = []
+    real_mark = TurnTiming.mark
+
+    def mark(self, step, at=None):
+        real_mark(self, step, at)
+        order.append(step)
+        if step == "listening":
+            asyncio.get_running_loop().call_soon(order.append, "(the loop ran)")
+
+    monkeypatch.setattr(TurnTiming, "mark", mark)
     seen: list = []
     app, conv, _ = await voice_app(aiohttp_server, tmp_path, seen=seen)
     client = await aiohttp_client(app)
@@ -252,8 +266,10 @@ async def test_one_screen_answers_at_once_warm_and_timed(
     assert (t["how"], t["device"], t["warm"], t["ended_by"]) == ("wake word", "quest", True, "page")
     steps = list(t["ms"])
     assert steps[:2] == ["detected", "picked"] and steps[-1] == "playing"
-    assert t["ms"]["picked"] < 100  # no 0.25 s wait for other screens
-    assert t["ms"]["connected"] == t["ms"]["listening"]  # warm: nothing to wait for
+    # warm: nothing to wait for between the two (not their times: two clock reads can differ)
+    i = order.index("listening")
+    assert order[i : i + 3] == ["listening", "connected", "(the loop ran)"]
+    assert t["ms"]["connected"] >= t["ms"]["listening"]
     await ws.close()
 
 
