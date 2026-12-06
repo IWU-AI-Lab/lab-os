@@ -58,8 +58,13 @@ async def on_hub(page):
     await page.wait_for_function("S.booted && !S.booting", timeout=30_000)
 
 
-async def at_start(page, timeout=5_000):
-    await page.wait_for_function(AT_START, timeout=timeout)
+async def at_start(page):
+    await page.wait_for_function(AT_START, timeout=5_000)
+
+
+async def still_at_start(page):
+    """One look, with no waiting: nothing of a stopped startup is there now (issue #637)."""
+    assert await page.evaluate(AT_START), "not a clean start screen"
 
 
 def greetings(spoken):
@@ -137,7 +142,7 @@ async def test_start_and_back_fast_on_several_screens(aiohttp_server, tmp_path, 
             await page.evaluate("toStart('the test')")
         await asyncio.sleep(9)  # longer than a whole startup: nothing of one may come back
         for page in pages.values():
-            await at_start(page)
+            await still_at_start(page)
         for page in pages.values():
             await page.evaluate("window.ends = 0")
         await pages["pi01"].click("#ignite")
@@ -237,7 +242,7 @@ async def test_the_command_center_list_follows_the_screen(aiohttp_server, tmp_pa
         assert (await r.json())["idle"] == 1
         await at_start(page)
         await asyncio.sleep(3)  # longer than the startup that was stopped
-        await at_start(page)
+        await still_at_start(page)
         assert stage(app, wid) == "start"
     finally:
         await client.close()

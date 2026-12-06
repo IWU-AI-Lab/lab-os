@@ -6,6 +6,13 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — Two tests measured how busy GitHub's runner was, not what the code did (issue #637)
+**What:** two tests failed now and then on GitHub. The code was right.
+- `test_wake.py` → `test_one_screen_answers_at_once_warm_and_timed` wanted two times to be the same millisecond. They are two reads of the clock, one after the other, and each is rounded. They can differ (`4 == 3`).
+- `test_xr_start.py` → `test_a_reload_on_the_hub_greets_again` gave Playwright's `wait_for_function` 1 s to see a clean start screen. The failure message showed a clean one. `wait_for_function` can look only when the page's thread is free. On a slow computer, the VR hub's script and first frames keep that thread busy for more than 1 s (1.3 s with `XR_CPU_SLOW=20`). Then the time-out ends before the first look.
+
+**Fix:** to prove "nothing to wait for", check that the event loop did not run between the two steps, not the times. To prove "no wait for other screens", make that wait longer than the test. To prove "the page is in this state now", look once with `page.evaluate`: it has no time-out, and it is stricter, because a wait also passes when the state was wrong at first. Use `wait_for_function` only for a state that comes later.
+
 ### 2026-12-06 — A stop command that "worked" while the motors had no power (issue #623)
 **What:** the teleop loop showed an arm as stopped also when its stop command failed, and a second STOP sent nothing. Two drivers also hid the failure. The SO-101's stop reads the positions, then writes the goals (`sync_write`). The motors never answer that write, so it works also when they have no power. The xArm's `stop()` only sets a flag: its worker thread sends the stop, and it dropped a stop that it could not send.
 **Fix:** the loop has `stop_failed`, and STOP always sends the command. The SO-101's `stop()` sends the goals, then raises when the reading failed. The xArm's worker sets the driver's `stop_failed`. A new arm driver does one of the two (`lab_os/robots/base.py` → `Arm.stop`).
