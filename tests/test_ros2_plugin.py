@@ -16,9 +16,11 @@ from lab_os.hub.server import BRAIN, create_brain_app
 from lab_os.plugins.ros2.driver import FAKE_SETTINGS, Ros2Desk, Ros2Robot, Settings
 from lab_os.plugins.ros2.fake import FakeRosbridge
 from lab_os.plugins.ros2.page import ROS2
+from lab_os.plugins.ros2.tools import Ros2Tools
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import ROBOT_PLUGINS
+from lab_os.tools.calllog import CallLog
 from lab_os.venues import load_venue
 
 
@@ -98,6 +100,21 @@ async def test_stop_sends_a_zero_at_once_and_the_page_must_let_go(robot_and_fake
     assert "Let go" in await desk.press(page, "left")
     await desk.release(page)
     assert await desk.press(page, "left") == ""
+
+
+async def test_stop_during_the_stop_check_ends_an_ai_drive(robot_and_fake):
+    """Issue #625: the AI's drive waits for the stop check; after STOP, no new check starts."""
+    robot, fake = robot_and_fake
+    desk = Ros2Desk(robot)
+    tools = Ros2Tools(desk, CallLog(), lambda: True)
+    task = asyncio.create_task(tools.call("drive", direction="forward", seconds=0.2))
+    await until(lambda: any(c != (0.0, 0.0) for c in fake.commands))  # the check's slow pulse
+    await desk.stop("a page")
+    assert (await asyncio.wait_for(task, 1))["result"] == "stopped"
+    await until(lambda: fake.commands[-1] == (0.0, 0.0), 0.5)
+    sent = len(fake.commands)
+    await asyncio.sleep(0.3)
+    assert all(c == (0.0, 0.0) for c in fake.commands[sent:])
 
 
 @pytest.mark.parametrize("robot_and_fake", [(FAKE_SETTINGS, None)], indirect=True)

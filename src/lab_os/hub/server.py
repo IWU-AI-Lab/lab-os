@@ -949,6 +949,7 @@ def create_brain_app(
         other_arms=lambda: [t for t in (app[TOOLS_LEFT],) if t],
         more_robots=lambda: app[ROBOT_TOOLS],  # the plug-ins' robots (a program's car)
         sessions=app[PROGRAMS],
+        stops=lambda: _stops(app),
         more_instructions=[p.instructions for p in plugins if p.instructions],
     )
     add_lab_status(server, lambda: lab_status(app), app[TOOLS].calls)
@@ -982,10 +983,11 @@ def create_brain_app(
     # the arm's: preview 4; the room's layout: quick job 71
     chat.actions = Actions(
         visitors,
-        ArmDesk(app[TOOLS]),
+        ArmDesk(app[TOOLS], say=lambda text: app[BRAIN].voice.say_text(text)),
         RoomDesk(lambda: app[HUB_DEVICES]),
         ScreensDesk(lambda: app[HUB_DEVICES]),
     )
+    chat.stops = lambda: _stops(app)  # a STOP ends a question's moves (issue #625)
     # what each screen shows, in every turn's instructions (issue #542)
     chat.screens = lambda device: app[HUB_DEVICES].summary(device)
     voice = VoiceDesk(

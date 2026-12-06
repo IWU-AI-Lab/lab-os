@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — STOP between two moves changed nothing (issue #625)
+**What:** STOP ended only the move that ran at that moment. A request with several steps also waits without a move: for a camera picture, for the picture that each move tool takes before and after its move (up to 4 s), for the arm to settle, for the AI's next answer. After a STOP in such a wait, the next step moved the robot.
+**Fix:** a request notes the STOP count at its start, and each move checks it first. For the arm: `RobotTools.request()` and `stopped()` in `tools/robot.py` (a context variable, so a background task started in the request has the same count). The hub's chat, programs, AI tasks and the Raspbot's and ROS 2 robot's drive tools compare the count too. A new flow with more than one move starts with `with robot.request():`. Not covered: an AI tool outside lab-os sends each move as a separate request.
+
 ### 2026-12-06 — A pinch hand out of view looked like a pinch let go (issue #628)
 **What:** with bare hands, the left pinch is the clutch and the right wrist moves the arm. When the left hand went out of view, the Quest page sent grip 0: the same as a pinch let go. When the hand came back with the pinch still held, the brain saw a new grab.
 **Fix:** while the left hand is out of view, the page sends the right hand without a position (`pinchInView` in `hand-choice.js`). The brain's rule for lost tracking then applies. Not covered: WebXR may estimate a controller's position for a time when the cameras do not see it (`emulatedPosition`). The page sends that position, so the brain does not see lost tracking. Not checked on the real Quest.

@@ -39,6 +39,11 @@ def not_for_chat() -> set[str]:
 
 
 MAX_RESULT_CHARS = 14_000
+# A move tool's result after a STOP in the same question (issue #625)
+STOPPED = (
+    "Error: STOP was pressed, so this request stopped and nothing moves any more. Tell the person "
+    "that the request stopped. Don't start it again unless they ask."
+)
 
 
 class ChatTools:
@@ -46,6 +51,7 @@ class ChatTools:
         self.server = server
         self.full_access = full_access  # read when the tools are listed for a question
         self._names: set[str] = set()
+        self.moves: set[str] = set()  # the listed tools that move a robot
         self._images: list[dict] = []  # pictures from the last calls, for the model
 
     async def openai_tools(
@@ -55,7 +61,7 @@ class ChatTools:
         exactly these tools, whatever Full Access says (an AI task's robot tools, issue #567)."""
         full = self.full_access()
         hidden = not_for_chat()
-        tools = []
+        tools, moves = [], set()
         for t in await self.server.list_tools():
             ann = t.annotations
             if t.name in skip:
@@ -65,6 +71,8 @@ class ChatTools:
                     continue
             elif not full and (t.name in NEVER | hidden or not (ann and ann.read_only_hint)):
                 continue
+            if ann and ann.destructive_hint and ann.open_world_hint:  # mcp_server.MOVE
+                moves.add(t.name)
             tools.append(
                 {
                     "type": "function",
@@ -75,7 +83,7 @@ class ChatTools:
                     },
                 }
             )
-        self._names = {t["function"]["name"] for t in tools}
+        self._names, self.moves = {t["function"]["name"] for t in tools}, moves
         return tools
 
     async def call(self, name: str, arguments: str) -> str:
