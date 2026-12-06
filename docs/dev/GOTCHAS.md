@@ -10,6 +10,18 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 **What:** with bare hands, the left pinch is the clutch and the right wrist moves the arm. When the left hand went out of view, the Quest page sent grip 0: the same as a pinch let go. When the hand came back with the pinch still held, the brain saw a new grab.
 **Fix:** while the left hand is out of view, the page sends the right hand without a position (`pinchInView` in `hand-choice.js`). The brain's rule for lost tracking then applies. Not covered: WebXR may estimate a controller's position for a time when the cameras do not see it (`emulatedPosition`). The page sends that position, so the brain does not see lost tracking. Not checked on the real Quest.
 
+### 2026-12-06 — Two tests measured how busy GitHub's runner was, not what the code did (issue #637)
+**What:** two tests failed now and then on GitHub. The code was right.
+- `test_wake.py` → `test_one_screen_answers_at_once_warm_and_timed` wanted two times to be the same millisecond. They are two reads of the clock, one after the other, and each is rounded. They can differ (`4 == 3`).
+- `test_xr_start.py` → `test_a_reload_on_the_hub_greets_again` gave Playwright's `wait_for_function` 1 s to see a clean start screen. The failure message showed a clean one. `wait_for_function` can look only when the page's thread is free. On a slow computer, the VR hub's script and first frames keep that thread busy for more than 1 s (1.3 s with `XR_CPU_SLOW=20`). Then the time-out ends before the first look.
+
+**Fix:** to prove "nothing to wait for", check that the event loop did not run between the two steps, not the times. To prove "no wait for other screens", make that wait longer than the test. To prove "the page is in this state now", look once with `page.evaluate`: it has no time-out, and it is stricter, because a wait also passes when the state was wrong at first. Use `wait_for_function` only for a state that comes later.
+**Also:** `test_teleop_server.py` → `test_input_reaches_loop_and_disconnect_freezes` wanted `status` to be the first message. On a busy computer, the arm loop's freeze with no input can send `arm_stop` first. A test that wants one kind of message uses `next_of`.
+
+### 2026-12-06 — Tests started with `&` in a script fail the "it got SIGINT" checks (issue #637)
+**What:** `uv run pytest &` in a bash script failed `test_stop_is_like_ctrl_c` and `test_loading_until_the_first_action_then_running` each time. Without `&`, both passed. A bash script starts a `&` command with SIGINT ignored, and every program that command starts inherits this. So the fake LeRobot did not get the Ctrl+C that Stop sends.
+**Fix:** do not start the tests with `&` in a script. Use `xargs -P` for parallel runs, or a second terminal.
+
 ### 2026-12-06 — A second Ctrl+C while LeRobot lets go of the motors can leave them on (issue #627)
 **What:** a person presses STOP more than once, and a held A or X on the Quest sends it with each frame. Each one sent LeRobot's program another SIGINT. The first SIGINT starts its cleanup (the motors off, the port closed). A second one can stop Python in the middle of that cleanup. A fake program that lets go slowly showed it; no real arm did.
 **Fix:** one stop at a time (`Runner.stopping` in `lerobot_teleop.py`), for the Training page's Stop too. A STOP during a stop sends nothing.

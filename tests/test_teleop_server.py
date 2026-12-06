@@ -64,8 +64,7 @@ async def test_input_reaches_loop_and_disconnect_freezes(aiohttp_client):
     await ws.send_json(FRAME)
     assert await wait_for(lambda: loop.inputs.latest is not None)
     assert loop.inputs.connected
-    status = await ws.receive_json(timeout=1)
-    assert status["type"] == "status"
+    await next_of(ws, "status")  # the loop's freeze may send `arm_stop` first (issue #637)
     await ws.close()
     assert await wait_for(lambda: not loop.inputs.connected)
 
