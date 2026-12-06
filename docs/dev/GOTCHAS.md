@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — A pinch hand out of view looked like a pinch let go (issue #628)
+**What:** with bare hands, the left pinch is the clutch and the right wrist moves the arm. When the left hand went out of view, the Quest page sent grip 0: the same as a pinch let go. When the hand came back with the pinch still held, the brain saw a new grab.
+**Fix:** while the left hand is out of view, the page sends the right hand without a position (`pinchInView` in `hand-choice.js`). The brain's rule for lost tracking then applies. Not covered: WebXR may estimate a controller's position for a time when the cameras do not see it (`emulatedPosition`). The page sends that position, so the brain does not see lost tracking. Not checked on the real Quest.
+
 ### 2026-12-06 — Two tests measured how busy GitHub's runner was, not what the code did (issue #637)
 **What:** two tests failed now and then on GitHub. The code was right.
 - `test_wake.py` → `test_one_screen_answers_at_once_warm_and_timed` wanted two times to be the same millisecond. They are two reads of the clock, one after the other, and each is rounded. They can differ (`4 == 3`).

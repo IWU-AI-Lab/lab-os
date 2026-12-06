@@ -449,6 +449,35 @@ def test_arms_that_cant_tell_are_left_alone():
     assert loop.arm_connected
 
 
+def test_lost_tracking_freezes_until_a_new_grab():
+    """Issue #628: the messages keep coming, without a position. The status says what to do."""
+    loop, arm = make_loop()
+    feed(loop, msg(grip=1.0), now=0.0)
+    feed(loop, msg(x=0.1, grip=1.0), now=0.02)
+    lost = msg(grip=1.0)
+    lost["hands"]["right"] |= {"pos": None, "quat": None}
+    feed(loop, lost, now=0.04)
+    assert loop.frozen and arm.stopped
+    held = arm.read_joints()
+    for i in range(10):  # tracking is back, the grip still held
+        feed(loop, msg(x=0.3, grip=1.0), now=0.06 + i * DT)
+    s = loop.status()
+    assert s["frozen"] and s["needs_release"] and arm.read_joints() == held
+    feed(loop, msg(x=0.3, grip=0.0), now=0.3)
+    assert not loop.status()["needs_release"]
+    feed(loop, msg(x=0.3, grip=1.0), now=0.32)
+    feed(loop, msg(x=0.4, grip=1.0), now=0.34)
+    assert not loop.frozen and arm.read_joints()["shoulder_pan"] > held["shoulder_pan"]
+
+
+def test_a_controller_put_down_with_the_grip_open_freezes_nothing():
+    loop, _ = make_loop()
+    feed(loop, msg(grip=1.0), now=0.0)
+    feed(loop, msg(grip=0.0), now=0.02)
+    feed(loop, {"type": "xr_input", "t": 0, "hands": {}}, now=0.04)
+    assert not loop.frozen and not loop.status()["needs_release"]
+
+
 def test_needs_release_clears_once_the_grip_is_let_go():
     """Quick job 66 (GOTCHAS 2026-11-19): after a freeze, the status said "needs release" until
     the next grab, even with the grip let go: the keys' flag (it clears only with keys) counted

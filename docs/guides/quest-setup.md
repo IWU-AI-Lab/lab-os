@@ -19,7 +19,7 @@ To watch the arm, open **http://localhost:8080/monitor/so101**. In VS Code, the 
 With the controllers:
 - **Grip** (hold): the clutch. The arm follows, relative to where it is.
 - **Trigger:** the gripper. Released = open. Fully pressed = closed.
-- **A or X:** stop.
+- **A or X:** stop, also while an AI tool moves the arm.
 - **Right thumbstick** up or down: the speed, in 5 % steps, up to the venue's top speed. The Speed slider on the page does the same.
 - **Left grip** (hold): move and turn the 3D arm onto the real arm. **Y** puts it in front of you, a little below your eyes, turned the way you look. The real arm does not move. The Quest's browser keeps the position. Then a hand move toward the front of the arm moves the gripper forward, from any side.
 

@@ -14,13 +14,14 @@ GET /models/...  robot models (URDF + meshes) for the 3D view
 GET /theme.json  design tokens from config/theme.yaml
 WS  /ws          input page connects here; /ws?role=monitor for watchers
 
-Only one input page drives at a time ("has control"): the first page to send input while control
-is free. Others are ignored until the driver releases control (session_end or disconnect); it's
-handed over, never grabbed. While the AI tools move the arm (lab_os.tools), they have control and
-all teleop input is ignored. Any page, monitors included, can send `stop`; it also ends an AI move,
-and with two arms at once (`TeleopLoop.left`) it stops both arms. It also ends a program that a
-robot plug-in started and that drives a robot past the loop (`stop_programs`, issue #627); so does a
-robot page's own STOP. `GET /api/stop-warning` gives the words that the pages show near STOP.
+Only one input page drives at a time ("has control"): the first page to send input while control is
+free. Others are ignored until the driver releases control (session_end or disconnect); it's handed
+over, never grabbed. While the AI tools move the arm (lab_os.tools), they have control and all
+teleop input is ignored, except A/X: from any page, at any time, it is STOP (issue #628). Any page,
+monitors included, can send `stop`; it also ends an AI move, and with two arms at once
+(`TeleopLoop.left`) it stops both arms. It also ends a program that a robot plug-in started and that
+drives a robot past the loop (`stop_programs`, issue #627); so does a robot page's own STOP. `GET
+/api/stop-warning` gives the words that the pages show near STOP.
 
 `local_control_only` (the brain sets it for a real arm served to the network): input pages from
 other computers are watchers, so another screen can show the hub and the arm but only STOP it.
@@ -57,7 +58,7 @@ from lab_os import plugins as robot_plugins
 from lab_os.activity import note
 from lab_os.plugins.base import NO_MOTION
 from lab_os.teleop.loop import TeleopLoop
-from lab_os.teleop.messages import parse_frame, parse_joint_frame
+from lab_os.teleop.messages import XRFrame, parse_frame, parse_joint_frame
 from lab_os.teleop.recording import Recorder
 from lab_os.term import ROUTINE
 from lab_os.theme import load_theme
@@ -82,6 +83,7 @@ CLIENTS = web.AppKey("clients", set)
 PAGES = web.AppKey("pages", dict)  # page's WebSocket → its PageQueue (quick job 454)
 INPUTS = web.AppKey("inputs", set)
 OUTBOX = web.AppKey("outbox", asyncio.Queue)
+STOP_HELD = web.AppKey("stop_held", set)  # the pages with A or X down now: one press, one STOP
 # The one input WebSocket that currently drives the arm, or None. A dict so handlers can mutate it.
 CONTROL = web.AppKey("control", dict)
 # Set to stop the server the way Ctrl+C does (the hub's "Shut down lab-os", quick job 6): `serve()`
@@ -332,17 +334,35 @@ async def check_drivers(app: web.Application) -> None:
             log.error("May drive changed, and a robot page's check failed", exc_info=e)
 
 
+def _page_stop(app: web.Application, ws, what: str, stop: Callable[[], None]) -> None:
+    """STOP from a page: its button, or A/X in the headset (`what`, for the log)."""
+    stop()
+    log.info("STOP pressed %s", what)
+    who = app[NAMES].get(ws, "") if ws is not None else ""
+    note(app, f"STOP pressed on {who}" if who else "STOP pressed", "stop")
+    stop_programs(app, who)
+
+
+def _stop_buttons(app: web.Application, frame: XRFrame, ws) -> None:
+    """A or X in the headset is STOP, whoever drives: also during an AI move (issue #628). One
+    press is one STOP; while it stays down, no AI move and no plug-in's program runs (#627)."""
+    if not any(c.buttons.get("a") for c in frame.hands.values()):
+        app[STOP_HELD].discard(ws)
+        return
+    if ws not in app[STOP_HELD] or app[LOOP].motion_active:
+        app[STOP_HELD].add(ws)
+        _page_stop(app, ws, "with A or X", app[LOOP].stop_button)
+    elif stop_warning(app):
+        stop_programs(app, app[NAMES].get(ws, "") if ws is not None else "")
+
+
 def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = True) -> bool:
     """Apply one message from a client. Returns False if it was ignored because another page has
     control (so the caller can tell that page)."""
     loop = app[LOOP]
     kind = raw.get("type")
     if kind == "stop":  # from any page, monitors included
-        loop.stop()
-        log.info("STOP pressed on a %s page", "input" if is_input else "monitor")
-        who = app[NAMES].get(ws, "") if ws is not None else ""
-        note(app, f"STOP pressed on {who}" if who else "STOP pressed", "stop")
-        stop_programs(app, who)
+        _page_stop(app, ws, f"on {'an input' if is_input else 'a monitor'} page", loop.stop)
         if app[RECORDER]:
             app[RECORDER].write(raw)
         return True
@@ -364,16 +384,15 @@ def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = Tr
                 "arm": bool(raw.get("arm", True)),
             }
         return True
-    if (  # A/X in the headset is STOP too (issue #627)
-        kind == "xr_input"
-        and stop_warning(app)
-        and any(c.buttons.get("a") for c in parse_frame(raw).hands.values())
-    ):
-        stop_programs(app, app[NAMES].get(ws, "") if ws is not None else "")
+    frame = None
+    if kind == "xr_input":
+        frame = parse_frame(raw)
+        _stop_buttons(app, frame, ws)  # before the rules on who may drive, as `stop`
     if not is_input:
         return True  # monitors can only stop
     if kind in ("xr_input", "joint_input"):
-        frame = parse_frame(raw) if kind == "xr_input" else parse_joint_frame(raw)
+        if frame is None:
+            frame = parse_joint_frame(raw)
         control = app[CONTROL]
         if not app[MOTION_ALLOWED]():
             _release_control(app, ws)  # the venue changed while it drove: the arm holds still
@@ -450,6 +469,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
     finally:
         sender.cancel()
         app[CLIENTS].discard(ws)
+        app[STOP_HELD].discard(ws)
         app[PAGES].pop(ws, None)
         app[NAMES].pop(ws, None)
         app[LINKS].pop(ws, None)
@@ -574,6 +594,7 @@ def create_app(
     app[CLIENTS] = set()
     app[PAGES] = {}
     app[INPUTS] = set()
+    app[STOP_HELD] = set()
     app[OUTBOX] = asyncio.Queue()
     app[CONTROL] = {"ws": None}
     app[NAMES] = {}

@@ -296,6 +296,43 @@ async def test_teleop_input_is_refused_while_the_ai_tools_move(aiohttp_client):
     await ws.close()
 
 
+async def test_a_or_x_stops_an_ai_move(aiohttp_client, monkeypatch):
+    """Issue #628: the same as STOP, from a page without control too. The rest of the input is
+    ignored during the move, and one press is one STOP."""
+    from lab_os.teleop.loop import Motion
+
+    app, loop = make_app()
+    client = await aiohttp_client(app)
+    sent = []
+    monkeypatch.setattr(loop.arm, "stop", lambda: sent.append(1))
+
+    def hands(side, a):
+        hand = FRAME["hands"]["right"] | {"grip": 1.0, "buttons": {"a": a}}
+        return FRAME | {"hands": {side: hand}}
+
+    for n, (side, role) in enumerate([("right", "input"), ("left", "input"), ("left", "monitor")]):
+        ws = await client.ws_connect(f"/ws?role={role}")
+        assert await wait_for(lambda: loop.frozen)
+        motion = Motion(path=[{"shoulder_pan": 45.0}], deg_per_s=1.0)
+        loop.start_motion(motion)
+        assert await wait_for(lambda: not loop.frozen)
+        sent.clear()
+        await ws.send_json(hands(side, a=False))
+        await asyncio.sleep(0.1)
+        assert loop.motion is motion and loop.stops == n  # driving is ignored
+        for _ in range(5):  # held
+            await ws.send_json(hands(side, a=True))
+            await asyncio.sleep(0.02)
+        assert not loop.motion_active and loop.frozen
+        assert loop.stops == n + 1 and len(sent) == 1
+        pan = loop.arm.read_joints()["shoulder_pan"]
+        await ws.send_json(hands(side, a=False))  # the grip is still held: no grab
+        await asyncio.sleep(0.1)
+        assert loop.frozen and loop.arm.read_joints()["shoulder_pan"] == pan
+        await ws.close()
+        assert await wait_for(lambda: not loop.inputs.connected)
+
+
 async def test_other_computers_only_watch_a_real_arm(aiohttp_client, monkeypatch):
     """local_control_only (a real arm served to the network): a page from another computer is a
     watcher: its input never reaches the arm, it's told why, and its STOP still works."""

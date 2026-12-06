@@ -24,6 +24,13 @@ export function saveHandChoice(c, store = globalThis.localStorage) {
   } catch { /* private window: this session only */ }
 }
 
+/** Bare hands: the hands to send. While the left hand (its pinch is the clutch) is out of view, the right
+ * one has no position: the brain can't tell a lost pinch from one let go, so it waits for a new pinch
+ * (issue #628). `left`: the left hand as it was read, or undefined. */
+export function pinchInView(hands, left) {
+  return hands.right && !left?.pos ? { ...hands, right: { ...hands.right, pos: null, quat: null } } : hands;
+}
+
 /** Which input drives this frame: "controllers", "hands" or null (auto, and nothing in view). */
 export function pickSource(controllersSeen, handsSeen, { hands, auto }) {
   if (auto) return controllersSeen ? "controllers" : handsSeen ? "hands" : null;

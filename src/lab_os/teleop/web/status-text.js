@@ -37,7 +37,12 @@ export function panelText(feed, noController, source, moving = false, off = null
   const [state, level] = leftText(l);
   const hands = source === "hands";
   const oneToOne = feed.status.mode === "one_to_one";
+  // an arm that waits for its grip to be let go: the hint says it, as with one arm (issue #628)
+  const { may_drive: may, control } = feed.status;
+  const free = may !== false && control !== "ai" && control !== "other";
+  const letGo = one.release || (!hands && free && l.connected !== false && l.frozen && l.needs_release);
   const hint = one.level === "problem" || level === "problem" ? stopAgain(hands)
+    : letGo && !moving ? letGoHint(hands)
     : hands ? ["Two arms: controllers only", "now: right arm", "left pinch = move"]
     : moving ? ["Y held: a grip moves its 3D arm", "the arms hold", "tap Y = in front of you"]
       : oneToOne ? ["1:1: each hand in its ball", "hold grip = move", "Y + grip = move 3D arm", "A/X = stop both"]
@@ -53,6 +58,9 @@ export function panelText(feed, noController, source, moving = false, off = null
 
 /** The hint while a STOP is not confirmed. */
 const stopAgain = (hands) => (hands ? ["Press STOP again"] : ["Press A or X again", "or press STOP"]);
+
+/** The hint while a stopped arm waits for the grip (or the pinch) to be let go. */
+const letGoHint = (hands) => (hands ? ["Let go of the pinch", "then pinch again"] : ["Let go of the grip", "then grab again"]);
 
 function oneArmText(feed, noController, source) {
   const s = feed?.status, hands = source === "hands";
@@ -87,7 +95,7 @@ function oneArmText(feed, noController, source) {
   const release = !failed && !noController && !!s && s.arm?.connected !== false && feed.frozen && !!s.needs_release;
   const taken = !noController && !!s && s.arm?.connected !== false && (s.may_drive === false || s.motion_allowed === false || s.control === "ai" || s.control === "other");
   const hint = failed ? stopAgain(hands) : taken ? s.may_drive === false ? ["Driven from the brain's computer", "The Command Center can allow it"] : s.motion_allowed === false ? ["This venue does not permit motion"] : ["It must stop first"]
-    : release ? [hands ? "Let go of the pinch" : "Let go of the grip", hands ? "then pinch again" : "then grab again"]
+    : release ? letGoHint(hands)
     : oneToOne && !noController
     ? hands ? ["1:1: right wrist in the ball", "left pinch = move"] : ["1:1: hand in the ball", "hold grip = move", "A/X = stop"]
     : hands ? ["Hold left pinch = move", "right pinch = gripper"]

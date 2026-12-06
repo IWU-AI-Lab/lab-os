@@ -349,6 +349,19 @@ def _hand_choice(call: str):
     return json.loads(out.stdout)
 
 
+def test_a_lost_pinch_hand_is_lost_tracking():
+    """Issue #628: the left hand's pinch is the clutch. While that hand is out of view, the right
+    hand is sent without a position, so the brain waits for a new pinch."""
+    hands = '{"left": {"pos": null}, "right": {"pos": [1, 2, 3], "quat": [0, 0, 0, 1], "grip": 0}}'
+    lost = {"pos": None, "quat": None, "grip": 0}
+    assert _hand_choice(f"m.pinchInView({hands}, undefined)")["right"] == lost
+    assert _hand_choice(f"m.pinchInView({hands}, {{pos: null}})")["right"] == lost
+    seen = _hand_choice(f"m.pinchInView({hands}, {{pos: [0, 1, 0]}})")
+    assert seen["right"]["pos"] == [1, 2, 3]
+    xr = (SRC / "teleop/web/xr.js").read_text()
+    assert "pinchInView(hands, bare.left)" in xr
+
+
 def test_hand_control_only_when_you_choose_it():
     """Quick job 114 (the builder, 2026-11-24: "HUGE issue"): putting the controllers down no
     longer switches to the hands by itself. Off by default: the controllers drive, and with them
