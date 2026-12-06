@@ -530,7 +530,8 @@ async function loadActs() {
 
 /* ---------- STOP: every arm, as on Monitor (works from every page) ---------- */
 const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?role=monitor`;
-let sock = null, stopAsked = 0, stopLimp = false; // stopLimp: that STOP ends LeRobot's program (issue #627)
+// limpAt: when a STOP here ended LeRobot's program, so the green arm goes limp (issue #627)
+let sock = null, stopAsked = 0, stopFailed = false, limpAt = 0;
 function connectStop() {
   const ws = new WebSocket(WS_URL);
   sock = ws;
@@ -547,9 +548,19 @@ function connectStop() {
     if (m.type !== "status") return;
     const names = [m.arm?.name, m.left_arm?.name].filter(Boolean);
     $("#stop").title = names.length ? `Stop ${names.join(" and ")} (works from every page)` : "Stop the arms (works from every page)";
-    if (stopAsked && m.frozen) {
+    // a STOP that an arm didn't take (issue #623), from this phone or not; again when a new STOP fails too (a
+    // status from before the press can still come, so not in the first moment)
+    const failed = [m.stop_failed && m.arm?.name, m.left_arm?.stop_failed && m.left_arm.name].filter(Boolean);
+    const was = stopFailed;
+    const limp = Date.now() - limpAt < 5000 ? "The green arm goes limp: hold it." : ""; // said with either result
+    stopFailed = failed.length > 0;
+    if (stopFailed) {
+      if (was && !(stopAsked && Date.now() - stopAsked > 400)) return;
       stopAsked = 0;
-      showError(stopLimp ? "STOP pressed. The green arm goes limp: hold it." : `STOP pressed. ${names.join(" and ") || "The arm"} ${names.length > 1 ? "are" : "is"} held still.`);
+      showError(`STOP not confirmed on ${failed.join(" and ")}. Press STOP again, or switch off the arm's power. ${limp}`.trim());
+    } else if ((stopAsked || was) && m.frozen) {
+      stopAsked = 0;
+      showError(limp ? `STOP pressed. ${limp}` : `STOP pressed. ${names.join(" and ") || "The arm"} ${names.length > 1 ? "are" : "is"} held still.`);
     }
   };
 }
@@ -557,7 +568,7 @@ $("#stop").addEventListener("click", () => {
   if (sock?.readyState === WebSocket.OPEN) {
     sock.send(JSON.stringify({ type: "stop" }));
     stopAsked = Date.now();
-    stopLimp = !!stopWarning(); // kit.js asks the brain for it
+    if (stopWarning()) limpAt = stopAsked; // kit.js asks the brain for it
     navigator.vibrate?.(60);
   } else {
     showError("STOP didn't reach the brain. Use the STOP on the arm's page, or switch off the arm's power.");

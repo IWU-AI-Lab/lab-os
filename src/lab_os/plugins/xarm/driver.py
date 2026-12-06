@@ -187,6 +187,7 @@ class XArm:
     min_read_interval_s: float = 0.25  # reads closer than ~0.1 s made the board drop moves
     off_by_warn_deg: float = 10.0  # idle reading this far from the estimate: limp or blocked
     stopped: bool = False
+    stop_failed: bool = False  # the worker couldn't send the last stop (issue #623)
     _dev: object = field(default=None, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)  # driver state
     _io: threading.RLock = field(default_factory=threading.RLock, repr=False)  # the USB device
@@ -218,6 +219,7 @@ class XArm:
 
         info = find_usb_device(self.device_name)  # refuses off-limits devices
         self._dev = hid.Device(path=info["path"])
+        self.stop_failed = False
         if self.allow_motion:
             self._init_estimate()
             self._quit.clear()
@@ -360,7 +362,7 @@ class XArm:
 
     def resume(self) -> None:
         with self._lock:
-            self.stopped = False
+            self.stopped = self.stop_failed = False
 
     # ---- worker -------------------------------------------------------------------------------
     def _run(self) -> None:
@@ -381,7 +383,17 @@ class XArm:
             if hold:
                 self._goal = {}
         if hold:
-            self._command({j: v for j, v in est.items()}, now, 0.1, est)
+            try:
+                self._command({j: v for j, v in est.items()}, now, 0.1, est)
+            except Exception as e:  # e.g. the USB just went: the teleop loop's status says it
+                self.stop_failed = True
+                log.warning(
+                    "%s: STOP not confirmed: the stop command failed (%s). Press STOP again.",
+                    self.name,
+                    e,
+                )
+            else:
+                self.stop_failed = False
             return
         if goal:
             self._follow(goal, seq, speed, est, now)

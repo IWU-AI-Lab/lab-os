@@ -82,6 +82,11 @@ export class ArmFeed {
     this.armId = null;
   }
 
+  /** Frozen, but the arm didn't take the stop command: it may still move (issue #623). */
+  get stopFailed() {
+    return this.frozen && !!this.status?.stop_failed;
+  }
+
   /** The 3D model kind the brain says this arm is ("so101", "xarm1s", ...). */
   get modelKind() {
     return this.status?.arm?.model;
@@ -104,6 +109,7 @@ export function leftView(s) {
   return {
     ...s,
     frozen: l.frozen,
+    stop_failed: l.stop_failed,
     clutch: l.clutch,
     needs_release: l.needs_release,
     joints: l.joints,

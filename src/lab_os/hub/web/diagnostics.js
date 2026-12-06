@@ -1,7 +1,7 @@
 // Diagnostics (quick job 135): a card for each device, made to fit its kind, from GET /api/diagnostics every
 // second. ?show=<words> shows one device: its id, name or display name, or words such as "the Raspbot" or
 // "white arm" (the assistant passes what the person said). Only reads; nothing here changes a device.
-import { cap, jointLabel } from "/web/words.js";
+import { STOP_FAILED, cap, jointLabel } from "/web/words.js";
 import { PLUGINS } from "/plugins.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -50,7 +50,7 @@ function armPanel(p) {
   const rows = p.motors.map((m) => `<tr class="${m.state}"><td title="${esc(m.joint)}">${esc(jointLabel(m.joint))}</td><td class="n">${num(m.position_deg, 1, "°")}</td>`
     + `<td class="n ${m.state === "ok" ? "" : m.state}">${num(m.temp_c, 0, " °C")}</td><td class="n">${num(m.load_pct, 1, " %")}</td><td class="n">${num(m.volts, 1, " V")}</td>`
     + `<td class="${m.errors.length ? "bad" : ""}">${m.errors.length ? esc(m.errors.map((e) => e[0].toUpperCase() + e.slice(1)).join(", ")) : m.temp_c === null ? "—" : "None"}</td></tr>`).join("");
-  const facts = `<dl class="stats">${stat("Model", esc(p.model || "—"))}${stat("Control", p.frozen ? "Holding still" : "Ready")}`
+  const facts = `<dl class="stats">${stat("Model", esc(p.model || "—"))}${stat("Control", p.stop_failed ? `<span class="bad">${STOP_FAILED}</span>` : p.frozen ? "Holding still" : "Ready")}`
     + `${stat("Motors read", p.read_s_ago === null ? "—" : `${num(p.read_s_ago, 0)} s ago`)}</dl>`;
   return `${lines.join("")}${facts}<table class="motors"><thead><tr><th>Motor</th><th class="n">Position</th><th class="n">Temperature</th><th class="n">Load</th><th class="n">Voltage</th><th>Errors</th></tr></thead><tbody>${rows}</tbody></table>`;
 }

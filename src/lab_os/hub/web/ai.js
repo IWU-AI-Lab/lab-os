@@ -2,7 +2,7 @@
 // robot-tool call as it happens (/api/ai-calls 1×/s). STOP goes over the same WebSocket as every page's.
 import { getLink } from "/static/link.js";
 import { drawRes } from "/web/screen.js";
-import { cap, jointLabel } from "/web/words.js";
+import { STOP_FAILED_PILL, cap, jointLabel } from "/web/words.js";
 import { PLUGINS } from "/plugins.js";
 
 const $ = (s) => document.querySelector(s);
@@ -218,7 +218,8 @@ async function pollArm() {
   }
   if (!arm) return setPill("#c-arm", "Brain not reachable", "bad");
   $("#arm-name").textContent = arm.name;
-  setPill("#c-arm", arm.connected ? "Answering" : "Disconnected", arm.connected ? "on" : "bad");
+  const failed = arm.connected && arm.stop_failed; // issue #623
+  setPill("#c-arm", failed ? STOP_FAILED_PILL : arm.connected ? "Answering" : "Disconnected", arm.connected && !failed ? "on" : "bad");
   const p = arm.gripper_point_cm;
   $("#gx").textContent = p ? p.x.toFixed(1) : "—";
   $("#gy").textContent = p ? p.y.toFixed(1) : "—";

@@ -485,3 +485,18 @@ def test_so101_white_has_its_measured_shoulder_offset():
     axis = kin.frames(a1)["shoulder_pan"][0]
     assert 29.0 < math.hypot(x - axis[0], y - axis[1]) * 100 < 30.0
     assert 0.0 < z * 100 < 1.0  # the gripper point: 0.6 cm above the tips on the table
+
+
+def test_stop_is_not_confirmed_when_the_motors_do_not_answer(no_port_check):
+    """Issue #623: the motors never answer the stop's write, so a failed reading is what tells. The
+    stop is still sent, and the next stop works when the motors answer again."""
+    robot = FakeRobot(START)
+    arm = arm_with(robot, allow_motion=True)
+    arm.connect()
+    n = len(robot.bus.writes)
+    robot.bus.fail_reads = 1
+    with pytest.raises(ConnectionError, match="the motors do not answer"):
+        arm.stop()
+    assert arm.stopped and len(robot.bus.writes) == n + 1
+    arm.stop()
+    assert len(robot.bus.writes) == n + 2

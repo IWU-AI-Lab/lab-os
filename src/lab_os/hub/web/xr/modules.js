@@ -29,7 +29,7 @@ import { getLink } from "/static/link.js";
 import { PLUGINS } from "/plugins.js";
 import { deviceName } from "/web/device.js";
 import { stopWarningPlane } from "/web/stop-warning-xr.js";
-import { jointLabel } from "/web/words.js";
+import { STOP_FAILED, jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
 import { GrabBar } from "./grab.js";
@@ -337,7 +337,7 @@ export class ArmHologram {
       : two ? (s ? `Control: ${who}` : "Connecting to the brain") : `${s?.arm?.name || "Arm"}: ${armWord(s)}${who ? `   Control: ${who}` : ""}`;
     this.status.paint((g, w, h) => {
       g.textAlign = "center"; g.textBaseline = "middle"; g.font = `${FONT.linesW} ${h * 0.4}px ${FONT.lines}`;
-      g.fillStyle = C.dim;
+      g.fillStyle = line.includes(STOP_FAILED) ? C.danger : C.dim;
       g.fillText(line, w / 2, h / 2);
     }, line);
     if (this.log) this._paintLog();
@@ -373,7 +373,7 @@ export class ArmHologram {
 
 /** "Holding", "Following", "Held still", ... for an arm's status (null: not connected yet). */
 function armWord(s) {
-  return !s ? "Connecting to the brain" : s.arm?.connected === false ? "Disconnected" : s.frozen ? "Held still" : s.clutch ? "Following" : "Holding";
+  return !s ? "Connecting to the brain" : s.arm?.connected === false ? "Disconnected" : s.stop_failed ? STOP_FAILED : s.frozen ? "Held still" : s.clutch ? "Following" : "Holding";
 }
 
 /** One arm as a hologram: the line-drawn model turning slowly on its floor grid, a callout per joint
@@ -439,7 +439,7 @@ class HoloArm {
     if (s?.arm?.model && s.arm.model !== this.kind) this.load(); // the left arm came, or another arm
     if (this.arm && s?.joints) this.arm.setJoints(s.joints);
     if (this.arm) this.arm.setTint(null);
-    if (this.arm) this.arm.setHeld(!!s?.frozen); // held still: a dim ring at the base (quick jobs 153, 155)
+    if (this.arm) this.arm.setHeld(!!s?.frozen && !s.stop_failed); // held still: a dim ring at the base (quick jobs 153, 155)
     this.turn.rotation.y += dt * 0.12;
     this.grid.userData.step(now);
     // the callouts: from the joint, out to a side (two arms: the outer side, so they never meet)
@@ -483,7 +483,7 @@ class HoloArm {
       const x0 = (w - aw - bw) / 2;
       g.textAlign = "left";
       g.font = `600 ${h * 0.36}px ${FONT.ui}`; spaced(g, 0.18); g.fillStyle = C.primary; g.fillText(a, x0, h / 2);
-      g.font = `${FONT.linesW} ${h * 0.4}px ${FONT.lines}`; spaced(g, 0); g.fillStyle = C.dim; g.fillText(b, x0 + aw, h / 2);
+      g.font = `${FONT.linesW} ${h * 0.4}px ${FONT.lines}`; spaced(g, 0); g.fillStyle = word === STOP_FAILED ? C.danger : C.dim; g.fillText(b, x0 + aw, h / 2);
     }, `${name}|${word}`);
   }
 }

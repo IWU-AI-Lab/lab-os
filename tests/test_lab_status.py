@@ -74,3 +74,28 @@ async def test_an_unplugged_arm_is_a_warning_and_the_api_says_disconnected(aioht
     assert st["arm"]["connected"] is False
     arm = await (await client.get("/api/arm")).json()
     assert arm["connected"] is False and "unplugged" in arm["problem"]
+
+
+async def test_a_stop_that_is_not_confirmed_is_a_warning(aiohttp_client):
+    """Issue #623: a STOP from a page fails, then a second one works."""
+    from lab_os.teleop.server import LOOP, handle_message
+
+    app = make_app()
+    client = await aiohttp_client(app)
+    arm = app[LOOP].arm
+    works = arm.stop
+
+    def broken():
+        raise OSError("the USB just went")
+
+    arm.stop = broken
+    handle_message(app, {"type": "stop"}, is_input=False)
+    r = lab_status(app)
+    assert r["arm"]["held_still"] is False
+    assert "STOP not confirmed on fake-arm: press STOP again" in r["warnings"]
+    assert (await (await client.get("/api/arm")).json())["stop_failed"] is True
+    arm.stop = works
+    handle_message(app, {"type": "stop"}, is_input=False)
+    r = lab_status(app)
+    assert r["arm"]["held_still"] is True and not any("STOP" in w for w in r["warnings"])
+    assert (await (await client.get("/api/arm")).json())["stop_failed"] is False

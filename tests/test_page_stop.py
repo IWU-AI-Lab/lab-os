@@ -17,6 +17,7 @@ from lab_os import trained_policy as tp
 from lab_os.devices import Registry
 from lab_os.green import Check
 from lab_os.plugins.so101 import training
+from lab_os.teleop.server import LOOP
 
 WARNING = "STOP makes the green arm go limp: hold it."
 # lets go slowly at Ctrl+C, as LeRobot does; a second Ctrl+C meanwhile would show in its lines
@@ -210,6 +211,42 @@ async def test_every_page_with_stop_shows_the_warning(aiohttp_server, monkeypatc
         await page.wait_for_function(
             "() => document.querySelector('.bar .stop-warn').hidden", timeout=15_000
         )
+    finally:
+        await browser.close()
+        await p.stop()
+
+
+async def test_the_phone_remote_says_limp_and_not_confirmed(aiohttp_server, monkeypatch):
+    """Issues #623 and #627 together: the green arm goes limp while another arm does not take the
+    STOP. The Phone Remote says both; when a second STOP works, it stops saying "not confirmed"."""
+    monkeypatch.setattr(training, "stop_warning", lambda: WARNING)
+    app = make_app()
+    arm, broken = app[LOOP].arm, {"on": True}
+    works = arm.stop
+
+    def stop():
+        if broken["on"]:
+            raise OSError("no answer")
+        works()
+
+    monkeypatch.setattr(arm, "stop", stop)
+    server = await aiohttp_server(app)
+    p, browser = await launch()
+    said = "(t) => document.querySelector('#msg').textContent === t"
+    limp = "The green arm goes limp: hold it."
+    try:
+        page = await browser.new_page(viewport={"width": 390, "height": 780})
+        await page.goto(f"http://127.0.0.1:{server.port}/remote", wait_until="domcontentloaded")
+        await page.wait_for_function(SHOWN, arg=WARNING, timeout=15_000)
+        await page.wait_for_function(
+            "() => document.querySelector('#stop').title.includes('fake-arm')", timeout=15_000
+        )
+        await page.click("#stop")
+        failed = "STOP not confirmed on fake-arm. Press STOP again, or switch off the arm's power."
+        await page.wait_for_function(said, arg=f"{failed} {limp}", timeout=5_000)
+        broken["on"] = False
+        await page.click("#stop")
+        await page.wait_for_function(said, arg=f"STOP pressed. {limp}", timeout=5_000)
     finally:
         await browser.close()
         await p.stop()

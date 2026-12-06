@@ -353,6 +353,23 @@ async def test_stop_is_always_allowed_even_while_teleop_has_control(rig):
     assert rig.calls.entries[-1]["outcome"] == "ok"
 
 
+async def test_a_stop_that_fails_is_not_reported_as_stopped(rig):
+    """Issue #623."""
+    works = rig.loop.arm.stop
+
+    def broken():
+        raise OSError("the USB just went")
+
+    rig.loop.arm.stop = broken
+    r = await rig.call("stop")
+    assert r["result"] == "stop_not_confirmed" and "Call stop again" in r["problem"]
+    assert rig.calls.entries[-1]["outcome"] == "error"
+    status = await rig.call("arm_status")
+    assert status["stop_failed"] is True and status["held_still"] is False
+    rig.loop.arm.stop = works
+    assert (await rig.call("stop"))["result"] == "stopped"
+
+
 async def test_stop_from_a_page_ends_an_ai_move(rig):
     rig.limits = AiLimits(deg_per_s=10)  # slow, so STOP lands mid-move
     move = asyncio.create_task(rig.call("move_joints", joints={"shoulder_pan": 25}))

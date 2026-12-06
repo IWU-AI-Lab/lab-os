@@ -6,7 +6,7 @@
 // of that kind (armView), and say so while none is connected. /monitor is the list (monitor-list.js).
 import { armView } from "/static/arm/arm-feed.js";
 import { KINDS, pageKind } from "/static/arm/kinds.js";
-import { held, jointLabel } from "/web/words.js";
+import { heldState, jointLabel } from "/web/words.js";
 import { setPill } from "/static/pill.js";
 import { showOff } from "/web/off.js";
 
@@ -34,7 +34,7 @@ function row(name, lo, hi, box = "joints") {
 
 function armState(el, a) {
   if (a.connected === false) setPill(el, `${a.name || "Arm"}: unplugged (USB)`, "warn");
-  else if (a.frozen) { const h = held(a.needs_release); setPill(el, h.text, "held", h.why); }
+  else if (a.frozen) { const h = heldState(a); setPill(el, h.text, h.cls, h.why); }
   else if (a.clutch) setPill(el, "Following (clutch)", "on");
   else setPill(el, "Holding", "off");
 }
