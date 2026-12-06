@@ -52,9 +52,9 @@ Sent every XR frame (72–120 Hz on a Quest).
 - `source` (optional): `"hands"` when the bare hands drive (Hands chosen in the Arm Control options, or "Switch to Hands by Itself" on and the controllers down; quick job 114). The page then sends the right wrist as the right "controller", with `grip` = the **left** hand's pinch (the clutch) and `trigger` = the right hand's pinch (the gripper); no buttons. The server treats it like controllers.
   `"webcam"` from the webcam page (`/webcam`, preview 2, 2026-11-19; `docs/archive/guides-2026-11-25/webcam-teleop.md`): the same as `"hands"` (`grip` = the left pinch or Space held), but only `hands.right`, no `frame` (relative only) and `quat` the hand's turn from the camera (since 2026-11-22, quick job 88; `[0, 0, 0, 1]` when it can't be measured, so the wrist holds). `pos` counts the hand's moves 0.8 times, toward and away 0.4 times (1.5 from quick job 88 to quick job 120). `pivot` is `"wrist"` (below). `trigger` is 1 from a right pinch or a fist, and stays 1 until the hand opens (quick job 120). `pos` is in metres estimated from one camera (toward/away from the hand's size in the picture). It's `null` while the right hand is out of the picture; after that the page sends `grip` 0 until the clutch is let go and pressed again. The server doesn't read `source`.
 - `pivot` (optional, since 2026-11-25, quick job 120): `"wrist"` when a turn of the hand turns the gripper about the wrist (the hand moves the wrist point; only `wrist_flex` moves for a tilt). Without it the gripper point stays and the whole arm moves to tilt it (the Quest). Only a relative grab on an arm with kinematics uses it.
-- `pos` / `quat` are `null` when tracking is lost (treated like releasing the clutch).
+- `pos` / `quat` are `null` when tracking is lost. The arm holds. If the grip was held, the arm freezes, and the grip must be released and pressed again when tracking is back, as after STOP (issue #628). A missing hand key counts the same. With `source: "hands"`, the page also sends the right hand's `pos` and `quat` as `null` while the left hand (the pinch) is out of view.
 - `trigger`, `grip`: 0..1 (analog).
-- `buttons.a` is the lower face button on **either** controller (A on the right, X on the left); `buttons.b` is the upper one (B / Y). With two arms, either one stops both arms.
+- `buttons.a` is the lower face button on **either** controller (A on the right, X on the left); `buttons.b` is the upper one (B / Y). With two arms, either one stops both arms. A press is the same as `stop`, from any page, also while the AI tools or another page have control (issue #628). The rest of the message is still ignored then.
 - Two arms at once (`lab-os serve --left-arm`, preview 3, 2026-11-19): the same message. `hands.right` drives the first arm, `hands.left` the second (its own `grip` and `trigger`). Each hand's `pos` / `quat` is measured from its own 3D arm (the left hand from the left 3D arm). While Y is held (the grips move the 3D arms), and after it until each grip is let go, the page sends both grips as 0, so the arms hold.
 - A missing hand key means that controller isn't present.
 
@@ -120,7 +120,7 @@ Broadcast to all clients at 10 Hz.
   "left_arm": null
 }
 ```
-- `frozen`: dead-man freeze is active (input stale > 250 ms, disconnected, session ended, or A/X pressed).
+- `frozen`: dead-man freeze is active (input stale > 250 ms, disconnected, session ended, tracking lost with the grip held, or A/X pressed).
 - `stop_failed` (issue #623): the arm is frozen, but its stop command failed, so it can still move. The pages show "STOP not confirmed: press STOP again" in red. `false` again when a STOP works, when the arm reconnects, or when something drives it.
 - `needs_release`: after a freeze, the operator must release the grip and press it again before the arm moves.
 - `speed_scale` / `max_speed_scale`: the speed now (`set_speed` changes it) and the venue's cap, the slider's end.

@@ -8,6 +8,8 @@ Two mappings, chosen by whether the arm has kinematics (lab_os.kinematics):
 - **Joint space, step 3 (fallback):** hand x/y/z → pan/lift/elbow, pitch/roll → wrist joints.
 
 - Grip held = clutch engaged = the arm follows the controller. Released = the arm freezes.
+- Lost tracking (no controller, or one without a position) drops the clutch. A grip still held when
+  tracking comes back does nothing: let go, then grab again, as after STOP (issue #628).
 - Relative (`mode: relative`, the default): on engage, remember the controller pose and the arm's
   *current* joints; afterwards the arm moves by how far the controller has moved since then,
   scaled (1.0 since 2026-11-16, like LeRobot's Isaac Arm Control and telegrip:
@@ -145,6 +147,10 @@ class ClutchMapper:
     engaged: bool = False
     # After a freeze (connection loss), grip must be released and pressed again before moving.
     needs_release: bool = False
+    # Tracking was lost with the grip held (or it came back held): the loop freezes the arm. False
+    # again once the grip is let go. A controller put down with the grip open needs nothing.
+    lost_grab: bool = False
+    _untracked: bool = False  # no position in the last step
     _anchor_pos: Vec3 | None = None
     _anchor_quat: Quat | None = None
     _twist: dict[int, float] = field(default_factory=dict)  # unwrapped twist per axis, degrees
@@ -196,9 +202,17 @@ class ClutchMapper:
         `pivot_wrist`: a relative IK grab turns the gripper about the wrist (module docstring)."""
         cfg = self.config
         if controller is None or not controller.tracked:
+            held = controller is not None and controller.grip >= cfg.grip_off
+            if self.engaged or held:
+                self.needs_release = self.lost_grab = True
             self.engaged = False  # tracking lost = clutch released
+            self._untracked = True
             self.hand_gap_m = None
             return None
+        if self._untracked:
+            self._untracked = False
+            if controller.grip >= cfg.grip_off:  # pressed while it was away: not a new grab
+                self.needs_release = self.lost_grab = True
         one_to_one = cfg.mode == "one_to_one" and self.kinematics is not None and arm_frame
         if one_to_one and not self.engaged:
             tip = self.kinematics.fk(arm_joints)[0]
@@ -208,7 +222,7 @@ class ClutchMapper:
 
         if self.needs_release:
             if controller.grip < cfg.grip_off:
-                self.needs_release = False
+                self.needs_release = self.lost_grab = False
             return None
 
         if (

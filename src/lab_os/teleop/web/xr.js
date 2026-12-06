@@ -21,7 +21,7 @@ import { ARM_BASE, XRScene } from "./xr-scene.js";
 import { getArmFeed } from "./arm/arm-feed.js";
 import { ArmMoves } from "./arm-moves.js";
 import { inFront, leftOf } from "./arm-place.js";
-import { loadHandChoice, pickSource, saveHandChoice } from "./hand-choice.js";
+import { loadHandChoice, pickSource, pinchInView, saveHandChoice } from "./hand-choice.js";
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v || 0));
 // Pinch: thumb tip to index tip. Apart (6 cm+) = 0, touching (1.5 cm; the joints' centres) = 1.
@@ -337,7 +337,7 @@ export class TeleopSession {
     }
 
     const sent = {};
-    for (const [side, c] of Object.entries(hands)) {
+    for (const [side, c] of Object.entries(source === "hands" ? pinchInView(hands, bare.left) : hands)) {
       // two arms: each hand from its own 3D arm, so "forward" is that arm's forward
       const slot = twoArms && side === "left" ? "left" : "right";
       const p = toArmFrame(c, (slot === "left" ? this.placeLeft : this.place).yaw, xrScene.armBase(slot));

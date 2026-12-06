@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — A pinch hand out of view looked like a pinch let go (issue #628)
+**What:** with bare hands, the left pinch is the clutch and the right wrist moves the arm. When the left hand went out of view, the Quest page sent grip 0: the same as a pinch let go. When the hand came back with the pinch still held, the brain saw a new grab.
+**Fix:** while the left hand is out of view, the page sends the right hand without a position (`pinchInView` in `hand-choice.js`). The brain's rule for lost tracking then applies. Not covered: WebXR may estimate a controller's position for a time when the cameras do not see it (`emulatedPosition`). The page sends that position, so the brain does not see lost tracking. Not checked on the real Quest.
+
 ### 2026-12-06 — A second Ctrl+C while LeRobot lets go of the motors can leave them on (issue #627)
 **What:** a person presses STOP more than once, and a held A or X on the Quest sends it with each frame. Each one sent LeRobot's program another SIGINT. The first SIGINT starts its cleanup (the motors off, the port closed). A second one can stop Python in the middle of that cleanup. A fake program that lets go slowly showed it; no real arm did.
 **Fix:** one stop at a time (`Runner.stopping` in `lerobot_teleop.py`), for the Training page's Stop too. A STOP during a stop sends nothing.

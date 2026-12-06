@@ -100,6 +100,29 @@ def test_tracking_lost_releases():
     assert not m.engaged
 
 
+@pytest.mark.parametrize("lost", [None, ctrl(grip=1.0, tracked=False), ctrl(tracked=False)])
+def test_after_lost_tracking_a_held_grip_does_nothing(lost):
+    """Issue #628: no controller, or one without a position (its grip may read 0 then)."""
+    m = ClutchMapper()
+    m.step(ctrl(grip=1.0), JOINTS, DT, 1.0)
+    assert m.step(lost, JOINTS, DT, 1.0) is None
+    for _ in range(3):
+        assert m.step(ctrl(pos=(0.1, 1.0, 0.0), grip=1.0), JOINTS, DT, 1.0) is None
+    assert m.needs_release and m.lost_grab
+    m.step(ctrl(grip=0.0), JOINTS, DT, 1.0)
+    assert not m.needs_release and not m.lost_grab
+    assert m.step(ctrl(grip=1.0), JOINTS, DT, 1.0) == JOINTS  # a new grab
+
+
+def test_a_grip_pressed_while_tracking_was_lost_is_not_a_grab():
+    m = ClutchMapper()
+    m.step(ctrl(), JOINTS, DT, 1.0)
+    m.step(None, JOINTS, DT, 1.0)
+    assert not m.needs_release  # put down with the grip open: nothing to let go
+    assert m.step(ctrl(grip=1.0), JOINTS, DT, 1.0) is None
+    assert m.needs_release and m.lost_grab
+
+
 def test_after_reset_grip_must_be_released_first():
     m = ClutchMapper()
     m.step(ctrl(grip=1.0), JOINTS, DT, 1.0)

@@ -6,7 +6,8 @@ between the two resets both, so nothing carries over.
 
 A third source: a `Motion` from the AI tools (lab_os.tools.robot): joint waypoints followed at a
 capped speed. While one runs, the AI tools have control and teleop input is refused (the server
-checks `motion_active`); STOP, like every freeze, ends it.
+checks `motion_active`); STOP, like every freeze, ends it. A/X is STOP too, also during a move:
+the server calls `stop_button()` (issue #628).
 
 The arm's USB (quick job 27): for drivers that can tell (`port_present()`), the loop checks every
 `link_check_s` that the port is still there. When it goes: freeze, end any move, let go of the
@@ -360,6 +361,14 @@ class TeleopLoop:
         if self.left:
             self.left.stop(why)
 
+    def stop_button(self) -> None:
+        """A or X was pressed: STOP, also during an AI move. The next tick sees the same press in
+        the input: it must not send the stop command again."""
+        self.stop()
+        self._stop_held = True
+        if self.left:
+            self.left._stop_held = True
+
     def shut_down(self, why: str) -> None:
         """lab-os is shutting down (or restarting): freeze both arms now, and refuse every move
         from here on, whoever asks (see the module docstring). `why`: what a running AI move and
@@ -573,6 +582,8 @@ class TeleopLoop:
                 relative_deg_per_s=self.relative_cap(),
             )
         if targets is None:
+            if kind == "pose" and self.mapper.lost_grab:
+                self._freeze()  # tracking lost while driving: as after STOP (issue #628)
             return
         self._resume()
         relative = self.relative_cap()
