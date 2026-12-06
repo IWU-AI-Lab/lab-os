@@ -91,6 +91,8 @@ The XR session ended (user exited, headset removed, Esc in desktop control). Fro
 
 ### `stop`
 The STOP button, from any page (input or monitor). Freezes the arm (both arms with `--left-arm`) like A/X; it always sends the arm's stop command, also to a frozen arm (issue #623), so a second STOP tries again; the driver must release the clutch and press it again to continue. Control stays where it is.
+
+It also ends LeRobot Control and the trained policy, when one of them runs (issue #627): the green follower goes limp. So do `stop` on `/ws/raspbot` and `/ws/ros2`, and A/X in an `xr_input` from any page. `GET /api/stop-warning` → `{"warning": "STOP makes the green arm go limp: hold it."}` while one runs, else `{"warning": ""}`. Every page that shows STOP asks for it once a second (`/web/stop-warning.js`).
 ```json
 {"type": "stop"}
 ```

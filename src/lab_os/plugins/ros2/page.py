@@ -27,7 +27,7 @@ from aiohttp import WSMsgType, web
 from lab_os.activity import note
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.plugins.ros2.fake import FakeRosbridge
-from lab_os.teleop.server import DRIVE_FROM, is_local
+from lab_os.teleop.server import DRIVE_FROM, is_local, stop_programs
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +65,7 @@ async def ros2_ws(request: web.Request) -> web.WebSocketResponse:
                 kind = raw.get("type")
                 if kind == "stop":  # any page, watchers too
                     who = str(raw.get("device") or "")[:32]
+                    stop_programs(request.app, who)  # first: it never waits for this robot
                     await desk.stop(who)
                     note(
                         request.app,

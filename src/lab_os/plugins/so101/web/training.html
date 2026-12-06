@@ -153,7 +153,8 @@
     $("#lr-start").disabled = !c.ok || c.running || !c.here;
     $("#lr-stop").hidden = !c.running || !c.here;
     $("#lr-log").textContent = (c.log || []).join("\n");
-    $("#lr-msg").textContent = !c.here ? "It starts only on the brain's computer."
+    // also on another screen: what ended it (STOP on any page does, issue #627)
+    $("#lr-msg").textContent = !c.here && !c.said ? "It starts only on the brain's computer."
       : c.said || (c.running ? "Rerun opened in its own window." : "");
   }
   async function loadLr() {
@@ -190,7 +191,7 @@
     if (c.duration_s != null && document.activeElement !== dur && !durSaving) dur.value = c.duration_s;
     $("#tp-stop").hidden = !c.running || !c.here;
     $("#tp-log").textContent = (c.log || []).join("\n");
-    $("#tp-msg").textContent = !c.here ? "It starts only on the brain's computer."
+    $("#tp-msg").textContent = !c.here && !c.said ? "It starts only on the brain's computer."
       : loading ? "Loading the model…" : c.running ? "Running" : c.said || "";
   }
   async function loadTp() {

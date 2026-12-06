@@ -27,6 +27,7 @@ import { minimal } from "/hub/xr/look.js";
 import { RaspbotHolo } from "./raspbot-holo.js";
 import { cutRect, drawWay, wayAt, wayWidth } from "/hub/xr/way.js";
 import { drawLabels, frontIndex, seeThrough } from "/web/object-labels.js";
+import { stopWarningPlane } from "/web/stop-warning-xr.js";
 import { theme } from "/web/theme.js";
 import { raspbotMotion } from "/plugins/raspbot/raspbot-status.js";
 const LABELS = theme.labels || {}; // config/theme.yaml → labels
@@ -117,6 +118,9 @@ export class RaspbotModule {
     this.info.p.mesh.userData.hit = { hit: () => ({ kind: "page" }) };
     this.ctl = wing(1);
     this.ctl.p.mesh.userData.hit = { hit: (u, v) => controlAt(u * U, (1 - v) * UH) || { kind: "page" } };
+    const warn = stopWarningPlane(WING_W, 0.042); // over the right wing's STOP (issue #627)
+    warn.position.set(WING_W / 2, TOP + GAP + 0.021, 0);
+    this.ctl.hinge.add(warn);
     // the 3D model, standing in front of the left wing's upper half
     this.holo = new RaspbotHolo();
     this.holo.group.position.set(-WING_W / 2, (TOP + BOTTOM) / 2 - 0.02, 0.1);
