@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — A second Ctrl+C while LeRobot lets go of the motors can leave them on (issue #627)
+**What:** a person presses STOP more than once, and a held A or X on the Quest sends it with each frame. Each one sent LeRobot's program another SIGINT. The first SIGINT starts its cleanup (the motors off, the port closed). A second one can stop Python in the middle of that cleanup. A fake program that lets go slowly showed it; no real arm did.
+**Fix:** one stop at a time (`Runner.stopping` in `lerobot_teleop.py`), for the Training page's Stop too. A STOP during a stop sends nothing.
+
 ### 2026-12-05 — A design concept opened from a file cannot read the model files; a hidden browser window draws 1.5 frames a second (issue #606)
 **What:** the concepts in `docs/design/` open from a file address (`file:///…`). The Starforge concept with the real models reads `models/so101/` and `models/raspbot/` with `fetch`. A browser refuses `fetch` (and module imports) from a `file://` page, so the vendored three.js loaders do not help there either. Also, a measurement of the frame rate in a Chromium window on the lab desktop's screen (`DISPLAY=:1`) gave 1.5 fps, for the old concept too: the screen is locked, so the browser slows the hidden window.
 **Fix:** the page reads the URDF and the STL files with its own small readers. From a local web server (`python3 -m http.server` in the repository folder) it fetches them; from a file address it shows a "Choose the models folder" button. Measure the frame rate in headless Chromium with the GPU (`--use-angle=gl --ignore-gpu-blocklist`): it uses the RTX 5070 and draws at 60 fps.

@@ -11,6 +11,19 @@ async def stop(app: web.Application) -> None:
     stop_arms(app, ("so101",), "STOP")
 
 
+def page_stop(app: web.Application, who: str) -> None:
+    """STOP on any page ends LeRobot Control and the trained policy (issue #627)."""
+    from lab_os.plugins.so101 import training
+
+    training.page_stop(app, who)
+
+
+def stop_warning(_app: web.Application) -> str:
+    from lab_os.plugins.so101 import training
+
+    return training.stop_warning()
+
+
 def start(app: web.Application, parts: Parts) -> None:
     """The Training page's endpoints (the green set: LeLab, LeRobot Control, the trained policy)
     and its two AI tools. The page itself is `Page.file`."""

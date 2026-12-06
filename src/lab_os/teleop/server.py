@@ -18,7 +18,9 @@ Only one input page drives at a time ("has control"): the first page to send inp
 is free. Others are ignored until the driver releases control (session_end or disconnect); it's
 handed over, never grabbed. While the AI tools move the arm (lab_os.tools), they have control and
 all teleop input is ignored. Any page, monitors included, can send `stop`; it also ends an AI move,
-and with two arms at once (`TeleopLoop.left`) it stops both arms.
+and with two arms at once (`TeleopLoop.left`) it stops both arms. It also ends a program that a
+robot plug-in started and that drives a robot past the loop (`stop_programs`, issue #627); so does a
+robot page's own STOP. `GET /api/stop-warning` gives the words that the pages show near STOP.
 
 `local_control_only` (the brain sets it for a real arm served to the network): input pages from
 other computers are watchers, so another screen can show the hub and the arm but only STOP it.
@@ -249,6 +251,30 @@ async def _page_sender(app: web.Application, ws, queue: PageQueue) -> None:
             return
 
 
+def stop_programs(app: web.Application, who: str = "") -> None:
+    """A page's STOP, whichever robot the page is for: each plug-in ends the programs it started
+    that drive its robots past the loop (LeRobot Control, the trained policy; issue #627)."""
+    for p in app[ROBOT_PLUGINS]:
+        if p.page_stop is None:
+            continue
+        try:
+            p.page_stop(app, who)
+        except Exception:  # the others must still stop
+            log.exception("%s: STOP failed", p.title)
+
+
+def stop_warning(app: web.Application) -> str:
+    """What the pages show near STOP now, "" for nothing."""
+    return " ".join(t for p in app[ROBOT_PLUGINS] if p.stop_warning and (t := p.stop_warning(app)))
+
+
+async def api_stop_warning(request: web.Request) -> web.Response:
+    """Asked once a second by every page that shows STOP (/web/stop-warning.js)."""
+    return web.json_response(
+        {"warning": stop_warning(request.app)}, headers={"Cache-Control": "no-store"}
+    )
+
+
 def _release_control(app: web.Application, ws) -> None:
     """The driving page let go (or vanished): freeze (dead-man) and free control for others."""
     if app[CONTROL].get("ws") is ws:
@@ -267,6 +293,7 @@ def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = Tr
         log.info("STOP pressed on a %s page", "input" if is_input else "monitor")
         who = app[NAMES].get(ws, "") if ws is not None else ""
         note(app, f"STOP pressed on {who}" if who else "STOP pressed", "stop")
+        stop_programs(app, who)
         if app[RECORDER]:
             app[RECORDER].write(raw)
         return True
@@ -288,6 +315,12 @@ def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = Tr
                 "arm": bool(raw.get("arm", True)),
             }
         return True
+    if (  # A/X in the headset is STOP too (issue #627)
+        kind == "xr_input"
+        and stop_warning(app)
+        and any(c.buttons.get("a") for c in parse_frame(raw).hands.values())
+    ):
+        stop_programs(app, app[NAMES].get(ws, "") if ws is not None else "")
     if not is_input:
         return True  # monitors can only stop
     if kind in ("xr_input", "joint_input"):
@@ -509,6 +542,7 @@ def create_app(
     app.router.add_get("/monitor/{kind}", monitor)
     app.router.add_get("/webcam", webcam)
     app.router.add_get("/theme.json", theme)
+    app.router.add_get("/api/stop-warning", api_stop_warning)
     app.router.add_get("/ws", websocket)
     app.router.add_get("/plugins.js", plugins_js)
     app.router.add_get("/static/arm/kinds.js", kinds_js)  # before /static: made from the plug-ins

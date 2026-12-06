@@ -46,7 +46,7 @@ from lab_os.config import recordings_dir
 from lab_os.object_labels import LabelFeed
 from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.plugins.raspbot.programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
-from lab_os.teleop.server import DRIVE_FROM, is_local
+from lab_os.teleop.server import DRIVE_FROM, is_local, stop_programs
 
 log = logging.getLogger(__name__)
 
@@ -351,6 +351,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                 kind = raw.get("type")
                 if kind == "stop":  # any page, watchers too
                     who = str(raw.get("device") or "")[:32]
+                    stop_programs(request.app, who)  # first: it never waits for this robot
                     await desk.stop(who)
                     note(
                         request.app,

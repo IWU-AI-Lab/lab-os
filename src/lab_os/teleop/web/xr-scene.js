@@ -14,6 +14,7 @@ import { loadArmModel } from "./arm/arm-model.js";
 import { color, theme } from "/web/theme.js";
 import { panelText } from "./status-text.js";
 import { offMessage } from "/web/off.js";
+import { stopWarningPlane } from "/web/stop-warning-xr.js";
 
 const TABLE_TOP = 0.75;
 export const ARM_BASE = new THREE.Vector3(0, TABLE_TOP, -0.45); // place 0 puts the 3D arm's base here (xr.js)
@@ -55,6 +56,10 @@ export class XRScene {
     this.panel.mesh.position.set(0.48, 1.12, -0.62);
     this.panel.mesh.rotation.y = -0.35; // turned toward the user
     this.root.add(this.panel.mesh);
+    // A/X = STOP: the warning over the status box while STOP makes the green arm go limp (issue #627)
+    this.stopWarn = stopWarningPlane(0.42, 0.04);
+    this.stopWarn.position.set(0, 0.197 / 2 + 0.012 + 0.02, 0);
+    this.panel.mesh.add(this.stopWarn); // it goes where the box goes (the hub's Arm Control window)
 
     this.arm = null;
     this._clutchWas = false;

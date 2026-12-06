@@ -104,6 +104,11 @@ class RobotPlugin:
     stop: Callable[[Any], Awaitable[None]]
     # how many STOPs its robots had so far (an AI task ends when the number grows)
     stops: Callable[[Any], int] = lambda _app: 0
+    # a page's STOP (any page, any robot): end the programs that it started and that drive its
+    # robots past the shared layer. Gets the app and the device's name; returns at once (#627)
+    page_stop: Callable[[Any, str], None] | None = None
+    # what the pages show near STOP now ("STOP makes the green arm go limp: hold it."), or ""
+    stop_warning: Callable[[Any], str] | None = None
     # the kind of device the Command Center and Diagnostics show: "arm" or "robot"
     live_kind: str = "robot"
     pages: tuple[Page, ...] = ()

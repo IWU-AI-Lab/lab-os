@@ -12,6 +12,7 @@ The folder's `__init__.py` makes one `RobotPlugin` called `PLUGIN` (`src/lab_os/
 |---|---|---|
 | Its name, its words, its `kind:` values | `name`, `title`, `kinds` | `"raspbot"`, `"Raspbot"`, `("raspbot",)` |
 | How its robot stops (needed) | `stop` | the Raspbot's STOP; an arm's: `stop_arms(app, ("xarm1s",))` |
+| A program that it starts and that drives its robot past the brain: what a page's STOP ends, and the warning near STOP | `page_stop`, `stop_warning` | the SO-101's LeRobot Control and trained policy |
 | Its pages | `pages` (`Page`) | Raspbot Control at `/raspbot`, with its icon |
 | An arm's Monitor page | `monitor` (`MonitorKind`) | `/monitor/xarm` |
 | Its Command Center modules | `modules` | `("raspbot",)` |
@@ -120,7 +121,7 @@ A package outside this repository can add a kind. Give it an entry point in the 
 
 ## What stays shared
 
-The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, the freeze when input stops, one controller at a time, who may drive, the soft limits and the speed caps. A plug-in cannot leave out `stop`. The brain calls each plug-in's `stop` when it ends.
+The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, the freeze when input stops, one controller at a time, who may drive, the soft limits and the speed caps. A plug-in cannot leave out `stop`. The brain calls each plug-in's `stop` when it ends. A plug-in's page that has its own STOP message calls `stop_programs` (`lab_os.teleop.server`) too, so STOP on any page ends every plug-in's programs (`page_stop`).
 
 The arms drive through the shared teleop loop (`lab_os.teleop`), the shared arm tools (`lab_os.tools.robot`) and the shared kinematics (`lab_os.kinematics`). The shared fake arm (`--arm fake`, `lab_os.robots.fake.FakeArm`) is a software SO-101. It is a device of kind `fake` in `devices.yaml`, not a plug-in.
 

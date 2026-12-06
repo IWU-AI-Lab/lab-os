@@ -12,6 +12,7 @@ import { fsElement, goFullscreen, isFull } from "/web/fullscreen.js";
 import { WAKE_QUIET_MS, assistantLanguage, createVoice, silenceWatch } from "/web/voice.js";
 import { createCore } from "/hub/remote-core.js";
 import { showOff } from "/web/off.js";
+import { stopWarning } from "/web/stop-warning.js";
 
 const $ = (s) => document.querySelector(s);
 const body = document.body;
@@ -529,7 +530,7 @@ async function loadActs() {
 
 /* ---------- STOP: every arm, as on Monitor (works from every page) ---------- */
 const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?role=monitor`;
-let sock = null, stopAsked = 0;
+let sock = null, stopAsked = 0, stopLimp = false; // stopLimp: that STOP ends LeRobot's program (issue #627)
 function connectStop() {
   const ws = new WebSocket(WS_URL);
   sock = ws;
@@ -548,7 +549,7 @@ function connectStop() {
     $("#stop").title = names.length ? `Stop ${names.join(" and ")} (works from every page)` : "Stop the arms (works from every page)";
     if (stopAsked && m.frozen) {
       stopAsked = 0;
-      showError(`STOP pressed. ${names.join(" and ") || "The arm"} ${names.length > 1 ? "are" : "is"} held still.`);
+      showError(stopLimp ? "STOP pressed. The green arm goes limp: hold it." : `STOP pressed. ${names.join(" and ") || "The arm"} ${names.length > 1 ? "are" : "is"} held still.`);
     }
   };
 }
@@ -556,6 +557,7 @@ $("#stop").addEventListener("click", () => {
   if (sock?.readyState === WebSocket.OPEN) {
     sock.send(JSON.stringify({ type: "stop" }));
     stopAsked = Date.now();
+    stopLimp = !!stopWarning(); // kit.js asks the brain for it
     navigator.vibrate?.(60);
   } else {
     showError("STOP didn't reach the brain. Use the STOP on the arm's page, or switch off the arm's power.");

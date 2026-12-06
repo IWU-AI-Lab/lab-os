@@ -41,7 +41,7 @@ body:not(.embedded)::before {  /* the frame: cut corners, like the hub's */
   content: ""; position: fixed; inset: 0.6rem; pointer-events: none; border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
   clip-path: polygon(1.6rem 0, calc(100% - 1.6rem) 0, 100% 1.6rem, 100% calc(100% - 1.6rem), calc(100% - 1.6rem) 100%, 1.6rem 100%, 0 calc(100% - 1.6rem), 0 1.6rem);
 }
-.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem 1.4rem; min-width: 0; }
+.bar { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem 1.4rem; min-width: 0; }
 .bar .title { display: flex; align-items: center; gap: 0.7rem; font: 700 1.15rem/1 var(--f-title); letter-spacing: 0.18em; text-transform: uppercase; color: var(--hot); }
 .bar .title .ico { color: var(--c); font-size: 1.3rem; }
 body.embedded .bar .title { display: none; }  /* the hub shows the title */
@@ -101,6 +101,9 @@ dl.facts dd { margin: 0; font: 500 0.95rem/1.4 var(--f-ui); color: var(--text); 
   background: color-mix(in srgb, var(--danger) 78%, transparent); box-shadow: inset 0 0 0 1px var(--danger), 0 0 18px color-mix(in srgb, var(--danger) 45%, transparent); }
 .stop:hover, .stop:focus-visible { background: var(--danger); outline: none; }
 .stop:active { transform: translateY(1px); }
+/* the warning under STOP while STOP makes the green arm go limp (issue #627; kit.js). Presses go through it. */
+.stop-warn { position: absolute; z-index: 25; top: calc(100% + 0.35rem); right: 0; max-width: 100%; padding: 0.5rem 0.8rem; pointer-events: none;
+  font: 600 max(13px, 0.95rem)/1.3 var(--f-ui); color: var(--accent); background: var(--surface); border: 1px solid var(--accent); }
 
 select, input[type="number"], input[type="text"] { font: 500 0.9rem/1.2 var(--f-ui); color: var(--text); background: color-mix(in srgb, var(--bg) 70%, transparent); border: 1px solid var(--line); padding: 0.45rem 0.6rem; min-height: 2.3rem; }
 select:focus-visible, input:focus-visible { outline: 1px solid var(--c); border-color: var(--c); }
