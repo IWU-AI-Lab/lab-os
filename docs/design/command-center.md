@@ -73,7 +73,7 @@ The first version, at `/command-center` (All Pages; it opens only on the brain's
 - **Grouping:** drag a screen onto another device to group it there, or onto empty space to put it on its own. "Ungroup" puts it back under its own device.
 - **Modules in the focus modal:** an arm: its kind's Monitor (SO-101 or xArm), Arm Control, AI Control; raspbot1: Raspbot; a camera: Cameras; the Quest: Arm Control. Each opens in the Command Center, with the pop-out icon that opens it in a new window (issue #516).
 - **Start (quick job 139):** **Start All** above the workspace starts every screen that shows the start screen; **Start** starts the highlighted ones. Each shows only while a screen waits on its start screen.
-- **Settings in the focus modal:** the display name, the level of detail and the way in to voice (the sound until quick job 166: **M** replaces it). The other "This device" settings stay in ⚙ on that device.
+- **Settings in the focus modal:** the display name, the level of detail and the way in to voice (the sound until quick job 166; the speaker button sets it now, issue #457). The other "This device" settings stay in ⚙ on that device.
 
 ## Built (quick job 148, 2026-11-26)
 - **The left list:** each device, with the screens grouped under it (as in the workspace). A line joins the device's icon to each of its screens, and a screen under its device has one compact line ("Screen 2, Arm Control"; quick job 161: before, a screen looked like one more device, indented). A screen on its own has its own row.
@@ -100,16 +100,16 @@ The first version, at `/command-center` (All Pages; it opens only on the brain's
 ## Built (quick job 167, 2026-11-27)
 - **A page opens at once:** a choice in a page list (the inspector, the focus window, the ⋯ menu) opens the page; there is no **Open** button. A press on a page tile opens it on the highlighted screens. The lists and the marked tile show what the screens show now, also after another device changed it.
 - **All to the Hub:** above the workspace (quick job 168 replaced it with **All to the Start Screen**). Every screen goes back to the hub, except the screens that show Arm Control, Webcam Control, Raspbot, AI Control, Training or the Command Center.
-- **The inspector, in order:** the name, the page, the sound (**M** and **S**, with what they mean now), the actions, the modules, the settings, the details.
+- **The inspector, in order:** the name, the page, the sound (the microphone button and the speaker button, with what they mean now; **M** and **S** until issue #457), the actions, the modules, the settings, the details.
 - **The focus window, a grid:** the screens on the top row, left to right, each with its page list and buttons on its right. Under them, three equal columns: Modules, Facts, and Actions (with the sound and the settings).
 - A device with no name shows as "Unnamed device" (before: "Unnamed screen").
 
 ## Built (quick job 168, 2026-11-27)
 - **All to the Start Screen:** above the workspace, in place of All to the Hub. Every screen goes back to its start screen (the hub and the pages that only show information too), except the screens that show Arm Control, Webcam Control, Raspbot, AI Control, Training or the Command Center. **Start screen** in a screen's controls does the same for the highlighted screens.
-- **No sound buttons without a name:** the sound settings are kept by device name. A device with no name says how to give it one (⚙ → This Device → Device Name) in place of **M** and **S**.
+- **No sound buttons without a name:** the sound settings are kept by device name. A device with no name says how to give it one (⚙ → This Device → Device Name) in place of the sound buttons (quick job 169 replaced this).
 
 ## Built (quick job 169, 2026-11-27)
-- **Sound for every page:** a page with no device name has **M** and **S** too. The brain keeps them under its address key (`addr-127-0-0-1`), and only them.
+- **Sound for every page:** a page with no device name has the sound buttons too (the speaker button since issue #457). The brain keeps them under its address key (`addr-127-0-0-1`), and only them.
 - **The hub says "Muted":** a muted device shows "Muted" in red in its top strip.
 - **The cards:** the display name, with the device name under it in smaller type. With no name: "Unnamed device", with its address key under it. Under each preview: "Screen 1", "Screen 2" and so on, then the resolution (the device's name is on the card's head).
 - **Off devices:** not shown.
