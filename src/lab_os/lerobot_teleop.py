@@ -16,8 +16,9 @@ The green rules (AGENTS.md → "Hard rules") and how this keeps them:
   program has ended (issue #541); not while someone drives that arm (Arm Control, AI Control).
 - **No motor setup:** LeRobot's teleop connects and drives; it never sets IDs or baud rates.
 
-Stop is like Ctrl+C: LeRobot lets go of the arms, so the follower goes limp. It bypasses lab-os's
-own safety layer (STOP on the pages, the soft limits): it is LeRobot's tool, as LeLab is.
+Stop is like Ctrl+C: LeRobot lets go of the arms, so the follower goes limp. STOP on any page ends
+it the same way (issue #627: `lab_os.plugins.so101.training.page_stop`), and the pages warn before.
+lab-os's soft limits do not apply: it is LeRobot's tool, as LeLab is.
 LeRobot opens Rerun in its own window on this computer (`rr.spawn`), as in the builder's working
 command. Not in the page (Rerun's web viewer in a frame crashed the browser tab), and not a window
 the brain starts (it froze), 2026-11-24. The window stays open after Stop.
@@ -253,6 +254,9 @@ class Runner:
         self.warned: dict[str, list] = {}
         self.said = ""
         self.lock = threading.Lock()
+        self.stopping = threading.Lock()  # held while `stop` ends the program
+        self.asked = False  # `stop` ends this program, so `stop` says how it ended, not `_wait`
+        self.stops = 0  # STOPs on the pages so far: one during a Start ends that Start (#627)
         # called once LeRobot's program has ended (by Stop or by itself), from its waiting thread:
         # the brain opens the green arm and its cameras again (issue #541)
         self.on_end = None
@@ -278,6 +282,7 @@ class Runner:
             self.lines.clear()
             self.warned = {}
             self.said = ""
+            self.asked = False
             self._reset()
             self.tmp = copy_calibration(plan)
             argv = self.argv(plan, self.tmp)
@@ -336,7 +341,7 @@ class Runner:
         for first, count in self.warned.values():
             if count > 1:
                 log.info("%s: %d times in all: %s", self.title, count, first)
-        if not self.said:
+        if not self.said and not self.asked:
             self.said = self._ended(code)
         self._clean_up()
         if self.on_end is not None:
@@ -360,13 +365,24 @@ class Runner:
             shutil.rmtree(self.tmp, ignore_errors=True)
             self.tmp = None
 
-    def stop(self, wait_s: float = 5.0) -> str:
+    def stop(self, wait_s: float = 5.0, by: str = "") -> str:
         """Like Ctrl+C: LeRobot lets go of the arms (the follower goes limp), then exits. The
-        Rerun window stays open, as after Ctrl+C in a terminal."""
+        Rerun window stays open, as after Ctrl+C in a terminal. `by`: "STOP on desk", when a page's
+        STOP ends it (else the Training page's Stop). One stop at a time: a second Ctrl+C while
+        LeRobot lets go of the motors could leave them on."""
+        with self.stopping:
+            return self._stop(wait_s, by)
+
+    def ended_by(self, by: str) -> str:
+        """What the Training page and the activity list say after a page's STOP."""
+        return f"{by} ended {self.title.replace('The ', 'the ', 1)}. The green follower is limp."
+
+    def _stop(self, wait_s: float, by: str) -> str:
         proc = self.proc
         if proc is None or proc.poll() is not None:
             self._clean_up()
             return f"{self.title} isn't running."
+        self.asked = True
         self._signal(proc, signal.SIGINT)
         try:
             proc.wait(timeout=wait_s)
@@ -377,7 +393,7 @@ class Runner:
             except subprocess.TimeoutExpired:
                 self._signal(proc, signal.SIGKILL)
         self._clean_up()
-        self.said = self.stopped
+        self.said = self.ended_by(by) if by else self.stopped
         return self.said
 
 

@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — A second Ctrl+C while LeRobot lets go of the motors can leave them on (issue #627)
+**What:** a person presses STOP more than once, and a held A or X on the Quest sends it with each frame. Each one sent LeRobot's program another SIGINT. The first SIGINT starts its cleanup (the motors off, the port closed). A second one can stop Python in the middle of that cleanup. A fake program that lets go slowly showed it; no real arm did.
+**Fix:** one stop at a time (`Runner.stopping` in `lerobot_teleop.py`), for the Training page's Stop too. A STOP during a stop sends nothing.
+
 ### 2026-12-06 — A stop command that "worked" while the motors had no power (issue #623)
 **What:** the teleop loop showed an arm as stopped also when its stop command failed, and a second STOP sent nothing. Two drivers also hid the failure. The SO-101's stop reads the positions, then writes the goals (`sync_write`). The motors never answer that write, so it works also when they have no power. The xArm's `stop()` only sets a flag: its worker thread sends the stop, and it dropped a stop that it could not send.
 **Fix:** the loop has `stop_failed`, and STOP always sends the command. The SO-101's `stop()` sends the goals, then raises when the reading failed. The xArm's worker sets the driver's `stop_failed`. A new arm driver does one of the two (`lab_os/robots/base.py` → `Arm.stop`).

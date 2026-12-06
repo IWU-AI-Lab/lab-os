@@ -28,6 +28,7 @@ import { KINDS } from "/static/arm/kinds.js";
 import { getLink } from "/static/link.js";
 import { PLUGINS } from "/plugins.js";
 import { deviceName } from "/web/device.js";
+import { stopWarningPlane } from "/web/stop-warning-xr.js";
 import { STOP_FAILED, jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
@@ -273,6 +274,9 @@ export class ArmHologram {
     this.stop = new StopButton();
     this.stop.mesh.position.set(0, -0.14, 0.05);
     this.group.add(this.stop.mesh);
+    this.stopWarn = stopWarningPlane(0.6, 0.052); // between STOP and the state line (issue #627)
+    this.stopWarn.position.set(0, -0.238, 0.05);
+    this.group.add(this.stopWarn);
     this.status = new CanvasPlane(1.0, 0.1, PX);
     this.status.mesh.position.set(0, -0.32, 0.02);
     this.group.add(this.status.mesh);
@@ -565,6 +569,8 @@ export class TeleopModule {
     this.bar.hover = hits.find((h) => h.obj === this.bar.mesh)?.what || null;
     this.opts.hover = hits.find((h) => h.obj === this.opts.mesh)?.what || null;
     this.bar.open = this.opts.mesh.visible;
+    // the options make room for the warning over the status box (issue #627; xr-scene.js)
+    this.opts.mesh.position.y = 0.197 / 2 + 0.012 + this.opts.h / 2 + (this.tele.xrScene.stopWarn.visible ? 0.052 : 0);
     this.bar.paint();
     this.grabBar.hover = !this.clutch && hits.some((h) => h.obj === this.grabBar.mesh);
     this.grabBar.paint();

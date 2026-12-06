@@ -4,10 +4,12 @@ set's LeLab, LeRobot's own teleop and the trained policy.
 
 import asyncio
 import logging
+import threading
 
 from aiohttp import web
 
 from lab_os import config, green, lerobot_teleop, trained_policy
+from lab_os.activity import note
 from lab_os.hub.app_state import FEEDS
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.server import CONTROL, LOOP, NAMES, is_local
@@ -114,6 +116,7 @@ async def _start_on_green(
     """Check, let go of the brain's green devices, then start `runner`. Returns what to say."""
     if config.simulating():  # the test mode opens no green port (issue #563)
         return NOT_IN_TEST_MODE
+    stops = runner.stops
     driver = green_driver(app, names)
     c, plan = await asyncio.to_thread(
         check, brain_uses=_brain_uses(app), busy=busy, brain_drives=driver
@@ -122,13 +125,48 @@ async def _start_on_green(
         return "Not started: fix the lines marked with a warning."
     if driver := green_driver(app, names):  # someone started to drive it meanwhile
         return f"Not started: {driver} has {names[0]} now. Stop it there first."
+    if runner.stops != stops:
+        return STOPPED_AT_START
     await lend_green(app, names, runner.title)
     try:
-        return await asyncio.to_thread(runner.start, plan)
+        said = await asyncio.to_thread(runner.start, plan)
+        if runner.stops != stops:  # STOP while it started: it ends now
+            await asyncio.to_thread(_end_by_stop, app, runner, "STOP")
+            return runner.said
+        return said
     except Exception as e:
         take_back_green(app)
         log.exception("%s: not started", runner.title)
         return f"Not started: {e}"
+
+
+# ---------- STOP on any page ends them (issue #627) ----------
+STOP_WARNING = "STOP makes the green arm go limp: hold it."
+STOPPED_AT_START = "Not started: STOP was pressed."
+
+
+def stop_warning() -> str:
+    """What the pages show near STOP while LeRobot Control or the trained policy runs, else ""."""
+    runners = (lerobot_teleop.RUNNER, trained_policy.RUNNER)
+    return STOP_WARNING if any(r.running() for r in runners) else ""
+
+
+def page_stop(app: web.Application, who: str = "") -> None:
+    """STOP on a page (`who`: its device's name): end LeRobot's program as the Training page's Stop
+    does. Only the program that lab-os started. Returns at once; its own thread waits for the end
+    (not the shared thread pool: STOP must not wait behind other work there)."""
+    by = f"STOP on {who}" if who else "STOP"
+    for runner in (lerobot_teleop.RUNNER, trained_policy.RUNNER):
+        runner.stops += 1
+        if runner.running() and not runner.stopping.locked():  # a second press changes nothing
+            threading.Thread(target=_end_by_stop, args=(app, runner, by), daemon=True).start()
+
+
+def _end_by_stop(app: web.Application, runner: lerobot_teleop.Runner, by: str) -> None:
+    said = runner.stop(by=by)
+    if said == runner.ended_by(by):  # else it had already ended
+        log.warning("%s", said)
+        note(app, said, "stop")
 
 
 async def _lerobot_state(request: web.Request, said: str = "") -> web.Response:

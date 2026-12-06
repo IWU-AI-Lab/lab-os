@@ -11,6 +11,7 @@
 //   - the device's look (⚙ → Level of Detail) as a class on <html>: q-maximal | q-full | q-reduced |
 //     q-minimal. kit.css drops glow and motion in minimal (quick job 153: before, a page read only this
 //     browser's storage, so it showed the theme's default).
+//   - a page with STOP in its bar: the warning under it while STOP makes the green arm go limp (issue #627);
 //   - on its own screen: "lab-os is off" when the brain stops (issue #499: Cameras, Diagnostics, Settings, the
 //     System Map and others had no link to the brain, so they never heard it). A page with no link of its own
 //     after its scripts run opens a watcher's one (/static/link.js, `?role=monitor`: it gets only brain_off and errors);
@@ -19,6 +20,7 @@ import { brainWindow, fullscreenButton, goFullscreen, isFull } from "/web/fullsc
 import { theme } from "/web/theme.js";
 import "/web/no-menu.js";
 import { deviceName, prefs } from "/web/device.js";
+import { onStopWarning } from "/web/stop-warning.js";
 
 const root = document.documentElement.style;
 const colors = theme.colors || {};
@@ -71,6 +73,16 @@ toHub.href = deviceName() ? `/?device=${encodeURIComponent(deviceName())}` : "/"
 toHub.title = "Back to the hub";
 toHub.innerHTML = `<span aria-hidden="true">←</span>Hub`;
 if (!embedded && document.body.dataset.hubLink !== "off") document.querySelector(".bar")?.prepend(toHub);
+
+// the warning under the bar's STOP (issue #627). It hangs over the page, so STOP never moves.
+const barStop = document.querySelector(".bar .stop");
+if (barStop) {
+  const warn = document.createElement("div");
+  warn.className = "stop-warn";
+  warn.setAttribute("role", "alert");
+  barStop.after(warn);
+  onStopWarning((text) => { warn.textContent = text; warn.hidden = !text; });
+}
 
 // the bar: the place's name and the brain's clock (pages under lab-os-teleop have neither endpoint)
 const place = document.querySelector(".bar .place");

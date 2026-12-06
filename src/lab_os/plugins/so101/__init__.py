@@ -27,6 +27,8 @@ PLUGIN = RobotPlugin(
     title="SO-101",
     kinds=("so101", "so101-leader"),
     stop=_hook("stop"),
+    page_stop=_hook("page_stop"),
+    stop_warning=_hook("stop_warning"),
     live_kind="arm",
     monitor=MonitorKind(
         "so101",
