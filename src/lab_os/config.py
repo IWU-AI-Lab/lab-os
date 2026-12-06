@@ -266,6 +266,15 @@ def load_env(path: Path) -> list[str]:
     return names
 
 
+def save_env(name: str, value: str) -> None:
+    """Write `name=value` to the place's .env (made when missing). The other lines stay."""
+    path = env_file()
+    lines = path.read_text().splitlines() if path.is_file() else []
+    keep = [x for x in lines if x.strip().removeprefix("export ").split("=")[0].strip() != name]
+    path.touch(mode=0o600)
+    path.write_text("\n".join([*keep, f"{name}={value}"]) + "\n")
+
+
 @dataclass(frozen=True)
 class Place:
     """place.yaml: what makes this place this place."""

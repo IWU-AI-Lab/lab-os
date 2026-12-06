@@ -80,12 +80,14 @@ def split_jpegs(buf: bytes) -> tuple[list[bytes], bytes]:
         buf = buf[b + 2 :]
 
 
-async def mjpeg_frames(url: str) -> AsyncIterator[bytes]:
-    """Each JPEG picture of the MJPEG stream at `url`, as it comes."""
+async def mjpeg_frames(url: str, key: str = "") -> AsyncIterator[bytes]:
+    """Each JPEG picture of the MJPEG stream at `url`, as it comes. `key`: the brain's key, which
+    the Raspbot's camera needs (issue #630)."""
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
     timeout = aiohttp.ClientTimeout(total=None, sock_connect=3, sock_read=5)
     async with (
         aiohttp.ClientSession(timeout=timeout) as session,
-        session.get(url, raise_for_status=True) as up,
+        session.get(url, headers=headers, raise_for_status=True) as up,
     ):
         rest = b""
         async for chunk in up.content.iter_any():
@@ -191,7 +193,7 @@ class RaspbotCamera:
     def __init__(self, desk: RaspbotDesk, folder: Callable[[], Path] | None = None, frames=None):
         self.desk = desk
         self.folder = folder or (lambda: recordings_dir() / "raspbot")
-        self.share = CameraShare()
+        self.share = CameraShare(lambda url: mjpeg_frames(url, getattr(desk.bot, "key", "")))
         self.frames = frames or self.share.frames  # url → async JPEGs (tests give their own)
         self.convert = to_mp4  # (mjpeg, frames, seconds) → the saved file (tests give their own)
         self.recording: Path | None = None

@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — A brain from before the Raspbot's key can only say "does not answer" (issue #630)
+**What:** the program on the Raspbot now waits for the brain's key before it says hello. A brain from before the key waits for the hello and sends nothing. After 3 s, its page says "raspbot1 does not answer. Is it on, and is its program running?". That sentence is in the old brain's own code, so the new program cannot change it. Also, `lab-os setup` copies `.env.example` to `.env`: a sample value for the key there would be the same known key in every place.
+**Fix:** update lab-os on that computer, then deploy. The Raspbot's log says "refused a connection from <address>: no key". In `.env.example`, the key's name is only in a comment, and the brain makes the value (`brain_key` in `plugins/raspbot/driver.py`).
+**Also:** run `lab-os raspbot deploy` only in the folder that the brain runs from (`~/lab-os` on the lab desktop). A worktree has its own `.env`, so a deploy from there gives raspbot1 another key, and the brain's page says "Deploy the Raspbot program again."
+
 ### 2026-12-06 — STOP between two moves changed nothing (issue #625)
 **What:** STOP ended only the move that ran at that moment. A request with several steps also waits without a move: for a camera picture, for the picture that each move tool takes before and after its move (up to 4 s), for the arm to settle, for the AI's next answer. After a STOP in such a wait, the next step moved the robot.
 **Fix:** a request notes the STOP count at its start, and each move checks it first. For the arm: `RobotTools.request()` and `stopped()` in `tools/robot.py` (a context variable, so a background task started in the request has the same count). The hub's chat, programs, AI tasks and the Raspbot's and ROS 2 robot's drive tools compare the count too. A new flow with more than one move starts with `with robot.request():`. Not covered: an AI tool outside lab-os sends each move as a separate request.

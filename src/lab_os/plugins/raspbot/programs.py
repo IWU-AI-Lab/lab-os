@@ -19,7 +19,7 @@ import asyncio
 import contextlib
 import logging
 
-from lab_os.plugins.raspbot.driver import deploy_commands
+from lab_os.plugins.raspbot.driver import deploy_commands, key_command
 
 log = logging.getLogger(__name__)
 
@@ -187,6 +187,11 @@ class RaspbotPrograms:
             self.runs, self.said = runs or "", ""
             return said
         said, _ = parse(await self._script("before-deploy", ACTION_TIMEOUT_S))
+        key_cmd, key_line = key_command(self.host)
+        key_cmd = ["ssh", *SSH_OPTIONS, *key_cmd[1:]]
+        if "fail key" in await self._run(key_cmd, ACTION_TIMEOUT_S, key_line):
+            await self.refresh()
+            return f"{said} The brain's key was not copied, so nothing was deployed.".strip()
         for cmd in deploy_commands(self.host):
             if cmd[0] == "ssh":
                 cmd = ["ssh", *SSH_OPTIONS, *cmd[1:]]

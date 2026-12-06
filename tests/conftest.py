@@ -34,6 +34,7 @@ def _no_env_file_and_default_place(monkeypatch, tmp_path_factory):
     monkeypatch.delenv("LAB_OS_PERSONA", raising=False)
     for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(key, raising=False)  # a key in the shell never reaches a test
+    monkeypatch.setenv("LAB_OS_RASPBOT_KEY", "")  # a key that a test makes ends with the test
 
 
 @pytest.fixture(autouse=True)
