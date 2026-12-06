@@ -3,13 +3,14 @@
 The Raspbot runs one small program, `robots/raspbot/lab_os_raspbot.py` (deployed from this repo,
 `lab-os raspbot deploy`). The brain connects to it over TCP and sends one JSON line per command:
 
+    {"key": "<the key>"}       always first: the program refuses a connection without it (#630)
     {"drive": [fl, rl, fr, rr]}  wheel speeds, -1.0 … 1.0 (a fraction of the Raspbot's own cap)
     {"drive": [left, right]}   same speed for both wheels on each side (legacy)
     {"stop": true}             all motors off
     {"look": [pan, tilt]}      the camera's pan-and-tilt servos, degrees from their centre
                                (pan + = left, tilt + = up); the Raspbot keeps their limits
 
-The Raspbot sends hello on connect. New versions advertise their servo limits and answer
+The Raspbot sends hello after the key. New versions advertise their servo limits and answer
 {"diagnostics": true} with the ultrasonic distance in mm (or null), and (quick job 135) the Pi's
 power, temperature and Wi-Fi. The Raspbot stops
 the motors by itself when no command came for WATCHDOG_S, or when the connection drops, so a brain
@@ -23,11 +24,13 @@ import contextlib
 import json
 import logging
 import math
+import os
+import secrets
 import subprocess
 import time
 from dataclasses import dataclass, field
 
-from lab_os import REPO_ROOT, logparts
+from lab_os import REPO_ROOT, config, logparts
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +48,25 @@ LOOK_MAX = 90.0  # a look command may ask for at most 90 degrees from the centre
 LOOK_LIMITS = ((-90.0, 90.0), (-25.0, 85.0))  # factory mount, for older programs
 # the Pi's health in a diagnostics answer (quick job 135; newer programs): power ok / low / was_low
 PI_KEYS = ("power", "input_v", "temp_c", "wifi_quality", "wifi_dbm")
+KEY_NAME = "LAB_OS_RASPBOT_KEY"  # in .env: the brain's key for the program on the Raspbot
+DEPLOY_AGAIN = "Deploy the Raspbot program again."
+
+
+def brain_key() -> str:
+    """The brain's key for the program on the Raspbot (issue #630), from .env. The first time, it
+    makes a random one and saves it there. `lab-os raspbot deploy` copies it to the Raspbot."""
+    if not os.environ.get(KEY_NAME):
+        os.environ[KEY_NAME] = secrets.token_urlsafe(32)
+        try:
+            config.save_env(KEY_NAME, os.environ[KEY_NAME])
+            log.info("made the Raspbot's key (%s in %s)", KEY_NAME, config.env_file())
+        except OSError as e:  # the brain still starts; this key is gone when it ends
+            log.warning("cannot save the Raspbot's key in %s: %s", config.env_file(), e)
+    return os.environ[KEY_NAME]
+
+
+class KeyProblem(Exception):
+    """The program on the Raspbot refused the brain's key, or it is from before the key."""
 
 
 @dataclass
@@ -98,8 +120,9 @@ class FakeRaspbot:
 class TcpRaspbot:
     """The real Raspbot: one TCP connection to its program, made again when it drops."""
 
-    def __init__(self, name: str, host: str, port: int = PORT) -> None:
+    def __init__(self, name: str, host: str, port: int = PORT, key: str = "") -> None:
         self.name = name
+        self.key = key  # the program refuses a connection without it (brain_key)
         self.host = host
         self.port = port
         self.camera_port = 0
@@ -132,7 +155,12 @@ class TcpRaspbot:
                 reader, writer = await asyncio.wait_for(
                     asyncio.open_connection(self.host, self.port), timeout=RECONNECT_S
                 )
+                writer.write((json.dumps({"key": self.key}) + "\n").encode())
                 hello = json.loads(await asyncio.wait_for(reader.readline(), timeout=RECONNECT_S))
+                if "refused" in hello:
+                    raise KeyProblem("refused the brain's key")
+                if hello.get("key") is not True:
+                    raise KeyProblem("is from before the key")
                 self.camera_port = int(hello.get("camera_port") or 0)
                 self.look_limits = hello.get("look_limits", LOOK_LIMITS)
                 stop_mm = hello.get("obstacle_stop_mm")
@@ -146,6 +174,10 @@ class TcpRaspbot:
                 else:
                     await reader.read()  # older programs send nothing else
                 log.info("%s disconnected", self.name)
+            except KeyProblem as e:
+                if self.said != DEPLOY_AGAIN:  # once, not at every try
+                    log.warning("%s's program %s. %s", self.name, e, DEPLOY_AGAIN)
+                self.said = DEPLOY_AGAIN
             except (OSError, TimeoutError, ValueError) as e:
                 self.said = f"{self.name} does not answer. Is it on, and is its program running?"
                 log.debug("%s: %s", self.name, e)
@@ -445,19 +477,17 @@ def from_registry(registry) -> RaspbotDesk:
     """The first `kind: raspbot` device in devices.yaml, or the fake one when there is none (only
     with `lab-os serve --fake raspbot`: the plug-in is off without a device). The
     test mode (`lab-os serve --simulate`, issue #563): a fake one with that device's name."""
-    from lab_os import config
-
     for d in registry.devices.values():
         if d.kind == "raspbot" and config.simulating():
             return RaspbotDesk(FakeRaspbot(name=d.name, distance_mm=800), d.speed)
         if d.kind == "raspbot":
-            return RaspbotDesk(TcpRaspbot(d.name, d.host or d.name, d.port or PORT), d.speed)
+            bot = TcpRaspbot(d.name, d.host or d.name, d.port or PORT, brain_key())
+            return RaspbotDesk(bot, d.speed)
     return RaspbotDesk(FakeRaspbot())
 
 
 def _summary(start: logparts.Start) -> logparts.Line | None:
     """The Raspbot's line in the startup summary (issue #593). None while its plug-in is off."""
-    from lab_os import config
     from lab_os.plugins.raspbot.page import RASPBOT
 
     if RASPBOT not in start.app:
@@ -486,6 +516,20 @@ HEALTH = "lab-os-health"  # the health log (lab_os_health.py), for raspbot1's st
 WIFI_FILES = ("lab-os-wifi.sh", "lab-os-wifi.service", "install-wifi.sh")
 
 
+# Puts the brain's line (on stdin: a key never shows in a list of processes) into the keys file that
+# lab_os_raspbot.py reads (KEYS_FILE). The other devices' lines stay. Only the user can read it.
+KEY_SCRIPT = (
+    "umask 077; f=~/.config/lab-os/raspbot-keys; mkdir -p ~/.config/lab-os && touch $f && "
+    "read -r line && { grep -v '^brain ' $f; echo \"$line\"; } > $f.new && mv $f.new $f "
+    "|| { echo fail key; exit 1; }"
+)
+
+
+def key_command(host: str) -> tuple[list[str], str]:
+    """Copy the brain's key to the Raspbot: the command, and its stdin. Before deploy_commands."""
+    return ["ssh", host, KEY_SCRIPT], f"brain {brain_key()}\n"
+
+
 def deploy_commands(host: str) -> list[list[str]]:
     """rsync the program, the health log and their services to the Raspbot, then (re)start both
     services there. The program only listens: starting it never moves the car."""
@@ -510,8 +554,9 @@ def deploy_commands(host: str) -> list[list[str]]:
 
 def deploy(host: str = "raspbot1") -> int:
     """`lab-os raspbot deploy`: 0 when the program runs on the Raspbot."""
-    for cmd in deploy_commands(host):
-        if subprocess.run(cmd).returncode != 0:
+    key_cmd, key_line = key_command(host)
+    for cmd, stdin in [(key_cmd, key_line), *((c, None) for c in deploy_commands(host))]:
+        if subprocess.run(cmd, input=stdin, text=True).returncode != 0:
             print(f"Failed: {' '.join(cmd[:2])} … (docs/guides/raspbot.md)")
             return 1
     print(f"lab-os's program runs on {host}. Open the Raspbot Control page: /raspbot")

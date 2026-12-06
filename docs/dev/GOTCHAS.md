@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — A brain from before the Raspbot's key can only say "does not answer" (issue #630)
+**What:** the program on the Raspbot now waits for the brain's key before it says hello. A brain from before the key waits for the hello and sends nothing. After 3 s, its page says "raspbot1 does not answer. Is it on, and is its program running?". That sentence is in the old brain's own code, so the new program cannot change it. Also, `lab-os setup` copies `.env.example` to `.env`: a sample value for the key there would be the same known key in every place.
+**Fix:** update lab-os on that computer, then deploy. The Raspbot's log says "refused a connection from <address>: no key". In `.env.example`, the key's name is only in a comment, and the brain makes the value (`brain_key` in `plugins/raspbot/driver.py`).
+**Also:** run `lab-os raspbot deploy` only in the folder that the brain runs from (`~/lab-os` on the lab desktop). A worktree has its own `.env`, so a deploy from there gives raspbot1 another key, and the brain's page says "Deploy the Raspbot program again."
+
 ### 2026-12-06 — A pinch hand out of view looked like a pinch let go (issue #628)
 **What:** with bare hands, the left pinch is the clutch and the right wrist moves the arm. When the left hand went out of view, the Quest page sent grip 0: the same as a pinch let go. When the hand came back with the pinch still held, the brain saw a new grab.
 **Fix:** while the left hand is out of view, the page sends the right hand without a position (`pinchInView` in `hand-choice.js`). The brain's rule for lost tracking then applies. Not covered: WebXR may estimate a controller's position for a time when the cameras do not see it (`emulatedPosition`). The page sends that position, so the brain does not see lost tracking. Not checked on the real Quest.

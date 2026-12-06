@@ -231,20 +231,27 @@ def test_a_motor_write_that_fails_twice_goes_to_the_log(caplog):
     assert "motor 3 write failed again" in caplog.text
 
 
+def _keys(folder: Path) -> Path:
+    """The keys file on the Raspbot, with the brain's key."""
+    path = folder / "raspbot-keys"
+    path.write_text("brain right-key\n")
+    return path
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
 
 
-async def test_brain_drives_the_onboard_program_and_a_drop_stops_it():
+async def test_brain_drives_the_onboard_program_and_a_drop_stops_it(tmp_path):
     mod = onboard()
     board = mod.FakeBoard()
     board.distance = 325
     port = _free_port()
-    server = mod.CommandServer(("127.0.0.1", port), mod.Car(board), 0)
+    server = mod.CommandServer(("127.0.0.1", port), mod.Car(board), 0, _keys(tmp_path))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    bot = TcpRaspbot("raspbot1", "127.0.0.1", port)
+    bot = TcpRaspbot("raspbot1", "127.0.0.1", port, "right-key")
     task = asyncio.create_task(bot.run())
     try:
         for _ in range(50):
@@ -279,8 +286,8 @@ def test_onboard_program_uses_only_the_standard_library_and_yahboom():
         if line.strip().startswith(("import ", "from ")) and not line.startswith("    #")
     }
     allowed = (
-        "argparse contextlib json logging math signal socket socketserver sys threading time http"
-        " pathlib"
+        "argparse contextlib hmac json logging math signal socket socketserver sys threading"
+        " time http pathlib"
     )
     # lab_os_health: deployed next to it (the Pi's health for the diagnostics, quick job 135)
     assert imports <= {*allowed.split(), "cv2", "Raspbot_Lib", "lab_os_health"}, imports
@@ -482,7 +489,7 @@ def test_a_drive_button_lets_go_on_every_release():
         assert seen == {"presses": 1, "releases": 1}, how  # no repeat after the release
 
 
-async def test_the_camera_picture_is_relayed(aiohttp_client):
+async def test_the_camera_picture_is_relayed(aiohttp_client, tmp_path):
     mod = onboard()
 
     class StubCamera:
@@ -491,12 +498,13 @@ async def test_the_camera_picture_is_relayed(aiohttp_client):
             yield b"\xff\xd8two\xff\xd9"
 
     port = _free_port()
-    srv = mod.camera_server(StubCamera(), port)
+    srv = mod.camera_server(StubCamera(), port, _keys(tmp_path))
     srv.server_address = ("127.0.0.1", port)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     class Bot(FakeRaspbot):
         host = "127.0.0.1"
+        key = "right-key"
 
         @property
         def is_fake(self):
@@ -510,6 +518,9 @@ async def test_the_camera_picture_is_relayed(aiohttp_client):
         body = await resp.read()
         # the newest picture, as one MJPEG part (both came in one read: "one" is skipped)
         assert b"Content-Length: 7\r\n\r\n\xff\xd8two\xff\xd9\r\n" in body
+        for wrong in ("", "wrong-key"):  # the Raspbot refuses: no picture (issue #630)
+            bot.key = wrong
+            assert (await client.get("/api/raspbot/camera.mjpg")).status == 502
     finally:
         srv.shutdown()
         srv.server_close()
