@@ -14,6 +14,7 @@ from test_robot_tools import rig  # noqa: F401 (rig: a fixture)
 
 from lab_os.hub.server import BRAIN, PROGRAMS, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
+from lab_os.plugins.raspbot.tools import RaspbotTools
 from lab_os.robots.profiles import load_profiles
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import create_mcp_server
@@ -222,6 +223,41 @@ async def test_a_program_drives_the_fake_raspbot():
     assert out["result"] == "error" and "no robot called" in out["error"]
     out = await run(server, "snapshot('fake-raspbot')")  # the fake car has no camera
     assert out["result"] == "error"
+
+
+async def test_stop_on_the_raspbot_page_ends_a_program_between_two_drives():
+    """Issue #625: a program's wait moves nothing, and the Raspbot has its own STOP."""
+    bot = FakeRaspbot(distance_mm=1000)
+    car = RaspbotDesk(bot)
+    server = make_app(robots={"raspbot": car})[BRAIN].chat.tools.server
+    code = "print('waits')\nwait(0.5)\ndrive('right', 0.05)"
+    task = asyncio.create_task(run(server, code))
+    await asyncio.sleep(0.2)
+    await car.stop("a page")
+    out = await asyncio.wait_for(task, 5)
+    assert out["result"] == "stopped" and out["calls"] == []
+    assert not any(c[0] == "drive" for c in bot.sent)
+
+
+async def test_stop_during_the_raspbots_first_picture_then_nothing_drives():
+    """Issue #625: a drive takes a picture first; STOP then ends the drive before it starts."""
+    bot = FakeRaspbot(distance_mm=1000)
+    car = RaspbotDesk(bot)
+    asked, come = asyncio.Event(), asyncio.Event()
+
+    async def snapshot() -> bytes:
+        asked.set()
+        await come.wait()
+        return b"\xff\xd8 picture"
+
+    tools = RaspbotTools(car, snapshot, CallLog(), lambda: True)
+    task = asyncio.create_task(tools.call("drive", direction="right", seconds=0.1))
+    await asyncio.wait_for(asked.wait(), 2)
+    await car.stop("a page")
+    come.set()
+    assert (await asyncio.wait_for(task, 2))["result"] == "stopped"
+    assert not any(c[0] == "drive" for c in bot.sent)
+    assert (await tools.call("drive", direction="right", seconds=0.1))["result"] == "done"
 
 
 async def test_ai_control_shows_and_forgets_the_sessions(aiohttp_client):

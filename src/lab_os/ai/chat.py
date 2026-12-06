@@ -35,7 +35,7 @@ from lab_os.ai.history import ChatStore
 from lab_os.ai.languages import LANGUAGES, clean_language
 from lab_os.ai.models import NoSetup, Setup, load_setups, pick
 from lab_os.ai.spend import SpendLog
-from lab_os.ai.tools import ChatTools
+from lab_os.ai.tools import STOPPED, ChatTools
 from lab_os.personas import Persona
 from lab_os.term import ROUTINE
 from lab_os.tools.program import calculate
@@ -278,6 +278,9 @@ class Conversation:
         self._setups = setups
         self.store = store
         self.actions = actions
+        # every STOP so far, on any page: after a new one, no tool of the running question
+        # moves a robot (issue #625)
+        self.stops: Callable[[], int] = lambda: 0
         # what each screen shows, for the device that asks (issue #542); None = not known here
         self.screens: Callable[[str], str] | None = None
         self.say_next: str | None = None  # a welcome a typed turn's page asks to hear (`say`)
@@ -522,6 +525,7 @@ class Conversation:
             return
         setup = self.setup()
         self.busy = True
+        stops = self.stops()
         self.messages.append({"role": "user", "content": text})
         system = self.system_prompt(pages, answer_in, device)
         sent = [{"role": "system", "content": system}, *self.messages[-MAX_HISTORY:]]
@@ -550,6 +554,7 @@ class Conversation:
         if pages:
             tools = [*tools, page_tool(pages)]
         tools = [*tools, *actions]
+        moves = (self.tools.moves if self.tools else set()) | getattr(self.actions, "moves", set())
         welcomed = False  # visitor mode started this turn: its answer is the welcome
         error, completed, rounds = None, False, 0
         try:
@@ -594,7 +599,10 @@ class Conversation:
                 only_pages = True
                 for call in reply.tool_calls:
                     yield {"type": "tool", "name": call.name}
-                    if call.name == THINK and strong:
+                    if call.name in moves and self.stops() != stops:
+                        only_pages = False
+                        result = STOPPED
+                    elif call.name == THINK and strong:
                         only_pages = False
                         if not answer:  # said at once, while the stronger model thinks
                             answer += THINK_SAY

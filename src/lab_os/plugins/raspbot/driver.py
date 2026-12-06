@@ -433,6 +433,14 @@ class RaspbotDesk:
             self.driver = None
             await self._halt()
 
+    async def hold(self, page) -> None:
+        """The page may not drive any more (May drive, the venue's motion rule; issue #624): if it
+        drives, the robot holds still. It must let go of the button before it drives again."""
+        if self.driver is page:
+            self._blocked.add(page)
+            self.driver = None
+            await self._halt(always=True)
+
     async def stop(self, by: str = "") -> None:
         """STOP, from any page: the car stops now; whoever drove must let go and press again."""
         if self.driver is not None:

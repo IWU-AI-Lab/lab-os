@@ -16,6 +16,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.robots.profiles import profile_for
 from lab_os.tools.calllog import CallLog
@@ -77,15 +78,16 @@ class Ros2Tools:
     async def _move(self, direction: str, seconds: float) -> dict:
         desk = self.desk
         owner = object()
+        stops = desk.stops  # a STOP during the stop check ends it too (issue #625)
         result, message, started = "done", "", False
         until = 0.0
         check_until = time.monotonic() + CHECK_WAIT_S
         try:
             while True:
                 if not self.may_move():
-                    result, message = "refused", "This venue does not permit motion."
+                    result, message = "refused", NO_MOTION
                     break
-                if started and desk.driver is not owner:
+                if desk.stops != stops or (started and desk.driver is not owner):
                     result, message = "stopped", "STOP ended the drive."
                     break
                 if started and time.monotonic() >= until:

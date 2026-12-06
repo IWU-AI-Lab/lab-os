@@ -72,6 +72,7 @@ function oneArmText(feed, noController, source) {
     : s.arm?.connected === false ? ["Arm disconnected", "offline"]
     // one page drives at a time (quick jobs 76, 97): this one can't now, so it says who can
     : s.may_drive === false ? ["View only", "warning"]
+    : s.motion_allowed === false ? ["No motion in this venue", "warning"] // issue #624
     : s.control === "ai" ? ["The AI tools have control", "warning"]
     : s.control === "other" ? [s.driver ? `${s.driver} has control` : "Another page has control", "warning"]
     : feed.frozen ? ["Stopped", "held"] // what happened; what to do is the hint (quick job 66)
@@ -92,8 +93,8 @@ function oneArmText(feed, noController, source) {
   // stopped, and it waits for the grip (or the pinch) to be let go: say what to do (quick job 66; it
   // said "frozen: release grip", which didn't say either)
   const release = !failed && !noController && !!s && s.arm?.connected !== false && feed.frozen && !!s.needs_release;
-  const taken = !noController && !!s && s.arm?.connected !== false && (s.may_drive === false || s.control === "ai" || s.control === "other");
-  const hint = failed ? stopAgain(hands) : taken ? s.may_drive === false ? ["Driven from the brain's computer", "The Command Center can allow it"] : ["It must stop first"]
+  const taken = !noController && !!s && s.arm?.connected !== false && (s.may_drive === false || s.motion_allowed === false || s.control === "ai" || s.control === "other");
+  const hint = failed ? stopAgain(hands) : taken ? s.may_drive === false ? ["Driven from the brain's computer", "The Command Center can allow it"] : s.motion_allowed === false ? ["This venue does not permit motion"] : ["It must stop first"]
     : release ? letGoHint(hands)
     : oneToOne && !noController
     ? hands ? ["1:1: right wrist in the ball", "left pinch = move"] : ["1:1: hand in the ball", "hold grip = move", "A/X = stop"]

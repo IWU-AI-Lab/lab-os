@@ -20,7 +20,8 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - **One driver at a time:** a page or an AI tool keeps control until it releases it. Another page shows "Another page" under Control.
 - **Front obstacle:** the program stops every move with a forward component when the ultrasonic sensor reads 20 cm or less. The sensor sees only the front. Check the clearance before you move sideways or back, or turn.
 - **Speed:** the program never drives faster than 120 of the board's 255 (100 % on the slider). All pages share one speed. A page that only watches cannot change it.
-- **Who may drive:** a page on the brain's computer. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`), or the Command Center allows it. The page says which address to add.
+- **Who may drive:** a page on the brain's computer. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`), or the Command Center allows it. The page says which address to add. When you turn **May drive** off in the Command Center, the open page becomes view-only at once, and the car stops if that page drives it. STOP still works.
+- **The venue:** when the venue does not permit motion, the page does not move the car or its camera. It says "This venue does not permit motion." STOP still works.
 
 ## Set up the Raspbot (once)
 raspbot1 runs one of two programs: the Yahboom program (Yahboom's app program, started at login) or the lab-os program (the user service `lab-os-raspbot`). Both use the motors and the camera, so only one runs at a time.

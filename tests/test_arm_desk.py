@@ -7,8 +7,10 @@ import asyncio
 import io
 import json
 import math
+import threading
 from collections import deque
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -281,6 +283,135 @@ async def test_stop_ends_the_hand_over(desk):
     assert not any(e["tool"] == "pick_at" for e in desk.robot.calls.entries)
 
 
+# ---------- STOP ends the whole request (issue #625) ----------
+
+
+@pytest.fixture
+async def slow_camera(desk, monkeypatch):
+    """The desk's cameras give their picture only when `go` is set. `waiting(n)`: until the n-th
+    picture of `camera` is asked for."""
+    grab = robot_tools.grab_jpeg
+    go, asked = threading.Event(), []
+
+    def slow(path, w, cam):
+        asked.append(cam)
+        if cam == slow_cam["name"]:
+            assert go.wait(10)
+        return grab(path, w, cam)
+
+    slow_cam = {"name": SETUP.camera}
+    monkeypatch.setattr(robot_tools, "grab_jpeg", slow)
+
+    async def waiting(camera: str, n: int = 1):
+        for _ in range(2000):
+            if asked.count(camera) >= n:
+                return
+            await asyncio.sleep(0.005)
+        raise AssertionError(f"no picture {n} of {camera} was asked for")
+
+    yield SimpleNamespace(go=go, waiting=waiting, slow=slow_cam)
+    go.set()
+
+
+def commands(d) -> list:
+    """Every joint command the arm gets from now on."""
+    sent = []
+    send = d.robot.arm.move_joints
+
+    def spy(joints, *a, **kw):
+        sent.append(joints)
+        return send(joints, *a, **kw)
+
+    d.robot.arm.move_joints = spy
+    return sent
+
+
+async def test_stop_during_the_picture_wait_then_nothing_moves(desk, slow_camera):
+    sent = commands(desk)
+    ask = asyncio.create_task(desk.call(HAND, True))
+    await slow_camera.waiting(SETUP.camera)
+    desk.robot.loop.stop()  # STOP on a page: no move runs now
+    slow_camera.go.set()  # the picture comes, with the cube in it
+    result, _ = await asyncio.wait_for(ask, 5)
+    assert "STOP was pressed" in result and "request stopped" in result
+    await asyncio.sleep(0.2)
+    assert sent == [] and steps(desk) == ["camera_snapshot"] and desk.task is None
+    # a new request works again
+    result, _ = await desk.call(HAND, True)
+    assert "Found the cube" in result
+    await settle(desk)
+    assert desk.holding, desk.last
+
+
+async def test_stop_while_the_wrist_camera_looks(desk, slow_camera):
+    desk.shot["jpeg"] = picture((20, 0, RED, 2.5))  # no blue cube for the stand camera
+    desk.shot["wrist"] = (21.0, -13.0)
+    slow_camera.slow["name"] = SETUP.wrist_camera
+    ask = asyncio.create_task(desk.call(HAND, True))
+    await slow_camera.waiting(SETUP.wrist_camera)
+    desk.robot.loop.stop()
+    sent = commands(desk)
+    slow_camera.go.set()
+    result, _ = await asyncio.wait_for(ask, 5)
+    assert "STOP was pressed" in result
+    await asyncio.sleep(0.2)
+    assert sent == [] and "pick_at" not in steps(desk)
+
+
+async def test_stop_after_the_answer_is_said_aloud(desk):
+    said = []
+
+    async def say(text):
+        said.append(text)
+
+    desk.say = say
+    result, _ = await desk.call(HAND, True)
+    assert "Found the cube" in result and said == []
+    desk.robot.loop.stop()  # before the first move of the pick starts
+    sent = commands(desk)
+    await settle(desk)
+    assert said == [arm_desk.STOPPED_SAY] and sent == [] and not desk.holding
+
+
+async def test_stop_while_a_moves_pictures_are_taken(desk):
+    """Each move tool takes a picture before and after its move: a STOP then counts too."""
+    robot, pictures = desk.robot, []
+    robot.cameras = lambda: ["cam"]
+
+    async def take(cameras):
+        pictures.append(1)
+        if len(pictures) == stop_at:
+            robot.loop.stop()
+        return {}
+
+    robot.take_pictures = take
+    stop_at, sent = 1, commands(desk)
+    r = await robot.call("move_joints", joints={"shoulder_pan": 5}, relative=True)
+    assert r["result"] == "stopped" and sent == []
+    stop_at = 4  # the picture after the second call's move
+    r = await robot.call("move_joints", joints={"shoulder_pan": 5}, relative=True)
+    assert r["result"] == "stopped" and sent
+    r = await robot.call("move_joints", joints={"shoulder_pan": 5}, relative=True)
+    assert r["result"] == "arrived"
+
+
+async def test_stop_between_two_steps_of_a_pick(desk):
+    robot = desk.robot
+    await robot.call("go_to_pose", name="ready", one_move=True)
+    angle, above, _ = robot.pick_plan(20, 0, 2.5)
+    assert await desk._go(*above, angle)
+    write = robot.calls.write
+
+    def stop_at_step_3(tool, args, *a, **kw):
+        if str(args.get("step", "")).startswith("3/5"):
+            robot.loop.stop()  # no move runs between two steps
+        return write(tool, args, *a, **kw)
+
+    robot.calls.write = stop_at_step_3
+    r = await robot.call("pick_at", x_cm=20, y_cm=0)
+    assert r["result"] == "stopped" and len(r["steps"]) == 3
+
+
 async def test_actions_join_the_desks():
     class Other:
         def tools(self, local):
@@ -369,3 +500,12 @@ async def test_the_assistant_moves_the_arm_home_only_when_settings_allow(
     await asyncio.wait_for(desk.task, 30)
     assert desk.last == "at home"
     assert app[TOOLS].calls.entries[-1]["tool"] == "go_to_pose"
+    # STOP while the AI thinks: no later move of the same question starts (issue #625)
+    before = len(app[TOOLS].calls.entries)
+    script.extend([("tool", MOVE, {"pose": "ready"}), ("words", "It stopped.")])
+    stops = app[BRAIN].chat.stops
+    count = iter([stops(), stops() + 1])  # a STOP between the question and its first tool
+    app[BRAIN].chat.stops = lambda: next(count)
+    await ask("move the arm to ready")
+    result = next(m["content"] for m in reversed(seen[-1]["messages"]) if m["role"] == "tool")
+    assert "STOP was pressed" in result and len(app[TOOLS].calls.entries) == before

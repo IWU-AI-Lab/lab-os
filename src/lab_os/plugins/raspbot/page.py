@@ -26,7 +26,9 @@ status says which program runs now ("programs").
 
 Who may drive: the same rule as the arm. A page on this computer, or from an address in
 `drive_from` (`--drive-from`, place.yaml), drives the real Raspbot; any other page watches and can
-STOP. The fake Raspbot (`lab-os serve --fake raspbot`, and the tests) may be driven from anywhere.
+STOP. An open page follows a change of May drive at once (issue #624). While the venue does not
+permit motion, no page moves the car or its camera. The fake Raspbot
+(`lab-os serve --fake raspbot`, and the tests) may be driven from anywhere.
 """
 
 import asyncio
@@ -44,9 +46,16 @@ from aiohttp import WSMsgType, web
 from lab_os.activity import note
 from lab_os.config import recordings_dir
 from lab_os.object_labels import LabelFeed
+from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.plugins.raspbot.programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
-from lab_os.teleop.server import DRIVE_FROM, is_local, stop_programs
+from lab_os.teleop.server import (
+    DRIVE_FROM,
+    MOTION_ALLOWED,
+    ROBOT_PAGES,
+    is_local,
+    stop_programs,
+)
 
 log = logging.getLogger(__name__)
 
@@ -312,15 +321,24 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=5.0)
     await ws.prepare(request)
     monitor = request.query.get("role") == "monitor"
-    drives = not monitor and may_drive(request)
-    if not drives and not monitor:
+
+    def drives() -> bool:  # asked each time: the Command Center can change it
+        return not monitor and may_drive(request)
+
+    async def check_drive() -> None:
+        if not drives():
+            await desk.hold(ws)
+            with contextlib.suppress(LookupError):
+                await cam.stop(ws)  # its recording ends and is saved, as when the page closes
+
+    if not drives() and not monitor:
         log.info("raspbot page from %s connected view-only", request.remote)
 
     async def send_status():
         while not ws.closed:
-            msg = desk.status(ws) | {"may_drive": drives} | cam.status()
+            msg = desk.status(ws) | {"may_drive": drives()} | cam.status()
             msg["programs"] = programs.status()
-            if not drives and not monitor:
+            if not msg["may_drive"] and not monitor:
                 msg["address"] = request.remote or ""
             await ws.send_json(msg)
             await desk.wait_change(STATUS_S)  # at once when the wheels change
@@ -344,6 +362,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     saves: set[asyncio.Task] = set()
     if not monitor:
         programs.watchers += 1
+    request.app[ROBOT_PAGES][ws] = check_drive
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -360,9 +379,9 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                         f"STOP pressed for {desk.bot.name} on {who or request.remote}",
                         "stop",
                     )
-                elif kind == "set_speed" and drives:  # the Speed slider
+                elif kind == "set_speed" and drives():  # the Speed slider
                     desk.set_speed(float(raw["speed"]))
-                elif kind == "release" and drives:
+                elif kind == "release":  # also from a page that just became view-only
                     await desk.release(ws)
                 elif kind == "drive":
                     stick = raw.get("stick")
@@ -370,33 +389,40 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                         if not isinstance(stick, list) or len(stick) not in (2, 3):
                             raise ValueError("expected two or three drive axes")
                         stick = tuple(float(axis) for axis in stick)
-                    why = "View only."
-                    if drives:
+                    if not drives():
+                        why = "View only."
+                    elif not request.app[MOTION_ALLOWED]():
+                        await desk.hold(ws)
+                        why = NO_MOTION
+                    else:
                         why = await desk.press(ws, str(raw.get("dir")), stick)
                     if why:
                         await ws.send_json({"type": "error", "message": why})
-                elif kind == "look" and drives:
-                    why = await desk.look(
-                        ws,
-                        float(raw["pan"]),
-                        float(raw["tilt"]),
-                        relative=raw.get("relative") is True,
-                    )
+                elif kind == "look" and drives():
+                    why = NO_MOTION
+                    if request.app[MOTION_ALLOWED]():
+                        why = await desk.look(
+                            ws,
+                            float(raw["pan"]),
+                            float(raw["tilt"]),
+                            relative=raw.get("relative") is True,
+                        )
                     if why:
                         await ws.send_json({"type": "error", "message": why})
                 elif kind == "labels":  # a page that only watches may see them too
                     await labels.want(ws, raw.get("on") is True, ws.send_json)
-                elif kind == "program" and drives and raw.get("action") in ACTIONS:
+                elif kind == "program" and drives() and raw.get("action") in ACTIONS:
                     task = asyncio.create_task(program(raw["action"]))
                     saves.add(task)
                     task.add_done_callback(saves.discard)
-                elif kind in ("picture", "record") and drives:  # a save never holds up a STOP
+                elif kind in ("picture", "record") and drives():  # a save never holds up a STOP
                     task = asyncio.create_task(reply_saved(kind, raw))
                     saves.add(task)
                     task.add_done_callback(saves.discard)
             except (ValueError, TypeError, AttributeError, KeyError) as e:
                 log.warning("raspbot page: ignored a bad message: %s", e)
     finally:
+        request.app[ROBOT_PAGES].pop(ws, None)
         status.cancel()
         if not monitor:
             programs.watchers -= 1

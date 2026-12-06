@@ -40,6 +40,8 @@ PICTURE_WIDTH_PX = 640
 # own steps take no pictures). Per task, so a real move and a preview at once never mix.
 PREVIEW: contextvars.ContextVar[dict | None] = contextvars.ContextVar("preview", default=None)
 IN_MOVE: contextvars.ContextVar[bool] = contextvars.ContextVar("in_move", default=False)
+# The arm's STOP count when the request in this task began (`RobotTools.request`, issue #625).
+STOPS_BEFORE: contextvars.ContextVar[int | None] = contextvars.ContextVar("stops", default=None)
 
 
 class Refused(Exception):

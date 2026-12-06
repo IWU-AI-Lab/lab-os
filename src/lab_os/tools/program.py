@@ -382,6 +382,7 @@ class ProgramRunner:
         number: int | None = None,
     ):
         self.robots, self.loop, self.stops = robots, loop, stops
+        self.start_stops = stops()  # now, not when the worker thread starts (issue #625)
         self.session = session or ProgramSession("once")
         self.number = number
 
@@ -477,14 +478,13 @@ class ProgramRunner:
 
     def _run(self, code: str, time_limit_s: float) -> dict:
         limit = max(1.0, min(float(time_limit_s), MAX_LIMIT_S))
-        start_stops = self.stops()
         calls: list[dict] = []
         shown: list[int] = []  # pictures this run made, for the AI
         stopped = threading.Event()
         session = self.session
 
         def should_stop() -> bool:
-            return stopped.is_set() or self.stops() != start_stops
+            return stopped.is_set() or self.stops() != self.start_stops
 
         def which(name: str | None, skill: str) -> ProgramRobot:
             robots = self.robots()

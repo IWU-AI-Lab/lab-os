@@ -76,8 +76,8 @@ link.on("status", (s) => {
   const [text, cls] = CONTROL[s.control] || ["—", "off"];
   setPill($("control"), s.control === "other" && s.driver ? `The page on ${s.driver} (it must leave first)` : text, cls);
   // quick job 76: Start is grey while control can't be taken (Stop, while running, always works)
-  if (!running) gate(s, [$("start")], $("control-why"));
-  else $("control-why").hidden = true;
+  // and the line says why, also when this page loses control while it runs (issue #624)
+  gate(s, running ? [] : [$("start")], $("control-why"));
   if (s.arm?.connected === false) setPill($("state"), "Arm disconnected (USB)", "warn");
   else if (s.frozen) { const h = heldState(s, "the clutch"); setPill($("state"), h.text, h.cls, h.why); }
   else if (s.clutch) setPill($("state"), "Following (clutch)", "on");

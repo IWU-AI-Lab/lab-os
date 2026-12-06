@@ -14,8 +14,9 @@ decides when to use the tools; it never chooses the motion:
 - `let_go_of_the_cube`: opens the gripper when the person says so.
 Every move is a robot tool call (lab_os.tools.robot): the same checks as an AI tool's (the soft
 limits, the per-call steps, the floor, the venue's speed, one controller at a time), on the AI
-Control page, and STOP ends it. A named pose is one smooth move, without the per-call steps
-(quick job 118). The moves run in the background: the answer doesn't wait.
+Control page. STOP ends the whole request at any step, also while it waits for a picture: no
+later step moves the arm (issue #625). A named pose is one smooth move, without the per-call
+steps (quick job 118). The moves run in the background: the answer doesn't wait.
 """
 
 import asyncio
@@ -24,7 +25,7 @@ import json
 import logging
 import math
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,8 +33,9 @@ import numpy as np
 import yaml
 
 from lab_os import config
+from lab_os.ai.tools import STOPPED
 from lab_os.tools import table_map
-from lab_os.tools.robot import Refused, RobotTools
+from lab_os.tools.robot import ENDED, Refused, RobotTools
 from lab_os.tools.robot_rules import DOWN_DEG
 from lab_os.tools.table_map import TableMap
 
@@ -42,7 +44,7 @@ log = logging.getLogger(__name__)
 MOVE, HAND, LET_GO = "move_arm_to_pose", "hand_me_the_cube", "let_go_of_the_cube"
 FILE = "handover.yaml"
 SCALE = 4  # the colour search looks at 4×4 pixel blocks (fast enough in plain Python)
-ENDED = ("stopped", "disconnected")  # a move that ended so: nothing more moves
+STOPPED_SAY = "The request stopped. The arm does not move any more."
 # A cube the stand camera sees this close to the gripper point (cm, on the table) may be partly
 # hidden by the arm, which puts it in the wrong place: fold the arm away and look again.
 HIDDEN_CM = 8.0
@@ -199,6 +201,25 @@ class NoCube(Exception):
         self.seen = seen
 
 
+class Stopped(Exception):
+    """STOP came during this request: no later step runs (issue #625)."""
+
+
+async def _look(robot: RobotTools, camera: str, find: Callable, *args):
+    """Take a camera's picture and search it: `find(jpeg, *args)`. Nothing moves meanwhile, so a
+    STOP ends no move: it raises Stopped here."""
+    try:
+        shot = await robot.call("camera_snapshot", camera=camera, grid=False)
+    except Refused:
+        if robot.stopped():
+            raise Stopped from None
+        raise
+    found = await asyncio.to_thread(find, shot["image_jpeg"], *args)
+    if robot.stopped():
+        raise Stopped
+    return found
+
+
 def out_of_reach(x: float, y: float) -> NoCube:
     return NoCube(
         f"the cube is at about ({x:g}, {y:g}) cm from the arm's base, where the arm can't pick "
@@ -215,15 +236,15 @@ def _after_ready(robot: RobotTools) -> dict:
 async def locate_cube(robot: RobotTools, s: HandOver) -> tuple[float, float]:
     """Where the blue cube stands (x, y cm), from the stand camera's picture and its table map,
     checked to be within the arm's reach for a pick (preview 4; a program's `find_cube` uses the
-    object detector since issue #568). Nothing moves. Raises NoCube with the reason."""
+    object detector since issue #568). Nothing moves. Raises NoCube with the reason, or
+    Stopped."""
     m = table_map.load(s.camera)
     if m is None:
         raise NoCube(f"{s.camera} has no table map, so the brain can't find the cube.")
     try:
-        shot = await robot.call("camera_snapshot", camera=s.camera, grid=False)
+        found = await _look(robot, s.camera, find_cube, m, s)
     except Refused as e:
         raise NoCube(f"no picture from the stand camera: {e}.") from None
-    found = await asyncio.to_thread(find_cube, shot["image_jpeg"], m, s)
     if found is None:
         raise NoCube(
             "I can't see the blue cube in the stand camera's picture. Ask the person to put it on "
@@ -237,15 +258,19 @@ async def locate_cube(robot: RobotTools, s: HandOver) -> tuple[float, float]:
 
 class ArmDesk:
     """The assistant's arm tools. `robot`: the brain's robot tools; `enabled()`: place.yaml's
-    switch, read each turn; `setup()`: config/handover.yaml."""
+    switch, read each turn; `setup()`: config/handover.yaml; `say(text)`: say a sentence aloud,
+    for a STOP that comes after the answer."""
+
+    moves = frozenset((MOVE, HAND, LET_GO))  # not after a STOP in the same question
 
     def __init__(
         self,
         robot: RobotTools,
         enabled: Callable[[], bool] = lambda: config.assistant_moves_arm(),
         setup: Callable[[], HandOver] = load,
+        say: Callable[[str], Awaitable[object]] | None = None,
     ):
-        self.robot, self.enabled, self.setup = robot, enabled, setup
+        self.robot, self.enabled, self.setup, self.say = robot, enabled, setup, say
         self.task: asyncio.Task | None = None
         self.doing = ""  # what the running move is doing, for "still busy"
         self.holding = False  # holding the cube out at the hand-over pose
@@ -299,8 +324,16 @@ class ArmDesk:
             self.robot._check_can_move(None)
         except Refused as e:
             return f"Error: the arm can't move now: {e}. Say so kindly.", []
+        with self.robot.request():  # one request, with the moves that run on in the background
+            try:
+                return await self._do(name, arguments), []
+            except Stopped:
+                self.last = "stopped by STOP"
+                return STOPPED, []
+
+    async def _do(self, name: str, arguments: str) -> str:
         if name == LET_GO:
-            return await self._let_go(), []
+            return await self._let_go()
         if name == MOVE:
             try:
                 pose = json.loads(arguments or "{}").get("pose")
@@ -308,10 +341,10 @@ class ArmDesk:
                 pose = None
             if pose not in self.robot.poses:
                 names = ", ".join(sorted(self.robot.poses))
-                return f"Error: no pose {pose!r}; the poses: {names}", []
+                return f"Error: no pose {pose!r}; the poses: {names}"
             self._start(f"moving to {pose}", self._to_pose(pose))
-            return f"The arm is moving to {pose} now, slowly. Say so in a few words.", []
-        return await self._hand_over(), []
+            return f"The arm is moving to {pose} now, slowly. Say so in a few words."
+        return await self._hand_over()
 
     def _start(self, doing: str, coro) -> None:
         self.doing = doing
@@ -325,6 +358,10 @@ class ArmDesk:
             except Exception as e:  # the arm stopped answering: logged, the chat goes on
                 self.last = f"failed: {e}"
                 log.warning("assistant arm: %s failed: %r", doing, e)
+            if self.robot.stopped():
+                log.info("assistant arm: STOP ended the request (%s)", doing)
+                if self.say:  # the answer is over, so this is said on its own
+                    await self.say(STOPPED_SAY)
 
         self.task = asyncio.get_running_loop().create_task(run())
 
@@ -352,6 +389,8 @@ class ArmDesk:
                 found = await self.task
             except (NoCube, Refused) as e:
                 return f"Error: {e}"
+            if self.robot.stopped():
+                raise Stopped
             if found is None:
                 return f"Error: the arm looked for the cube and stopped: {self.last}."
             x, y, how = found
@@ -400,11 +439,10 @@ class ArmDesk:
 
     async def _wrist_look(self, s: HandOver) -> tuple[float, float] | None:
         try:
-            shot = await self.robot.call("camera_snapshot", camera=s.wrist_camera, grid=False)
+            return await _look(self.robot, s.wrist_camera, find_cube_px, s)
         except Refused as e:
             self.last = f"no picture from the wrist camera: {e}"
             raise _NoPicture from None
-        return await asyncio.to_thread(find_cube_px, shot["image_jpeg"], s)
 
     async def _wrist_search(self, s: HandOver) -> tuple[float, float] | None:
         """Look at the table with the wrist camera from WRIST_LOOKS until it sees the cube, then
@@ -585,6 +623,8 @@ class ArmDesk:
             return f"Error: the arm isn't holding the cube out (last: {self.last})."
         s = self.setup()
         r = await self.robot.call("gripper", open_pct=s.release_open_pct)
+        if self.robot.stopped():
+            raise Stopped
         if r.get("result") in ENDED:
             return f"Error: the gripper didn't open: {r.get('result')}."
         self.holding = False
@@ -637,6 +677,8 @@ class Actions:
 
     def __init__(self, *desks):
         self.desks = desks
+        # the tools that move a robot: none of them runs after a STOP in the same question
+        self.moves = frozenset().union(*(getattr(d, "moves", ()) for d in desks))
 
     def tools(self, local: bool) -> list[dict]:
         return [t for d in self.desks for t in d.tools(local)]

@@ -134,7 +134,7 @@ With `run_program`, the AI writes one short Python program, and the brain runs i
 - **Functions:** the tools of the connected robots' skills, for example `arm_status`, `list_poses`, `find_object`, `find_cube` (the surest blue cube, or `None`), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`; the Raspbot's `drive`, `approach` and `find_object` (give `robot=`). Also `snapshot(camera)`, `crop(…)`, `math`, `statistics`, `print` and the plain builtins. The answer lists them under `functions`.
 - **Memory:** the variables, functions and pictures stay for the next program in the same `session` (default `main`). The session ends with `end_session: true`, with **Forget** on AI Control, or when the brain stops.
 - **Limits:** no imports, no files, no network, no names that start with `_` (RestrictedPython). The time limit is 120 s by default, 300 s at most. One program runs at a time in a session.
-- **Safety:** every call has the same checks as a single tool call. STOP ends the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it.
+- **Safety:** every call has the same checks as a single tool call. STOP on any page, also a Raspbot or ROS 2 page, ends the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it.
 - AI Control shows the program ("Program 3") with its code, and each of its calls below it.
 
 ## Picking up
