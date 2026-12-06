@@ -40,6 +40,7 @@ def test_an_arms_motors_read_hot_and_errors():
 
     class Loop:
         arm, arm_connected, arm_problem, frozen = Arm(), True, None, False
+        stop_failed = False
         health_ok, _health_t, _last_joints = True, 100.0, {"elbow_flex": 12.34, "gripper": 5.0}
         health = {
             "elbow_flex": {"temp_c": 61.0, "load_pct": 20.0, "volts": 12.0, "status": 0},

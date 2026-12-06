@@ -73,6 +73,92 @@ def test_stop_button_freezes():
     assert loop.frozen and arm.stopped
 
 
+# ---------- a stop command that fails (issue #623) ----------
+
+
+def break_stop(arm):
+    """The arm's stop command fails until the returned function is called."""
+    works = arm.stop
+
+    def broken():
+        raise OSError("the USB just went")
+
+    arm.stop = broken
+
+    def repair():
+        arm.stop = works
+
+    return repair
+
+
+def test_a_failed_stop_is_not_confirmed_and_a_second_stop_tries_again(caplog):
+    caplog.set_level("INFO")
+    loop, arm = make_loop()
+    sent = []
+    loop.on_command = lambda m: sent.append(m["type"])
+    feed(loop, msg(grip=1.0), now=0.0)
+    feed(loop, msg(x=0.1, grip=1.0), now=0.02)
+    repair = break_stop(arm)
+    loop.stop()
+    s = loop.status()
+    assert s["frozen"] and s["stop_failed"]  # nothing drives it, but it may still move
+    assert "arm_stop" not in sent and not arm.stopped
+    assert "STOP not confirmed" in caplog.text
+    loop.stop()  # fails again: still not confirmed
+    assert loop.status()["stop_failed"]
+    feed(loop, msg(x=0.2, grip=1.0), now=0.04)  # the grip is still held: nothing moves
+    assert loop.frozen and loop.stop_failed
+    repair()
+    loop.stop()
+    s = loop.status()
+    assert s["frozen"] and not s["stop_failed"] and arm.stopped
+    assert sent[-1] == "arm_stop" and "the stop command worked now" in caplog.text
+
+
+def test_a_second_press_of_a_tries_the_stop_again():
+    loop, arm = make_loop()
+    feed(loop, msg(grip=1.0), now=0.0)
+    repair = break_stop(arm)
+    feed(loop, msg(grip=1.0, a=True), now=0.02)
+    assert loop.stop_failed
+    repair()
+    feed(loop, msg(grip=1.0, a=True), now=0.04)  # A is still down: the same press
+    assert loop.stop_failed
+    feed(loop, msg(grip=1.0), now=0.06)
+    feed(loop, msg(grip=1.0, a=True), now=0.08)
+    assert loop.frozen and not loop.stop_failed and arm.stopped
+    n = arm.log.count(("stop", {}, 0.0))
+    feed(loop, msg(grip=1.0, a=True), now=0.10)
+    assert arm.log.count(("stop", {}, 0.0)) == n  # one command for each press
+
+
+def test_a_failed_dead_man_stop_is_not_confirmed_and_driving_again_clears_it():
+    loop, arm = make_loop()
+    feed(loop, msg(grip=1.0), now=0.0)
+    feed(loop, msg(x=0.1, grip=1.0), now=0.02)
+    break_stop(arm)
+    loop.step(1.0, DT)  # the input stopped
+    assert loop.stop_failed
+    feed(loop, msg(), now=1.1)
+    feed(loop, msg(grip=1.0), now=1.2)
+    feed(loop, msg(x=0.1, grip=1.0), now=1.3)
+    assert not loop.frozen and not loop.status()["stop_failed"]
+
+
+def test_a_reconnect_clears_a_stop_that_failed():
+    loop, arm = make_loop()
+    feed(loop, msg(grip=1.0), now=0.0)
+    break_stop(arm)
+    loop.stop()
+    arm.plugged = False
+    loop.check_link(10.0, force=True)
+    loop.stop()  # disconnected: nothing can be sent, so it is still not confirmed
+    assert not loop.arm_connected and loop.stop_failed
+    arm.plugged = True
+    loop.check_link(20.0, force=True)
+    assert loop.arm_connected and loop.frozen and not loop.stop_failed
+
+
 def test_sample_recording_replays_through_the_loop():
     """The shipped sample: arm moves while clutched, ignores the hand while released."""
     loop, arm = make_loop()

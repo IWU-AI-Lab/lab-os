@@ -184,3 +184,32 @@ def test_stopped_says_what_to_do():
     assert hands["hint"] == ["Let go of the pinch", "then pinch again"]
     assert panel(frozen=True)["hint"] == ["Hold grip = move", "trigger = gripper", "A/X = stop"]
     assert "release" not in held
+
+
+def test_a_stop_that_is_not_confirmed_is_red_and_says_what_to_do():
+    """Issue #623: before every other state, also when another page drives or no hand shows."""
+    failed = STATUS | {"stop_failed": True, "needs_release": True}
+    for kw in ({}, {"no_controller": True}, {"status": failed | {"control": "other"}}):
+        t = panel(**({"frozen": True, "status": failed} | kw))
+        assert (t["state"], t["level"]) == ("STOP not confirmed", "problem")
+        assert t["hint"] == ["Press A or X again", "or press STOP"]
+    two = failed | TWO
+    t = panel(frozen=True, status=two | {"stop_failed": True})
+    assert (t["state"], t["level"]) == ("Right: STOP not confirmed", "problem")
+    left = TWO["left_arm"] | {"frozen": True, "stop_failed": True}
+    t = panel(frozen=True, status=TWO | {"left_arm": left})
+    assert t["left"] == {"state": "Left: STOP not confirmed", "level": "problem"}
+    assert t["level"] == "held" and t["hint"] == ["Press A or X again", "or press STOP"]
+
+
+def test_the_pages_pill_for_a_stop_that_is_not_confirmed():
+    words = REPO_ROOT / "src/lab_os/web/words.js"
+    script = (
+        f"import({json.dumps(words.as_uri())}).then(m => console.log(JSON.stringify("
+        "[m.heldState({ stop_failed: true }), m.heldState({ needs_release: true })])))"
+    )
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True)
+    failed, held = json.loads(out.stdout)
+    assert (failed["text"], failed["cls"]) == ("STOP not confirmed", "bad")
+    assert "Press STOP again" in failed["why"]
+    assert (held["text"], held["cls"]) == ("Held still", "held")

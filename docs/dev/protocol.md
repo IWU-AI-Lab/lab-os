@@ -90,7 +90,7 @@ The XR session ended (user exited, headset removed, Esc in desktop control). Fro
 ```
 
 ### `stop`
-The STOP button, from any page (input or monitor). Freezes the arm (both arms with `--left-arm`) like A/X; the driver must release the clutch and press it again to continue. Control stays where it is.
+The STOP button, from any page (input or monitor). Freezes the arm (both arms with `--left-arm`) like A/X; it always sends the arm's stop command, also to a frozen arm (issue #623), so a second STOP tries again; the driver must release the clutch and press it again to continue. Control stays where it is.
 ```json
 {"type": "stop"}
 ```
@@ -104,6 +104,7 @@ Broadcast to all clients at 10 Hz.
   "type": "status",
   "connected": true,
   "frozen": false,
+  "stop_failed": false,
   "clutch": true,
   "needs_release": false,
   "speed_scale": 0.5,
@@ -118,6 +119,7 @@ Broadcast to all clients at 10 Hz.
 }
 ```
 - `frozen`: dead-man freeze is active (input stale > 250 ms, disconnected, session ended, or A/X pressed).
+- `stop_failed` (issue #623): the arm is frozen, but its stop command failed, so it can still move. The pages show "STOP not confirmed: press STOP again" in red. `false` again when a STOP works, when the arm reconnects, or when something drives it.
 - `needs_release`: after a freeze, the operator must release the grip and press it again before the arm moves.
 - `speed_scale` / `max_speed_scale`: the speed now (`set_speed` changes it) and the venue's cap, the slider's end.
 - `mode` / `modes`: `"relative"` or `"one_to_one"` (`set_mode`), and which ones this arm and venue have (no kinematics, or the venue's 1:1 off: relative only). `one_to_one_deg_per_s`: 1:1's top joint speed (the venue's `one_to_one_max_deg_per_s`; null = no software cap). `servos` (real servos only, else null): `{"max_temp_c", "hot" (≥ 60 °C: 1:1 slowed), "joints": {name: {"temp_c", "load_pct", "volts"}}}`, read every 5 s. `one_to_one`: true while a 1:1 grab is following the hand. `hand_gap_cm`: in 1:1 while not holding, how far the hand is from the gripper point (null otherwise); `capture_cm`: how close it must be to grab.
@@ -127,7 +129,7 @@ Broadcast to all clients at 10 Hz.
 - `input_kind`: `"pose"` (xr_input), `"joints"` (joint_input) or `null`: which kind of input drives now.
 - `clutch`: pose input: grip held; joint input: something is being jogged.
 - `control`: per receiving page: `"you"` (this page drives), `"other"` (another page drives), `"free"`. Also per receiving page (quick job 76): `driver`, the device name of the page that drives when `control` is `"other"` (`""` when it has none, or when no other page drives), and `may_drive`, false for a page that may only watch (a real arm served to the network, or a monitor page). A page that may only watch because it is on another computer also gets `address`, its own address as the brain sees it (quick job 95): its line says to add it to `drive_from` in `place.yaml`. A page grays its control buttons when `control` is `"other"` or `"ai"`, or when `may_drive` is false.
-- `left_arm`: `null`, or with two arms at once (`--left-arm`, 2026-11-19) the left controller's arm: `{"name", "model", "connected", "problem", "frozen", "clutch", "needs_release", "mode", "one_to_one", "hand_gap_cm", "capture_cm", "joints", "limits"}`, each as above for that arm. `set_mode` sets the mode of both arms. Only pose input drives it. Every other field is the right arm's.
+- `left_arm`: `null`, or with two arms at once (`--left-arm`, 2026-11-19) the left controller's arm: `{"name", "model", "connected", "problem", "frozen", "stop_failed", "clutch", "needs_release", "mode", "one_to_one", "hand_gap_cm", "capture_cm", "joints", "limits"}`, each as above for that arm. `set_mode` sets the mode of both arms. Only pose input drives it. Every other field is the right arm's.
 
 ### `arm_command`, `arm_stop`, `arm_resume`
 Sent the moment the Arm Control loop calls the arm driver, one message per call, so viewers (3D view, later the Quest ghost arm) show **exactly what the driver received**.
@@ -140,6 +142,7 @@ Sent the moment the Arm Control loop calls the arm driver, one message per call,
 ```
 - `joints` / `speed_scale`: the arguments of `Arm.move_joints(...)`, unmodified (degrees, shared joint names).
 - `driver_joints`: what the driver reported right after that call. Differences = the driver clamped the command.
+- `arm_stop` is sent only when the stop command worked (or the arm is disconnected). After a stop that failed, `status` has `stop_failed`. The xArm sends its stop a moment later in its own thread: there `arm_stop` can come first.
 - `seq` increases by one per message; on the driving page, a gap means it missed something.
 - Each page has its own queue (issue #454). A queued `status` or `arm_command` is replaced by a newer one of the same arm, so a slow page gets the newest state, not a backlog, and never holds up the other pages. `arm_stop`, `arm_resume` and the other messages keep their order. The page that drives gets every `arm_command`; every other page gets at most 25 a second for each arm (the newest always arrives). `seq` gaps are normal on those pages.
 - With two arms at once, both arms send these, each with its own `device`. A page's 3D arm takes only its own arm's messages (`ArmFeed` in `web/arm/arm-feed.js`, one for each arm), so check `device` in any new viewer.
@@ -181,7 +184,7 @@ Unknown docs or sections are tool errors starting with `Not found:` that list wh
 
 `pose_view` returns two content blocks: a PNG (`image/png`, 1000×470: side view in the arm's plane on the left, top view on the right, grid in cm) and the text of `{"arm", "joints_deg", "gripper_open_pct", "gripper_point_cm", "tool_angle_deg", "last_target_cm"?, "views"}` (`views`: one sentence saying what's where in the picture). The call log keeps the picture's size only. The same picture without marks: `GET /api/pose-view.png`. `camera_snapshot` returns a JPEG (`image/jpeg`) and `{"camera", "width_px", "table_grid"?, "board"?}`; a camera another program has open is refused. With `board: true` (tic-tac-toe, `docs/archive/guides-2026-11-25/tic-tac-toe.md`), the picture has the board's cells and the robot's start spots on it, and `board` has `cells_cm` (A1–C3), `robot_start_cm`, the colours, the piece height and how to take and put down a piece; refused without `config/games/tic-tac-toe.yaml` or a table map.
 
-Moves return `{"result": "arrived" | "stopped_short" | "stopped" | "disconnected", "clipped": [notes], "joints_deg", "gripper_open_pct", "gripper_point_cm", "tool_angle_deg"}`, read from the motors after the move (`read_measured` where the driver has it). `"stopped_short"`: the arm ended more than 0.5 cm from the target (move_to), a joint more than 2° from its target, or the gripper more than 5 % from the opening asked for; then also `"joints_short_deg"` (target − measured, only the joints that fell short) and `"message"` (one sentence: how far, which joints). `move_to` always adds `"target_cm"`, `"target_tool_angle_deg"` and `"off_by_cm"` (the target of this call, after the per-call clipping). `"disconnected"`: the arm's USB went during the move (then `"problem"` and no position); while it's gone every move is refused and `arm_status` returns `{"connected": false, "problem"}`. Refusals are tool errors whose text starts with `Refused:` and says why. While an AI move runs, `status.control` on the WebSocket is `"ai"`, Arm Control input gets the `error` "the AI tools have control", and `/api/status` lists `"ai"` in `in_use`.
+Moves return `{"result": "arrived" | "stopped_short" | "stopped" | "disconnected", "clipped": [notes], "joints_deg", "gripper_open_pct", "gripper_point_cm", "tool_angle_deg"}`, read from the motors after the move (`read_measured` where the driver has it). `"stopped_short"`: the arm ended more than 0.5 cm from the target (move_to), a joint more than 2° from its target, or the gripper more than 5 % from the opening asked for; then also `"joints_short_deg"` (target − measured, only the joints that fell short) and `"message"` (one sentence: how far, which joints). `move_to` always adds `"target_cm"`, `"target_tool_angle_deg"` and `"off_by_cm"` (the target of this call, after the per-call clipping). `"disconnected"`: the arm's USB went during the move (then `"problem"` and no position); while it's gone every move is refused and `arm_status` returns `{"connected": false, "problem"}`. `stop` returns `"stopped"`, or `"stop_not_confirmed"` with `"problem"` when the stop command failed (issue #623; `arm_status` then has `"stop_failed": true`). Refusals are tool errors whose text starts with `Refused:` and says why. While an AI move runs, `status.control` on the WebSocket is `"ai"`, Arm Control input gets the `error` "the AI tools have control", and `/api/status` lists `"ai"` in `in_use`.
 
 ## HTTP endpoints (the hub)
 Served by `lab-os serve` (`src/lab_os/hub/server.py`; the endpoints of each part are in `src/lab_os/hub/*_api.py`, issue #590). Plain JSON over `GET` (the chat also uses `POST`), never cached. The hub page reads only these and `/theme.json`, and also `/api/arm` and `/api/devices`.
@@ -243,9 +246,9 @@ The arm the brain drives, for the designed hub's readouts (polled 4 times a seco
 ```json
 {"name": "fake-arm", "model": "so101", "connected": true,
  "joints": {"shoulder_pan": 0.0, "shoulder_lift": -20.0, "elbow_flex": 40.0, "wrist_flex": 40.0, "wrist_roll": 0.0, "gripper": 30.0},
- "held": true, "control": "free"}
+ "held": true, "stop_failed": false, "control": "free"}
 ```
-`joints`: degrees, shared joint names. `held`: held still (dead-man; true whenever nothing drives it). `control`: `free`, `teleop` or `ai`. Where the arm has kinematics also `gripper_point_cm` (`{x, y, z}` from the base), `gripper_open_pct`, and (SO-101) `side_cm`: every joint seen from the arm's side, `[{"name": "base", "r": 0, "z": 0}, …, {"name": "tip", "r": 25.8, "z": 4.9}]` (`r` = cm forward along the way the arm faces, `z` = cm up from the table: the base's bottom is at `-table_z_cm`, 1.6 for `so101-white` on its plate), for AI Control's drawing. `gripper_point_cm.z` is from the table too. When the arm stops answering: `{"name": …, "model": …, "connected": false, "problem": "<why>"}`.
+`joints`: degrees, shared joint names. `held`: held still (dead-man; true whenever nothing drives it). `stop_failed`: the stop command of this arm, or of the left arm, failed (as in `status`). `control`: `free`, `teleop` or `ai`. Where the arm has kinematics also `gripper_point_cm` (`{x, y, z}` from the base), `gripper_open_pct`, and (SO-101) `side_cm`: every joint seen from the arm's side, `[{"name": "base", "r": 0, "z": 0}, …, {"name": "tip", "r": 25.8, "z": 4.9}]` (`r` = cm forward along the way the arm faces, `z` = cm up from the table: the base's bottom is at `-table_z_cm`, 1.6 for `so101-white` on its plate), for AI Control's drawing. `gripper_point_cm.z` is from the table too. When the arm stops answering: `{"name": …, "model": …, "connected": false, "problem": "<why>"}`.
 
 ### `/api/ai-calls?after=T`
 The robot tools' calls this brain run (the last 50 after `T`, epoch seconds), for AI Control, polled once a second:

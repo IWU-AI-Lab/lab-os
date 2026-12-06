@@ -2,6 +2,7 @@
 // No imports, so tests run it with node.
 //   jointLabel("shoulder_pan")  → "Shoulder Pan" (the code name goes in the tooltip)
 //   held(needsRelease, how)     → {text: "Held still", why: what to do} for an arm that holds still
+//   heldState(arm, how)         → {text, cls, why} for its pill: held still, or a STOP that is not confirmed
 //   cap("connected")            → "Connected": status words start with a capital letter (docs/design/DESIGN.md)
 
 /** "shoulder_pan" → "Shoulder Pan". */
@@ -19,4 +20,17 @@ export function held(needsRelease, how = "the grip") {
     text: "Held still",
     why: needsRelease ? `Held still for safety. Let go of ${how}, then take it again to move.` : "Held still for safety.",
   };
+}
+
+/** The arm didn't take the stop command (status.stop_failed, issue #623): it may still move. */
+export const STOP_FAILED = "STOP not confirmed: press STOP again";
+
+/** The same for a pill in a page's bar: longer words moved the STOP button to a second row. */
+export const STOP_FAILED_PILL = "STOP not confirmed";
+
+/** A frozen arm's pill: `arm` has `stop_failed` and `needs_release` (the status, or its left_arm). */
+export function heldState(arm, how = "the grip") {
+  return arm.stop_failed
+    ? { text: STOP_FAILED_PILL, cls: "bad", why: "The stop command failed. The arm can still move. Press STOP again. If STOP does not work, switch off the arm's power." }
+    : { ...held(arm.needs_release, how), cls: "held" };
 }

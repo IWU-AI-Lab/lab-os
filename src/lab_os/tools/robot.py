@@ -279,7 +279,8 @@ class RobotTools(PickTools):
                     j: [round(lim.low, 1), round(lim.high, 1)] for j, lim in self.arm.limits.items()
                 },
                 "control": self.who_has_control(),
-                "held_still": self.loop.frozen,
+                "held_still": self.loop.frozen and not self.loop.stop_failed,
+                "stop_failed": self.loop.stop_failed,
                 "motion_allowed": self.venue.motion_allowed,
                 "speed_scale": self.loop.speed_scale,
                 "per_call": self.limits.per_call(),
@@ -826,6 +827,12 @@ class RobotTools(PickTools):
         self.loop.stop()
         if self._disconnected():
             return {"result": "stopped", "problem": self._disconnected()}
+        if self.loop.stop_failed:
+            return {
+                "result": "stop_not_confirmed",
+                "problem": "the stop command failed, so the arm may still move. Call stop again, "
+                "and tell the user.",
+            }
         return {"result": "stopped"} | self._where()
 
     # ---------- a move, checked first ----------
@@ -913,6 +920,8 @@ class RobotTools(PickTools):
         outcome = (
             "stopped"
             if result.get("result") == "stopped" and tool != "stop"
+            else "error"
+            if result.get("result") == "stop_not_confirmed"
             else "short"
             if result.get("result") == "stopped_short"
             else "clipped"

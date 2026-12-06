@@ -7,7 +7,7 @@ import { initDesktop } from "./desktop-input.js";
 import { gate } from "./control-gate.js";
 import { initCams, pauseCams } from "./cams.js";
 import { deviceName } from "/web/device.js";
-import { held } from "/web/words.js";
+import { heldState } from "/web/words.js";
 import { setPill } from "./pill.js";
 
 const $ = (id) => document.getElementById(id);
@@ -37,7 +37,7 @@ link.on("status", (s) => {
   // quick job 76: the buttons that would take control, grey while it can't be taken (not the one in use)
   gate(s, Object.entries(sourceButtons).filter(([k]) => k !== ui.active).map(([, b]) => b), $("control-why"));
   if (s.arm?.connected === false) setPill($("state"), "Arm disconnected (USB)", "warn");
-  else if (s.frozen) { const h = held(s.needs_release); setPill($("state"), h.text, "held", h.why); }
+  else if (s.frozen) { const h = heldState(s); setPill($("state"), h.text, h.cls, h.why); }
   else if (s.clutch) setPill($("state"), "Following (clutch)", "on");
   else setPill($("state"), "Holding", "off");
   const g = s.joints.gripper;
@@ -60,7 +60,7 @@ link.on("status", (s) => {
   $("arm-label").textContent = l ? "Right arm" : "Arm";
   if (!l) return;
   if (l.connected === false) setPill($("left-state"), "Disconnected (USB)", "warn");
-  else if (l.frozen) { const h = held(l.needs_release); setPill($("left-state"), h.text, "held", h.why); }
+  else if (l.frozen) { const h = heldState(l); setPill($("left-state"), h.text, h.cls, h.why); }
   else if (l.clutch) setPill($("left-state"), "Following (clutch)", "on");
   else setPill($("left-state"), "Holding", "off");
 });

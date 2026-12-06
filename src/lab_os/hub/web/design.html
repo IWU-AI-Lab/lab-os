@@ -362,6 +362,7 @@ body[data-layout="launcher"] .arm { display: none; }
 .arm-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; }
 .arm-head .name { font: 600 max(11px, 0.8rem)/1 var(--f-ui); letter-spacing: 0.14em; text-transform: uppercase; }
 .arm-head .word { display: flex; align-items: center; gap: 0.35rem; font: 600 max(11px, 0.62rem)/1 var(--f-ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--c); }
+.arm-head .word.bad { color: var(--danger); }
 .joints { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3rem 0.9rem; }
 .j b { display: block; font: var(--w-lines) max(11px, 0.62rem)/1.2 var(--f-lines); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j span { display: block; font: 0.95rem/1.2 var(--f-digits); color: var(--hot); white-space: pre; }
@@ -2327,9 +2328,11 @@ function renderArm() {
   const a = S.arm;
   $(".arm .name").textContent = a?.name || "Arm";
   const [ico, w] = !a ? ["i-warn", "Brain not reachable"] : !a.connected ? ["i-warn", "Disconnected"]
+    : a.stop_failed ? ["i-warn", "STOP not confirmed: press STOP again"] // issue #623
     : a.control === "ai" ? ["i-chip", "AI moving"] : a.control === "teleop" ? (a.held ? ["i-pause", "Held still"] : [null, "Following"])
     : [null, "Free"];
   const html = (ico ? `<svg class="ico"><use href="#${ico}"/></svg>` : "") + w;
+  $("#arm-word").classList.toggle("bad", !!a?.connected && !!a.stop_failed);
   if (html !== armWord) { armWord = html; $("#arm-word").innerHTML = html; }
 }
 

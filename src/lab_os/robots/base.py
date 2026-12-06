@@ -44,7 +44,10 @@ class Arm(Protocol):
         ...
 
     def stop(self) -> None:
-        """Freeze immediately (dead-man rule). Further moves are ignored until `resume()`."""
+        """Freeze immediately (dead-man rule). Further moves are ignored until `resume()`.
+        Raises when the arm may not have taken the command (the pages then say "STOP not
+        confirmed", issue #623). Called again while stopped, it sends the command again.
+        A driver that sends it later, in its own thread, has a `stop_failed` attribute instead."""
         ...
 
     def resume(self) -> None: ...

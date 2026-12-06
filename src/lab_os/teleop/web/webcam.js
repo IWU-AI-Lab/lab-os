@@ -8,7 +8,7 @@
 import { getLink } from "./link.js";
 import { gate } from "./control-gate.js";
 import { deviceName } from "/web/device.js";
-import { held } from "/web/words.js";
+import { heldState } from "/web/words.js";
 import { setPill } from "./pill.js";
 import { FilesetResolver, HandLandmarker } from "/web/vendor/mediapipe/vision_bundle.mjs";
 import { WebcamHands, gripAmount, handAxes, pinchAmount, sidesOf, wristPosition } from "./webcam-hands.js";
@@ -79,7 +79,7 @@ link.on("status", (s) => {
   if (!running) gate(s, [$("start")], $("control-why"));
   else $("control-why").hidden = true;
   if (s.arm?.connected === false) setPill($("state"), "Arm disconnected (USB)", "warn");
-  else if (s.frozen) { const h = held(s.needs_release, "the clutch"); setPill($("state"), h.text, "held", h.why); }
+  else if (s.frozen) { const h = heldState(s, "the clutch"); setPill($("state"), h.text, h.cls, h.why); }
   else if (s.clutch) setPill($("state"), "Following (clutch)", "on");
   else setPill($("state"), "Holding", "off");
   $("speed").textContent = `${Math.round(s.speed_scale * 100)}%`;

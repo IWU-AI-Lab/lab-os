@@ -4,6 +4,7 @@
 import { getLink } from "/static/link.js";
 import { armView } from "/static/arm/arm-feed.js";
 import { KINDS } from "/static/arm/kinds.js";
+import { STOP_FAILED } from "/web/words.js";
 import { PLUGINS } from "/plugins.js";
 
 const $ = (id) => document.getElementById(id);
@@ -36,9 +37,10 @@ fetch("/api/status").then((r) => (r.ok ? r.json() : null)).then((st) => {
 }).catch(() => {});
 
 // one form for every card (quick job 155); written only on a change (status comes many times a second)
-function showCount(line, n) {
+function showCount(line, n, failed = false) {
   counts.set(line, n);
-  const text = (n ? `${n} connected` : "None connected") + (n && simulated ? ". Simulated" : "");
+  line.style.color = failed ? "var(--danger)" : "";
+  const text = failed ? STOP_FAILED : (n ? `${n} connected` : "None connected") + (n && simulated ? ". Simulated" : "");
   if (line.textContent !== text) line.textContent = text;
 }
 
@@ -58,7 +60,8 @@ fetch("/api/hub").then((response) => response.ok ? response.json() : null).then(
 
 link.on("status", (s) => {
   for (const [kind, line] of Object.entries(cards)) {
-    showCount(line, ["right", "left"].filter((side) => armView(s, side, kind)).length);
+    const mine = ["right", "left"].map((side) => armView(s, side, kind)).filter(Boolean);
+    showCount(line, mine.length, mine.some((a) => a.arm?.connected !== false && a.stop_failed)); // issue #623
   }
 });
 const setConn = (text, cls) => { $("conn").textContent = text; $("conn").className = `pill ${cls}`; };

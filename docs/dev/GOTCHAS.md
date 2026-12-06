@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — A stop command that "worked" while the motors had no power (issue #623)
+**What:** the teleop loop showed an arm as stopped also when its stop command failed, and a second STOP sent nothing. Two drivers also hid the failure. The SO-101's stop reads the positions, then writes the goals (`sync_write`). The motors never answer that write, so it works also when they have no power. The xArm's `stop()` only sets a flag: its worker thread sends the stop, and it dropped a stop that it could not send.
+**Fix:** the loop has `stop_failed`, and STOP always sends the command. The SO-101's `stop()` sends the goals, then raises when the reading failed. The xArm's worker sets the driver's `stop_failed`. A new arm driver does one of the two (`lab_os/robots/base.py` → `Arm.stop`).
+
 ### 2026-12-05 — A design concept opened from a file cannot read the model files; a hidden browser window draws 1.5 frames a second (issue #606)
 **What:** the concepts in `docs/design/` open from a file address (`file:///…`). The Starforge concept with the real models reads `models/so101/` and `models/raspbot/` with `fetch`. A browser refuses `fetch` (and module imports) from a `file://` page, so the vendored three.js loaders do not help there either. Also, a measurement of the frame rate in a Chromium window on the lab desktop's screen (`DISPLAY=:1`) gave 1.5 fps, for the old concept too: the screen is locked, so the browser slows the hidden window.
 **Fix:** the page reads the URDF and the STL files with its own small readers. From a local web server (`python3 -m http.server` in the repository folder) it fetches them; from a file address it shows a "Choose the models folder" button. Measure the frame rate in headless Chromium with the GPU (`--use-angle=gl --ignore-gpu-blocklist`): it uses the RTX 5070 and draws at 60 fps.
