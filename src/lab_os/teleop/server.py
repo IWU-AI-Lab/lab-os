@@ -130,6 +130,11 @@ def is_local(request: web.Request) -> bool:
     return remote in LOOPBACK or remote.startswith("::ffff:127.")
 
 
+def screen_may_drive(request: web.Request) -> bool:
+    """The page's screen may drive a real robot now: this computer, or one with May drive."""
+    return is_local(request) or (request.remote or "") in request.app[DRIVE_FROM]
+
+
 async def _page(name: str) -> web.FileResponse:
     return web.FileResponse(WEB_DIR / name)
 

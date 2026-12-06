@@ -35,7 +35,7 @@ from lab_os.ai.history import ChatStore
 from lab_os.ai.languages import LANGUAGES, clean_language
 from lab_os.ai.models import NoSetup, Setup, load_setups, pick
 from lab_os.ai.spend import SpendLog
-from lab_os.ai.tools import STOPPED, ChatTools
+from lab_os.ai.tools import BRAIN, DRIVE, MISSING, STOPPED, ChatTools
 from lab_os.personas import Persona
 from lab_os.term import ROUTINE
 from lab_os.tools.program import calculate
@@ -61,6 +61,11 @@ device, change a setting, visitor mode, say a sentence aloud, restart or shut do
 watches with STOP in reach; say in one short line what you do before you move an arm, and never
 restart or shut down lab-os unless asked. The robot tools' own guide:
 """
+# With Full Access, on a screen that may not do everything (issue #626)
+REFUSED_RULES = """\
+The screen that asks now may not do everything, so you do not have every tool for this question.
+When the person asks for something that needs one of these tools, do not do it another way: say
+which permission is missing. Each reason, with the tools you do not have:"""
 CONFIRM_TRIES, CONFIRM_GAP_S = 2, 3.0  # a failed check while connected: ask again this often first
 
 RULES = """\
@@ -242,11 +247,14 @@ def calc_answer(arguments: str) -> str:
     return json.dumps(answer, ensure_ascii=False)
 
 
-def remote_refused() -> frozenset[str]:
-    """The robot plug-ins' tools that the chat offers only on the brain's computer."""
-    from lab_os import plugins
-
-    return frozenset().union(*(p.remote_refused for p in plugins.discover().values()))
+def refused_rules(refused: dict[str, str]) -> str:
+    """What the asking screen may not do (ChatTools.refused), for the instructions."""
+    lines = [REFUSED_RULES]
+    for need in (DRIVE, BRAIN):
+        names = sorted(name for name, what in refused.items() if what == need)
+        if names:
+            lines.append(f"- {MISSING[need]}: {', '.join(names)}")
+    return "\n".join(lines)
 
 
 class Conversation:
@@ -506,12 +514,14 @@ class Conversation:
         answer_in: str | None = None,
         local: bool = False,
         device: str = "",
+        may_drive: Callable[[], bool] = lambda: False,
     ) -> AsyncIterator[dict]:
         """One turn. Yields events for the page: state, text (pieces of the answer), open (show
         this page), done or error. Never raises for AI trouble: an error event carries the
         sentence to show. `pages`: what the asking page can show ({id: title}); none = no
         open_page tool. `local`: asked on the brain's own computer (visitor mode's tools). `device`:
-        the screen that asked: only it shows thinking and speaking (quick job 58)."""
+        the screen that asked: only it shows thinking and speaking (quick job 58). `may_drive`:
+        whether that screen may drive now; Full Access gives no more than that (issue #626)."""
         text = text.strip()
         pages = clean_pages(pages)
         if not text:
@@ -544,9 +554,13 @@ class Conversation:
         action_names = {t["function"]["name"] for t in actions}
         full = bool(self.tools and self.tools.full_access())
         max_rounds = FULL_ACCESS_ROUNDS if full else MAX_TOOL_ROUNDS
-        # a robot plug-in's moves only from the brain's computer (the Raspbot's drive, issue #477)
-        hidden_tools = action_names if local else action_names | remote_refused()
-        tools = await self.tools.openai_tools(skip=hidden_tools) if self.tools else []
+
+        def has(need: str) -> bool:
+            return local or (need == DRIVE and may_drive())
+
+        tools = await self.tools.openai_tools(skip=action_names, has=has) if self.tools else []
+        if self.tools and self.tools.refused:
+            sent[0]["content"] += f"\n\n{refused_rules(self.tools.refused)}"
         strong = self.strong_setup()
         tools = [*tools, CALC_TOOL]
         if strong:

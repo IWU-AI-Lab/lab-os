@@ -62,7 +62,7 @@ Each move gives back where the arm **really** stopped, and a `clipped` list of w
 **Raspbot tools:** `raspbot_status` (connection, control, front distance in mm, skills), `raspbot_camera` (one picture), `raspbot_find_object` (places in the picture only), `raspbot_drive` (forward, back, left or right for up to 1 s), `raspbot_approach` (straight ahead to the 20 cm sensor threshold) and `raspbot_stop`. Setup and the first drive: [Drive with an AI tool](raspbot.md#drive-with-an-ai-tool).
 
 ## The hub's buttons as tools
-Each action of a button on a hub page is also a tool, for Claude Code, Codex and the hub's assistant (with Full Access). Each tool calls the same code as its button, with the same checks.
+Each action of a button on a hub page is also a tool, for Claude Code, Codex and the hub's assistant (with Full Access). Each tool calls the same code as its button, with the same checks. The hub's assistant uses only the tools that the screen that asks may use. Moves need **May drive**. Training, settings, restart and shut down need the brain's computer. The assistant says which permission is missing.
 
 | Tool | Tier | The button |
 |---|---|---|
@@ -132,7 +132,7 @@ To try it without a camera, add `--image picture.jpg`.
 ## One program
 With `run_program`, the AI writes one short Python program, and the brain runs it at once, with no model call between the steps. The MCP server tells the AI to prefer one program over many single moves.
 - **Functions:** the tools of the connected robots' skills, for example `arm_status`, `list_poses`, `find_object`, `find_cube` (the surest blue cube, or `None`), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`; the Raspbot's `drive`, `approach` and `find_object` (give `robot=`). Also `snapshot(camera)`, `crop(…)`, `math`, `statistics`, `print` and the plain builtins. The answer lists them under `functions`.
-- **Memory:** the variables, functions and pictures stay for the next program in the same `session` (default `main`). The session ends with `end_session: true`, with **Forget** on AI Control, or when the brain stops.
+- **Memory:** the variables, functions and pictures stay for the next program in the same `session` (default `main`). The session ends with `end_session: true`, with **Forget** on AI Control (only on a screen that may drive), or when the brain stops.
 - **Limits:** no imports, no files, no network, no names that start with `_` (RestrictedPython). The time limit is 120 s by default, 300 s at most. One program runs at a time in a session.
 - **Safety:** every call has the same checks as a single tool call. STOP on any page, also a Raspbot or ROS 2 page, ends the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it.
 - AI Control shows the program ("Program 3") with its code, and each of its calls below it.

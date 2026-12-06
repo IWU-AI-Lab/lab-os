@@ -9,7 +9,7 @@ from test_hub_server import SRC, make_app
 
 from lab_os.plugins.raspbot import programs as rp
 from lab_os.plugins.raspbot.driver import FakeRaspbot, TcpRaspbot
-from lab_os.plugins.raspbot.page import PROGRAMS, RASPBOT
+from lab_os.plugins.raspbot.page import BRAIN_ONLY, PROGRAMS, RASPBOT
 
 
 def test_the_script_output_says_what_it_did_and_what_runs():
@@ -151,5 +151,5 @@ def test_the_page_disables_them_for_a_page_that_only_watches():
     html = (SRC / "plugins" / "raspbot" / "web" / "raspbot.html").read_text()
     for action in rp.ACTIONS:
         assert f'data-program="{action}"' in html
-    assert "Only a page that may drive the Raspbot can start or stop its programs." in html
+    assert BRAIN_ONLY in html and "!s.may_program || p.busy" in html  # issue #626
     assert '"Yahboom program"' in html and '"lab-os program"' in html and 'none: "None"' in html

@@ -380,10 +380,10 @@
     const runs = $("#runs");
     runs.textContent = p ? RUNS[p.runs] || "Unavailable" : "Unavailable";
     runs.className = `pill ${p?.runs === "lab" ? "on" : p?.runs === "both" ? "warn" : "off"}`;
-    const why = !p ? "" : !s.may_drive ? "Only a page that may drive the Raspbot can start or stop its programs."
+    const why = !p ? "" : !s.may_program ? "Only the brain's own computer can start, stop or deploy the Raspbot's programs."
       : p.busy ? "" : p.message;
     for (const b of document.querySelectorAll("[data-program]")) {
-      b.disabled = !p || !s.may_drive || p.busy || !!p.message;
+      b.disabled = !p || !s.may_program || p.busy || !!p.message;
       b.dataset.tip ??= b.title;
       b.title = why || b.dataset.tip;
     }

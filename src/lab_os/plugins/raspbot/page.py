@@ -22,7 +22,8 @@ A recording ends as an .mp4 that every player and browser plays (`to_mp4`, quick
 Programs (issue #583): {"type": "program", "action": "start-yahboom" | "stop-yahboom" |
 "start-lab" | "stop-lab" | "deploy"} starts or stops a program on the Raspbot
 (`lab_os.plugins.raspbot.programs`); the page gets {"type": "programs", "message": ...}, and the
-status says which program runs now ("programs").
+status says which program runs now ("programs"). Only a page on the brain's own computer may do
+this (issue #626; the status's "may_program"), also with the fake Raspbot.
 
 Who may drive: the same rule as the arm. A page on this computer, or from an address in
 `drive_from` (`--drive-from`, place.yaml), drives the real Raspbot; any other page watches and can
@@ -64,6 +65,7 @@ PAGE = Path(__file__).parent / "web" / "raspbot.html"
 MONITOR_PAGE = PAGE.with_name("raspbot-monitor.html")
 STATUS_S = 0.2
 NO_CAMERA = "The Raspbot's camera is not there now."
+BRAIN_ONLY = "Only the brain's own computer can start, stop or deploy the Raspbot's programs."
 
 
 def split_jpegs(buf: bytes) -> tuple[list[bytes], bytes]:
@@ -323,6 +325,8 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     def drives() -> bool:  # asked each time: the Command Center can change it
         return not monitor and may_drive(request)
 
+    may_program = not monitor and is_local(request)  # the Programs panel (issue #626)
+
     async def check_drive() -> None:
         if not drives():
             await desk.hold(ws)
@@ -335,7 +339,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     async def send_status():
         while not ws.closed:
             msg = desk.status(ws) | {"may_drive": drives()} | cam.status()
-            msg["programs"] = programs.status()
+            msg |= {"programs": programs.status(), "may_program": may_program}
             if not msg["may_drive"] and not monitor:
                 msg["address"] = request.remote or ""
             await ws.send_json(msg)
@@ -348,6 +352,9 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     async def program(action: str) -> None:
         """A program button (issue #583): the car stops first, then the Raspbot's program changes.
         It runs beside the page's messages, so STOP works while it runs."""
+        if not may_program:
+            await ws.send_json({"type": "programs", "message": BRAIN_ONLY})
+            return
         if programs.busy:
             await ws.send_json({"type": "programs", "message": BUSY})
             return
@@ -409,7 +416,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                         await ws.send_json({"type": "error", "message": why})
                 elif kind == "labels":  # a page that only watches may see them too
                     await labels.want(ws, raw.get("on") is True, ws.send_json)
-                elif kind == "program" and drives() and raw.get("action") in ACTIONS:
+                elif kind == "program" and raw.get("action") in ACTIONS:
                     task = asyncio.create_task(program(raw["action"]))
                     saves.add(task)
                     task.add_done_callback(saves.discard)

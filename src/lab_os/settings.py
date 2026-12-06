@@ -211,8 +211,8 @@ SECTIONS: list[Section] = [
                 "Full Access",
                 "bool",
                 "On: the assistant gets every tool of the brain: it moves the arms, looks through "
-                "the cameras, changes settings and more, asked on any screen. The robot safety "
-                "limits stay. Off by default.",
+                "the cameras, changes settings and more. On another screen, it does only what "
+                "that screen may do. The robot safety limits stay. Off by default.",
                 default=False,
                 applies="next",
             ),

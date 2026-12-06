@@ -33,7 +33,7 @@ Use the Programs panel on the Raspbot Control page, on the brain's computer:
 - **Start** stops the other program first, then starts this one. The page says what it did.
 - **Stop** stops this program.
 - **Runs now** shows "Yahboom program", "lab-os program", "Both programs" or "None". It updates every 5 seconds.
-- Each button stops the car first. A page that only watches shows the buttons disabled.
+- Each button stops the car first. The buttons work only on the brain's computer. On other screens they are off, and the tooltip says why.
 
 The backup, when the page does not work:
 1. Run `ssh raspbot1 sh /home/pi/project_demo/raspbot/killprocess.sh`. This stops the Yahboom program until the next start.
