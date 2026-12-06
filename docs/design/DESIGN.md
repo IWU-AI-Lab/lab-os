@@ -31,7 +31,7 @@ About 90% cyan and dark, under 10% amber, red only when something is wrong.
 | Held | the dim text colour (`text_dim`) and the pause icon, no glow, no pulse: calm, no colour of its own (quick job 155: a light rust looked like nothing else). The words say "Held still"; what to do is in the tooltip. A 3D arm keeps its steel and gets a dim ring at its base (quick job 153: a rust tint made it pink) | arm frozen because the clutch is released (the safety system working, not a problem) |
 | Offline | gray, dim, **no glow** | AI offline (no internet), robot not plugged in |
 | Warning | amber warning triangle, slow pulse | busy, waiting for the clutch, battery low |
-| Critical | red warning triangle, harsh: fast pulse (1.5 per second), a short shake when it starts, a red glow around the screen edge, an urgent sound | error, emergency stop, lost connection while moving |
+| Critical | red warning triangle, harsh: fast pulse (1.5 per second), a short shake when it starts, a red glow around the screen edge, an urgent sound | error, emergency stop, a STOP that is not confirmed (issue #623: the red words and the triangle only), lost connection while moving |
 
 **How far an alert spreads** is a setting (`alerts.mood`): `local` = only the affected thing changes color; `room` = the whole screen shifts mood, Iron Man style (rings, network and edges turn amber or red).
 

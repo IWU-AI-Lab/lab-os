@@ -529,7 +529,7 @@ async function loadActs() {
 
 /* ---------- STOP: every arm, as on Monitor (works from every page) ---------- */
 const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?role=monitor`;
-let sock = null, stopAsked = 0;
+let sock = null, stopAsked = 0, stopFailed = false;
 function connectStop() {
   const ws = new WebSocket(WS_URL);
   sock = ws;
@@ -546,7 +546,16 @@ function connectStop() {
     if (m.type !== "status") return;
     const names = [m.arm?.name, m.left_arm?.name].filter(Boolean);
     $("#stop").title = names.length ? `Stop ${names.join(" and ")} (works from every page)` : "Stop the arms (works from every page)";
-    if (stopAsked && m.frozen) {
+    // a STOP that an arm didn't take (issue #623), from this phone or not; again when a new STOP fails too (a
+    // status from before the press can still come, so not in the first moment)
+    const failed = [m.stop_failed && m.arm?.name, m.left_arm?.stop_failed && m.left_arm.name].filter(Boolean);
+    const was = stopFailed;
+    stopFailed = failed.length > 0;
+    if (stopFailed) {
+      if (was && !(stopAsked && Date.now() - stopAsked > 400)) return;
+      stopAsked = 0;
+      showError(`STOP not confirmed on ${failed.join(" and ")}. Press STOP again, or switch off the arm's power.`);
+    } else if ((stopAsked || was) && m.frozen) {
       stopAsked = 0;
       showError(`STOP pressed. ${names.join(" and ") || "The arm"} ${names.length > 1 ? "are" : "is"} held still.`);
     }

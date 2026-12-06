@@ -23,6 +23,10 @@ only (the Quest page measures the left hand from the left 3D arm, so 1:1 works f
 jogging and the AI tools drive only this loop's arm. Its `arm_*` messages carry its own `device`
 (the pages' ArmFeed tells the two arms apart by it); its state is the `left_arm` part of `status`.
 
+STOP not confirmed (issue #623): when the arm's stop command fails, nothing drives the arm (it is
+`frozen`), but it may still move. `stop_failed` says so in `status`, and no `arm_stop` goes out.
+STOP (a page's button, A/X) always sends the stop command, also to an arm that is frozen already.
+
 Shutting down (quick job 44): `shut_down()` freezes both arms and, from then on, nothing moves
 until the program ends: no AI move starts, teleop and jogging input is ignored, and the USB is not
 checked again (a reconnect would switch the torque on). `lab-os serve`'s cleanup then lets go.
@@ -183,6 +187,8 @@ class TeleopLoop:
     # lab-os is shutting down or restarting (why), or None: nothing moves any more (quick job 44)
     shutting_down: str | None = None
     stops: int = 0  # how many times STOP was pressed: a running AI program ends on a new one (81)
+    _stop_failed: bool = False  # the last stop command raised (read `stop_failed`)
+    _stop_held: bool = False  # A or X was down in the last tick: a new press is a new STOP
     _late_logged: float = -1e9  # when "the arm loop was late" was last logged
 
     def _emit(self, msg: dict) -> None:
@@ -209,18 +215,48 @@ class TeleopLoop:
         motion.start_from(self.arm.read_joints())
         self.motion = motion
 
-    def _freeze(self, why: str = "stopped") -> None:
+    @property
+    def stop_failed(self) -> bool:
+        """Frozen, but the arm didn't take the stop command: it may still move. A driver that
+        sends the stop later, in its own thread (the xArm), says it with its own `stop_failed`."""
+        return self.frozen and (self._stop_failed or getattr(self.arm, "stop_failed", False))
+
+    def _send_stop(self) -> bool:
+        """The arm's stop command. False: it failed (the freeze itself must not fail)."""
+        again = self._stop_failed
+        try:
+            self.arm.stop()
+        except Exception as e:  # e.g. the USB just went
+            self._stop_failed = True
+            log.warning(
+                "%s: STOP not confirmed: the stop command failed (%s). Press STOP again.",
+                self.arm.name,
+                e,
+            )
+            return False
+        self._stop_failed = False
+        if again:
+            log.info("%s: the stop command worked now", self.arm.name)
+        return True
+
+    def _resume(self) -> None:
+        """Input or an AI move drives the arm again."""
+        if self.frozen:
+            self.arm.resume()
+            self.frozen = self._stop_failed = False
+            self._emit({"type": "arm_resume"})
+
+    def _freeze(self, why: str = "stopped", again: bool = False) -> None:
+        """`again`: send the stop command also when the arm is frozen already (STOP, A/X)."""
         if self.motion is not None:
             self.motion.finish(why)
             self.motion = None
-        if not self.frozen:
-            if self.arm_connected:
-                try:
-                    self.arm.stop()
-                except Exception as e:  # e.g. the USB just went: the freeze itself must not fail
-                    log.warning("%s: stop failed: %s", self.arm.name, e)
-            self.frozen = True
-            self._emit({"type": "arm_stop"})
+        if again or not self.frozen:
+            first, self.frozen = not self.frozen, True
+            # disconnected: nothing can be sent (the pages say "disconnected")
+            stopped = self._send_stop() if self.arm_connected else first
+            if stopped:
+                self._emit({"type": "arm_stop"})
         self.mapper.reset(require_release=True)
         self.jog.reset(require_release=True)
 
@@ -317,9 +353,10 @@ class TeleopLoop:
 
     def stop(self, why: str = "stopped") -> None:
         """STOP button on any page: freeze now; the driver must release and re-grab the clutch.
+        Always sends the stop command, so a second STOP tries again after one that failed.
         `why`: what an AI move that was running is told. The left arm freezes too."""
         self.stops += 1
-        self._freeze(why)
+        self._freeze(why, again=True)
         if self.left:
             self.left.stop(why)
 
@@ -396,6 +433,7 @@ class TeleopLoop:
         self.arm_connected = True
         self.arm_problem = None
         self.frozen = True  # held where it is; input starts it again (after a release)
+        self._stop_failed = False  # connect() holds the arm where it is
         self.mapper.reset(require_release=True)
         self.jog.reset(require_release=True)
         self.health, self.health_ok = None, None
@@ -411,7 +449,7 @@ class TeleopLoop:
         self.arm, self.mapper, self.health_log = other.arm, other.mapper, other.health_log
         self.arm_connected, self.arm_problem, self.health = True, None, None
         self.health_ok = None
-        self.frozen = True
+        self.frozen, self._stop_failed = True, False
         self.input_kind = None
         self._last_joints = {}
         self.mapper.reset(require_release=True)
@@ -442,10 +480,7 @@ class TeleopLoop:
                     m._commanded[j] += d * k
                 m._done_deg += budget
                 budget = 0.0
-        if self.frozen:
-            self.arm.resume()
-            self.frozen = False
-            self._emit({"type": "arm_resume"})
+        self._resume()
         moving = {j for wp in m.path for j in wp}
         targets = {j: m._commanded[j] for j in moving}
         self.arm.move_joints(targets, self.speed_scale)
@@ -508,8 +543,10 @@ class TeleopLoop:
         stop_pressed = isinstance(frame, XRFrame) and any(
             c.buttons.get("a") for c in frame.hands.values()
         )
+        new_stop = live and stop_pressed and not self._stop_held
+        self._stop_held = live and stop_pressed
         if not live or frame is None or stop_pressed or (self.is_left and kind == "joints"):
-            self._freeze()  # the left arm: jogging is for the right arm only
+            self._freeze(again=new_stop)  # the left arm: jogging is for the right arm only
             return
         if kind != self.input_kind:
             if self.input_kind is not None:
@@ -537,10 +574,7 @@ class TeleopLoop:
             )
         if targets is None:
             return
-        if self.frozen:
-            self.arm.resume()
-            self.frozen = False
-            self._emit({"type": "arm_resume"})
+        self._resume()
         relative = self.relative_cap()
         if self.mapper.absolute and self.mapper.engaged and kind == "pose":
             self.arm.move_joints(targets, self.speed_scale, deg_per_s=self.one_to_one_cap())
@@ -576,6 +610,7 @@ class TeleopLoop:
             "type": "status",
             "connected": self.inputs.connected,
             "frozen": self.frozen,
+            "stop_failed": self.stop_failed,
             "clutch": self.mapper.engaged or self.jog.active,
             "needs_release": self._needs_release(),
             "input_kind": self.input_kind,
@@ -625,6 +660,7 @@ class TeleopLoop:
             "connected": self.arm_connected,
             "problem": self.arm_problem,
             "frozen": self.frozen,
+            "stop_failed": self.stop_failed,
             "clutch": self.mapper.engaged,
             "needs_release": self.mapper.needs_release,
             "mode": self.mapper.config.mode,

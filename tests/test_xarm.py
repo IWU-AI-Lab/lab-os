@@ -8,6 +8,7 @@ from lab_os.devices import PortNotAllowed, find_usb_device, load_registry
 from lab_os.plugins.xarm import driver as xarm
 from lab_os.plugins.xarm.driver import MotionDisabled, XArm
 from lab_os.robots.base import Arm  # noqa: F401  (interface the driver follows)
+from lab_os.teleop.loop import InputState, TeleopLoop
 
 XARM_SERIAL = "720710C0D60063300023D4D4"
 
@@ -248,6 +249,28 @@ def test_stop_holds_where_the_servo_is_now():
     arm.move_joints({"wrist_roll": 50.0}, 1.0)  # ignored while stopped
     arm._tick(t + 0.02)
     assert len(moves(fake)) == n
+
+
+def test_a_stop_the_worker_cannot_send_is_not_confirmed_until_a_second_one_works(caplog):
+    """Issue #623: the worker thread sends the stop, so stop() itself can't fail."""
+    arm, fake = motion_arm()
+    loop = TeleopLoop(arm=arm, inputs=InputState())
+    t = stream(arm, "wrist_roll", 0.0, 30.0, 20, T())
+    write = fake.write
+
+    def broken(_data):
+        raise OSError("the USB just went")
+
+    fake.write = broken
+    loop.stop()
+    arm._tick(t)
+    assert loop.status()["stop_failed"] and "STOP not confirmed" in caplog.text
+    fake.write = write
+    arm._tick(t + 0.02)
+    assert loop.stop_failed  # only a new STOP tries again
+    loop.stop()
+    arm._tick(t + 0.04)
+    assert loop.frozen and not loop.status()["stop_failed"]
 
 
 def test_a_big_jump_is_spread_out():

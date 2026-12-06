@@ -205,9 +205,29 @@ def test_status_has_the_left_arm():
     assert alone.status()["left_arm"] is None
 
 
+def test_a_failed_stop_of_the_left_arm_is_not_confirmed_until_a_second_stop_works():
+    """Issue #623: the right arm stops; the left arm's stop command fails, then works."""
+    right, left = two_arms()
+    grab_and_move(right, x_right=0.1, x_left=0.1)
+    works = left.arm.stop
+
+    def broken():
+        raise OSError("the USB just went")
+
+    left.arm.stop = broken
+    right.stop()
+    s = right.status()
+    assert s["frozen"] and not s["stop_failed"] and right.arm.stopped
+    assert s["left_arm"]["frozen"] and s["left_arm"]["stop_failed"]
+    left.arm.stop = works
+    right.stop()
+    assert not right.status()["left_arm"]["stop_failed"] and left.arm.stopped
+
+
 def test_close_arms_lets_go_of_both_even_if_the_first_fails():
     right, left = two_arms()
     closed = []
+    right.arm.close = lambda: closed.append("right")  # also when its stop fails (issue #623)
     left.arm.close = lambda: closed.append("left")
 
     def broken():
@@ -216,7 +236,7 @@ def test_close_arms_lets_go_of_both_even_if_the_first_fails():
     right.arm.stop = broken
     with pytest.raises(OSError):
         teleop_cli.close_arms(right)
-    assert closed == ["left"]
+    assert closed == ["right", "left"]
 
 
 # ---------- through the server: one page, two arms ----------

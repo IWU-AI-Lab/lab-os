@@ -292,17 +292,21 @@ class SO101Arm:
         }
 
     def stop(self) -> None:
-        """Freeze: hold where the motors are now (torque stays on)."""
+        """Freeze: hold where the motors are now (torque stays on). Raises when the motors don't
+        answer: they never answer this write, so only the reading tells that they listen."""
         self.stopped = True
         if self._robot is None or not self.allow_motion:
             return
+        silent: Exception | None = None
         try:
             here = self.read_measured()
-        except (ConnectionError, RuntimeError):
-            here = self._commanded
+        except (ConnectionError, RuntimeError) as e:
+            here, silent = self._commanded, e
         if here:
             self._robot.bus.sync_write("Goal_Position", self._lerobot_values(here))
             self._commanded = dict(here)
+        if silent is not None:
+            raise ConnectionError(f"the motors do not answer: {silent}") from silent
 
     def resume(self) -> None:
         self.stopped = False

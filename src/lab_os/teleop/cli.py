@@ -359,12 +359,17 @@ def close_arms(loop: TeleopLoop) -> None:
     """Let go of the arm: stop, then close; then the left arm the same way, even if the first
     one failed."""
     try:
-        loop.arm.stop()
-        loop.arm.close()
+        _close_arm(loop.arm)
     finally:
         if loop.left:
-            loop.left.arm.stop()
-            loop.left.arm.close()
+            _close_arm(loop.left.arm)
+
+
+def _close_arm(arm) -> None:
+    try:
+        arm.stop()
+    finally:  # a stop that fails (issue #623) must not keep the port open
+        arm.close()
 
 
 def any_real_arm(args) -> bool:

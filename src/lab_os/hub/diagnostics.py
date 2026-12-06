@@ -74,6 +74,7 @@ def arm_panel(each, now: float | None = None) -> dict:
         "connected": each.arm_connected,
         "problem": each.arm_problem or "",
         "frozen": each.frozen,
+        "stop_failed": each.stop_failed,
         "health": "none"
         if fake or not hasattr(arm, "read_health")
         else "no_answer"

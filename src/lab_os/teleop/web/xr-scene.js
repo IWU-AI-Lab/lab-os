@@ -129,7 +129,7 @@ export class XRScene {
     if (f.modelKind && f.modelKind !== this.leftKind) this._loadLeft(f.modelKind);
     if (this.armLeft) {
       this.armLeft.setJoints(f.joints);
-      this.armLeft.setHeld(f.frozen); // held still: a dim ring at the base, the body stays steel
+      this.armLeft.setHeld(f.frozen && !f.stopFailed); // held still: a dim ring at the base, the body stays steel
     }
   }
 
@@ -138,7 +138,7 @@ export class XRScene {
     if (f.modelKind && f.modelKind !== this.armKind) this._loadArm(f.modelKind);
     if (this.arm) {
       this.arm.setJoints(f.joints);
-      this.arm.setHeld(f.frozen);
+      this.arm.setHeld(f.frozen && !f.stopFailed);
     }
     this.panel.update(f);
   }
@@ -310,7 +310,7 @@ const TC = theme.colors || {};
 const PC = {
   bg: TC.background || "#05080b", line: TC.line || "#1f3d48", text: TC.text || "#d4eef5",
   dim: TC.text_dim || "#6d8c96", primary: TC.primary || "#29d4ff", accent: TC.accent || "#ff9a2e",
-  offline: TC.offline || "#56636a", ok: TC.ok || "#3ee07f",
+  offline: TC.offline || "#56636a", ok: TC.ok || "#3ee07f", danger: TC.danger || "#ff2436",
 };
 const TF = theme.font || {};
 const PF = {
@@ -324,7 +324,7 @@ const BLANK = /DSEG/.test(PF.digits) ? "!" : " "; // a digit-wide blank, so nu
 const W = 960, H = 450; // canvas pixels for the 0.42 × 0.197 m panel
 const LEVEL = { // state → colour, chip text colour, icon
   normal: [PC.primary, PC.primary, null], following: [PC.ok, PC.ok, "dot"], warning: [PC.accent, PC.accent, "warn"],
-  held: [PC.dim, PC.dim, "pause"], offline: [PC.offline, PC.offline, null],
+  held: [PC.dim, PC.dim, "pause"], offline: [PC.offline, PC.offline, null], problem: [PC.danger, PC.danger, "warn"],
 };
 
 /** A canvas-textured plane with the teleop status, redrawn only when what it says changes. */

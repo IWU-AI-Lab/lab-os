@@ -570,7 +570,7 @@ def lab_status(app: web.Application) -> dict:
         "name": loop.arm.name,
         "connected": loop.arm_connected,
         "driven_by": control,
-        "held_still": loop.frozen,
+        "held_still": loop.frozen and not loop.stop_failed,
         "motion_allowed": brain.venue.motion_allowed,
     }
     warnings = []
@@ -582,13 +582,16 @@ def lab_status(app: web.Application) -> dict:
     if loop.left:  # two arms at once: the left controller's arm, teleop only
         left = loop.left
         out_left = {"name": left.arm.name, "connected": left.arm_connected}
-        out_left["held_still"] = left.frozen
+        out_left["held_still"] = left.frozen and not left.stop_failed
         arm["left_arm"] = out_left
         if not left.arm_connected:
             warnings.append(
                 f"{left.arm.name} is disconnected ({left.arm_problem}); the brain reconnects "
                 "when it's back"
             )
+    for each in (loop, loop.left):
+        if each and each.arm_connected and each.stop_failed:
+            warnings.append(f"STOP not confirmed on {each.arm.name}: press STOP again")
     if loop.health:
         hottest = max(h["temp_c"] for h in loop.health.values())
         arm["hottest_servo_c"] = hottest
@@ -690,7 +693,15 @@ async def api_arm(request: web.Request) -> web.Response:
         "ai" if loop.motion_active else "teleop" if app[CONTROL].get("ws") is not None else "free"
     )
     return web.json_response(
-        out | {"connected": True, "joints": joints, "held": loop.frozen, "control": control}
+        out
+        | {
+            "connected": True,
+            "joints": joints,
+            "held": loop.frozen,
+            # issue #623: this arm's STOP, or the left arm's (two arms), is not confirmed
+            "stop_failed": loop.stop_failed or bool(loop.left and loop.left.stop_failed),
+            "control": control,
+        }
     )
 
 

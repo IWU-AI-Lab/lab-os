@@ -22,7 +22,7 @@ import { getLink } from "../link.js";
 import { getArmFeed } from "./arm-feed.js";
 import { jointFlags } from "./joint-flags.js";
 import { KINDS, kindOf, pageKind } from "./kinds.js";
-import { jointLabel } from "/web/words.js";
+import { STOP_FAILED, jointLabel } from "/web/words.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -34,7 +34,7 @@ $("arm-panel").innerHTML = `
     <select id="arm-model" aria-label="3D model"></select>
   </div>
   <div class="arm3d-body">
-    <div id="arm-view"><span id="arm-held" class="arm-held" hidden title="Held still for safety. It moves again when an input takes it."><svg class="ico"><use href="/web/design/icons.svg#i-pause"/></svg>Held still</span><p id="arm-empty" class="arm-empty" hidden></p></div>
+    <div id="arm-view"><span id="arm-held" class="arm-held" hidden title="Held still for safety. It moves again when an input takes it."><svg class="ico"><use href="/web/design/icons.svg#i-pause"/></svg><span>Held still</span></span><p id="arm-empty" class="arm-empty" hidden></p></div>
     <div class="arm-readout" aria-label="Joints"><div id="arm-joints" class="arm-joints"></div><div id="arm-cams" class="arm-cams" hidden></div></div>
   </div>
   <p id="arm-source" class="hint">Connecting…</p>
@@ -81,7 +81,8 @@ async function useModel(arm, choice) {
   }
 }
 
-function sourceText({ feed: { lastCommand, frozen } }) {
+function sourceText({ feed: { lastCommand, frozen, stopFailed } }) {
+  if (stopFailed) return STOP_FAILED;
   return lastCommand
     ? `Showing driver command #${lastCommand.seq} → ${lastCommand.device} (speed ${Math.round(lastCommand.speed_scale * 100)}%)${frozen ? ", held still (stop sent)" : ""}`
     : `No commands yet: showing the driver's reported joints${frozen ? ", held still" : ""}`;
@@ -90,9 +91,9 @@ function sourceText({ feed: { lastCommand, frozen } }) {
 /** One arm's model and readout rows (HTML). */
 function renderArm(arm) {
   const { feed, model, shown } = arm;
-  const { joints, lastCommand, frozen } = feed;
+  const { joints, lastCommand, frozen, stopFailed } = feed;
   if (!model) return "";
-  model.setHeld(frozen);
+  model.setHeld(frozen && !stopFailed);
   const { unknown, outOfRange } = model.setJoints(joints);
   // Clamping is judged from the driver state reported with the same command (never a later one).
   const after = lastCommand?.driver_joints || {};
@@ -132,7 +133,13 @@ function render() {
   const leftRows = two ? renderArm(left) : "";
   const head = (word, arm) => `<div class="jhead">${word} <small>${esc(arm.feed.status?.arm?.name || "")}</small></div>`;
   $("arm-joints").innerHTML = two ? head("Right arm", right) + rows + head("Left arm", left) + leftRows : rows;
-  $("arm-held").hidden = !arms.some((a) => a.model && a.feed.frozen);
+  const frozen = arms.filter((a) => a.model && a.feed.frozen), failed = frozen.some((a) => a.feed.stopFailed);
+  const mark = $("arm-held");
+  mark.hidden = !frozen.length;
+  mark.classList.toggle("bad", failed); // issue #623
+  mark.title = failed ? "The stop command failed. The arm can still move." : "Held still for safety. It moves again when an input takes it.";
+  mark.querySelector("use").setAttribute("href", `/web/design/icons.svg#${failed ? "i-warn" : "i-pause"}`);
+  mark.querySelector("span").textContent = failed ? STOP_FAILED : "Held still";
   view.requestRender();
 }
 
