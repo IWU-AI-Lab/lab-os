@@ -148,7 +148,7 @@ def test_a_page_opens_at_once_and_follows_other_devices():
     """Quick job 167: a choice in a page list, or a press on a page tile while a screen is
     highlighted, opens the page at once (no Open button); the lists, the tiles and the focus window
     follow a change that another device makes; All to the Start Screen keeps the robot pages;
-    M and S are in the inspector and the focus window, which is a grid."""
+    the sound buttons are in the inspector and the focus window, which is a grid."""
     js = (SRC / "hub" / "web" / "command-center.js").read_text()
     html = (SRC / "hub" / "web" / "command-center.html").read_text()
     assert "if (sel.value) { a.run(sel.value); after(); }" in js
@@ -279,6 +279,8 @@ def test_the_cards_and_the_panels():
     assert html.count('<span class="sizer" aria-hidden="true">Selecting multiple</span>') == 2
     hub = (SRC / "hub" / "web" / "design.html").read_text()
     assert 'id="f-muted"' in hub and '$("#f-muted").hidden = mine.sound !== false;' in hub
+    # issue #631: the tooltip names what turns the sound on now
+    assert "The Command Center's speaker button, or ⚙ → This Device, turns it on again." in hub
 
 
 def test_each_device_has_a_microphone_button():
