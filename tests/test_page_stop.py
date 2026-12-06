@@ -6,6 +6,7 @@ import asyncio
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 from headless import launch
@@ -167,6 +168,25 @@ async def test_stop_during_the_start(aiohttp_client, runners, monkeypatch):
     monkeypatch.setattr(tp.RUNNER, "start", start_then_stop)
     res = await (await client.post("/api/trained-policy/start")).json()
     assert res["said"].startswith("STOP ended the trained policy.") and not tp.RUNNER.running()
+
+
+async def test_the_end_does_not_replace_what_stop_said(aiohttp_client, runners, monkeypatch):
+    """The thread that waits for the program's end was slow to say "stopped", and wrote it over
+    "STOP ended ..." (seen on GitHub)."""
+    client = await aiohttp_client(make_app())
+
+    def slow(_code):
+        time.sleep(0.5)
+        return "The trained policy stopped."
+
+    monkeypatch.setattr(tp.RUNNER, "_ended", slow)
+    ended = threading.Event()
+    await start(client, "trained-policy", tp.RUNNER)
+    tp.RUNNER.on_end = ended.set
+    training.page_stop(client.app, "desk")
+    assert await until(ended.is_set)
+    assert await until(lambda: tp.RUNNER.said != "")
+    assert tp.RUNNER.said.startswith("STOP on desk ended the trained policy.")
 
 
 async def test_stop_with_nothing_running_is_as_before(aiohttp_client, runners):

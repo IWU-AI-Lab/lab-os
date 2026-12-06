@@ -255,6 +255,7 @@ class Runner:
         self.said = ""
         self.lock = threading.Lock()
         self.stopping = threading.Lock()  # held while `stop` ends the program
+        self.asked = False  # `stop` ends this program, so `stop` says how it ended, not `_wait`
         self.stops = 0  # STOPs on the pages so far: one during a Start ends that Start (#627)
         # called once LeRobot's program has ended (by Stop or by itself), from its waiting thread:
         # the brain opens the green arm and its cameras again (issue #541)
@@ -281,6 +282,7 @@ class Runner:
             self.lines.clear()
             self.warned = {}
             self.said = ""
+            self.asked = False
             self._reset()
             self.tmp = copy_calibration(plan)
             argv = self.argv(plan, self.tmp)
@@ -339,7 +341,7 @@ class Runner:
         for first, count in self.warned.values():
             if count > 1:
                 log.info("%s: %d times in all: %s", self.title, count, first)
-        if not self.said:
+        if not self.said and not self.asked:
             self.said = self._ended(code)
         self._clean_up()
         if self.on_end is not None:
@@ -380,6 +382,7 @@ class Runner:
         if proc is None or proc.poll() is not None:
             self._clean_up()
             return f"{self.title} isn't running."
+        self.asked = True
         self._signal(proc, signal.SIGINT)
         try:
             proc.wait(timeout=wait_s)
