@@ -4,11 +4,15 @@
 
 ## Now, in order
 1. **The cleanup** (done 2026-12-05): #589, #590, #592, #593, then #477 and #478.
-2. **Fixes after the showing** (2026-12-05):
+2. **Fixes after the showing** (done 2026-12-06):
    - Lane 3: #603 (the wake word goes listening, idle, listening; first, because the log of 2026-12-04 is deleted after 4 days), #604 (the ROS 2 start summary line and tag), #605 (Ctrl+C prints no traceback), #606 (a Starforge concept with the real 3D models, separate from the system).
    - Lane 1: #607 (long Module Button names wrap).
    - Lane 2: #608 (more accurate light 3D arms), #609 (Y puts the 3D arms in front of you), #610 (only B closes a VR window), #611 (move the whole VR hub and the Arm Control window).
-3. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
+3. **Safety and permission fixes from a review** (2026-12-06; GPT 6.2 Astra, checked in the code by the planning session). The pull requests that change STOP or the freeze stay open for the builder.
+   - Lane 3: #623 (an unconfirmed arm STOP), #624 (drive permission: a real arm plugged in later, May drive taken away, the venue's motion rule), #625 (STOP ends the whole "hand me the cube"), #626 (Full Access follows the asking screen; Deploy on the brain only; Forget needs May drive).
+   - Lane 2: #627 (STOP ends LeRobot Control and the trained policy), #628 (A/X during an AI move; a new grip after lost tracking; waits for #623), #629 (the ROS 2 stop check; waits for #624), #630 (the Raspbot program accepts only the brain's key).
+   - Lane 1: #631 (the Muted tooltip names the removed M).
+4. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
 
 ## Rules for this focus
 The rules of the demo focus stay (`docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` → "Rules for this focus"): grow out of the existing code, fake first and offline first, only claim what's real, the design for every page, secrets only in `.env`, portable, the green arms' rules, nothing place-specific in code. From Saturday 2026-12-05, a pull request that changes a safety rule stays open for the builder (`AGENTS.md`).
@@ -19,8 +23,9 @@ The Current Project panel reads this list: each step's **bold title** is what th
 1. **The demos** (done 2026-12-04). Thursday 2026-12-03 and Friday 2026-12-04.
 2. **Cleanup** (done 2026-12-05). #589, #590, #592, #593.
 3. **Robot plug-ins** (done 2026-12-05). #477, #478.
-4. **Fixes after the showing.** #603 to #611.
-5. **The next plan.** From the builder's ideas.
+4. **Fixes after the showing** (done 2026-12-06). #603 to #611.
+5. **Safety and permission fixes.** #623 to #631.
+6. **The next plan.** From the builder's ideas.
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
