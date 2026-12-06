@@ -9,7 +9,7 @@
    - Lane 1: #607 (long Module Button names wrap).
    - Lane 2: #608 (more accurate light 3D arms), #609 (Y puts the 3D arms in front of you), #610 (only B closes a VR window), #611 (move the whole VR hub and the Arm Control window).
 3. **Safety and permission fixes from a review** (2026-12-06; GPT 6.2 Astra, checked in the code by the planning session). They merge without the builder, also the ones that change STOP or the freeze (the exception in `AGENTS.md`); each of those adds a lab step.
-   - Lane 3: #623 (an unconfirmed arm STOP), #624 (drive permission: a real arm plugged in later, May drive taken away, the venue's motion rule), #625 (STOP ends the whole "hand me the cube"), #626 (Full Access follows the asking screen; Deploy on the brain only; Forget needs May drive).
+   - Lane 3: #623 (an unconfirmed arm STOP), then #637 (two unreliable tests; #624, #625 and #626 wait for it), #624 (drive permission: a real arm plugged in later, May drive taken away, the venue's motion rule), #625 (STOP ends the whole "hand me the cube"), #626 (Full Access follows the asking screen; Deploy on the brain only; Forget needs May drive).
    - Lane 2: #627 (STOP ends LeRobot Control and the trained policy), #628 (A/X during an AI move; a new grip after lost tracking; waits for #623), #629 (the ROS 2 stop check; waits for #624), #630 (the Raspbot program accepts only the brain's key).
    - Lane 1: #631 (the Muted tooltip names the removed M).
 4. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
