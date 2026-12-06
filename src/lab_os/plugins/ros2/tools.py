@@ -77,6 +77,7 @@ class Ros2Tools:
     async def _move(self, direction: str, seconds: float) -> dict:
         desk = self.desk
         owner = object()
+        stops = desk.stops  # a STOP during the stop check ends it too (issue #625)
         result, message, started = "done", "", False
         until = 0.0
         check_until = time.monotonic() + CHECK_WAIT_S
@@ -85,7 +86,7 @@ class Ros2Tools:
                 if not self.may_move():
                     result, message = "refused", "This venue does not permit motion."
                     break
-                if started and desk.driver is not owner:
+                if desk.stops != stops or (started and desk.driver is not owner):
                     result, message = "stopped", "STOP ended the drive."
                     break
                 if started and time.monotonic() >= until:

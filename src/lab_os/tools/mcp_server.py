@@ -108,12 +108,14 @@ def create_mcp_server(
     more_robots: Callable[[], list[ProgramRobot]] = list,
     sessions: ProgramSessions | None = None,
     more_instructions: list[str] | tuple[str, ...] = (),
+    stops: Callable[[], int] | None = None,
 ) -> MCPServer:
     """`tools`: the first arm's (the default); `other_arms`: the tools of every other connected
     arm (two arms at once), reached by naming the arm (quick job 80). `more_robots`: the other
     robots a program may drive (the robot plug-ins', the Raspbot's); `sessions`: the program
     sessions (the AI Control page shows them and ends them). `more_instructions`: the robot
-    plug-ins' lines in the instructions."""
+    plug-ins' lines in the instructions. `stops`: every STOP so far, on any robot: a program ends
+    at a new one (default: the first arm's)."""
     # each robot plug-in that is on adds its lines (`RobotPlugin.instructions`, issue #477)
     text = "\n\n".join([INSTRUCTIONS.rstrip(), *more_instructions]) + "\n"
     server = MCPServer(name="lab-os", instructions=text)
@@ -332,7 +334,7 @@ def create_mcp_server(
             runner = ProgramRunner(
                 robots,
                 asyncio.get_running_loop(),
-                stops=lambda: tools.loop.stops,
+                stops=stops or (lambda: tools.loop.stops),
                 session=sessions.get(session),
                 number=number,
             )

@@ -88,7 +88,10 @@ class RaspbotTools:
             self.calls.write(tool, args, "refused", why)
             raise NoSkill(why)
 
-    async def _move(self, direction: str, seconds: float, *, approach: bool = False) -> dict:
+    async def _move(
+        self, direction: str, seconds: float, stops: int, *, approach: bool = False
+    ) -> dict:
+        """`stops`: the car's STOP count when the call began. After a new STOP, nothing drives."""
         desk = self.desk
         owner = object()
         until = time.monotonic() + seconds
@@ -101,7 +104,7 @@ class RaspbotTools:
                 if not self.may_move():
                     result, message = "refused", "This venue does not permit motion."
                     break
-                if started and desk.driver is not owner:
+                if desk.stops != stops or (started and desk.driver is not owner):
                     result, message = "stopped", "STOP ended the drive."
                     break
                 if not desk.bot.connected:
@@ -144,8 +147,9 @@ class RaspbotTools:
             return {}
 
     async def _logged_move(self, tool: str, args: dict, direction: str, seconds: float, **kw):
+        stops = self.desk.stops  # a STOP during the first picture ends it too (issue #625)
         before = await self._picture()
-        out = await self._move(direction, seconds, **kw)
+        out = await self._move(direction, seconds, stops, **kw)
         after = await self._picture()
         pictures = {}
         if before or after:

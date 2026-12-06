@@ -17,7 +17,9 @@ refuses; it never trusts the numbers it's given:
   the same moves, the gripper pointing down or tilted up to 60° where that reaches (quick job
   117); it checks every point first and says each step on the AI Control page before it moves
   (decision 2026-11-16, docs/dev/existing-work-teleop-ai.md).
-- **stop**: always allowed. STOP on any page also ends a move ("stopped").
+- **stop**: always allowed. STOP on any page also ends a move ("stopped"), and the whole request
+  that the move is part of (`request`, issue #625): after a STOP between two moves, for example
+  while a picture is taken, no later move of the request starts.
 - **preview_move** (issue #566): the same checks for a move or a path of moves, with nothing
   moved: each move is planned from where the one before would end, and the answer says what
   would be refused or clipped, where the arm would end, how low it would go and the biggest
@@ -44,6 +46,7 @@ the gripper's tilt in degrees, 0 = pointing up, 90 = forward, 180 = straight dow
 """
 
 import asyncio
+import contextlib
 import logging
 import math
 from collections.abc import Awaitable, Callable
@@ -75,6 +78,7 @@ from lab_os.tools.robot_rules import (
     REACH_TOLERANCE_CM,
     SETTLE_S,
     SHORT_PCT,
+    STOPS_BEFORE,
     SUBSTEP_DEG,
     AiLimits,
     Refused,
@@ -87,6 +91,9 @@ from lab_os.tools.robot_rules import (
 from lab_os.venues import Venue
 
 log = logging.getLogger(__name__)
+
+ENDED = ("stopped", "disconnected")  # a move that ended so: nothing more moves
+STOPPED_NOTE = "STOP was pressed. Don't move again until the user says so."
 
 
 class RobotTools(PickTools):
@@ -437,6 +444,26 @@ class RobotTools(PickTools):
         except finder.NotFound as e:
             raise Refused(str(e)) from e
 
+    # ---------- one request, and its STOP ----------
+
+    @contextlib.contextmanager
+    def request(self):
+        """Everything in this block, and every task started in it, is one request: after a STOP,
+        none of its later moves starts (issue #625). Inside another request: part of that one."""
+        if STOPS_BEFORE.get() is not None:
+            yield
+            return
+        token = STOPS_BEFORE.set(self.loop.stops)
+        try:
+            yield
+        finally:
+            STOPS_BEFORE.reset(token)
+
+    def stopped(self) -> bool:
+        """STOP came since this request began, also when nothing moved at that moment."""
+        before = STOPS_BEFORE.get()
+        return before is not None and self.loop.stops != before
+
     # ---------- checks shared by every move ----------
 
     def _check_can_move(self, arm: str | None) -> None:
@@ -525,6 +552,9 @@ class RobotTools(PickTools):
         nothing moves: it says where the arm would end."""
         if (sim := PREVIEW.get()) is not None:
             return self._would_run(sim, path, notes, aim)
+        if self.stopped():
+            notes.append(f"nothing moved: {STOPPED_NOTE}")
+            return {"result": "stopped", "clipped": notes} | self._where()
         motion = Motion(
             path=path,
             deg_per_s=self.limits.deg_per_s,
@@ -889,6 +919,10 @@ class RobotTools(PickTools):
         takes a picture from each of the robot's cameras before and after (in the log)."""
         if PREVIEW.get() is not None:  # a preview's own steps (pick_at): no log, no pictures
             return await getattr(self, tool)(**args)
+        with self.request():
+            return await self._call(tool, args)
+
+    async def _call(self, tool: str, args: dict) -> dict:
         pictures: dict = {}
         cameras = self.cameras() if tool in MOVE_TOOLS and not IN_MOVE.get() else []
         if cameras:
@@ -917,6 +951,10 @@ class RobotTools(PickTools):
                     for when, names in pictures.items()
                 }
             }
+        if tool in MOVE_TOOLS and self.stopped() and result.get("result") not in ENDED:
+            # STOP after the move, while it settled or its pictures were taken
+            notes = [*result.get("clipped", []), f"the move ended, then {STOPPED_NOTE}"]
+            result = result | {"result": "stopped", "clipped": notes}
         outcome = (
             "stopped"
             if result.get("result") == "stopped" and tool != "stop"

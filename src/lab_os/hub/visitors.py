@@ -86,6 +86,8 @@ class VisitorDesk:
     facts: Callable[[Venue], dict]
     wave: Callable[[], Awaitable[None]]
 
+    moves = frozenset((WAVE,))  # not after a STOP in the same question (issue #625)
+
     def tools(self, local: bool) -> list[dict]:
         """What the assistant may do now: start visitor mode, or (while it's on) exit it and wave.
         Nothing for a screen other than the brain's own."""
