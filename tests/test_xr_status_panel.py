@@ -137,6 +137,13 @@ def test_two_arms_hint_and_short_frozen_words():
                          "A/X = stop both"]  # fmt: skip
     frozen = panel(frozen=True, status=TWO | {"needs_release": True})
     assert frozen["state"] == "Right stopped: let go"
+    let_go = ["Let go of the grip", "then grab again"]  # issue #628: as with one arm
+    assert frozen["hint"] == let_go
+    left = TWO | {"left_arm": TWO["left_arm"] | {"frozen": True, "needs_release": True}}
+    assert panel(status=left)["hint"] == let_go
+    assert panel(status=left | {"control": "ai"})["hint"] != let_go
+    pinch = panel(frozen=True, status=TWO | {"needs_release": True}, source="hands")
+    assert pinch["hint"] == ["Let go of the pinch", "then pinch again"]
     assert panel(status=TWO, source="hands")["hint"][0] == "Two arms: controllers only"
     assert panel(status=TWO, no_controller=True)["left"] is None  # one message: pick them up
     assert panel()["left"] is None  # one arm: as before

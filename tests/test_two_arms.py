@@ -119,6 +119,26 @@ def test_stop_freezes_both_and_both_need_a_new_grip():
     assert (pan(right), pan(left)) == before
 
 
+@pytest.mark.parametrize("side", ["right", "left"])
+def test_lost_tracking_of_one_hand_holds_only_its_arm_until_a_new_grab(side):
+    right, left = two_arms()
+    now = grab_and_move(right, x_right=0.05, x_left=0.05)
+    lost, other = (right, left) if side == "right" else (left, right)
+    hands = {"right": controller(x=0.05, grip=1.0), "left": controller(x=0.05, grip=1.0)}
+    feed(right, frame(**(hands | {side: None})), now + DT)
+    assert lost.frozen and not other.frozen
+    before = (pan(lost), pan(other))
+    now += DT
+    for _ in range(20):  # it is back, with the grip still held
+        now += DT
+        feed(right, frame(controller(x=0.15, grip=1.0), controller(x=0.15, grip=1.0)), now)
+    assert pan(lost) == before[0] and lost.mapper.needs_release
+    assert pan(other) > before[1]
+    feed(right, frame(**(hands | {side: controller()})), now + DT)
+    feed(right, frame(**(hands | {side: controller(grip=1.0)})), now + 2 * DT)
+    assert not lost.frozen and lost.mapper.engaged
+
+
 def test_the_dead_man_rule_freezes_both():
     right, left = two_arms()
     now = grab_and_move(right, x_right=0.05, x_left=0.05)
