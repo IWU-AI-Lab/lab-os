@@ -200,13 +200,15 @@ async def test_every_page_with_stop_shows_the_warning(aiohttp_server, monkeypatc
     server = await aiohttp_server(brain(Registry({}), ("so101", "raspbot", "ros2")))
     p, browser = await launch("--enable-unsafe-swiftshader")
     try:
-        page = await browser.new_page(viewport={"width": 1280, "height": 720})
+        page = await browser.new_page(
+            viewport={"width": 800, "height": 480}
+        )  # small: GitHub draws 3D in software
         url = f"http://127.0.0.1:{server.port}{path}"
         await page.goto(url, wait_until="domcontentloaded")
         await page.wait_for_function(SHOWN, arg=WARNING, timeout=15_000)
         now["text"] = ""  # the program ended
         await page.wait_for_function(
-            "() => document.querySelector('.bar .stop-warn').hidden", timeout=5_000
+            "() => document.querySelector('.bar .stop-warn').hidden", timeout=15_000
         )
     finally:
         await browser.close()
