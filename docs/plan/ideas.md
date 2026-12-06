@@ -47,7 +47,7 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 ## Recent ideas (2026-12-02)
 
 ### The Quest as its own device in the Command Center (not needed; maybe later)
-- **What:** the VR hub shows in the Command Center as its own device, with its own **M** and **S**. It plays and hears sound on its own, not as one of the room's screens.
+- **What:** the VR hub shows in the Command Center as its own device, with its own speaker button. It plays and hears sound on its own, not as one of the room's screens.
 - **Why:** the builder, 2026-12-02: the Quest feels like a different device, and now the Command Center cannot control its sound. Not needed now.
 - **Watch out:** which pages the Command Center can send to a headset, and how the room's one conversation works with it. Since #529 the VR hub greets at every start.
 

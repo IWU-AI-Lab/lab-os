@@ -1083,7 +1083,7 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
       <div class="fact" id="f-persona" title="Assistant (persona)"><svg class="ico"><use href="#i-user"/></svg><span></span></div>
       <div class="fact" id="f-net" title="Internet"><svg class="ico"><use href="#i-globe"/></svg><span>Checking</span></div>
       <div class="fact off" id="f-ai" title="AI"><svg class="ico"><use href="#i-chip"/></svg><span>AI: checking</span></div>
-      <div class="fact muted" id="f-muted" hidden title="This device is muted: nothing plays here. The Command Center's M, or ⚙ → This Device, turns it on again."><svg class="ico"><use href="#i-speaker-off"/></svg><span>Muted</span></div>
+      <div class="fact muted" id="f-muted" hidden title="This device is muted: nothing plays here. The Command Center's speaker button, or ⚙ → This Device, turns it on again."><svg class="ico"><use href="#i-speaker-off"/></svg><span>Muted</span></div>
       <div class="fact muted" id="f-blocked" hidden title="The browser blocks this page's sound until a click on it. Click once anywhere on this page."><svg class="ico"><use href="#i-speaker-off"/></svg><span>Click for sound</span></div>
       <div class="fact muted" id="f-mic-off" hidden title="This device's microphone is off: it does not listen for the wake word, and TALK does not work here. The Command Center's microphone button turns it on again."><svg class="ico"><use href="#i-mic-off"/></svg><span>Mic off</span></div>
       <a class="fact muted" id="f-secure" hidden><svg class="ico"><use href="#i-lock"/></svg><span></span></a>
@@ -3986,7 +3986,7 @@ function applyTheme(t) {
   applyPanels(hub.panels);  // Settings: Panels Beside the Core (issue #556)
   const mine = screenPrefs();
   S.sound = soundOn();
-  $("#f-muted").hidden = mine.sound !== false;  // the Command Center's M, or This Device (quick job 169)
+  $("#f-muted").hidden = mine.sound !== false;  // the Command Center's Mute all, or This Device (quick job 169)
   $("#f-mic-off").hidden = mine.mic !== false;  // the Command Center's microphone button (quick job 174)
   setQuality(params.get("quality") || mine.quality || (reducedOS ? "minimal" : t.quality?.default) || S.quality);
   if (S.dpr && drawRes() !== S.dpr) resize();  // "This device" changed the drawing resolution
