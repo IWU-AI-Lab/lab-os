@@ -11,8 +11,9 @@ from aiohttp import web
 from lab_os import config, green, lerobot_teleop, trained_policy
 from lab_os.activity import note
 from lab_os.hub.app_state import FEEDS
+from lab_os.plugins.base import NO_MOTION
 from lab_os.teleop.loop import TeleopLoop
-from lab_os.teleop.server import CONTROL, LOOP, NAMES, is_local
+from lab_os.teleop.server import CONTROL, LOOP, MOTION_ALLOWED, NAMES, is_local
 
 log = logging.getLogger(__name__)
 
@@ -116,6 +117,8 @@ async def _start_on_green(
     """Check, let go of the brain's green devices, then start `runner`. Returns what to say."""
     if config.simulating():  # the test mode opens no green port (issue #563)
         return NOT_IN_TEST_MODE
+    if not app[MOTION_ALLOWED]():  # these programs move the green follower (issue #624)
+        return f"Not started. {NO_MOTION}"
     stops = runner.stops
     driver = green_driver(app, names)
     c, plan = await asyncio.to_thread(

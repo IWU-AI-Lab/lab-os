@@ -21,6 +21,9 @@ from typing import Any
 
 from lab_os import REPO_ROOT
 
+# the pages' controls and the AI tools say it alike (issue #624)
+NO_MOTION = "This venue does not permit motion."
+
 
 @dataclass(frozen=True)
 class Page:

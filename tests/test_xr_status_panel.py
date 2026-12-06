@@ -66,6 +66,7 @@ def panel(
         ({"status": STATUS | {"arm": {"connected": False}}}, "Arm disconnected", "offline"),
         # one page drives at a time (quick job 97: the hub's Arm Control in VR says who has control)
         ({"status": STATUS | {"may_drive": False}}, "View only", "warning"),
+        ({"status": STATUS | {"motion_allowed": False}}, "No motion in this venue", "warning"),
         (
             {"status": STATUS | {"control": "other", "driver": "desk"}},
             "desk has control",

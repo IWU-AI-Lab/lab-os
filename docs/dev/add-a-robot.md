@@ -121,7 +121,7 @@ A package outside this repository can add a kind. Give it an entry point in the 
 
 ## What stays shared
 
-The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, the freeze when input stops, one controller at a time, who may drive, the soft limits and the speed caps. A plug-in cannot leave out `stop`. The brain calls each plug-in's `stop` when it ends. A plug-in's page that has its own STOP message calls `stop_programs` (`lab_os.teleop.server`) too, so STOP on any page ends every plug-in's programs (`page_stop`).
+The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, the freeze when input stops, one controller at a time, who may drive, the soft limits and the speed caps. A plug-in cannot leave out `stop`. The brain calls each plug-in's `stop` when it ends. A plug-in's page that has its own STOP message calls `stop_programs` (`lab_os.teleop.server`) too, so STOP on any page ends every plug-in's programs (`page_stop`). A plug-in's page that drives its own robot checks who may drive and `MOTION_ALLOWED` for each message, not only when it connects. It also puts a check in `ROBOT_PAGES` (`lab_os.teleop.server`): the brain runs it when May drive changes, and the robot holds still if that page drove it (example: `plugins/raspbot/page.py`).
 
 The arms drive through the shared teleop loop (`lab_os.teleop`), the shared arm tools (`lab_os.tools.robot`) and the shared kinematics (`lab_os.kinematics`). The shared fake arm (`--arm fake`, `lab_os.robots.fake.FakeArm`) is a software SO-101. It is a device of kind `fake` in `devices.yaml`, not a plug-in.
 
