@@ -288,6 +288,7 @@ class Ros2Desk:
         self._last_input = 0.0
         self._blocked: set = set()
         self._check: asyncio.Task | None = None
+        self._check_by = None  # the page (or AI tool) whose press started the check
         self.stops = 0
         self.message = ""  # the last refusal, for the status
 
@@ -348,6 +349,7 @@ class Ros2Desk:
                 if r.stop_check:  # failed before: it stays failed until a reconnect
                     return r.stop_check
                 self._check = asyncio.create_task(r.check_stops(direction))
+                self._check_by = page
             return f"Checking that {r.name} stops when the commands stop…"
         speed = min(self.speed, AI_SPEED_LIMIT) if ai else self.speed
         if speed == 0:
@@ -367,6 +369,19 @@ class Ros2Desk:
         if self.driver is page:
             self.driver = None
             await self._halt()
+
+    async def hold(self, page) -> None:
+        """The page may not drive any more (May drive, the venue's motion rule; issue #624): if it
+        drives, the robot holds still. It must let go of the button before it drives again."""
+        checking = self._check is not None and not self._check.done() and self._check_by is page
+        if checking:
+            self._check.cancel()  # the stop check moves the robot too
+        if self.driver is page:
+            self.driver = None
+        elif not checking:
+            return
+        self._blocked.add(page)
+        await self._halt(always=True)
 
     async def stop(self, by: str = "") -> None:
         """STOP, from any page: a zero velocity at once; whoever drove must let go first."""

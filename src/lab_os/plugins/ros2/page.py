@@ -11,8 +11,9 @@ Messages (docs/dev/protocol.md → "The ROS 2 Control page"): {"type": "drive", 
 ...} and {"type": "error", "message": ...}.
 
 Who may drive: the same rule as the Raspbot. A page on this computer, or from an address in
-`drive_from`, drives the real robot; any other page watches and can STOP. The fake robot may be
-driven from anywhere.
+`drive_from`, drives the real robot; any other page watches and can STOP. An open page follows a
+change of May drive at once (issue #624). While the venue does not permit motion, no page drives.
+The fake robot may be driven from anywhere.
 """
 
 from __future__ import annotations
@@ -25,9 +26,16 @@ import logging
 from aiohttp import WSMsgType, web
 
 from lab_os.activity import note
+from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.plugins.ros2.fake import FakeRosbridge
-from lab_os.teleop.server import DRIVE_FROM, is_local, stop_programs
+from lab_os.teleop.server import (
+    DRIVE_FROM,
+    MOTION_ALLOWED,
+    ROBOT_PAGES,
+    is_local,
+    stop_programs,
+)
 
 log = logging.getLogger(__name__)
 
@@ -45,17 +53,21 @@ async def ros2_ws(request: web.Request) -> web.WebSocketResponse:
     desk = request.app[ROS2]
     ws = web.WebSocketResponse(heartbeat=5.0)
     await ws.prepare(request)
-    drives = may_drive(request)
+
+    async def check_drive() -> None:
+        if not may_drive(request):
+            await desk.hold(ws)
 
     async def send_status():
         while not ws.closed:
-            msg = desk.status(ws) | {"may_drive": drives}
-            if not drives:
+            msg = desk.status(ws) | {"may_drive": may_drive(request)}
+            if not msg["may_drive"]:
                 msg["page_address"] = request.remote or ""
             await ws.send_json(msg)
             await asyncio.sleep(STATUS_S)
 
     status = asyncio.create_task(send_status())
+    request.app[ROBOT_PAGES][ws] = check_drive
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -72,17 +84,24 @@ async def ros2_ws(request: web.Request) -> web.WebSocketResponse:
                         f"STOP pressed for {desk.name} on {who or request.remote}",
                         "stop",
                     )
-                elif kind == "set_speed" and drives:
+                elif kind == "set_speed" and may_drive(request):
                     desk.set_speed(float(raw["speed"]))
-                elif kind == "release" and drives:
+                elif kind == "release":  # also from a page that just became view-only
                     await desk.release(ws)
                 elif kind == "drive":
-                    why = await desk.press(ws, str(raw.get("dir"))) if drives else "View only."
+                    if not may_drive(request):
+                        why = "View only."
+                    elif not request.app[MOTION_ALLOWED]():
+                        await desk.hold(ws)
+                        why = NO_MOTION
+                    else:
+                        why = await desk.press(ws, str(raw.get("dir")))
                     if why:
                         await ws.send_json({"type": "error", "message": why})
             except (ValueError, TypeError, AttributeError, KeyError) as e:
                 log.warning("ros2 page: ignored a bad message: %s", e)
     finally:
+        request.app[ROBOT_PAGES].pop(ws, None)
         status.cancel()
         await desk.release(ws)  # the driver's page closed: a zero velocity
     return ws

@@ -189,8 +189,10 @@ from lab_os.teleop.recording import Recorder
 from lab_os.teleop.server import (
     CONTROL,
     LOOP,
+    MOTION_ALLOWED,
     create_app,
     is_local,
+    only_listed_drive,
 )
 from lab_os.theme import load_theme
 from lab_os.tools.calllog import CallLog
@@ -811,6 +813,7 @@ async def take_new_arm(app: web.Application) -> bool:
     if loop.shutting_down or _fake_arm_in_use(app):  # someone started driving meanwhile
         await asyncio.to_thread(new.arm.close)
         return False
+    only_listed_drive(app)  # before the real arm: every screen may drive the fake one
     old = loop.adopt(new)
     app[TOOLS].use_arm()
     old.close()
@@ -932,6 +935,7 @@ def create_brain_app(
         local_control_only=local_control_only,
         drive_from=drive_from,
         plugins=plugins,
+        motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
     )
     plugins = app[ROBOT_PLUGINS]
     robots = robots or {}
@@ -1083,7 +1087,7 @@ def create_brain_app(
                 app.router.add_get(page.path, _plugin_page(p.web / page.file))
         if p.start is None:
             continue
-        parts = Parts(server, calls, lambda: app[BRAIN].venue.motion_allowed, robots.get(p.name))
+        parts = Parts(server, calls, app[MOTION_ALLOWED], robots.get(p.name))
         tools = p.start(app, parts)
         if tools is not None:
             app[ROBOT_TOOLS].append(tools)

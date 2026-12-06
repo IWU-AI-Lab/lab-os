@@ -34,7 +34,7 @@ from aiohttp import web
 from lab_os import config, settings
 from lab_os.activity import ACTIVITY, public_text
 from lab_os.hub.hub_devices import HUB_DEVICES, on_this_computer
-from lab_os.teleop.server import DRIVE_FROM, json_object
+from lab_os.teleop.server import DRIVE_FROM, check_drivers, json_object
 
 log = logging.getLogger(__name__)
 
@@ -222,6 +222,10 @@ async def api_drive(request: web.Request) -> web.Response:
     if isinstance(got, web.Response):
         return got
     addresses, allowed = got
+    # the open pages first (issue #624): the saving looks names up, which can take seconds
+    drivers = request.app[DRIVE_FROM]
+    (drivers.update if allowed else drivers.difference_update)(addresses)
+    await check_drivers(request.app)
     try:
         for a in addresses:
             now = await asyncio.to_thread(set_drive_from, request.app, a, allowed)

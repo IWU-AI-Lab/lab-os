@@ -17,6 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from lab_os.object_labels import shared_detector
+from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.robots.profiles import profile_for
 from lab_os.tools import find_object as finder
@@ -99,7 +100,7 @@ class RaspbotTools:
             while True:
                 now = time.monotonic()
                 if not self.may_move():
-                    result, message = "refused", "This venue does not permit motion."
+                    result, message = "refused", NO_MOTION
                     break
                 if started and desk.driver is not owner:
                     result, message = "stopped", "STOP ended the drive."

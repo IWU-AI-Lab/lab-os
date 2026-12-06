@@ -26,6 +26,10 @@ robot page's own STOP. `GET /api/stop-warning` gives the words that the pages sh
 other computers are watchers, so another screen can show the hub and the arm but only STOP it.
 Control stays with this computer (and the Quest over `adb reverse`, which arrives as localhost),
 plus the addresses in `drive_from` (`lab-os serve --drive-from pi01`: the builder's own screens).
+The rule holds for open pages too (issue #624): when the brain takes a real arm after the start
+(`only_listed_drive`), or when the Command Center changes May drive (`check_drivers`), each page
+becomes view-only or may drive at once. A page that drove and may not any more lets go: the robot
+holds still. No page drives while the venue does not permit motion (`motion_allowed`).
 
 Sending (quick job 454): each page has its own queue and its own sender task, so a slow page (a
 weak computer, a busy Wi-Fi link) never holds up the other pages, and it never collects a backlog.
@@ -43,6 +47,7 @@ import json
 import logging
 import time
 from collections import deque
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aiohttp import WSCloseCode, WSMsgType, web
@@ -50,6 +55,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 from lab_os import REPO_ROOT
 from lab_os import plugins as robot_plugins
 from lab_os.activity import note
+from lab_os.plugins.base import NO_MOTION
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.messages import parse_frame, parse_joint_frame
 from lab_os.teleop.recording import Recorder
@@ -84,7 +90,15 @@ SHUTDOWN = web.AppKey("shutdown", asyncio.Event)
 # The pages were told "lab-os is off" (brain_off). Ctrl+C tells them as it stops (quick job 64).
 OFF_TOLD = web.AppKey("off_told", dict)
 OFF_TELL_S = 0.2  # time for the broadcaster to send brain_off before the sockets close
-LOCAL_CONTROL_ONLY = web.AppKey("local_control_only", bool)
+# {"on": bool}: a dict, because a real arm plugged in after the start turns it on (issue #624)
+LOCAL_CONTROL_ONLY = web.AppKey("local_control_only", dict)
+MOTION_ALLOWED = web.AppKey("motion_allowed", Callable[[], bool])  # the venue permits motion now
+# each open page that asked to drive the arm → may its computer drive a real arm now?
+ARM_PAGES = web.AppKey("arm_pages", dict)
+# each open page of a plug-in's own robot → its check, run when May drive changes: a page that may
+# not drive any more lets go of its robot (issue #624)
+ROBOT_PAGES = web.AppKey("robot_pages", dict[web.WebSocketResponse, Callable[[], Awaitable[None]]])
+VIEW_ONLY = "view only: the arm is driven from the brain's computer"
 NAMES = web.AppKey("names", dict)  # page → its device name, from `hello` (quick job 76)
 # page → {"remote", "agent", "device"}: every open teleop page, for the live device list (a Quest
 # on Wi-Fi without adb shows by its teleop page, quick job 141)
@@ -283,6 +297,41 @@ def _release_control(app: web.Application, ws) -> None:
         log.info("control released")
 
 
+def check_arm_pages(app: web.Application) -> None:
+    """Who may drive the arm, for every open page, by the rule as it is now (issue #624)."""
+    for ws, listed in list(app[ARM_PAGES].items()):
+        may = listed() or not app[LOCAL_CONTROL_ONLY]["on"]
+        if may == (ws in app[INPUTS]):
+            continue
+        if may:
+            app[INPUTS].add(ws)
+            app[WATCHERS].pop(ws, None)
+            say = "This device may drive the arm now."  # in place of the page's "view only"
+        else:
+            app[INPUTS].discard(ws)
+            app[WATCHERS][ws] = app[LINKS][ws]["remote"]
+            _release_control(app, ws)  # it drove: the arm holds still
+            say = VIEW_ONLY
+        log.info("Arm Control page from %s: %s", app[LINKS][ws]["remote"], say)
+        msg = {"type": "error", "message": say}
+        app[PAGES][ws].put(msg, json.dumps(msg))
+
+
+def only_listed_drive(app: web.Application) -> None:
+    """The brain takes a real arm: from now on, only this computer and `drive_from` drive it."""
+    app[LOCAL_CONTROL_ONLY]["on"] = True
+    check_arm_pages(app)
+
+
+async def check_drivers(app: web.Application) -> None:
+    """`drive_from` changed: every open page of every robot follows it now (issue #624)."""
+    check_arm_pages(app)
+    checks = [check() for check in list(app[ROBOT_PAGES].values())]
+    for e in await asyncio.gather(*checks, return_exceptions=True):  # each robot on its own
+        if isinstance(e, Exception):
+            log.error("May drive changed, and a robot page's check failed", exc_info=e)
+
+
 def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = True) -> bool:
     """Apply one message from a client. Returns False if it was ignored because another page has
     control (so the caller can tell that page)."""
@@ -326,6 +375,9 @@ def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = Tr
     if kind in ("xr_input", "joint_input"):
         frame = parse_frame(raw) if kind == "xr_input" else parse_joint_frame(raw)
         control = app[CONTROL]
+        if not app[MOTION_ALLOWED]():
+            _release_control(app, ws)  # the venue changed while it drove: the arm holds still
+            return False
         if loop.motion_active:
             return False  # the AI tools have control until their move ends
         if control.get("ws") is None:
@@ -362,14 +414,6 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=5.0)
     await ws.prepare(request)
     is_input = request.query.get("role", "input") == "input"
-    may_drive = is_local(request) or request.remote in app[DRIVE_FROM]
-    if is_input and app[LOCAL_CONTROL_ONLY] and not may_drive:
-        is_input = False  # another screen: it watches (and can STOP), it never drives
-        await ws.send_json(
-            {"type": "error", "message": "view only: the arm is driven from the brain's computer"}
-        )
-        log.info("input page from %s connected view-only", request.remote)
-        app[WATCHERS][ws] = request.remote or ""
     if is_input and not app[ACCEPT_INPUT]:
         await ws.send_json({"type": "error", "message": "replay running; live input disabled"})
         await ws.close()
@@ -381,6 +425,8 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
     app[LINKS][ws] = {"remote": request.remote or "", "agent": "", "device": ""}
     if is_input:
         app[INPUTS].add(ws)
+        app[ARM_PAGES][ws] = lambda: is_local(request) or request.remote in app[DRIVE_FROM]
+        check_arm_pages(app)  # another screen: it watches (and can STOP), it never drives
     bad = 0
     told_busy = False
     try:
@@ -388,7 +434,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
             if msg.type != WSMsgType.TEXT:
                 continue
             try:
-                accepted = handle_message(app, json.loads(msg.data), ws, is_input)
+                accepted = handle_message(app, json.loads(msg.data), ws, ws in app[INPUTS])
             except (ValueError, TypeError, KeyError) as e:
                 bad += 1
                 if bad == 1 or bad % 100 == 0:
@@ -397,7 +443,8 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
             if not accepted and not told_busy:
                 told_busy = True  # once per page; the `control` field in status keeps it current
                 who = "the AI tools have" if app[LOOP].motion_active else "another page has"
-                await ws.send_json({"type": "error", "message": f"{who} control"})
+                why = f"{who} control" if app[MOTION_ALLOWED]() else NO_MOTION
+                await ws.send_json({"type": "error", "message": why})
             elif accepted:
                 told_busy = False
     finally:
@@ -408,6 +455,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
         app[LINKS].pop(ws, None)
         app[WATCHERS].pop(ws, None)
         if is_input:
+            app[ARM_PAGES].pop(ws, None)
             app[INPUTS].discard(ws)
             _release_control(app, ws)  # dead-man: the driver's connection is gone → freeze
     return ws
@@ -474,6 +522,7 @@ async def _broadcaster(app: web.Application) -> None:
                 # quick job 76: who drives (its device name), and may this page drive at all
                 who = app[NAMES].get(driver, "") if control == "other" else ""
                 mine = {"control": control, "driver": who, "may_drive": ws in app[INPUTS]}
+                mine["motion_allowed"] = app[MOTION_ALLOWED]()
                 if ws in app[WATCHERS]:  # view-only as another computer: its address
                     mine["address"] = app[WATCHERS][ws]
                 queue.put(msg, json.dumps(msg | mine))
@@ -512,11 +561,12 @@ def create_app(
     local_control_only: bool = False,
     drive_from: frozenset[str] = frozenset(),
     plugins: list | None = None,
+    motion_allowed: Callable[[], bool] = lambda: True,
 ) -> web.Application:
     """The teleop server. `root_page=False` leaves `/` free (the brain serves the hub there).
     `local_control_only`: only pages on this computer (and from the addresses in `drive_from`)
     may drive (see the module docstring). `plugins`: the robot plug-ins that are on (default:
-    devices.yaml's; issue #477)."""
+    devices.yaml's; issue #477). `motion_allowed`: does the venue permit motion now?"""
     app = web.Application(middlewares=[_no_links_once_off])
     app[LOOP] = loop
     app[RECORDER] = recorder
@@ -531,7 +581,10 @@ def create_app(
     app[WATCHERS] = {}
     app[SHUTDOWN] = asyncio.Event()
     app[OFF_TOLD] = {"told": False}
-    app[LOCAL_CONTROL_ONLY] = local_control_only
+    app[LOCAL_CONTROL_ONLY] = {"on": local_control_only}
+    app[MOTION_ALLOWED] = motion_allowed
+    app[ARM_PAGES] = {}
+    app[ROBOT_PAGES] = {}
     app[DRIVE_FROM] = set(drive_from)
     app[ROBOT_PLUGINS] = list(robot_plugins.active() if plugins is None else plugins)
     if root_page:

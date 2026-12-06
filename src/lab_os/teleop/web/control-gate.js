@@ -1,7 +1,8 @@
 // The control buttons only when control is possible (quick job 76). When another page drives the arm,
 // the AI tools do, or this page may only watch, the buttons that would take control are grey and can't
 // be pressed, and a line under them says who has control. The brain's status says it for each page:
-// `control`, `driver` (the device name of the page that drives) and `may_drive` (docs/dev/protocol.md).
+// `control`, `driver` (the device name of the page that drives), `may_drive` and
+// `motion_allowed` (docs/dev/protocol.md).
 //   gate(status, [buttons], lineElement)   on every status; a button this page is using stays as it is
 
 /** Why this page can't take control now, or null when it can (control free, or its own). */
@@ -10,6 +11,7 @@ export function whoHasControl(s) {
     const how = s.address ? ` To let this device drive, allow it in the Command Center on the brain's computer. Or add ${s.address} to drive_from in place.yaml, then restart lab-os.` : "";
     return "View only: the arm is driven from the brain's computer." + how;
   }
+  if (s.motion_allowed === false) return "This venue does not permit motion.";
   if (s.control === "ai") return "The AI tools have control until their move ends.";
   if (s.control === "other") {
     return s.driver ? `The page on ${s.driver} has control. It must stop first.` : "Another page has control. It must stop first.";

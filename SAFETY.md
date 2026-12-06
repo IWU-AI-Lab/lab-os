@@ -11,6 +11,9 @@ Short and printable. Applies to every robot, every venue, every session.
 ## Dead-man rule
 The arm **freezes** whenever any of these happens: clutch released · hand/controller tracking lost · headset taken off · connection drops · input stops · program crashes. Motion only continues while the operator is actively holding the clutch.
 
+## Who may drive
+Only the brain's own computer and the devices with **May drive** (the Command Center) drive a real robot. Every other screen watches and can press STOP. This is also true for a real arm that you plug in after the start. When you turn May drive off, that device's open pages become view-only at once, and a robot that they drive holds still. When the venue does not permit motion (`motion_allowed: false`), no page and no AI tool moves a robot. STOP always works.
+
 ## Limits
 - **Speed:** capped per venue (`max_speed_scale` in `config/venues/*.yaml`). Visitor mode (the visit-day venue) has the lab's settings. Arm Control's **1:1 mode** has its own cap, `one_to_one_max_deg_per_s` (180°/s per joint in both venues); a servo at 60 °C slows it down.
 - **Workspace:** each joint stays 3° inside its limits (the soft limits). The gripper and the wrist stay above a floor, `min_z_cm` in the venue, for the AI tools and Arm Control alike: 0.8 cm above the table in both venues, so the jaw tips stop 0.2 cm above it. Each arm's `table_z_cm` in `config/devices.yaml` says where the table is. `uv run --extra so101 lab-os measure-arm <arm>` measures an arm's height (`so101-white` is measured; `so101-green` is not yet). Until an arm is measured, check its height before you trust the floor near the table. A box around the table area is not built yet.
