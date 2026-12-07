@@ -176,6 +176,7 @@ from lab_os.hub.screens import ScreensDesk
 from lab_os.hub.settings_api import _facts, _visitors, _wave, switch_venue
 from lab_os.hub.shutdown_api import _close_hub_pages, _tell_off_on_stop
 from lab_os.hub.system_tools import add_system_tools
+from lab_os.hub.task_desk import TaskDesk
 from lab_os.hub.visitors import VisitorDesk
 from lab_os.hub.voice import VoiceDesk
 from lab_os.personas import Persona, current_persona
@@ -995,6 +996,13 @@ def create_brain_app(
     chat.stops = lambda: _stops(app)  # a STOP ends a question's moves (issue #625)
     # AI Control says it too when a question's move does not run (issue #653)
     chat.on_drive_taken = lambda tool: calls.write(tool, {}, "stopped", DRIVE_TAKEN)
+    # a goal in words starts an AI task (issue #659)
+    chat.tasks = TaskDesk(
+        lambda: app[AI_TASK],
+        lambda: app[BRAIN].voice,
+        motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
+        public=lambda: app[BRAIN].venue.public,
+    )
     # what each screen shows, in every turn's instructions (issue #542)
     chat.screens = lambda device: app[HUB_DEVICES].summary(device)
     voice = VoiceDesk(
@@ -1108,6 +1116,7 @@ def create_brain_app(
         sessions=app[PROGRAMS],
     )
     app.on_cleanup.append(lambda a: a[AI_TASK].close())
+    app.on_cleanup.append(lambda a: chat.tasks.close())
     app.router.add_static("/hub", HUB_WEB_DIR)
     app.cleanup_ctx.append(_internet_task)
     app.cleanup_ctx.append(_mcp_task)
