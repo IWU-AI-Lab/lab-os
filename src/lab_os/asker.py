@@ -6,6 +6,8 @@ context variable carries the asker, so every step and every background task of t
 The robot tools, the programs and the task loop ask `drive_taken()` before and during each move.
 Once the permission is taken away, the request stays ended, also when the permission comes back. A
 request from the brain's own computer (also an AI tool's, over MCP) has no asker: it goes on.
+
+`AI_TOOL` says which AI tool makes a call, so that a robot knows an AI tool's first move (#665).
 """
 
 import contextlib
@@ -26,6 +28,9 @@ class Asker:
     def lost(self) -> bool:
         return self._taken() != self._before
 
+
+# The AI tool that makes a call: its MCP session, "" for the brain's own AI (the assistant, a task)
+AI_TOOL: contextvars.ContextVar[str] = contextvars.ContextVar("ai_tool", default="")
 
 ASKER: contextvars.ContextVar[Asker | None] = contextvars.ContextVar("asker", default=None)
 

@@ -32,6 +32,14 @@ def onboard():
     return mod
 
 
+def full_speed(bot) -> RaspbotDesk:
+    """A desk at 100 % of the program's cap: Max Speed is 50 % until a person changes it (#665)."""
+    desk = RaspbotDesk(bot)
+    desk.set_max_speed(1.0)
+    desk.set_speed(1.0)
+    return desk
+
+
 # ---- the brain's controller ----
 
 
@@ -580,7 +588,7 @@ async def test_a_slow_reader_skips_pictures_and_never_falls_behind():
 
 async def test_the_speed_slider_from_none_to_the_cap(aiohttp_client):
     bot = FakeRaspbot()
-    desk = RaspbotDesk(bot, speed=0.5)
+    desk = full_speed(bot)
     page = object()
     assert desk.set_speed(1.5) == 1.0 and desk.set_speed(-1) == 0.0
     await desk.press(page, "forward")
@@ -695,7 +703,7 @@ def test_health_log_is_kept_small(tmp_path):
 
 async def test_a_stick_drives_and_turns_slower():
     bot = FakeRaspbot()
-    desk = RaspbotDesk(bot, speed=1.0)
+    desk = full_speed(bot)
     page = object()
     assert await desk.press(page, "stick", (1.0, 0.0)) == ""
     assert bot.last == ("drive", 1.0, 1.0, 1.0, 1.0)
@@ -913,7 +921,7 @@ async def test_ai_approaches_object_and_reads_the_same_camera():
         host = "fake-camera"
 
     bot = Bot(distance_mm=500, camera_port=8766)
-    desk = RaspbotDesk(bot, speed=1)
+    desk = full_speed(bot)
     app = make_app(robots={"raspbot": desk})
     server = app[BRAIN].chat.tools.server
     rgb = Image.new("RGB", (8, 8))
@@ -1019,7 +1027,7 @@ def test_onboard_front_sensor_stops_both_drivers():
 
 async def test_manual_mecanum_motion_and_front_clearance():
     bot = FakeRaspbot(distance_mm=200)
-    desk = RaspbotDesk(bot, speed=1.0)
+    desk = full_speed(bot)
     page = object()
     assert await desk.press(page, "strafe-left") == ""
     assert bot.last == ("drive", -1, 1, 1, -1)

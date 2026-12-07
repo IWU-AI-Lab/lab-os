@@ -7,7 +7,9 @@ Swappable parts, so nothing here names a robot or a model:
 - **The robot:** any robot object with `name`, `profile` (config/robots/), `ai_tools()` (the MCP
   tools that drive or read it) and `robot_arg` (the tools' argument that names it, or None). The
   loop offers only those tools, plus `run_program` and `finish`, and tells the model the robot's
-  skills: a task that needs another skill ends with "cannot".
+  skills: a task that needs another skill ends with "cannot". A robot may also have `start_task()`
+  (called when a task starts on it) and `max_speed_api` (the address of its Max Speed, for the Task
+  panel's box; issue #665).
 
 Every move goes through the brain's own MCP tools, so it has every check an AI tool's call has
 (STOP, the soft limits, the floor, the speed caps, one controller at a time) and shows on the AI
@@ -164,7 +166,12 @@ class TaskLoop:
                 for s in setups.values()
             ],
             "robots": [
-                {"name": r.name, "title": r.profile.title, "skills": list(r.profile.skills)}
+                {
+                    "name": r.name,
+                    "title": r.profile.title,
+                    "skills": list(r.profile.skills),
+                    "max_speed_api": getattr(r, "max_speed_api", ""),
+                }
                 for r in self.robots()
             ],
             "running": self.running,
@@ -216,6 +223,8 @@ class TaskLoop:
             "started": time.time(),
             "_t0": time.monotonic(),
         }
+        if hasattr(robot, "start_task"):
+            robot.start_task()
         self._task = asyncio.create_task(self._run(text, setup, robot, settings))
         return self.status()
 

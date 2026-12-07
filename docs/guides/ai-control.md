@@ -59,7 +59,7 @@ Each move gives back where the arm **really** stopped, and a `clipped` list of w
 
 **Project tools** (read; the hub's chat uses them too): `project_status` (the current focus), `list_docs`, `read_doc`, `search_docs` (also `docs/design/`), `git_status`, `git_log`, `list_devices`, and `lab_status` (the lab in one call). For example: "Use the lab-os tools: what's next? Then make a plan for the next step."
 
-**Raspbot tools:** `raspbot_status` (connection, control, front distance in mm, skills), `raspbot_camera` (one picture), `raspbot_find_object` (places in the picture only), `raspbot_drive` (forward, back, left or right for up to 1 s), `raspbot_approach` (straight ahead to the 20 cm sensor threshold) and `raspbot_stop`. Setup and the first drive: [Drive with an AI tool](raspbot.md#drive-with-an-ai-tool).
+**Raspbot tools:** `raspbot_status` (connection, control, front distance in mm, speed, Max Speed, whether a person set the limit, skills), `raspbot_camera` (one picture), `raspbot_find_object` (places in the picture only), `raspbot_drive` (forward, back, left or right for up to 1 s), `raspbot_approach` (straight ahead to the 20 cm sensor threshold) and `raspbot_stop`. `raspbot_drive` and `raspbot_approach` take `speed_pct`: the AI starts at 25 % and goes up to **Max Speed**, which only a person can change. Setup and the first drive: [Drive with an AI tool](raspbot.md#drive-with-an-ai-tool).
 
 ## The hub's buttons as tools
 Each action of a button on a hub page is also a tool, for Claude Code, Codex and the hub's assistant (with Full Access). Each tool calls the same code as its button, with the same checks. The hub's assistant uses only the tools that the screen that asks may use. Moves need **May drive**. Training, settings, restart and shut down need the brain's computer. The assistant says which permission is missing.
@@ -174,6 +174,7 @@ The brain can run the AI's loop itself, with any model in `config/models.yaml`: 
 - **STOP** on any page ends the task at once. The Task panel has its own STOP too.
 - **May drive:** if you turn May drive off for the device that started the task, the task ends at once and the robot holds still. The Task panel says why.
 - **Limits:** each task ends after **AI Task Time Limit** (5 min by default) or **AI Task Cost Limit** ($1.00 by default), both in ⚙ → Assistant. A task does not start when the monthly AI budget is used up. One task runs at a time. Only the brain's computer and the `drive_from` devices can start a task.
+- **Max Speed:** when the robot is the Raspbot, the Task panel shows its **Max Speed**, the same number as on the Raspbot Control page. You can change it while the task runs. The AI cannot ([the AI's speed](raspbot.md#drive-with-an-ai-tool)).
 - **Any robot:** the model gets only the tools of the robot's skills, `run_program` and `finish`. A task that needs another skill ends with "Can't do it".
 - **Any model:** a setup in `config/models.yaml` is an address, a model name and a key name. The `claude` setup needs `ANTHROPIC_API_KEY` in `.env`.
 - **Recovery:** after each step, the brain checks the robot's own numbers (for example "missed"), and the model compares the before and after pictures. After a failed step, the model tries another way, 3 times at most.

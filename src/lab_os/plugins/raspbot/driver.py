@@ -30,7 +30,10 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 
+import yaml
+
 from lab_os import REPO_ROOT, config, logparts
+from lab_os.asker import AI_TOOL
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +46,12 @@ DISTANCE_MAX_AGE_S = 0.3  # the AI's drive checks: an older reading counts as no
 # the page shows the last reading for this long (issue #448: 0.3 s showed "Unavailable" often)
 DISTANCE_SHOW_AGE_S = 1.5
 OBSTACLE_STOP_MM = 200
-AI_SPEED_LIMIT = 0.25  # a fraction of the onboard speed cap, independent of the page slider
+AI_START_SPEED = 0.25  # the AI's speed at the start of a task, and at an AI tool's first move
+# Max Speed (issue #665): the limit for the pages, the Quest and the AI, a fraction of the onboard
+# speed cap. Not in the settings: an AI tool can change those (change_setting).
+MAX_SPEED = 0.5  # until a person changes it
+MAX_SPEED_FLOOR = 0.01
+MAX_SPEED_FILE = "raspbot.yaml"  # in the place's local/
 LOOK_MAX = 90.0  # a look command may ask for at most 90 degrees from the centre
 LOOK_LIMITS = ((-90.0, 90.0), (-25.0, 85.0))  # factory mount, for older programs
 # the Pi's health in a diagnostics answer (quick job 135; newer programs): power ok / low / was_low
@@ -283,9 +291,38 @@ def wheel_speeds(forward: float, sideways: float, turn: float) -> tuple[float, .
     return tuple(speed / peak for speed in wheels)
 
 
+def _max_speed(value) -> float:
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError("Max Speed must be a number")
+    return round(max(MAX_SPEED_FLOOR, min(value, 1.0)), 3)
+
+
+def load_max_speed() -> float:
+    """The Max Speed that a person set (kept by the brain), else MAX_SPEED."""
+    path = config.local_dir() / MAX_SPEED_FILE
+    try:
+        return _max_speed(config.parse_yaml(path.read_text())["max_speed"])
+    except FileNotFoundError:
+        return MAX_SPEED
+    except (OSError, yaml.YAMLError, ValueError, TypeError, KeyError) as e:
+        log.warning("%s: %r; Max Speed is %g %%", path, e, percent(MAX_SPEED))
+        return MAX_SPEED
+
+
+def percent(speed: float) -> float:
+    """A speed for a sentence or an AI tool: 0.25 → 25."""
+    pct = round(speed * 100, 1)
+    return int(pct) if pct == int(pct) else pct
+
+
 class RaspbotDesk:
     """Drives one Raspbot for the pages and AI tools. They share control, STOP, the freeze,
-    and the Speed slider (0 … 1 of the program's cap).
+    and one speed: the Speed slider (0 … Max Speed, fractions of the program's cap).
+
+    The AI moves the slider too (issue #665): it starts at AI_START_SPEED and chooses its speed up
+    to Max Speed. Once the AI has driven, a person's slider value is the AI's limit, until the
+    person moves the slider again or a new AI task starts.
 
     A page drives by sending its button again and again while it is held (every 100 ms). The
     first page to drive while nobody does has control, until it lets go or closes. When the
@@ -299,8 +336,10 @@ class RaspbotDesk:
 
     def __init__(self, bot, speed: float = 0.5) -> None:
         self.bot = bot
-        self.speed = 0.5
-        self.set_speed(speed)
+        self.max_speed = load_max_speed()
+        self.speed = round(max(0.0, min(float(speed), self.max_speed)), 3)
+        self.person_limit: float | None = None  # a person's slider value: the AI's limit
+        self._ai_tools: set[str] = set()  # the AI tools that drove so far (AI_TOOL)
         self.driver = None  # the page that drives, or None
         self.moving = ""  # the direction now, "" = stopped
         self._last_input = 0.0
@@ -308,7 +347,7 @@ class RaspbotDesk:
         self._blocked: set = set()  # pages that held a button at STOP: they must let go first
         self._look = (0.0, 0.0)
         self._wheels = STOPPED_WHEELS
-        self._changed = asyncio.Event()  # set when the wheel speeds change (issue #460)
+        self._changed = asyncio.Event()  # set when the wheels or a speed change (issue #460)
         self.stopped_by = ""  # the last STOP's page, for the status line
         self.stops = 0  # STOPs so far
 
@@ -323,6 +362,8 @@ class RaspbotDesk:
             "control": control,
             "camera": bool(self.bot.camera_port),
             "speed": self.speed,
+            "max_speed": self.max_speed,
+            "person_limit": self.person_limit,
             "pan_deg": round(self._look[0], 1),
             "tilt_deg": round(self._look[1], 1),
             "wheel_speeds": (
@@ -346,8 +387,10 @@ class RaspbotDesk:
         stick: tuple[float, ...] | None = None,
         *,
         ai: bool = False,
+        speed: float | None = None,
     ) -> str:
-        """Drive from a held button or stick. Return an empty string on success."""
+        """Drive from a held button or stick. Return an empty string on success. `speed`: what the
+        AI chose for the move that starts now (None: the speed as it is)."""
         if direction == "stick" and stick is not None:
             if len(stick) not in (2, 3):
                 raise ValueError("expected two or three drive axes")
@@ -386,15 +429,20 @@ class RaspbotDesk:
             if ai and distance is None:
                 await self._halt()
                 return "The ultrasonic sensor has no current distance."
-        speed = min(self.speed, AI_SPEED_LIMIT) if ai else self.speed
-        if ai and speed == 0:
-            return "Set the Raspbot Speed above zero."
+        if ai and self.driver is None:  # its move starts now; later only a person changes it
+            self._start_ai_move(speed)
+        if ai and self.speed == 0:
+            await self._halt()
+            return (
+                "A person set the Speed slider to 0 %, so the Raspbot stands still. Only a person "
+                "can raise it: ask for it."
+            )
         if self.driver is None:
             self.driver = page
             log.info("raspbot: control taken by %s", "an AI tool" if ai else "a page")
         self._last_input = time.monotonic()
         self.moving = direction
-        self._set_wheels(tuple(wheel * speed for wheel in wheels))
+        self._set_wheels(tuple(wheel * self.speed for wheel in wheels))
         await self.bot.drive(self._wheels, require_clear=ai)
         return ""
 
@@ -424,10 +472,55 @@ class RaspbotDesk:
         return ""
 
     def set_speed(self, speed: float) -> float:
-        """The Speed slider: 0 (none) … 1 (the program's own cap). A held button takes it at its
-        next repeat (100 ms)."""
-        self.speed = round(max(0.0, min(float(speed), 1.0)), 3)
+        """A person moved the Speed slider: 0 (none) … Max Speed. A held button and an AI move take
+        it at their next repeat (100 ms). Once the AI has driven, it is the AI's limit too."""
+        self._change_speed(min(float(speed), self.max_speed))
+        if self._ai_tools:
+            self.person_limit = self.speed
         return self.speed
+
+    def set_max_speed(self, max_speed: float) -> float:
+        """A person set Max Speed, the limit for everyone (issue #665). The slider jumps down to it.
+        Valid at once, and kept for the next start. No AI tool calls this."""
+        self.max_speed = _max_speed(max_speed)
+        self._change_speed(min(self.speed, self.max_speed))
+        self._tell()
+        log.info("raspbot: Max Speed is %g %%", percent(self.max_speed))
+        path = config.local_dir() / MAX_SPEED_FILE
+        tmp = path.with_suffix(".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(yaml.safe_dump({"max_speed": self.max_speed}))
+            tmp.replace(path)
+        except OSError as e:  # the new limit is valid; the next start has the old one
+            log.warning("cannot save the Raspbot's Max Speed in %s: %s", path, e)
+        return self.max_speed
+
+    @property
+    def ai_limit(self) -> float:
+        """The fastest that the AI may drive now."""
+        person = 1.0 if self.person_limit is None else self.person_limit
+        return min(self.max_speed, person)
+
+    def start_ai_task(self) -> None:
+        """A new AI task: the AI starts slow, and a person's limit from before ends."""
+        self.person_limit = None
+        self._ai_tools.add(AI_TOOL.get())
+        self._change_speed(min(AI_START_SPEED, self.ai_limit))
+
+    def _start_ai_move(self, speed: float | None) -> None:
+        tool = AI_TOOL.get()
+        if tool not in self._ai_tools:
+            self._ai_tools.add(tool)
+            speed = AI_START_SPEED if speed is None else speed
+        if speed is not None:
+            self._change_speed(min(speed, self.ai_limit))
+
+    def _change_speed(self, speed: float) -> None:
+        speed = round(max(0.0, speed), 3)
+        if speed != self.speed:
+            self.speed = speed
+            self._tell()
 
     async def release(self, page) -> None:
         """The page let go of every button (or closed): stop, and free control."""
@@ -464,12 +557,17 @@ class RaspbotDesk:
     def _set_wheels(self, wheels: tuple[float, ...]) -> None:
         if wheels != self._wheels:
             self._wheels = wheels
-            self._changed.set()
-            self._changed = asyncio.Event()
+            self._tell()
+
+    def _tell(self) -> None:
+        """Something that the pages show changed: they get the status at once."""
+        self._changed.set()
+        self._changed = asyncio.Event()
 
     async def wait_change(self, timeout: float) -> None:
-        """Wait until the wheel speeds change, or `timeout` seconds. The pages send the status
-        at once, so the 3D wheels start and stop with the real ones (issue #460)."""
+        """Wait until the wheel speeds, the speed or Max Speed change, or `timeout` seconds. The
+        pages send the status at once, so the 3D wheels start and stop with the real ones (issue
+        #460), and the Speed slider moves with the AI's speed (issue #665)."""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._changed.wait(), timeout)
 

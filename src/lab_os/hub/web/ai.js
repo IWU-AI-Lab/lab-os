@@ -3,6 +3,7 @@
 import { getLink } from "/static/link.js";
 import { drawRes } from "/web/screen.js";
 import { STOP_FAILED_PILL, cap, jointLabel } from "/web/words.js";
+import { numberBox } from "/web/number-box.js";
 import { PLUGINS } from "/plugins.js";
 
 const $ = (s) => document.querySelector(s);
@@ -166,8 +167,38 @@ async function pollTask() {
   const state = d.running ? "running" : t.result;
   $("#task-state").textContent = state ? RESULT[state] || cap(state) : "";
   $("#task-start").disabled = d.running || !d.on || !d.may_start;
+  maxSpeedApi = Object.fromEntries(d.robots.map((r) => [r.name, r.max_speed_api]));
+  pollMaxSpeed();
   pollNotes();
 }
+
+/* ---------- the chosen robot's Max Speed (issue #665): the same number as on its own page ---------- */
+let maxSpeedApi = {}; // each robot's address for it ("" = it has none)
+const maxSpeed = $("#task-max-speed");
+const maxBox = numberBox(maxSpeed, async (pct) => {
+  const api = maxSpeedApi[$("#task-robot").value];
+  if (!api) return;
+  taskNote = "";
+  try {
+    const r = await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ max_speed: pct / 100 }) });
+    if (!r.ok) taskNote = (await r.json()).message || "Max Speed did not change.";
+  } catch {
+    taskNote = "The brain is not reachable.";
+  }
+});
+async function pollMaxSpeed() {
+  const api = maxSpeedApi[$("#task-robot").value];
+  $("#task-max").hidden = !api;
+  if (!api) return;
+  try {
+    const d = await (await fetch(api, { cache: "no-store" })).json();
+    maxSpeed.disabled = !d.may_change;
+    maxBox.show(Math.round(d.max_speed * 100));
+  } catch {
+    maxSpeed.disabled = true;
+  }
+}
+$("#task-robot").addEventListener("change", pollMaxSpeed);
 
 /* ---------- the Memory list: the chosen robot's notes (issue #569) ---------- */
 let notesHtml = "";

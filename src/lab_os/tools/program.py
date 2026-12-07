@@ -73,6 +73,8 @@ KEEP = (
     "steps",
     "table_cm",
     "found",
+    "speed_pct",
+    "speed_note",
 )
 
 EXTRA_BUILTINS = {
@@ -447,14 +449,17 @@ class ProgramRunner:
                 height_cm=height_cm,
                 open_pct=open_pct,
             ),
-            "drive": lambda direction, seconds=0.5, robot=None: use(
+            "drive": lambda direction, seconds=0.5, robot=None, speed_pct=None: use(
                 "drive",
                 robot,
                 "turn" if direction in ("left", "right") else "drive",
                 direction=direction,
                 seconds=seconds,
+                speed_pct=speed_pct,
             ),
-            "approach": lambda robot=None: use("approach", robot, "approach"),
+            "approach": lambda robot=None, speed_pct=None: use(
+                "approach", robot, "approach", speed_pct=speed_pct
+            ),
         }
         out |= {name: f for name, f in each.items() if name in skills or _turn(name, skills)}
         if skills & set(MOVE_SKILLS) and arms:
