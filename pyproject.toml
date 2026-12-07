@@ -12,6 +12,7 @@ dependencies = [
     "mcp>=2.3,<3",
     "numpy>=1.26",
     "onnxruntime>=1.20,<2",
+    "opencv-python-headless>=4.12,<5",
     "pillow>=12.3.0",
     "pyyaml>=6.0",
     "restrictedpython>=8.0",

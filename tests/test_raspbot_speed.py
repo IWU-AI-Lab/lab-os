@@ -16,10 +16,18 @@ from lab_os import config, settings
 from lab_os.devices import Device, Registry
 from lab_os.hub.server import BRAIN, ROBOT_TOOLS
 from lab_os.plugins.raspbot import driver as raspbot
+from lab_os.plugins.raspbot import moves
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk, TcpRaspbot
 from lab_os.plugins.raspbot.page import RASPBOT
 from lab_os.teleop import server as teleop
 from lab_os.tools.mcp_server import McpHttp
+
+
+@pytest.fixture(autouse=True)
+def _fast(monkeypatch):
+    """The fake car stands still at once: no wait for it after a move."""
+    monkeypatch.setattr(moves, "STILL_S", 0.01)
+    monkeypatch.setattr(moves, "READINGS_S", 0.01)
 
 
 async def until(check, timeout: float = 3.0) -> None:
@@ -126,14 +134,14 @@ async def test_only_a_screen_that_may_drive_changes_max_speed(aiohttp_client, mo
 
 async def test_the_ai_starts_slow_and_goes_up_to_max_speed():
     _, desk, car = car_app()
-    out = await car.call("drive", direction="back", seconds=0.01)
+    out = await car.call("drive", direction="back", cm=0.1)
     assert out["speed_pct"] == 25 and "speed_note" not in out
     assert desk.bot.sent[-2] == ("drive", -0.25, -0.25, -0.25, -0.25)
-    out = await car.call("drive", direction="back", seconds=0.01, speed_pct=40)
+    out = await car.call("drive", direction="back", cm=0.1, speed_pct=40)
     assert out["speed_pct"] == 40 and desk.speed == 0.4
-    out = await car.call("drive", direction="back", seconds=0.01)  # it keeps its speed
+    out = await car.call("drive", direction="back", cm=0.1)  # it keeps its speed
     assert out["speed_pct"] == 40
-    out = await car.call("drive", direction="back", seconds=0.01, speed_pct=90)
+    out = await car.call("drive", direction="back", cm=0.1, speed_pct=90)
     assert out["speed_pct"] == 50 and "raise Max Speed" in out["speed_note"]
     assert desk.bot.sent[-2] == ("drive", -0.5, -0.5, -0.5, -0.5)
     status = await car.call("status")
@@ -144,14 +152,14 @@ async def test_the_ai_starts_slow_and_goes_up_to_max_speed():
 async def test_the_ai_starts_at_a_lower_max_speed():
     _, desk, car = car_app()
     desk.set_max_speed(0.1)
-    assert (await car.call("drive", direction="left", seconds=0.01))["speed_pct"] == 10
+    assert (await car.call("turn", direction="left", degrees=0.5))["speed_pct"] == 10
 
 
 async def test_a_wrong_speed_is_refused():
     app, desk, car = car_app()
     for bad in (0, -5, 101, float("nan"), "fast"):
         with pytest.raises(Exception, match="speed_pct"):
-            await car.call("drive", direction="left", seconds=0.01, speed_pct=bad)
+            await car.call("turn", direction="left", degrees=0.5, speed_pct=bad)
         with pytest.raises(Exception, match="speed_pct"):
             await app[BRAIN].chat.tools.server.call_tool("raspbot_approach", {"speed_pct": bad})
     assert not desk.bot.sent
@@ -161,7 +169,7 @@ async def test_a_refused_ai_move_does_not_move_the_slider():
     _, desk, car = car_app()
     page = object()
     await desk.press(page, "back")
-    out = await car.call("drive", direction="left", seconds=0.01, speed_pct=10)
+    out = await car.call("turn", direction="left", degrees=0.5, speed_pct=10)
     assert out["result"] == "refused" and desk.speed == 0.5
 
 
@@ -196,13 +204,13 @@ async def test_a_person_lowers_the_slider_during_an_ai_move(aiohttp_client):
         assert out["result"] == "obstacle" and "Speed slider to 10 %" in out["speed_note"]
         # the AI cannot go faster than the person's value; slower is fine, and the limit stays
         for asked, gets in ((50, 10), (5, 5), (50, 10)):
-            out = await car.call("drive", direction="back", seconds=0.01, speed_pct=asked)
+            out = await car.call("drive", direction="back", cm=0.1, speed_pct=asked)
             assert out["speed_pct"] == gets
         status = await car.call("status")
         assert status["person_set_limit"] is True and status["person_limit_pct"] == 10
         await ws.send_json({"type": "set_speed", "speed": 0.3})  # the person moves it again
         await until(lambda: desk.person_limit == 0.3)
-        out = await car.call("drive", direction="back", seconds=0.01, speed_pct=50)
+        out = await car.call("drive", direction="back", cm=0.1, speed_pct=50)
         assert out["speed_pct"] == 30
 
 
@@ -215,7 +223,7 @@ async def test_at_0_percent_the_car_stands_still_and_the_answer_says_why():
     assert out["result"] == "refused" and "Speed slider to 0 %" in out["message"]
     assert desk.bot.last == ("stop",) and desk.driver is None
     sent = len(desk.bot.sent)
-    out = await car.call("drive", direction="back", seconds=0.1, speed_pct=50)
+    out = await car.call("drive", direction="back", cm=0.5, speed_pct=50)
     assert out["result"] == "refused" and "Speed slider to 0 %" in out["message"]
     assert desk.speed == 0 and not [c for c in desk.bot.sent[sent:] if c[0] == "drive"]
 
@@ -226,9 +234,10 @@ async def test_a_new_ai_task_starts_at_25_percent_and_ends_the_persons_limit(
     server = await aiohttp_server(
         scripted(
             [
-                call("raspbot_drive", direction="back", seconds=0.01),
+                call("raspbot_drive", direction="back", cm=0.1),
                 call(
-                    "run_program", code="drive('back', 0.01, speed_pct=45)\napproach(speed_pct=30)"
+                    "run_program",
+                    code="drive('back', cm=0.1, speed_pct=45)\napproach(speed_pct=30)",
                 ),
                 call("finish", result="done", summary="Drove."),
             ],
@@ -306,8 +315,8 @@ async def test_each_ai_tools_first_move_starts_at_25_percent():
                 await send(session, "tools/call", {"name": name, "arguments": args}, id=2)
                 return desk.speed
 
-            back = {"direction": "back", "seconds": 0.01}
-            program = {"code": "drive('back', 0.01)"}
+            back = {"direction": "back", "cm": 0.1}
+            program = {"code": "drive('back', cm=0.1)"}
             one, two, three = await connect(), await connect(), await connect()
             assert await tool(one, "raspbot_drive", **back, speed_pct=45) == 0.45
             assert await tool(one, "raspbot_drive", **back) == 0.45

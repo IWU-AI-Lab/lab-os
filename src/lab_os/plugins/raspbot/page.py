@@ -26,6 +26,10 @@ Programs (issue #583): {"type": "program", "action": "start-yahboom" | "stop-yah
 status says which program runs now ("programs"). Only a page on the brain's own computer may do
 this (issue #626; the status's "may_program"), also with the fake Raspbot.
 
+The Calibration panel (issue #657): {"type": "calibrate"} starts the car's own measurement
+(`calibrate.Calibrator`), only from a page that may drive. The status's "calibration" says how far
+it is and what it found. STOP ends it, and so does the page when it closes or may not drive.
+
 Who may drive: the same rule as the arm. A page on this computer, or from an address in
 `drive_from` (`--drive-from`, place.yaml), drives the real Raspbot; any other page watches and can
 STOP. An open page follows a change of May drive at once (issue #624). While the venue does not
@@ -49,6 +53,7 @@ from lab_os.activity import note
 from lab_os.config import recordings_dir
 from lab_os.object_labels import LabelFeed
 from lab_os.plugins.base import NO_MOTION
+from lab_os.plugins.raspbot.calibrate import Calibrator
 from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.plugins.raspbot.programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
 from lab_os.teleop.server import (
@@ -196,7 +201,10 @@ class RaspbotCamera:
     def __init__(self, desk: RaspbotDesk, folder: Callable[[], Path] | None = None, frames=None):
         self.desk = desk
         self.folder = folder or (lambda: recordings_dir() / "raspbot")
-        self.share = CameraShare(lambda url: mjpeg_frames(url, getattr(desk.bot, "key", "")))
+        fake = getattr(desk.bot, "pictures", None)  # the fake Raspbot's room (issue #657)
+        self.share = CameraShare(
+            fake or (lambda url: mjpeg_frames(url, getattr(desk.bot, "key", "")))
+        )
         self.frames = frames or self.share.frames  # url → async JPEGs (tests give their own)
         self.convert = to_mp4  # (mjpeg, frames, seconds) → the saved file (tests give their own)
         self.recording: Path | None = None
@@ -303,6 +311,7 @@ class RaspbotCamera:
 CAMERA = web.AppKey("raspbot_camera", RaspbotCamera)
 LABELS = web.AppKey("raspbot_labels", LabelFeed)
 PROGRAMS = web.AppKey("raspbot_programs", RaspbotPrograms)
+CALIBRATOR = web.AppKey("raspbot_calibrator", Calibrator)
 
 
 async def raspbot_page(_request: web.Request) -> web.FileResponse:
@@ -320,7 +329,7 @@ def may_drive(request: web.Request) -> bool:
 
 async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     desk, cam, labels = request.app[RASPBOT], request.app[CAMERA], request.app[LABELS]
-    programs = request.app[PROGRAMS]
+    programs, calibrator = request.app[PROGRAMS], request.app[CALIBRATOR]
     ws = web.WebSocketResponse(heartbeat=5.0)
     await ws.prepare(request)
     monitor = request.query.get("role") == "monitor"
@@ -333,6 +342,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     async def check_drive() -> None:
         if not drives():
             await desk.hold(ws)
+            await calibrator.end(ws, "The screen that started it may not drive any more.")
             with contextlib.suppress(LookupError):
                 await cam.stop(ws)  # its recording ends and is saved, as when the page closes
 
@@ -343,6 +353,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
         while not ws.closed:
             msg = desk.status(ws) | {"may_drive": drives()} | cam.status()
             msg |= {"programs": programs.status(), "may_program": may_program}
+            msg["calibration"] = calibrator.status()
             if not msg["may_drive"] and not monitor:
                 msg["address"] = request.remote or ""
             await ws.send_json(msg)
@@ -391,6 +402,9 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                     desk.set_speed(float(raw["speed"]))
                 elif kind == "set_max_speed" and drives():  # the Max Speed box (issue #665)
                     desk.set_max_speed(raw["max_speed"])
+                elif kind == "calibrate" and drives():  # the Calibration panel (issue #657)
+                    if why := calibrator.start(ws):
+                        await ws.send_json({"type": "calibration", "message": why})
                 elif kind == "release":  # also from a page that just became view-only
                     await desk.release(ws)
                 elif kind == "drive":
@@ -438,6 +452,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
         if not monitor:
             programs.watchers -= 1
         await labels.want(ws, False, ws.send_json)
+        await calibrator.end(ws, "The page that started it closed.")
         await desk.release(ws)  # the driver's page closed: the car stops
         with contextlib.suppress(LookupError):
             await cam.stop(ws)  # and its recording ends and is saved
@@ -479,7 +494,7 @@ async def api_set_max_speed(request: web.Request) -> web.Response:
 async def raspbot_camera(request: web.Request) -> web.StreamResponse:
     """The Raspbot's picture as MJPEG, from the brain's one connection to the camera."""
     bot = request.app[RASPBOT].bot
-    if bot.is_fake or not bot.camera_port or not bot.connected:
+    if not bot.camera_port or not bot.connected:
         raise web.HTTPNotFound(text=NO_CAMERA)
     url = f"http://{bot.host}:{bot.camera_port}/camera.mjpg"
     resp = None
@@ -509,6 +524,8 @@ async def _desk_tasks(app: web.Application):
     tasks.append(asyncio.create_task(app[PROGRAMS].run()))
     yield
     with contextlib.suppress(Exception):
+        await app[CALIBRATOR].end()
+    with contextlib.suppress(Exception):
         await desk.stop()
     with contextlib.suppress(Exception):
         await app[CAMERA].stop()
@@ -523,6 +540,7 @@ def add_raspbot(app: web.Application, desk: RaspbotDesk) -> None:
     app[CAMERA] = RaspbotCamera(desk)
     app[LABELS] = LabelFeed(app[CAMERA].stream)
     app[PROGRAMS] = for_bot(desk.bot)
+    app[CALIBRATOR] = Calibrator(desk, app[CAMERA].stream, lambda: app[MOTION_ALLOWED]())
     app.router.add_get("/raspbot", raspbot_page)
     app.router.add_get("/monitor/raspbot", monitor_page)
     app.router.add_get("/ws/raspbot", raspbot_ws)

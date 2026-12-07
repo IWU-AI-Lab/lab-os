@@ -193,7 +193,10 @@ async def test_the_raspbot_tools_read_its_profile(monkeypatch):
     async def snapshot() -> bytes:
         return b""
 
-    for bot, skills in ((FakeRaspbot(), ["drive", "turn", "approach", "camera"]), (Turnless(), [])):
+    for bot, skills in (
+        (FakeRaspbot(), ["drive", "turn", "look", "approach", "camera"]),
+        (Turnless(), []),
+    ):
         server = MCPServer(name="t")
         calls = CallLog()
         add_raspbot_tools(server, RaspbotDesk(bot), snapshot, calls, lambda: True)
@@ -203,7 +206,11 @@ async def test_the_raspbot_tools_read_its_profile(monkeypatch):
             assert status["robot"] == "raspbot" and status["skills"] == skills
             continue
         assert status["skills"] == ["drive"]
-        for tool, args in (("raspbot_drive", {"direction": "left"}), ("raspbot_camera", {})):
-            with pytest.raises(Exception, match="no (turn|camera) skill"):
+        for tool, args in (
+            ("raspbot_turn", {"direction": "left", "degrees": 9}),
+            ("raspbot_look", {"direction": "left", "degrees": 9}),
+            ("raspbot_camera", {}),
+        ):
+            with pytest.raises(Exception, match="no (turn|look|camera) skill"):
                 await server.call_tool(tool, args)
         assert not bot.sent and calls.entries[-1]["outcome"] == "refused"

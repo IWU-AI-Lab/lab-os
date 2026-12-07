@@ -46,7 +46,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The ideas backlog**, for the next focus.
 - **An `ANTHROPIC_API_KEY` in `.env`** (optional): the `claude` model setup for AI tasks is not tested without it. `gpt-6-luna` works on the OpenAI key.
 - **Yahboom's autostart on raspbot1** stays for now: after each start, both programs run and the Programs panel shows "Both programs". The builder stops one from the Raspbot Control page, and may turn the autostart off for good later.
-- **The Raspbot's movement calibration:** the 3D Raspbot's wheel speed (1.5 turns per second) is an estimate, and the real moves are not exact. It needs the lab.
+- **The Raspbot's movement calibration:** the 3D Raspbot's wheel speed (1.5 turns per second) is an estimate, and needs the lab. The calibration that makes the AI's moves exact is ready to run (issue #657, lab steps RB.35 to RB.38).
 
 ## Hacks to clean up
 - `src/lab_os/lerobot_teleop.py` (`child_env`, quick job 91): `CI=1` for LeRobot's teleop and its Rerun turns off Rerun's anonymous usage data. Rerun 0.33 has no other switch except `rerun analytics disable`, which changes the user's own Rerun setting. Replace it when Rerun has an environment variable for it, or when the builder chooses to switch it off on the lab desktop. Stays (issue #590): Rerun 0.33.1 still has no such variable.

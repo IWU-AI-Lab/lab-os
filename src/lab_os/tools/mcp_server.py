@@ -323,9 +323,11 @@ def create_mcp_server(
         surest "blue cube": {"x_cm", "y_cm"}, or None), table_point(camera, x_px, y_px),
         move_to(x_cm, y_cm, z_cm, tool_angle_deg=None), pick_at(x_cm, y_cm, height_cm=2.5),
         gripper(open_pct), go_to_pose(name), move_joints(joints), preview_move(moves) (nothing
-        moves), wait(seconds); each takes arm= for another arm. A car: drive(direction,
-        seconds=0.5), approach(), find_object(label) (its own camera: picture places only);
-        each takes robot= (its name); the Raspbot's drive and approach take speed_pct= too.
+        moves), wait(seconds); each takes arm= for another arm. The Raspbot:
+        turn(direction, degrees), drive(direction, cm=20), look(direction, degrees), approach(),
+        find_object(label) (its own camera: picture places and "from_front"); its moves take
+        speed_pct= too. A ROS 2 robot: drive(direction, seconds=0.5), also left and right. A car's
+        functions take robot= (its name).
         Pictures: snapshot(camera, width_px=640, grid=True) (a camera's name, or a car's name for
         its own camera) gives {"picture": n, "width_px", "height_px", ...}; crop(picture, x_px,
         y_px, w_px, h_px) gives a part of it (in its pixels) as a new picture. The newest 4

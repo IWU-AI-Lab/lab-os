@@ -31,7 +31,7 @@ from lab_os.teleop import server as srv
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import Venue
 
-DRIVE = call("raspbot_drive", direction="right", seconds=0.1)
+DRIVE = call("raspbot_turn", direction="right", degrees=2)
 DONE = call("finish", result="done", summary="It stands at the door. The door is open.")
 SAID = "I start a task with the Raspbot car: drive to the door."
 TOLD = "The Raspbot car finished the task. It stands at the door."
@@ -182,7 +182,7 @@ async def test_conversation_mode_does_not_hear_the_result(brain):
 
 
 async def test_what_is_the_raspbot_doing(brain):
-    brain.steps[:] = [call("raspbot_status"), call("raspbot_drive", direction="left", seconds=1)]
+    brain.steps[:] = [call("raspbot_status"), call("raspbot_turn", direction="left", degrees=60)]
     brain.goal()
     await brain.ask()
     await wait_for(lambda: brain.task.state["step"])
@@ -225,7 +225,7 @@ async def test_stop_during_the_spoken_goal(brain):
 
 
 async def test_may_drive_taken_away_ends_the_task(brain, another_screen):
-    brain.steps[:] = [call("raspbot_drive", direction="left", seconds=1)]
+    brain.steps[:] = [call("raspbot_turn", direction="left", degrees=60)]
     ws = await brain.client.ws_connect("/ws/voice?device=desk")
     brain.app[srv.DRIVE_FROM].add(HERE)
     brain.goal()

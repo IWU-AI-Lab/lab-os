@@ -58,7 +58,7 @@ async def test_a_screen_that_may_not_drive_gets_no_tool_that_acts(full, another_
     assert not app[TOOLS].calls.entries and app[LOOP].speed_scale != 0.11
     tools = offered(seen[0])
     assert not tools & (DRIVES | TRAINING | SETTINGS)
-    assert not tools & {"raspbot_drive", "raspbot_approach"}
+    assert not tools & {"raspbot_drive", "raspbot_turn", "raspbot_look", "raspbot_approach"}
     # STOP, the pictures and the screens stay
     assert tools >= PICTURES | ANY_SCREEN | {"stop", "hub_screens", "list_settings"}
     system = seen[0]["messages"][0]["content"]
