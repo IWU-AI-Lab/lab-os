@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-07 — A program can end before its last move is in the AI tool log (issue #653)
+**What:** `test_a_programs_move_ends` failed once on GitHub (`[] == ['stopped']`). When May drive goes away (or at STOP), the program's own thread can end the program while its move still returns. The arm freezes at once in both cases, but the move writes its line in the log a moment later. The test looked too early.
+**Fix:** the test waits for the line, then checks that it is the only move and that the arm is frozen. With a slow thread and a move that returns late, the old test failed in the same way and the new one passed.
+
 ### 2026-12-07 — The tests opened the lab's real stand camera, and the next test used its picture (issue #650)
 **What:** `test_the_next_program_uses_what_the_first_one_found` failed now and then on the lab desktop, and never on GitHub (`IndexError`: no cube found). The `desk` fixture replaces `devices.camera_device`, but the brain's camera feeds (`camera_feed.FEEDS`) keep the function that they got at the import. So the "before and after" pictures of a move opened the real white stand camera, when it was plugged in and OpenCV was installed (`--extra so101`). The camera stays open for 5 s. `test_program.py` opened it. The next test on the same worker then got the real table's picture, not its own picture with the blue cube.
 **Fix:** `_no_real_camera` in `tests/conftest.py`: no test finds a real camera, and the open cameras close after each test. A function that is a default argument (`device=devices.camera_device`) does not change when a test replaces the name in its module.
