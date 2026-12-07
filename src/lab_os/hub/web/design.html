@@ -2623,6 +2623,7 @@ function showError(msg) {
 const TOOL_WORDS = {
   project_status: "the current focus", list_docs: "the docs", read_doc: "a doc", search_docs: "the docs",
   git_status: "git", git_log: "the git history", list_devices: "the devices", arm_status: "the arm", list_poses: "the arm's poses",
+  start_robot_task: "the robots",
 };
 // The answer types itself out at a steady pace, like a model writing: the stream arrives in chunks
 // (a few words to a whole sentence), so the page reveals them a few characters per frame and speeds up
@@ -2898,7 +2899,17 @@ addEventListener("keydown", (e) => {  // keys while dictating (before the ask li
   else if (e.key.length === 1 || ["Backspace", "Delete", "ArrowLeft", "ArrowRight"].includes(e.key)) dictateCancel();  // fixing it by hand
 }, true);
 function voiceNote(msg) { S.noteUntil = performance.now() + 7000; showNote(msg); }
+// a sentence no question waits for: an AI task's result (issue #659). The brain sends it when nobody talks
+function showTold(text) {
+  S.chat.push({ role: "assistant", content: text }); renderChat();
+  if (S.asking) return;
+  const r = $("#reply"), a = r.querySelector(".a");
+  clearTimeout(replyTimer);
+  r.querySelector(".q").textContent = ""; a.innerHTML = richText(text); a.classList.remove("typing"); r.classList.add("on");
+  replyTimer = setTimeout(() => r.classList.remove("on"), 14000);
+}
 function onVoiceEvent(ev) {
+  if (ev.type === "told") { showTold(ev.text); return; }
   if (ev.type === "sound_blocked") { $("#f-blocked").hidden = false; return; }  // issue #442
   if (VD && ev.type === "heard") {
     VD.line.value = [VD.base, ev.text].filter(Boolean).join(" ");

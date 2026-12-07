@@ -8,8 +8,8 @@ Swappable parts, so nothing here names a robot or a model:
   tools that drive or read it) and `robot_arg` (the tools' argument that names it, or None). The
   loop offers only those tools, plus `run_program` and `finish`, and tells the model the robot's
   skills: a task that needs another skill ends with "cannot". A robot may also have `start_task()`
-  (called when a task starts on it) and `max_speed_api` (the address of its Max Speed, for the Task
-  panel's box; issue #665).
+  (called before a task's first model request) and `max_speed_api` (the address of its Max Speed,
+  for the Task panel's box; issue #665).
 
 Every move goes through the brain's own MCP tools, so it has every check an AI tool's call has
 (STOP, the soft limits, the floor, the speed caps, one controller at a time) and shows on the AI
@@ -30,8 +30,9 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import aiohttp
 
@@ -55,6 +56,8 @@ TICK_S = 0.1  # how often a running request checks for STOP and the time limit
 QUIET_S = 90.0  # a model that thinks before it answers is quiet for a while
 SHOW_PICTURES = 4  # pictures sent with one round (the newest); older rounds' are left out
 TAKEN = "May drive taken away"  # why a task ended; the page gets "stopped" and the sentence
+NOT_SAID = "not started"  # the sentence before the first move was cut off (issue #659)
+NOT_STARTED = "The task did not start, because something interrupted its first sentence."
 NUDGES = 2  # answers with no tool call before the task ends
 FINISH = "finish"
 FINISH_TOOL = {
@@ -184,9 +187,18 @@ class TaskLoop:
 
     # ---------- start and end ----------
 
-    def start(self, text: str, setup_name: str | None = None, robot_name: str = "") -> dict:
+    def start(
+        self,
+        text: str,
+        setup_name: str | None = None,
+        robot_name: str = "",
+        said: Awaitable[bool] | None = None,
+        ended: Callable[[dict], object] | None = None,
+    ) -> dict:
         """Start a task in the background (from another screen: inside `asked_by`). Raises
-        TaskRefused with the reason."""
+        TaskRefused with the reason. `said`: nothing runs before it is True; False ends the task
+        (the assistant says the goal first, issue #659). `ended(state)`: called once at the end,
+        not when the brain stops."""
         settings = self.settings()
         if not settings["on"]:
             raise TaskRefused("AI tasks are off. Switch on Settings → Assistant → AI Tasks.")
@@ -220,12 +232,13 @@ class TaskLoop:
             "cost_usd": 0.0,
             "rounds": 0,
             "retries": 0,
+            "step": "",  # what the AI said last, for "what is the robot doing?"
             "started": time.time(),
             "_t0": time.monotonic(),
         }
-        if hasattr(robot, "start_task"):
-            robot.start_task()
-        self._task = asyncio.create_task(self._run(text, setup, robot, settings))
+        self._task = asyncio.create_task(
+            self._run(text, setup, robot, settings, self.stops(), said, ended)
+        )
         return self.status()
 
     async def close(self) -> None:
@@ -255,11 +268,18 @@ class TaskLoop:
             return "cost limit"
         return None
 
-    async def _run(self, text: str, setup: Setup, robot, settings: dict) -> None:
+    async def _run(
+        self,
+        text: str,
+        setup: Setup,
+        robot,
+        settings: dict,
+        stops0: int,
+        said: Awaitable[bool] | None,
+        ended: Callable[[dict], object] | None,
+    ) -> None:
         limit_s = settings["time_limit_min"] * 60
         limit_usd = settings["cost_limit_usd"]
-        deadline = time.monotonic() + limit_s
-        stops0 = self.stops()
         names = set(robot.ai_tools()) | {"run_program"}
         offered = await self.tools.openai_tools(only=names)
         params = {
@@ -290,6 +310,10 @@ class TaskLoop:
         result, message, nudges = "", "", 0
         failures, learned = 0, {"program": ""}
         try:
+            if said is not None:
+                result = await self._wait_said(said, stops0)
+                self.state["_t0"] = time.monotonic()
+            deadline = time.monotonic() + limit_s
             while not result:
                 why = self._why_end(stops0, deadline, limit_usd)
                 if why:
@@ -299,6 +323,8 @@ class TaskLoop:
                     result, message = "failed", f"It took more than {MAX_ROUNDS} steps."
                     break
                 self.state["rounds"] += 1
+                if self.state["rounds"] == 1 and hasattr(robot, "start_task"):
+                    robot.start_task()  # not before: a goal that was not said starts nothing
                 reply = Reply()
                 ask = asyncio.create_task(self._ask(setup, sent, reply, tools))
                 why = await self._wait(ask, stops0, deadline)
@@ -309,6 +335,7 @@ class TaskLoop:
                 ask.result()  # an AiError ends the task (below)
                 if reply.text.strip():
                     self.calls.write("ai_says", {}, "ok", reply.text.strip())
+                    self.state["step"] = reply.text.strip()
                 if not reply.tool_calls:
                     nudges += 1
                     if nudges > NUDGES:
@@ -368,6 +395,14 @@ class TaskLoop:
         finally:
             await self._end(robot, args, result, message, settings)
             self._learn(robot.name, text, result or "failed", message, learned)
+        if ended is not None:
+            ended(dict(self.state))
+
+    async def _wait_said(self, said: Awaitable[bool], stops0: int) -> str:
+        """Wait until the goal was said (""), or why the task ends before the first move."""
+        waiting = asyncio.ensure_future(said)
+        why = await self._wait(waiting, stops0, math.inf)
+        return why or ("" if waiting.result() else NOT_SAID)
 
     def _remembered(self, robot: str) -> str:
         """The robot's memory for the model; the task runs on without it if it can't be read."""
@@ -381,7 +416,7 @@ class TaskLoop:
         """Keep what the task learned in the robot's memory: the last program that worked (when
         the model asked to keep it and the task is done), else the model's note, or why it gave
         up. A STOP or the service's error teaches the robot nothing."""
-        if result in ("stopped", TAKEN, "AI error"):
+        if result in ("stopped", TAKEN, NOT_SAID, "AI error"):
             return
         note = learned.get("note") or learned.get("auto") or ""
         try:
@@ -444,6 +479,8 @@ class TaskLoop:
                 log.warning("AI task: stopping %s: %r", robot.name, e)
         elif result == TAKEN:  # its move ended by itself; a stop here would end other requests
             result, message = "stopped", DRIVE_TAKEN
+        elif result == NOT_SAID:  # nothing moved, and a stop here would end the new question
+            result, message = "stopped", NOT_STARTED
         elif result == "time limit":
             message = f"The task reached its time limit ({settings['time_limit_min']:g} min)."
         elif result == "cost limit":

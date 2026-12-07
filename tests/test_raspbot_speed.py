@@ -245,12 +245,34 @@ async def test_a_new_ai_task_starts_at_25_percent_and_ends_the_persons_limit(
     desk.set_speed(0.1)
     assert desk.person_limit == 0.1
     task.start("Drive back", "arm", desk.bot.name)
-    assert desk.speed == 0.25 and desk.person_limit is None
+    await until(lambda: desk.speed == 0.25 and desk.person_limit is None)
     await until(lambda: desk.bot.last == ("drive", 0.3, 0.3, 0.3, 0.3))
     desk.bot.distance_mm = 150
     assert (await ended(task))["result"] == "done"
     speeds = [abs(c[1]) for c in desk.bot.sent if c[0] == "drive"]
     assert list(dict.fromkeys(speeds)) == [0.25, 0.45, 0.3]
+
+
+async def test_a_goal_that_was_not_said_keeps_the_persons_limit(aiohttp_server, aiohttp_client):
+    """Since #659 a task waits for its spoken first sentence. Interrupted, it never starts."""
+    seen = []
+    steps = [call("finish", result="done", summary="Done.")]
+    server = await aiohttp_server(scripted(steps, seen))
+    desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
+    app, task = task_app(setup_for(server), raspbot=desk)
+    await aiohttp_client(app)
+    desk._ai_tools.add("")  # the AI drove before, and a person set a limit
+    desk.set_speed(0.1)
+    for said_it in (False, True):
+        said = asyncio.get_running_loop().create_future()
+        task.start("Drive back", "arm", desk.bot.name, said=said)
+        await asyncio.sleep(0.2)
+        assert desk.person_limit == 0.1 and desk.speed == 0.1  # it still waits
+        said.set_result(said_it)
+        await ended(task)
+        if not said_it:
+            assert desk.person_limit == 0.1 and desk.speed == 0.1 and not seen
+    assert desk.person_limit is None and desk.speed == 0.25 and len(seen) == 1
 
 
 async def test_each_ai_tools_first_move_starts_at_25_percent():

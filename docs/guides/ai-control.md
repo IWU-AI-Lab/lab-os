@@ -170,6 +170,14 @@ The brain can run the AI's loop itself, with any model in `config/models.yaml`: 
 4. Select the **Model** and the **Robot**.
 5. Click **Start**.
 
+You can also give the goal to the assistant, on the hub or on the Phone Remote. Say or type it, for example "(wake word), drive the Raspbot to the door".
+- The assistant says the robot and the goal first. The robot moves after that sentence. If the sentence is wrong, press STOP, or say the wake word: then the task does not start.
+- At the end, the assistant says the result on the screen that asked. It waits until nobody talks.
+- Ask "What is the Raspbot doing?" while the task runs.
+- For an arm, also switch on ⚙ → Robots → **The Assistant May Move the Arm**. If a setting or **May drive** is missing, the assistant says which one, and nothing moves.
+- The task uses the model in `place.yaml` → `ai_tasks`.
+
+For each task:
 - **What you see:** each step shows in "What the AI did". The Task panel shows the step, the time and the cost so far, and at the end the result (Done, Failed, Can't do it, Stopped, Time limit, Cost limit or AI error) and the cost.
 - **STOP** on any page ends the task at once. The Task panel has its own STOP too.
 - **May drive:** if you turn May drive off for the device that started the task, the task ends at once and the robot holds still. The Task panel says why.
