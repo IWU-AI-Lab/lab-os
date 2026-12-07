@@ -10,6 +10,7 @@ check an AI tool's call has (STOP, the soft limits, the floor, the venue, one co
 time) and shows on the AI Control page. The program ends:
 - at the time limit, or when STOP is pressed (a line tracer checks both, also in a loop that
   calls nothing), or when a move says it was stopped;
+- when the screen that started it loses May drive (lab_os.asker, issue #653), in the same way;
 - at a refusal, or at any error (the line is reported).
 
 A program session (issue #566) keeps the program's variables, functions and pictures for the next
@@ -43,6 +44,7 @@ from RestrictedPython.Guards import (
     safer_getattr,
 )
 
+from lab_os.asker import ASKER, DRIVE_TAKEN, asked_by
 from lab_os.robots.profiles import Profile
 from lab_os.tools.calllog import PROGRAM
 
@@ -204,12 +206,13 @@ def run_restricted(
     code: str,
     functions: dict[str, Callable],
     time_limit_s: float,
-    should_stop: Callable[[], bool] = lambda: False,
+    why_stop: Callable[[], str] = lambda: "",
     keep: dict | None = None,
 ) -> dict:
     """Run `code` in this thread with `functions`; returns {"result": "done" | "stopped" |
     "time limit" | "error", "printed", "value" (the program's `result` variable, if set),
     "error", "line", "seconds"}. Call it from a worker thread: it sets that thread's tracer.
+    `why_stop`: why the program must end now, or "".
     `keep`: a session's globals, used again (its variables and functions stay for the next
     program; this run's functions replace the last run's, so a kept function calls the new ones)."""
     printed: list[str] = []
@@ -230,8 +233,8 @@ def run_restricted(
     def tracer(frame, event, arg):
         if time.monotonic() > deadline:
             raise TimeUp(f"the time limit ({time_limit_s:g} s) was reached")
-        if should_stop():
-            raise Stopped("STOP was pressed")
+        if why := why_stop():
+            raise Stopped(why)
         return tracer
 
     old = sys.gettrace()
@@ -383,6 +386,7 @@ class ProgramRunner:
     ):
         self.robots, self.loop, self.stops = robots, loop, stops
         self.start_stops = stops()  # now, not when the worker thread starts (issue #625)
+        self.asker = ASKER.get()  # the screen that started it (issue #653)
         self.session = session or ProgramSession("once")
         self.number = number
 
@@ -483,8 +487,11 @@ class ProgramRunner:
         stopped = threading.Event()
         session = self.session
 
-        def should_stop() -> bool:
-            return stopped.is_set() or self.stops() != self.start_stops
+        def why_stop() -> str:
+            if self.asker is not None and self.asker.lost:
+                return DRIVE_TAKEN
+            stop = stopped.is_set() or self.stops() != self.start_stops
+            return "STOP was pressed" if stop else ""
 
         def which(name: str | None, skill: str) -> ProgramRobot:
             robots = self.robots()
@@ -502,14 +509,15 @@ class ProgramRunner:
             return robots[0]  # it refuses with its own sentence (it has no such skill)
 
         def go(r: ProgramRobot, tool: str, args: dict) -> dict:
-            if should_stop():
-                raise Stopped("STOP was pressed")
+            if why := why_stop():
+                raise Stopped(why)
             args = {k: v for k, v in args.items() if v is not None}
             number = self.number
 
             async def tagged():  # the call log shows the call under this program
                 PROGRAM.set(number)
-                return await r.call(tool, **args)
+                with asked_by(self.asker):
+                    return await r.call(tool, **args)
 
             fut = asyncio.run_coroutine_threadsafe(tagged(), self.loop)
             try:
@@ -575,12 +583,12 @@ class ProgramRunner:
         def wait(seconds: float) -> None:
             end = time.monotonic() + max(0.0, min(float(seconds), WAIT_MAX_S))
             while time.monotonic() < end:
-                if should_stop():
-                    raise Stopped("STOP was pressed")
+                if why := why_stop():
+                    raise Stopped(why)
                 time.sleep(0.05)
 
         functions = self.functions(use, snapshot, crop, wait)
-        out = run_restricted(code, functions, limit, should_stop, keep=session.glb)
+        out = run_restricted(code, functions, limit, why_stop, keep=session.glb)
         if out["result"] != "done":
             log.info("program: %s (%s)", out["result"], out.get("error"))
         kept = variables(session.glb)

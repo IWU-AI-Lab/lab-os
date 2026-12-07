@@ -19,7 +19,8 @@ refuses; it never trusts the numbers it's given:
   (decision 2026-11-16, docs/dev/existing-work-teleop-ai.md).
 - **stop**: always allowed. STOP on any page also ends a move ("stopped"), and the whole request
   that the move is part of (`request`, issue #625): after a STOP between two moves, for example
-  while a picture is taken, no later move of the request starts.
+  while a picture is taken, no later move of the request starts. The same when May drive is taken
+  away from the screen that started the request (lab_os.asker, issue #653).
 - **preview_move** (issue #566): the same checks for a move or a path of moves, with nothing
   moved: each move is planned from where the one before would end, and the answer says what
   would be refused or clipped, where the arm would end, how low it would go and the biggest
@@ -51,6 +52,7 @@ import logging
 import math
 from collections.abc import Awaitable, Callable
 
+from lab_os.asker import ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
 from lab_os.object_labels import shared_detector
 from lab_os.robots.base import JointLimit
@@ -94,6 +96,7 @@ log = logging.getLogger(__name__)
 
 ENDED = ("stopped", "disconnected")  # a move that ended so: nothing more moves
 STOPPED_NOTE = "STOP was pressed. Don't move again until the user says so."
+TAKEN_NOTE = f"{DRIVE_TAKEN} Don't move again, and tell the user why."
 
 
 class RobotTools(PickTools):
@@ -460,9 +463,15 @@ class RobotTools(PickTools):
             STOPS_BEFORE.reset(token)
 
     def stopped(self) -> bool:
-        """STOP came since this request began, also when nothing moved at that moment."""
+        """STOP came since this request began, also when nothing moved at that moment; or its
+        screen lost May drive."""
+        if drive_taken():
+            return True
         before = STOPS_BEFORE.get()
         return before is not None and self.loop.stops != before
+
+    def _stopped_note(self) -> str:
+        return TAKEN_NOTE if drive_taken() else STOPPED_NOTE
 
     # ---------- checks shared by every move ----------
 
@@ -553,7 +562,7 @@ class RobotTools(PickTools):
         if (sim := PREVIEW.get()) is not None:
             return self._would_run(sim, path, notes, aim)
         if self.stopped():
-            notes.append(f"nothing moved: {STOPPED_NOTE}")
+            notes.append(f"nothing moved: {self._stopped_note()}")
             return {"result": "stopped", "clipped": notes} | self._where()
         motion = Motion(
             path=path,
@@ -561,6 +570,7 @@ class RobotTools(PickTools):
             hold_s=HOLD_S,
             smooth=smooth,
             pendulum=pendulum,
+            asker=ASKER.get(),
         )
         speed = self.limits.deg_per_s * max(self.loop.speed_scale, 0.01)
         self.loop.start_motion(motion)
@@ -586,6 +596,8 @@ class RobotTools(PickTools):
             notes.append(
                 f"stopped before arriving: {self.loop.shutting_down}. Nothing moves now."
                 if self.loop.shutting_down
+                else f"stopped before arriving: {TAKEN_NOTE}"
+                if drive_taken()
                 else "stopped before arriving (STOP was pressed, or the arm was frozen). Don't "
                 "move again until the user says so."
             )
@@ -953,8 +965,10 @@ class RobotTools(PickTools):
             }
         if tool in MOVE_TOOLS and self.stopped() and result.get("result") not in ENDED:
             # STOP after the move, while it settled or its pictures were taken
-            notes = [*result.get("clipped", []), f"the move ended, then {STOPPED_NOTE}"]
+            notes = [*result.get("clipped", []), f"the move ended, then {self._stopped_note()}"]
             result = result | {"result": "stopped", "clipped": notes}
+        if tool != "stop" and result.get("result") == "stopped" and drive_taken():
+            result = result | {"message": f"{result.get('message', '')} {DRIVE_TAKEN}".strip()}
         outcome = (
             "stopped"
             if result.get("result") == "stopped" and tool != "stop"

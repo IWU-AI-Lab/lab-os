@@ -30,7 +30,8 @@ plus the addresses in `drive_from` (`lab-os serve --drive-from pi01`: the builde
 The rule holds for open pages too (issue #624): when the brain takes a real arm after the start
 (`only_listed_drive`), or when the Command Center changes May drive (`check_drivers`), each page
 becomes view-only or may drive at once. A page that drove and may not any more lets go: the robot
-holds still. No page drives while the venue does not permit motion (`motion_allowed`).
+holds still. No page drives while the venue does not permit motion (`motion_allowed`). An AI
+request that the screen started ends too (`asker_of`, issue #653).
 
 Sending (quick job 454): each page has its own queue and its own sender task, so a slow page (a
 weak computer, a busy Wi-Fi link) never holds up the other pages, and it never collects a backlog.
@@ -56,6 +57,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 from lab_os import REPO_ROOT
 from lab_os import plugins as robot_plugins
 from lab_os.activity import note
+from lab_os.asker import Asker
 from lab_os.plugins.base import NO_MOTION
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.messages import XRFrame, parse_frame, parse_joint_frame
@@ -110,6 +112,8 @@ LINKS = web.AppKey("links", dict)
 WATCHERS = web.AppKey("watchers", dict)
 DRIVE_FROM = web.AppKey("drive_from", set)  # other computers' addresses that may drive
 # (a set: the Command Center changes it while the brain runs, quick job 134)
+# each screen's address that started an AI request → how many times it lost May drive (issue #653)
+DRIVE_LOST = web.AppKey("drive_lost", dict[str, int])
 LOOPBACK = ("127.0.0.1", "::1")
 
 
@@ -133,6 +137,16 @@ def is_local(request: web.Request) -> bool:
 def screen_may_drive(request: web.Request) -> bool:
     """The page's screen may drive a real robot now: this computer, or one with May drive."""
     return is_local(request) or (request.remote or "") in request.app[DRIVE_FROM]
+
+
+def asker_of(request: web.Request) -> Asker | None:
+    """The screen that starts an AI request, for `asked_by`; None: the brain's own computer. Make it
+    before the check of May drive, so that no change between the two is missed."""
+    if is_local(request):
+        return None
+    address, lost = request.remote or "", request.app[DRIVE_LOST]
+    lost.setdefault(address, 0)
+    return Asker(address, lambda: lost[address])
 
 
 async def _page(name: str) -> web.FileResponse:
@@ -331,7 +345,11 @@ def only_listed_drive(app: web.Application) -> None:
 
 
 async def check_drivers(app: web.Application) -> None:
-    """`drive_from` changed: every open page of every robot follows it now (issue #624)."""
+    """`drive_from` changed: every open page of every robot follows it now (issue #624), and the
+    AI requests of a screen that may not drive any more end (issue #653)."""
+    for address in app[DRIVE_LOST]:
+        if address not in app[DRIVE_FROM]:
+            app[DRIVE_LOST][address] += 1
     check_arm_pages(app)
     checks = [check() for check in list(app[ROBOT_PAGES].values())]
     for e in await asyncio.gather(*checks, return_exceptions=True):  # each robot on its own
@@ -612,6 +630,7 @@ def create_app(
     app[ARM_PAGES] = {}
     app[ROBOT_PAGES] = {}
     app[DRIVE_FROM] = set(drive_from)
+    app[DRIVE_LOST] = {}
     app[ROBOT_PLUGINS] = list(robot_plugins.active() if plugins is None else plugins)
     if root_page:
         app.router.add_get("/", index)

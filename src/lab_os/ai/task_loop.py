@@ -14,7 +14,8 @@ Every move goes through the brain's own MCP tools, so it has every check an AI t
 Control page; the loop's own steps (the task, what the AI said, the end) go in the same log.
 Off by default (place.yaml → ai_tasks); each task has a time and a dollar limit, and its cost goes
 in the AI spend (kind "task"). STOP on any page ends the task at once: a model request is cut
-off; a running move or program ends on STOP by itself.
+off; a running move or program ends on STOP by itself. It ends in the same way when May drive is
+taken away from the screen that started it (lab_os.asker, issue #653); no other robot stops then.
 
 Recovery and memory (issue #569): after each step the loop checks the result (the robot's own
 readings, and the model's camera check, `lab_os.ai.recovery`) and has the model try again in
@@ -39,6 +40,7 @@ from lab_os.ai.models import NoSetup, Setup, load_setups, pick
 from lab_os.ai.robot_memory import RobotMemory
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.tools import ChatTools
+from lab_os.asker import DRIVE_TAKEN, drive_taken
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramSessions
 
@@ -50,6 +52,7 @@ MAX_TASK_CHARS = 500
 TICK_S = 0.1  # how often a running request checks for STOP and the time limit
 QUIET_S = 90.0  # a model that thinks before it answers is quiet for a while
 SHOW_PICTURES = 4  # pictures sent with one round (the newest); older rounds' are left out
+TAKEN = "May drive taken away"  # why a task ended; the page gets "stopped" and the sentence
 NUDGES = 2  # answers with no tool call before the task ends
 FINISH = "finish"
 FINISH_TOOL = {
@@ -175,7 +178,8 @@ class TaskLoop:
     # ---------- start and end ----------
 
     def start(self, text: str, setup_name: str | None = None, robot_name: str = "") -> dict:
-        """Start a task in the background. Raises TaskRefused with the reason."""
+        """Start a task in the background (from another screen: inside `asked_by`). Raises
+        TaskRefused with the reason."""
         settings = self.settings()
         if not settings["on"]:
             raise TaskRefused("AI tasks are off. Switch on Settings → Assistant → AI Tasks.")
@@ -234,6 +238,8 @@ class TaskLoop:
     def _why_end(self, stops0: int, deadline: float, limit_usd: float) -> str | None:
         if self.stops() != stops0:
             return "stopped"
+        if drive_taken():
+            return TAKEN
         if time.monotonic() >= deadline:
             return "time limit"
         if self.state["cost_usd"] >= limit_usd:
@@ -308,7 +314,7 @@ class TaskLoop:
                 for call in reply.tool_calls:
                     if result:  # finish came first, or a limit: the rest doesn't run
                         answer = "Error: not run: the task ended."
-                    elif call.name == FINISH:
+                    elif call.name == FINISH and not drive_taken():
                         result, message = _finish(call.arguments)
                         learned |= _lesson(call.arguments)
                         answer = "The task ended."
@@ -366,7 +372,7 @@ class TaskLoop:
         """Keep what the task learned in the robot's memory: the last program that worked (when
         the model asked to keep it and the task is done), else the model's note, or why it gave
         up. A STOP or the service's error teaches the robot nothing."""
-        if result in ("stopped", "AI error"):
+        if result in ("stopped", TAKEN, "AI error"):
             return
         note = learned.get("note") or learned.get("auto") or ""
         try:
@@ -394,6 +400,8 @@ class TaskLoop:
             why = (
                 "stopped"
                 if self.stops() != stops0
+                else TAKEN
+                if drive_taken()
                 else "time limit"
                 if time.monotonic() >= deadline
                 else None
@@ -425,6 +433,8 @@ class TaskLoop:
                 await robot.call("stop")
             except Exception as e:
                 log.warning("AI task: stopping %s: %r", robot.name, e)
+        elif result == TAKEN:  # its move ended by itself; a stop here would end other requests
+            result, message = "stopped", DRIVE_TAKEN
         elif result == "time limit":
             message = f"The task reached its time limit ({settings['time_limit_min']:g} min)."
         elif result == "cost limit":
