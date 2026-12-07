@@ -42,6 +42,8 @@
     .task-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
     .task-row label { flex: 1 1 10rem; min-width: 0; display: inline-flex; align-items: center; gap: 0.4rem; font: 600 0.62rem/1 var(--f-ui); letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-dim); }
     .task-row select { flex: 1 1 auto; min-width: 0; width: 100%; }
+    .task-row[hidden] { display: none; }
+    .task-row input[type="number"] { width: 4.8rem; text-align: right; }
     .task-row .btn, .task-row .stop { flex: 1 1 0; }
     .task-line { margin: 0.5rem 0 0; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text-dim); }
     .task-line:empty { display: none; }
@@ -63,6 +65,7 @@
   "Forget" ends a program session (/api/ai-programs/end).
   The Task panel (issue #567): a task, a model and a robot; Start has the brain run the AI's loop
   itself (/api/ai-task/start), and its steps show in "What the AI did". STOP ends it.
+  Max Speed (issue #665): the chosen robot's speed limit, when it has one (the Raspbot).
   Its Memory list (issue #569): the chosen robot's notes and programs from earlier tasks
   (/api/ai-memory), each with Delete.
 -->
@@ -95,11 +98,14 @@
     <aside class="side">
       <section class="card" id="task-panel"><div class="in">
         <h2><svg class="ico"><use href="/web/design/icons.svg#i-target"/></svg>Task <small id="task-state"></small></h2>
-        <form id="task-form" class="task">
+        <form id="task-form" class="task" novalidate>
           <input id="task-text" type="text" maxlength="500" placeholder="Put the blue cube in the cup" aria-label="The task">
           <div class="task-row">
             <label>Model <select id="task-model"></select></label>
             <label>Robot <select id="task-robot"></select></label>
+          </div>
+          <div class="task-row" id="task-max" hidden>
+            <label title="The limit for the pages, the Quest and the AI. The AI cannot change it.">Max Speed <input id="task-max-speed" type="number" min="1" max="100" step="1" inputmode="numeric" disabled> %</label>
           </div>
           <div class="task-row">
             <button id="task-start" class="btn primary" type="submit" title="The brain runs the AI's loop until the task is done, a limit is reached, or STOP">Start</button>

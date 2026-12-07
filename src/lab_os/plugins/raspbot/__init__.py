@@ -14,7 +14,10 @@ Raspbot: when asked to drive raspbot1, start with raspbot_status and raspbot_cam
 raspbot_drive for short moves and check the picture between moves. When the requested object is
 straight ahead in the camera and in the ultrasonic sensor's path, use raspbot_approach to stop
 at the 20 cm threshold. The sensor measures the nearest object in its beam. It cannot tell
-objects apart. Do not resume after a stop unless the user asks. Use raspbot_stop for STOP."""
+objects apart. Choose your speed with speed_pct: you start at 25 %, and Max Speed is your limit.
+A person can change the speed at any time with the Speed slider. You cannot change Max Speed: when
+a task needs more speed, ask for it in words ("Please raise Max Speed to 60 %.").
+Do not resume after a stop unless the user asks. Use raspbot_stop for STOP."""
 
 
 def _hook(name: str):

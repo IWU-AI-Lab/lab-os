@@ -5,28 +5,32 @@ by its name in the car's camera picture (issue #568): picture places only (no ta
 
 `RaspbotTools` is the car as a program's robot too (issue #566): `call("drive", ...)` does what
 raspbot_drive does, with the same checks and the same log entry, so `run_program` drives it. A
-drive takes a camera picture before and after (in the AI tool log)."""
+drive takes a camera picture before and after (in the AI tool log).
+
+The AI chooses its speed, up to Max Speed and a person's Speed slider (issue #665). No tool here
+changes Max Speed: only a person does, on a page."""
 
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Literal
 
-from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from lab_os.asker import DRIVE_TAKEN, drive_taken
 from lab_os.object_labels import shared_detector
 from lab_os.plugins.base import NO_MOTION
-from lab_os.plugins.raspbot.driver import RaspbotDesk
+from lab_os.plugins.raspbot.driver import RaspbotDesk, percent
 from lab_os.robots.profiles import profile_for
 from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
-from lab_os.tools.mcp_server import MOVE, READ, STOP
+from lab_os.tools.mcp_server import MOVE, READ, STOP, mark_ai_tool
 
 Direction = Literal["forward", "back", "left", "right"]
 DriveSeconds = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+SpeedPct = Annotated[float, Field(ge=1, le=100, allow_inf_nan=False)]
 APPROACH_TIMEOUT_S = 10.0
 PICTURE_WAIT_S = 3.0  # a drive's before and after picture: left out after this long
 TOOLS = ("status", "camera", "find_object", "drive", "approach", "stop")
@@ -65,6 +69,12 @@ class RaspbotTools:
     def name(self) -> str:
         return self.desk.bot.name
 
+    max_speed_api = "/api/raspbot/max-speed"  # for the Max Speed box in AI Control's Task panel
+
+    def start_task(self) -> None:
+        """An AI task starts on the car."""
+        self.desk.start_ai_task()
+
     robot_arg = None  # its MCP tools take no robot name: there is one car (issue #567)
     # The tools that only look (nothing moves): an AI task's recovery doesn't check them (#569)
     look_tools = frozenset(("raspbot_status", "raspbot_camera", "raspbot_find_object"))
@@ -91,10 +101,18 @@ class RaspbotTools:
             raise NoSkill(why)
 
     async def _move(
-        self, direction: str, seconds: float, stops: int, *, approach: bool = False
+        self,
+        direction: str,
+        seconds: float,
+        stops: int,
+        *,
+        approach: bool = False,
+        speed_pct: float | None = None,
     ) -> dict:
         """`stops`: the car's STOP count when the call began. After a new STOP, nothing drives."""
         desk = self.desk
+        speed = None if speed_pct is None else speed_pct / 100
+        limit_before = desk.person_limit
         owner = object()
         until = time.monotonic() + seconds
         result = "time_limit" if approach else "done"
@@ -128,7 +146,7 @@ class RaspbotTools:
                 if desk.driver is owner and not desk.moving:
                     result, message = "stopped", "The drive input stopped."
                     break
-                message = await desk.press(owner, direction, ai=True)
+                message = await desk.press(owner, direction, ai=True, speed=speed)
                 if message:
                     result = "refused"
                     break
@@ -136,11 +154,31 @@ class RaspbotTools:
                 await asyncio.sleep(min(desk.TICK_S, max(0, until - time.monotonic())))
         finally:
             await desk.release(owner)
-        return {
+        out = {
             "result": result,
             "distance_mm": desk.bot.fresh_distance_mm,
             "message": message,
+            "speed_pct": percent(desk.speed),
         }
+        if started and (note := self._speed_note(speed, desk.person_limit != limit_before)):
+            out["speed_note"] = note
+        return out
+
+    def _speed_note(self, asked: float | None, person_moved: bool) -> str:
+        """Why the car did not drive at the speed that the AI chose, or ""."""
+        desk = self.desk
+        if not person_moved and (asked is None or asked <= desk.ai_limit):
+            return ""
+        limit = f"{percent(desk.ai_limit)} %"
+        if desk.ai_limit < desk.max_speed:
+            return (
+                f"A person set the Speed slider to {limit}: you can't drive faster. If the task "
+                "needs more speed, ask the person to raise the slider."
+            )
+        return (
+            f"Max Speed is {limit}: you can't drive faster. If the task needs more speed, ask the "
+            "person to raise Max Speed."
+        )
 
     async def _picture(self) -> dict[str, bytes]:
         """The camera's picture for the log ({car: JPEG}), or none: it never holds a drive up."""
@@ -172,8 +210,19 @@ class RaspbotTools:
             }
         return out
 
+    def _status(self) -> dict:
+        """The car's status, with the speeds in percent, as the move tools take them."""
+        status = self.desk.status()
+        limit = status.pop("person_limit")
+        return status | {
+            "speed_pct": percent(status.pop("speed")),
+            "max_speed_pct": percent(status.pop("max_speed")),
+            "person_set_limit": limit is not None,
+            "person_limit_pct": None if limit is None else percent(limit),
+        }
+
     async def status(self) -> dict:
-        status = self.desk.status() | self.profile.summary()
+        status = self._status() | self.profile.summary()
         return self.calls.write("raspbot_status", {}, "ok", status)["result"]
 
     async def camera(self) -> dict:
@@ -202,24 +251,37 @@ class RaspbotTools:
             raise Refused(str(e)) from e
         return self.calls.write("raspbot_find_object", args, "ok", out)["result"]
 
-    async def drive(self, direction: str, seconds: float = 0.5) -> dict:
-        args = {"direction": direction, "seconds": seconds}
+    @staticmethod
+    def _speed_arg(speed_pct: float | None) -> dict:
+        """The speed as an argument ({} without one). Refused when it is wrong."""
+        if speed_pct is None:
+            return {}
+        if not isinstance(speed_pct, int | float) or not 1 <= speed_pct <= 100:
+            raise Refused(f"speed_pct {speed_pct!r}: give 1 to 100")
+        return {"speed_pct": speed_pct}
+
+    async def drive(
+        self, direction: str, seconds: float = 0.5, speed_pct: float | None = None
+    ) -> dict:
+        speed = self._speed_arg(speed_pct)
+        args = {"direction": direction, "seconds": seconds} | speed
         if direction not in ("forward", "back", "left", "right"):
             raise Refused(f"direction {direction!r}: give forward, back, left or right")
         if not isinstance(seconds, int | float) or not 0 < seconds <= 1:
             raise Refused(f"seconds {seconds!r}: give more than 0 and at most 1")
         self._need("turn" if direction in ("left", "right") else "drive", "raspbot_drive", args)
-        return await self._logged_move("raspbot_drive", args, direction, seconds)
+        return await self._logged_move("raspbot_drive", args, direction, seconds, **speed)
 
-    async def approach(self) -> dict:
-        self._need("approach", "raspbot_approach", {})
+    async def approach(self, speed_pct: float | None = None) -> dict:
+        speed = self._speed_arg(speed_pct)
+        self._need("approach", "raspbot_approach", speed)
         return await self._logged_move(
-            "raspbot_approach", {}, "forward", APPROACH_TIMEOUT_S, approach=True
+            "raspbot_approach", speed, "forward", APPROACH_TIMEOUT_S, approach=True, **speed
         )
 
     async def stop(self) -> dict:
         await self.desk.stop("AI tool")
-        return self.calls.write("raspbot_stop", {}, "ok", self.desk.status())["result"]
+        return self.calls.write("raspbot_stop", {}, "ok", self._status())["result"]
 
     async def call(self, tool: str, **args) -> dict:
         """A tool by its name (status, camera, drive, approach, stop), for a program."""
@@ -249,7 +311,10 @@ def add_raspbot_tools(
     @server.tool(annotations=READ)
     async def raspbot_status() -> dict:
         """Read the Raspbot's connection, control, motion, camera and front distance in mm,
-        and its skills (drive, turn, approach, camera): a tool it has no skill for is refused."""
+        and its skills (drive, turn, approach, camera): a tool it has no skill for is refused.
+        Also the speed (speed_pct), Max Speed (max_speed_pct: your limit, only a person changes
+        it), and whether a person set your limit with the Speed slider (person_set_limit,
+        person_limit_pct)."""
         return await run("status")
 
     @server.tool(annotations=READ)
@@ -266,17 +331,29 @@ def add_raspbot_tools(
         return await run("find_object", label=label)
 
     @server.tool(annotations=MOVE)
-    async def raspbot_drive(direction: Direction, seconds: DriveSeconds = 0.5) -> dict:
+    async def raspbot_drive(
+        ctx: Context,
+        direction: Direction,
+        seconds: DriveSeconds = 0.5,
+        speed_pct: SpeedPct | None = None,
+    ) -> dict:
         """Drive forward, back, left or right for up to one second, then stop.
-        Check the camera and distance first. Back and turns need a person to check clearance."""
-        return await run("drive", direction=direction, seconds=seconds)
+        Check the camera and distance first. Back and turns need a person to check clearance.
+        speed_pct: the speed, from 1 (slow) to Max Speed (raspbot_status). Without it, the speed
+        stays as it is; you start at 25. A person can change the speed at any time, also during a
+        move. You can't change Max Speed: when the task needs more speed, say so in words ("Please
+        raise Max Speed to 60 %.")."""
+        mark_ai_tool(ctx)
+        return await run("drive", direction=direction, seconds=seconds, speed_pct=speed_pct)
 
     @server.tool(annotations=MOVE)
-    async def raspbot_approach() -> dict:
+    async def raspbot_approach(ctx: Context, speed_pct: SpeedPct | None = None) -> dict:
         """Drive straight toward an object already aligned ahead. Stop at the front sensor's
         20 cm threshold, on loss of the reading, or after at most 10 seconds. Inspect the camera
-        first. An obstacle result means the sensor saw an object, which may be a different one."""
-        return await run("approach")
+        first. An obstacle result means the sensor saw an object, which may be a different one.
+        speed_pct: as for raspbot_drive."""
+        mark_ai_tool(ctx)
+        return await run("approach", speed_pct=speed_pct)
 
     @server.tool(annotations=STOP)
     async def raspbot_stop() -> dict:

@@ -4,6 +4,7 @@ GET /raspbot                 the touch controller: Drive, camera, Pan and Tilt, 
 GET /monitor/raspbot         read-only view of the camera, model and status, with STOP
 WS  /ws/raspbot              the page's buttons → lab_os.plugins.raspbot.driver.RaspbotDesk;
                              status at 5 Hz
+GET /api/raspbot/max-speed   Max Speed, for AI Control's Task panel; POST {"max_speed"} sets it
 GET /api/raspbot/camera.mjpg the Raspbot's camera, relayed (the page needs no route to the car)
 
 The brain keeps one connection to the camera (`CameraShare`), however many pages, recordings and
@@ -388,6 +389,8 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                     )
                 elif kind == "set_speed" and drives():  # the Speed slider
                     desk.set_speed(float(raw["speed"]))
+                elif kind == "set_max_speed" and drives():  # the Max Speed box (issue #665)
+                    desk.set_max_speed(raw["max_speed"])
                 elif kind == "release":  # also from a page that just became view-only
                     await desk.release(ws)
                 elif kind == "drive":
@@ -454,6 +457,25 @@ async def _save(cam: RaspbotCamera, page, kind: str, raw: dict) -> dict:
         return {"type": "error", "message": str(e)}
 
 
+async def api_max_speed(request: web.Request) -> web.Response:
+    """Max Speed, and whether this screen may change it (issue #665)."""
+    out = {"max_speed": request.app[RASPBOT].max_speed, "may_change": may_drive(request)}
+    return web.json_response(out)
+
+
+async def api_set_max_speed(request: web.Request) -> web.Response:
+    """{"max_speed": 0.6}: only a screen that may drive, also while the AI drives."""
+    if not may_drive(request):
+        message = "Only a screen that may drive can change Max Speed."
+        return web.json_response({"ok": False, "message": message}, status=403)
+    try:
+        value = request.app[RASPBOT].set_max_speed((await request.json())["max_speed"])
+    except (ValueError, TypeError, KeyError):
+        message = "Give Max Speed as a number."
+        return web.json_response({"ok": False, "message": message}, status=400)
+    return web.json_response({"ok": True, "max_speed": value})
+
+
 async def raspbot_camera(request: web.Request) -> web.StreamResponse:
     """The Raspbot's picture as MJPEG, from the brain's one connection to the camera."""
     bot = request.app[RASPBOT].bot
@@ -505,4 +527,6 @@ def add_raspbot(app: web.Application, desk: RaspbotDesk) -> None:
     app.router.add_get("/monitor/raspbot", monitor_page)
     app.router.add_get("/ws/raspbot", raspbot_ws)
     app.router.add_get("/api/raspbot/camera.mjpg", raspbot_camera)
+    app.router.add_get("/api/raspbot/max-speed", api_max_speed)
+    app.router.add_post("/api/raspbot/max-speed", api_set_max_speed)
     app.cleanup_ctx.append(_desk_tasks)

@@ -74,6 +74,7 @@ Page            has an address (/command-center); its name is in All Pages
 | **Device** | A computer, robot, camera or headset that the brain knows. | a page |
 | **Hub** | The page at `/`. | the brain, lab-os |
 | **Brain** | The lab-os program that runs on one computer. | the hub |
+| **Max Speed** | The Raspbot's speed limit for the pages, the Quest and the AI, in percent: a box on Raspbot Control and in AI Control's Task panel. Only a person changes it. | the Speed slider (the speed now), the arms' Top Speed (the venue's limit) |
 
 ## Names in the code
 

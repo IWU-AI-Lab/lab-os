@@ -18,10 +18,11 @@ import logging
 from collections.abc import Callable
 
 import uvicorn
-from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from lab_os.asker import AI_TOOL
 from lab_os.tools.calllog import PROGRAM
 from lab_os.tools.program import (
     DEFAULT_LIMIT_S,
@@ -99,6 +100,15 @@ of guessing about the project.
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 MOVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
 STOP = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True)
+
+
+def mark_ai_tool(ctx: Context) -> None:
+    """Keep which AI tool makes this call (its MCP session) in AI_TOOL, for the robot it moves."""
+    try:
+        headers = ctx.headers or {}
+    except ValueError:  # the brain's own AI: the call did not come over HTTP
+        headers = {}
+    AI_TOOL.set(headers.get("mcp-session-id") or "")
 
 
 def create_mcp_server(
@@ -296,6 +306,7 @@ def create_mcp_server(
 
     @server.tool(annotations=MOVE)
     async def run_program(
+        ctx: Context,
         code: str,
         time_limit_s: float = DEFAULT_LIMIT_S,
         session: str = SESSION,
@@ -314,10 +325,11 @@ def create_mcp_server(
         gripper(open_pct), go_to_pose(name), move_joints(joints), preview_move(moves) (nothing
         moves), wait(seconds); each takes arm= for another arm. A car: drive(direction,
         seconds=0.5), approach(), find_object(label) (its own camera: picture places only);
-        each takes robot= (its name). Pictures: snapshot(camera, width_px=640,
-        grid=True) (a camera's name, or a car's name for its own camera) gives {"picture": n,
-        "width_px", "height_px", ...}; crop(picture, x_px, y_px, w_px, h_px) gives a part of it
-        (in its pixels) as a new picture. The newest 4 pictures come back with the result. Also
+        each takes robot= (its name); the Raspbot's drive and approach take speed_pct= too.
+        Pictures: snapshot(camera, width_px=640, grid=True) (a camera's name, or a car's name for
+        its own camera) gives {"picture": n, "width_px", "height_px", ...}; crop(picture, x_px,
+        y_px, w_px, h_px) gives a part of it (in its pixels) as a new picture. The newest 4
+        pictures come back with the result. Also
         math.*, statistics.*, print() and plain builtins. No imports, no files, no names
         starting with "_", no d[k] += x (write d[k] = d[k] + x). Set `result` to return a
         value. A move goes at most max_move_cm or max_joint_change_deg a call: loop until it's
@@ -327,6 +339,7 @@ def create_mcp_server(
         program. Returns what happened: "result" (done, stopped, time limit, error), each call
         with its result, what it printed, where it stopped ("line"), and what the session
         keeps ("kept")."""
+        mark_ai_tool(ctx)
         number = sessions.number()
         token = PROGRAM.set(number)
         try:

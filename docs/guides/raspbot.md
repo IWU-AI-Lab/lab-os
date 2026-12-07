@@ -3,7 +3,8 @@
 The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, through the brain.
 - Hold an arrow under **Drive** to move straight, sideways or diagonally. Hold a curved arrow to turn in place. Let go to stop.
 - Hold an arrow under **Pan and Tilt** to turn the camera. The centre button between the arrows turns the camera straight ahead.
-- **Speed** sets the speed from 0 % to 100 % of the top speed.
+- **Speed** sets the speed from 0 % to 100 % of the top speed. It cannot go past **Max Speed**.
+- **Max Speed** is the speed limit for the pages, the Quest and the AI. It is 50 % until you change it. The brain keeps it after a restart. If you set it below **Speed**, the slider jumps to it.
 - The status strip shows the connection, control, motion and the ultrasonic distance.
 - On a phone, hold the screen sideways. Full screen locks the phone in landscape when the browser allows it.
 
@@ -19,7 +20,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - **The freeze:** when the page's input stops for 0.3 s (a page that hangs, lost Wi-Fi), the brain stops the car. On the car, the program stops the motors when no command comes for 0.5 s, when the brain's connection drops, and when the program ends.
 - **One driver at a time:** a page or an AI tool keeps control until it releases it. Another page shows "Another page" under Control.
 - **Front obstacle:** the program stops every move with a forward component when the ultrasonic sensor reads 20 cm or less. The sensor sees only the front. Check the clearance before you move sideways or back, or turn.
-- **Speed:** the program never drives faster than 120 of the board's 255 (100 % on the slider). All pages share one speed. A page that only watches cannot change it.
+- **Speed:** the program never drives faster than 120 of the board's 255 (100 % on the slider). All pages and the AI share one speed, and **Max Speed** limits it. A page that only watches cannot change the speed or **Max Speed**.
 - **Who may drive:** a page on the brain's computer. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`), or the Command Center allows it. The page says which address to add. When you turn **May drive** off in the Command Center, the open page becomes view-only at once, and the car stops if that page drives it. STOP still works.
 - **The venue:** when the venue does not permit motion, the page does not move the car or its camera. It says "This venue does not permit motion." STOP still works.
 
@@ -94,7 +95,13 @@ The camera's mount has two servos: servo 1 turns left and right (0° to 180°, c
 4. Put an object straight ahead, in the camera view and in the ultrasonic sensor's path.
 5. Ask the AI to look through the Raspbot camera and approach the object. It stops at the 20 cm sensor threshold or after 10 seconds.
 
-For single moves, tell the AI to go forward, go back or turn. Each move lasts at most one second. Check the space behind and beside the Raspbot before it goes back or turns. The AI drives at 25 % of the top speed at most, and never forward without a distance reading. The hub's assistant can drive from the brain's computer when **Full Access** is on.
+For single moves, tell the AI to go forward, go back or turn. Each move lasts at most one second. Check the space behind and beside the Raspbot before it goes back or turns. The AI never drives forward without a distance reading. The hub's assistant can drive from the brain's computer when **Full Access** is on.
+
+**The AI's speed:**
+- The AI starts at 25 % (or at **Max Speed**, if that is lower). It can choose its speed up to **Max Speed**. The **Speed** slider on each open page moves with it.
+- To slow the AI down, move the **Speed** slider. You can do this during a move, and you do not need control of the car. The AI then cannot go faster than your value, until you move the slider again or a new AI task starts.
+- At 0 %, the AI's move ends and the car stands still. The AI's answer says why.
+- The AI cannot change **Max Speed**. If it needs more speed, it asks you. **Max Speed** is also in AI Control's Task panel when the robot is the Raspbot.
 
 ## When something is wrong
 - **raspbot1 stops** (black screen, keyboard and mouse off): switch it off and on. Then run `ssh raspbot1 tail -n 20 lab-os/health.log`. The health log writes a line every 10 seconds (the power flags, the 5 V input, the temperature, the Wi-Fi link, the load, free memory and free disk). The lines before the "--- start" line show the last minute before the stop. `throttled=0x0` means no power or temperature problem.
