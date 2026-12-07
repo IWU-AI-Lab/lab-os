@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-07 — After STOP, a page that only waited could move the robot (issue #647)
+**What:** STOP blocked only the page that drove. A second page that also held a button kept sending its press, and STOP had made control free, so its next message drove. The arms had the same gap in two forms. (1) Page A let go after STOP and left. Page B, with its key still held, took control before the loop's next tick (both run about every 20 ms), so the loop never saw that the driver changed and never asked for a new grab. (2) In Mouse mode the rates are 0 while the mouse rests, so a held number key counted as let go.
+**Fix:** the desks keep every page that holds a button (`held`), also the refused and the view-only ones, and STOP blocks them all until their `release`. `TeleopLoop.release` freezes the arm at once when a page gives up control. `joint_input` says `held`. The VR Raspbot window waits for its sticks after a reconnect: for the brain, the new connection is a new page. A new way to drive needs the same rule: count who holds, not who drives.
+
 ### 2026-12-06 — Commands that wait with `pgrep -f` never ended, and a test server ran for ten days
 **What:** VS Code showed "8 background commands running" when no agent ran. Agents had started loops such as `until ! pgrep -f "gh pr checks 553" >/dev/null; do sleep 10; done`. `pgrep -f` searches the whole command line of every process, and the loop's own shell has the same text there. So the loop found itself, or another loop like it, and never ended. Also, a session of 2026-11-26 left its test server (`serve_labels.py`, port 8091) running, which used 5 % of a processor core.
 **Fix:** all were stopped. Wait for the program itself (`gh pr checks N --watch`), or give the loop a time limit. Give a test server a time limit (`timeout 600 …`). The rule is in `AGENTS.md` ("Leave no program running"), and the lead's check is in `docs/plan/quick-jobs.md`.
