@@ -127,6 +127,7 @@ async def api_chat_post(request: web.Request) -> web.StreamResponse:
             local=is_local(request),
             device=device,
             may_drive=lambda: screen_may_drive(request),
+            address=request.remote or "",
         )
     )
     with asked_by(asker_of(request)):  # its moves end if the screen loses May drive (issue #653)

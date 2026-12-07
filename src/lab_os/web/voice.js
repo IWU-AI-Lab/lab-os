@@ -32,7 +32,7 @@
 //   v.micStalled                the microphone gave no audio for a while (the Quest after sleeping)
 //
 // onEvent gets everything the brain sends (heard, state, text, tool, done, error, audio_end,
-// voice_error, stopped: a new question stopped this screen's answer, quick job 57), plus {type: "playing", seq, text, duration} as each spoken piece starts (so the page
+// voice_error, told: {text} a sentence no question waits for (an AI task's result, issue #659), stopped: a new question stopped this screen's answer, quick job 57), plus {type: "playing", seq, text, duration} as each spoken piece starts (so the page
 // can show the text as it's said: revealPacer), {type: "played"} once the last word has played and
 // {type: "mic_error", message} when the browser won't give the microphone, {type: "sound_blocked"} when
 // the browser keeps this page's sound off until a press on it (the piece is dropped; issue #442), {type: "mic_stalled", on} when

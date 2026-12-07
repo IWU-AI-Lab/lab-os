@@ -12,6 +12,8 @@ With `actions` (the hub's visitor mode, lab_os.hub.visitors; the arm, lab_os.hub
 model also gets the tools that start and exit visitor mode and wave the arm, and (when Settings
 allows it) move the arm to a pose and hand over the cube, when the question comes from the brain's
 own computer.
+With `tasks` (lab_os.hub.task_desk, issue #659) the model can start an AI task on a robot from a
+goal in words. The brain says the robot and the goal itself, before the robot moves.
 With `screens` (the brain's HubDevices.summary) the instructions of every turn say what each screen
 shows now and which device asks (issue #542: the Phone Remote's assistant did not know that `rp-09`
 showed Diagnostics), so every page that asks gets the same knowledge.
@@ -36,7 +38,7 @@ from lab_os.ai.languages import LANGUAGES, clean_language
 from lab_os.ai.models import NoSetup, Setup, load_setups, pick
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.tools import BRAIN, DRIVE, MISSING, STOPPED, TAKEN, ChatTools
-from lab_os.asker import drive_taken
+from lab_os.asker import AskingScreen, drive_taken
 from lab_os.personas import Persona
 from lab_os.term import ROUTINE
 from lab_os.tools.program import calculate
@@ -295,6 +297,7 @@ class Conversation:
         self.on_drive_taken: Callable[[str], object] = lambda tool: None
         # what each screen shows, for the device that asks (issue #542); None = not known here
         self.screens: Callable[[str], str] | None = None
+        self.tasks = None  # a goal in words starts an AI task (hub.task_desk.TaskDesk, issue #659)
         self.say_next: str | None = None  # a welcome a typed turn's page asks to hear (`say`)
         # what's on screen: {"role": "user"|"assistant", ...}; after a restart, the one kept last
         self.messages: list[dict] = store.load() if store else []
@@ -466,6 +469,8 @@ class Conversation:
                 rules = f"{rules}\n\n{SCREENS_RULES.format(screens=self.screens(device))}"
             except Exception as e:  # never stops a turn
                 log.warning("chat: no list of the screens (%r)", e)
+        if self.tasks:
+            rules = f"{rules}\n\n{self.tasks.about()}"
         if pages:
             listed = ", ".join(f"{title} ({pid})" for pid, title in pages.items())
             rules = f"{rules}\n\n{PAGE_RULES.format(pages=listed)}"
@@ -505,6 +510,13 @@ class Conversation:
         self.store.save(self.messages)
         return True
 
+    def note(self, text: str) -> None:
+        """A sentence of the assistant outside a turn (a task's result, issue #659). Not during a
+        turn: its question must stay the last message."""
+        self.messages.append({"role": "assistant", "content": text})
+        if self.store:
+            self.store.save(self.messages)
+
     def take_say(self) -> str | None:
         """The last welcome (the turn that started visitor mode), once: a typed turn's page asks
         for it to be spoken."""
@@ -519,6 +531,8 @@ class Conversation:
         local: bool = False,
         device: str = "",
         may_drive: Callable[[], bool] = lambda: False,
+        address: str = "",
+        link=None,
     ) -> AsyncIterator[dict]:
         """One turn. Yields events for the page: state, text (pieces of the answer), open (show
         this page), done or error. Never raises for AI trouble: an error event carries the
@@ -526,7 +540,8 @@ class Conversation:
         open_page tool. `local`: asked on the brain's own computer (visitor mode's tools). `device`:
         the screen that asked: only it shows thinking and speaking (quick job 58). `may_drive`:
         whether that screen may drive now; Full Access gives no more than that (issue #626). A
-        question from another screen runs inside `asked_by` (issue #653)."""
+        question from another screen runs inside `asked_by` (issue #653). `address` and `link` (its
+        voice connection, for a spoken question): where an AI task's result goes (issue #659)."""
         text = text.strip()
         pages = clean_pages(pages)
         if not text:
@@ -574,6 +589,12 @@ class Conversation:
             tools = [*tools, page_tool(pages)]
         tools = [*tools, *actions]
         moves = (self.tools.moves if self.tools else set()) | getattr(self.actions, "moves", set())
+        task_tool, task_name = (self.tasks.tool() if self.tasks else None), None
+        if task_tool:
+            task_name = task_tool["function"]["name"]
+            tools, moves = [*tools, task_tool], moves | {task_name}
+        screen = AskingScreen(lambda: has(DRIVE), device, address, link)
+        over = asyncio.get_running_loop().create_future()  # this turn's end: was it all sent?
         welcomed = False  # visitor mode started this turn: its answer is the welcome
         error, completed, rounds = None, False, 0
         try:
@@ -616,12 +637,15 @@ class Conversation:
                 )
                 opened = None  # the last page this round opened, if it only opened pages
                 only_pages = True
+                started = False  # this round started an AI task
                 for call in reply.tool_calls:
                     yield {"type": "tool", "name": call.name}
                     if call.name in moves and self.stops() != stops:
                         only_pages = False
                         result = STOPPED
-                    elif drive_taken() and self.tools and self.tools.needs_drive(call.name):
+                    elif drive_taken() and (
+                        call.name == task_name or (self.tools and self.tools.needs_drive(call.name))
+                    ):
                         only_pages = False
                         self.on_drive_taken(call.name)
                         result = TAKEN
@@ -631,6 +655,17 @@ class Conversation:
                             answer += THINK_SAY
                             yield {"type": "text", "text": THINK_SAY}
                         result = await self._think_hard(strong, call.arguments)
+                    elif call.name == task_name:
+                        only_pages = False
+                        result, line = self.tasks.call(call.arguments, screen, over)
+                        if line:  # the brain says it, so it is always said, before the robot moves
+                            started = True
+                            line = f" {line}" if answer and not answer[-1].isspace() else line
+                            answer += line
+                            if self.assistant.state != "speaking":
+                                self.assistant.set("speaking", 1.0)
+                                yield {"type": "state", "state": "speaking"}
+                            yield {"type": "text", "text": line}
                     elif call.name == CALC:
                         only_pages = False
                         result = await asyncio.to_thread(calc_answer, call.arguments)
@@ -659,6 +694,8 @@ class Conversation:
                         only_pages = False
                         result = f"Error: {call.name!r} isn't a tool you have."
                     sent.append({"role": "tool", "tool_call_id": call.id, "content": result})
+                if started and len(reply.tool_calls) == 1:
+                    break  # nothing more to say
                 images = self.tools.take_images() if self.tools else []
                 if images:  # tool messages take text only: the pictures follow as the user's
                     parts = [{"type": "text", "text": "The pictures from those tool calls:"}]
@@ -684,6 +721,8 @@ class Conversation:
             self.connected, self.problem = False, error
         finally:
             self.busy = False
+            if not over.done():  # (an AI task that STOP ended does not wait for it any more)
+                over.set_result(completed)
             if not completed:
                 # unanswered (an error, or the page went away first): don't send it along next time
                 if self.messages and self.messages[-1]["role"] == "user":

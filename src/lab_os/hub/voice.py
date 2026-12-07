@@ -56,7 +56,7 @@ import struct
 import time
 import unicodedata
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -79,7 +79,7 @@ from lab_os.ai.wake import (
     WakeModels,
     sensitivity_level,
 )
-from lab_os.asker import Asker, asked_by
+from lab_os.asker import Asker, AskingScreen, asked_by
 from lab_os.hub.greeting import HELLOS, time_of_day
 from lab_os.hub.hub_devices import address_key
 from lab_os.personas import Persona
@@ -144,6 +144,9 @@ AUDIO_GAP_S = 2.0  # a screen listening for the phrase sent no audio this long: 
 MIC_OFF = "Microphone off in the Command Center."  # the Command Center's microphone (job 174)
 WORD_CHECK_S = 2.0  # how often a listening screen checks that the persona's wake word is the same
 TIMINGS_KEPT = 20
+# An AI task's result (issue #659) waits until nobody asks and nothing plays, at most this long
+TELL_WAIT_S = 300.0
+TELL_TICK_S = 0.1
 HINTS = {  # how to talk to it, said after the greeting (by this screen's way in)
     "push_to_talk": "You can talk to me: hold the mic.",
     "dictation": "You can talk to me: tap the mic.",
@@ -357,6 +360,7 @@ class VoiceDesk:
     _wake_quiet_until: float = 0.0
     _phrase_said_until: float = 0.0  # an answer says the wake word itself: ignore it until then
     _ignored_logged: float = 0.0
+    telling: int = 0  # task results that wait for quiet: conversation mode lets them go first
     _standby: Hearing | None = None  # a hearing connected ahead of time (the wake word)
     _standby_task: asyncio.Task | None = None
     _standby_retry_at: float = 0.0
@@ -580,6 +584,8 @@ class VoiceDesk:
     async def stop_answers(self, why: str) -> None:
         """A new question (the wake word or a mic press): stop every spoken answer that is
         thought of or played now, on every screen (quick job 57)."""
+        for lk in self.links:
+            lk.cuts += 1
         for lk in list(self.links):
             await lk.stop_answer(why)
 
@@ -740,6 +746,44 @@ class VoiceDesk:
         where = ", ".join(lk.device or "a screen" for lk in outs)
         log.info("voice: saying a sentence on %s (asked by a tool)", where)
         return f"Saying it on {where}."
+
+    def _someone_talks(self) -> bool:
+        """A question is asked or answered, or something plays, on any screen."""
+        waking = self._wake_candidates is not None or time.monotonic() < self._wake_quiet_until
+        return waking or self.chat.busy or self.active()
+
+    async def tell(self, text: str, screen: AskingScreen) -> None:
+        """Show and say a sentence that no question waits for (an AI task's result, issue #659), on
+        the screen that asked. It waits until nobody asks and nothing plays on any screen: so it
+        interrupts nobody, and no microphone hears it as a question."""
+        self.telling += 1
+        try:
+            until = time.monotonic() + TELL_WAIT_S
+            while self._someone_talks():
+                if time.monotonic() > until:
+                    log.info("voice: not said, the room was never quiet: %s", text)
+                    return
+                await asyncio.sleep(TELL_TICK_S)
+            self.chat.note(text)
+            link = self._link_of(screen)
+            if link is None:
+                log.info("voice: not said, the screen that asked is gone: %s", text)
+                return
+            link.send({"type": "told", "text": text})
+            outs = self.outputs(link)
+            if outs and not self.why_not():
+                link.task = asyncio.create_task(link._say(self.setup(), text, outs))
+        finally:
+            self.telling -= 1
+
+    def _link_of(self, screen: AskingScreen) -> "VoiceLink | None":
+        """The asking screen's voice connection now (the page may have connected again)."""
+        if screen.link in self.links:
+            return screen.link
+        links = sorted(self.links, key=lambda lk: lk.since)
+        named = [lk for lk in links if screen.device and lk.device == screen.device]
+        there = [lk for lk in links if screen.address and lk.address == screen.address]
+        return next(iter(named or there), None)
 
     def keep_timing(self, timing: "TurnTiming") -> None:
         self.timings.append(timing.summary())
@@ -931,6 +975,7 @@ class VoiceLink:
         self.answer_in: str | None = None
         self.last_greet = 0.0
         self.started_at = 0.0
+        self.cuts = 0  # new questions and stop presses so far: each one cuts its answer off
         self._stopping = False  # stop_answer() cancels the turn: it sends nothing more
         self.converse = False  # conversation mode: listen again after each answer (quick job 68)
         self._out: asyncio.Queue = asyncio.Queue()
@@ -993,6 +1038,21 @@ class VoiceLink:
         running = self.hearing is None and self.task is not None and not self.task.done()
         return running or time.monotonic() < self.playing_until
 
+    async def all_said(self, over: Awaitable[bool]) -> bool:
+        """Wait until this turn's answer was sent (`over`) and has played. False: it was cut off
+        (a new question, a stop press, or the page went away), issue #659."""
+        cuts = self.cuts
+        if not await over:
+            return False
+        while self.cuts == cuts and self in self.desk.links:
+            # a press ends the sound just before its question comes: wait the sound's full length
+            playing = {self, *self.elsewhere}
+            ends = max(lk._audio_ends for lk in playing)
+            if time.monotonic() >= ends and not any(lk.answering() for lk in playing):
+                return True
+            await asyncio.sleep(TELL_TICK_S)
+        return False
+
     async def stop_answer(self, why: str) -> bool:
         """Stop this screen's answer now: the turn (the words, the AI, the speech) and its audio
         on the page ("stopped"). False when there was none."""
@@ -1039,6 +1099,7 @@ class VoiceLink:
         elif kind == "played":
             self.played(msg)
         elif kind == "stop":  # the Phone Remote's stop button: this screen's answer ends now
+            self.cuts += 1
             await self.stop_answer("the page's stop button")
         elif kind == "greet":
             self.greet(str(msg.get("way") or "push_to_talk"))
@@ -1318,7 +1379,8 @@ class VoiceLink:
         if not self.converse or self.active():
             return
         others = any(lk.active() for lk in self.desk.links if lk is not self)
-        if others or self.desk.chat.busy:  # another screen's turn: wait for it, don't stop it
+        # another screen's turn, or a task's result to say: wait for it, don't stop it
+        if others or self.desk.chat.busy or self.desk.telling:
             loop = asyncio.get_running_loop()
             loop.call_later(1.0, lambda: loop.create_task(self._converse_turn()))
             return
@@ -1542,6 +1604,8 @@ class VoiceLink:
                     local=self.local,
                     device=self.device or "",
                     may_drive=self.may_drive,
+                    address=self.address,
+                    link=self,
                 ):
                     self.send(ev)
                     if ev["type"] == "text":
@@ -1704,6 +1768,7 @@ class VoiceLink:
             self.desk.assistant.set("speaking", 0.5)
         else:
             self._settle()
+            self._converse_next()
 
     def _greeted(self, count: int) -> None:
         self.send({"type": "audio_end", "count": count, "greeting": True})

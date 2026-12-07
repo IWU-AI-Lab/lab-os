@@ -221,8 +221,9 @@ SECTIONS: list[Section] = [
                 "ai_tasks.enabled",
                 "AI Tasks",
                 "bool",
-                "On: AI Control's Task panel starts a task. The AI then looks and moves a robot "
-                "by itself until the task is done, a limit is reached, or STOP. Off by default.",
+                "On: AI Control's Task panel starts a task, and so does a goal that you say or "
+                "type to the assistant. The AI then looks and moves a robot by itself until the "
+                "task is done, a limit is reached, or STOP. Off by default.",
                 default=False,
                 applies="next",
             ),
@@ -349,7 +350,8 @@ SECTIONS: list[Section] = [
                 "The Assistant May Move the Arm",
                 "bool",
                 "On: asked on this computer, it moves the arm to a named pose and hands over the "
-                "cube. In every venue.",
+                "cube. An AI task on an arm that you ask the assistant for needs it too. In every "
+                "venue.",
                 default=False,
                 applies="next",
             ),

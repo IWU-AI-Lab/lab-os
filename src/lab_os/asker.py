@@ -11,8 +11,20 @@ request from the brain's own computer (also an AI tool's, over MCP) has no asker
 import contextlib
 import contextvars
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 
 DRIVE_TAKEN = "May drive was taken away from the screen that started this, so it ended."
+
+
+@dataclass(frozen=True)
+class AskingScreen:
+    """The screen that asks for an AI task in words (issue #659): whether it may drive now, and
+    where its result goes."""
+
+    may_drive: Callable[[], bool]  # the brain's own computer, or a screen with May drive
+    device: str = ""  # its device name
+    address: str = ""
+    link: object = None  # its voice connection (hub.voice.VoiceLink), for a spoken question
 
 
 class Asker:
