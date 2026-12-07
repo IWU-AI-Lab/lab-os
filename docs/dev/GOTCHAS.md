@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — The ROS 2 stop check moved the robot for a page that was not the driver (issue #629)
+**What:** the stop check drives the robot slowly before the first drive. The page that pressed becomes the driver only after the check. The rules for letting go, closing the page and STOP looked only at the driver. So the check went on after the button was let go, and after STOP the held button started a new check.
+**Fix:** `Ros2Desk` keeps the page that started the check (`_check_by`) until that page lets go, and the three rules look at it too. It stays after the check's end: a STOP between the end and the button's next message must also block that page. A new motion that starts before a page has control needs the same three rules.
+
 ### 2026-12-06 — A brain from before the Raspbot's key can only say "does not answer" (issue #630)
 **What:** the program on the Raspbot now waits for the brain's key before it says hello. A brain from before the key waits for the hello and sends nothing. After 3 s, its page says "raspbot1 does not answer. Is it on, and is its program running?". That sentence is in the old brain's own code, so the new program cannot change it. Also, `lab-os setup` copies `.env.example` to `.env`: a sample value for the key there would be the same known key in every place.
 **Fix:** update lab-os on that computer, then deploy. The Raspbot's log says "refused a connection from <address>: no key". In `.env.example`, the key's name is only in a comment, and the brain makes the value (`brain_key` in `plugins/raspbot/driver.py`).

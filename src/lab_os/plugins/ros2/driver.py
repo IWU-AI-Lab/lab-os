@@ -17,6 +17,8 @@ the Wi-Fi goes, nobody sends the zero. `Ros2Robot.stop_check` checks it before t
   and then the stop within `cmd_vel_timeout_s` (1 s when not given).
 - with no `odom` topic: `cmd_vel_timeout_s` in devices.yaml says the lab checked it (a lab step).
 - neither: lab-os does not drive the robot, and the page says why.
+The check moves the robot, so it obeys the same rules as a drive (issue #629): letting go of the
+button, closing the page and STOP cancel it with a zero velocity. The next press checks again.
 """
 
 from __future__ import annotations
@@ -273,8 +275,8 @@ class Ros2Desk:
     """Drives one ROS 2 robot for the pages and AI tools: control, STOP, the freeze and the Speed
     slider (0 … 1 of the caps). The same rules as the Raspbot's desk: the first page to drive has
     control until it lets go or closes; a held button sends again every 100 ms; when the input
-    stops for INPUT_TIMEOUT_S, the brain sends a zero velocity; after STOP, the page must let go of
-    the button before it drives again."""
+    stops for INPUT_TIMEOUT_S, the brain sends a zero velocity; after STOP, the page that drove or
+    started the stop check must let go of the button before it drives or checks again."""
 
     INPUT_TIMEOUT_S = 0.3
     TICK_S = 0.1
@@ -288,7 +290,9 @@ class Ros2Desk:
         self._last_input = 0.0
         self._blocked: set = set()
         self._check: asyncio.Task | None = None
-        self._check_by = None  # the page (or AI tool) whose press started the check
+        # the page (or AI tool) whose press started the check, until it lets go: also after the
+        # check ended, because its held button drives next
+        self._check_by = None
         self.stops = 0
         self.message = ""  # the last refusal, for the status
 
@@ -364,35 +368,49 @@ class Ros2Desk:
         return ""
 
     async def release(self, page) -> None:
-        """The page let go of every button (or closed): a zero velocity, and control is free."""
+        """The page let go of every button (or closed): a zero velocity, and control is free. A
+        stop check that its press started ends too."""
         self._blocked.discard(page)
+        checking = self._check_by is page and self._end_check()
         if self.driver is page:
             self.driver = None
-            await self._halt()
+        elif not checking:
+            return
+        await self._halt(always=checking)
 
     async def hold(self, page) -> None:
         """The page may not drive any more (May drive, the venue's motion rule; issue #624): if it
         drives, the robot holds still. It must let go of the button before it drives again."""
-        checking = self._check is not None and not self._check.done() and self._check_by is page
-        if checking:
-            self._check.cancel()  # the stop check moves the robot too
+        checked = self._check_by is page
+        if checked:
+            self._end_check()
         if self.driver is page:
             self.driver = None
-        elif not checking:
+        elif not checked:
             return
         self._blocked.add(page)
         await self._halt(always=True)
 
     async def stop(self, by: str = "") -> None:
-        """STOP, from any page: a zero velocity at once; whoever drove must let go first."""
-        if self.driver is not None:
-            self._blocked.add(self.driver)
+        """STOP, from any page: a zero velocity at once; whoever drove, or started the stop check,
+        must let go first."""
+        for page in (self.driver, self._check_by):
+            if page is not None:
+                self._blocked.add(page)
         self.driver = None
         self.stops += 1
-        if self._check is not None and not self._check.done():
-            self._check.cancel()  # its own end sends a zero too
+        self._end_check()
         log.info("ros2: STOP pressed for %s%s", self.robot.name, f" ({by})" if by else "")
         await self._halt(always=True)
+
+    def _end_check(self) -> bool:
+        """Cancel the stop check, which moves the robot too. Returns whether it still ran. The
+        caller sends the zero velocity (the check's own end sends one too)."""
+        self._check_by = None
+        if self._check is None or self._check.done():
+            return False
+        self._check.cancel()
+        return True
 
     async def _halt(self, always: bool = False) -> None:
         if self.moving or always:

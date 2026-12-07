@@ -15,7 +15,7 @@ from lab_os.hub.app_state import ROBOT_TOOLS
 from lab_os.hub.server import BRAIN, create_brain_app
 from lab_os.plugins.ros2.driver import FAKE_SETTINGS, Ros2Desk, Ros2Robot, Settings
 from lab_os.plugins.ros2.fake import FakeRosbridge
-from lab_os.plugins.ros2.page import ROS2
+from lab_os.plugins.ros2.page import FAKE, ROS2
 from lab_os.plugins.ros2.tools import Ros2Tools
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
@@ -117,6 +117,65 @@ async def test_stop_during_the_stop_check_ends_an_ai_drive(robot_and_fake):
     assert all(c == (0.0, 0.0) for c in fake.commands[sent:])
 
 
+def pulsing(fake):
+    """The stop check's slow pulse moves the fake robot now."""
+    return bool(fake.commands) and fake.commands[-1] != (0.0, 0.0)
+
+
+async def stays_still(fake, seconds=0.5):
+    """The fake robot got a zero velocity, and no other velocity comes after it."""
+    await until(lambda: fake.commands[-1] == (0.0, 0.0))
+    sent = len(fake.commands)
+    await asyncio.sleep(seconds)
+    assert all(c == (0.0, 0.0) for c in fake.commands[sent:])
+
+
+# The fake driver never stops by itself here: only the brain's zero velocity stops it.
+@pytest.mark.parametrize("robot_and_fake", [(FAKE_SETTINGS, None)], indirect=True)
+async def test_letting_go_cancels_the_stop_check(robot_and_fake):
+    """Issue #629: the page is not the driver yet, but its press moves the robot."""
+    robot, fake = robot_and_fake
+    desk = Ros2Desk(robot)
+    page = object()
+    await desk.press(page, "forward")
+    await until(lambda: pulsing(fake))
+    await desk.release(object())  # another page lets go: the check goes on
+    assert desk.status()["stop_check"] == "checking"
+    await desk.release(page)
+    await stays_still(fake)
+    assert fake.velocity == (0.0, 0.0)
+    assert desk._check.cancelled() and desk.status()["stop_check"] == "not_yet"
+    # the next press checks again
+    assert (await desk.press(page, "forward")).startswith("Checking")
+    await until(lambda: pulsing(fake))
+    await desk.release(page)
+
+
+async def test_after_stop_in_the_stop_check_the_page_must_let_go(robot_and_fake):
+    """Issue #629: the held button sends again every 100 ms; it starts no new check after STOP."""
+    robot, fake = robot_and_fake
+    desk = Ros2Desk(robot)
+    page = object()
+    await desk.press(page, "forward")
+    await until(lambda: pulsing(fake))
+    await desk.stop("another page")
+    check = desk._check
+    for _ in range(3):
+        assert "Let go" in await desk.press(page, "forward")
+        await asyncio.sleep(0.05)
+    await stays_still(fake, 0.2)
+    assert desk._check is check and check.cancelled()
+    await desk.release(page)
+    assert (await desk.press(page, "forward")).startswith("Checking")
+    await until(lambda: desk.status()["stop_check"] == "ok", 4)
+    # STOP after the check's end, before the held button's next message: it does not drive
+    assert desk.driver is None
+    await desk.stop("another page")
+    assert "Let go" in await desk.press(page, "forward")
+    await desk.release(page)
+    assert await desk.press(page, "forward") == ""
+
+
 @pytest.mark.parametrize("robot_and_fake", [(FAKE_SETTINGS, None)], indirect=True)
 async def test_a_driver_that_does_not_stop_is_refused(robot_and_fake):
     robot, fake = robot_and_fake
@@ -213,6 +272,26 @@ async def test_fake_ros2_on_the_hub_with_its_page_tools_and_card(aiohttp_client)
     assert out["result"] == "done" and desk.driver is None
     await plugins.stop_every_robot(client.app, client.app[ROBOT_PLUGINS])
     assert desk.stops == 1
+
+
+@pytest.mark.parametrize("how", ["release", "close"])
+async def test_the_page_cancels_its_stop_check(aiohttp_client, how):
+    """Issue #629, through the page's WebSocket: letting go or closing the page."""
+    client = await aiohttp_client(
+        brain(Registry({"fake-arm": Device("fake-arm", "fake")}), ["ros2"])
+    )
+    desk, fake = client.app[ROS2], client.app[FAKE]
+    fake.timeout_s = None  # only the brain's zero velocity stops the robot
+    await until(lambda: desk.robot.connected)
+    async with client.ws_connect("/ws/ros2") as ws:
+        await ws.send_json({"type": "drive", "dir": "forward"})
+        await until(lambda: pulsing(fake))
+        if how == "release":
+            await ws.send_json({"type": "release"})
+            await stays_still(fake)
+            assert desk._check.cancelled()
+    await stays_still(fake)
+    assert desk._check.cancelled() and desk.robot.stop_check == ""
 
 
 def test_its_startup_summary_line_and_log_tag(monkeypatch):
