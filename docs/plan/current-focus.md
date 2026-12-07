@@ -16,7 +16,12 @@
    - Lane 2: #647 (STOP: every page that holds a drive button must let go; first), #648 (the arm holds while a Quest controller's position is an estimate), #649 (the cut-off STOP line in VR).
    - Lane 3: #650 (unreliable tests; first), #651 (STOP always ends LeRobot, with the true text), #652 (after STOP, Claude Code and Codex need Resume on AI Control).
    - Lane 1: #653 (May drive taken away ends the AI program that the screen started).
-5. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
+5. **The Raspbot drives by itself** (2026-12-07; the builder's request, for the lab on Tuesday 2026-12-08).
+   - Lane 1: #657 (the car calibrates itself; the AI turns by degrees and drives by centimetres; first), #658 (AI tasks with a goal: drive to an object, look for something, wander), #661 (test a small driving model, OmniVLA-edge; not for Tuesday).
+   - Lane 2: #659 (speak a goal to the assistant, for every robot).
+   - With the builder in the lab: #660 (back up raspbot1's card, then delete what it does not need). It has the label `backlog`, so no lane takes it.
+   - **Tuesday's order:** (1) start the card copy of #660; (2) while it runs, test the new AI arm control: `docs/guides/lab-checklist.md`, AI.2, then AI.9 to AI.12, then AI.23; (3) put the card back, do RB.23, then the steps of #657, #658 and #659 that are merged.
+6. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
 
 ## Rules for this focus
 The rules of the demo focus stay (`docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` → "Rules for this focus"): grow out of the existing code, fake first and offline first, only claim what's real, the design for every page, secrets only in `.env`, portable, the green arms' rules, nothing place-specific in code. From Saturday 2026-12-05, a pull request that changes a safety rule stays open for the builder (`AGENTS.md`).
@@ -30,7 +35,8 @@ The Current Project panel reads this list: each step's **bold title** is what th
 4. **Fixes after the showing** (done 2026-12-06). #603 to #611.
 5. **Safety and permission fixes** (done 2026-12-06). #623 to #631, #637.
 6. **STOP fixes, second group.** #647 to #653.
-7. **The next plan.** From the builder's ideas.
+7. **The Raspbot drives by itself.** #657 to #661.
+8. **The next plan.** From the builder's ideas.
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
