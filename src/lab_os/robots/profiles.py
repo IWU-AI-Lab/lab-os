@@ -32,6 +32,7 @@ NEEDS = {
     "pose_view": ("kinematics", "urdf"),
     "drive": (),
     "turn": (),
+    "look": (),
     "approach": (),
     "camera": (),
 }

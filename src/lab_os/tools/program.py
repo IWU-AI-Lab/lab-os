@@ -75,6 +75,14 @@ KEEP = (
     "found",
     "speed_pct",
     "speed_note",
+    "turned_deg",
+    "driven_cm",
+    "drift",
+    "forward_cm",
+    "how",
+    "distance_mm",
+    "camera_direction",
+    "camera_up_deg",
 )
 
 EXTRA_BUILTINS = {
@@ -449,13 +457,21 @@ class ProgramRunner:
                 height_cm=height_cm,
                 open_pct=open_pct,
             ),
-            "drive": lambda direction, seconds=0.5, robot=None, speed_pct=None: use(
+            # the Raspbot drives by cm (issue #657), a ROS 2 robot for seconds
+            "drive": lambda direction, seconds=None, robot=None, speed_pct=None, cm=None: use(
                 "drive",
                 robot,
                 "turn" if direction in ("left", "right") else "drive",
                 direction=direction,
                 seconds=seconds,
                 speed_pct=speed_pct,
+                cm=cm,
+            ),
+            "turn": lambda direction, degrees, robot=None, speed_pct=None: use(
+                "turn", robot, "turn", direction=direction, degrees=degrees, speed_pct=speed_pct
+            ),
+            "look": lambda direction, degrees=None, robot=None: use(
+                "look", robot, "look", direction=direction, degrees=degrees
             ),
             "approach": lambda robot=None, speed_pct=None: use(
                 "approach", robot, "approach", speed_pct=speed_pct

@@ -3,6 +3,10 @@ They read the Raspbot's robot profile (config/robots/raspbot.yaml, issue #565): 
 lists its skills, and a tool it has no skill for is refused. raspbot_find_object finds an object
 by its name in the car's camera picture (issue #568): picture places only (no table map).
 
+raspbot_turn turns by degrees and raspbot_drive drives by centimetres (issue #657, `moves.Mover`):
+the brain follows the move, and the answer says what really happened. raspbot_approach has no
+distance: it drives to the front stop. raspbot_look turns only the camera.
+
 `RaspbotTools` is the car as a program's robot too (issue #566): `call("drive", ...)` does what
 raspbot_drive does, with the same checks and the same log entry, so `run_program` drives it. A
 drive takes a camera picture before and after (in the AI tool log).
@@ -11,34 +15,48 @@ The AI chooses its speed, up to Max Speed and a person's Speed slider (issue #66
 changes Max Speed: only a person does, on a page."""
 
 import asyncio
-import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from lab_os.asker import DRIVE_TAKEN, drive_taken
 from lab_os.object_labels import shared_detector
-from lab_os.plugins.base import NO_MOTION
+from lab_os.plugins.raspbot import sight
+from lab_os.plugins.raspbot.calibration import KIND, SIDES, TURNS
 from lab_os.plugins.raspbot.driver import RaspbotDesk, percent
+from lab_os.plugins.raspbot.moves import APPROACH_MAX_S, MOVE_MAX_S, Move, Mover
 from lab_os.robots.profiles import profile_for
 from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import MOVE, READ, STOP, mark_ai_tool
 
-Direction = Literal["forward", "back", "left", "right"]
-DriveSeconds = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+TurnDirection = Literal["left", "right"]
+DriveDirection = Literal["forward", "back", "sideways left", "sideways right"]
+LookDirection = Literal["left", "right", "up", "down", "ahead"]
+MAX_DEG, MAX_CM, MAX_LOOK_DEG = 360.0, 300.0, 180.0
+Degrees = Annotated[float, Field(gt=0, le=MAX_DEG, allow_inf_nan=False)]
+Centimetres = Annotated[float, Field(gt=0, le=MAX_CM, allow_inf_nan=False)]
+LookDegrees = Annotated[float, Field(gt=0, le=MAX_LOOK_DEG, allow_inf_nan=False)]
 SpeedPct = Annotated[float, Field(ge=1, le=100, allow_inf_nan=False)]
-APPROACH_TIMEOUT_S = 10.0
+# raspbot_drive's directions → the controller's
+DRIVE_DIRECTIONS = {
+    "forward": "forward",
+    "back": "back",
+    "sideways left": "strafe-left",
+    "sideways right": "strafe-right",
+}
+LOOKS = {"left": (1, 0), "right": (-1, 0), "up": (0, 1), "down": (0, -1), "ahead": (0, 0)}
+SAY = {v: k for k, v in DRIVE_DIRECTIONS.items()} | {"left": "left", "right": "right"}
 PICTURE_WAIT_S = 3.0  # a drive's before and after picture: left out after this long
-TOOLS = ("status", "camera", "find_object", "drive", "approach", "stop")
+TOOLS = ("status", "camera", "find_object", "look", "turn", "drive", "approach", "stop")
 # each skill's MCP tool (config/robots/raspbot.yaml)
 SKILL_TOOLS = {
     "camera": "raspbot_camera",
+    "look": "raspbot_look",
     "drive": "raspbot_drive",
-    "turn": "raspbot_drive",
+    "turn": "raspbot_turn",
     "approach": "raspbot_approach",
 }
 
@@ -51,8 +69,19 @@ class NoSkill(Refused):
     """A tool the car has no skill for (its profile)."""
 
 
+def _side(deg: float) -> str:
+    """A direction as words: 3.2 → "3.2° right"."""
+    deg = round(deg, 1)
+    return f"{abs(deg):g}° {'right' if deg > 0 else 'left'}" if deg else "0°"
+
+
+async def _no_camera() -> AsyncIterator[bytes]:
+    raise LookupError("no camera")
+    yield b""
+
+
 class RaspbotTools:
-    """The car's tools: status, camera, drive, approach, stop. Each call is logged."""
+    """The car's tools (TOOLS). Each call is logged."""
 
     def __init__(
         self,
@@ -60,8 +89,10 @@ class RaspbotTools:
         snapshot: Callable[[], Awaitable[bytes]],
         calls: CallLog,
         may_move: Callable[[], bool],
+        stream: Callable[[], AsyncIterator[bytes]] = _no_camera,
     ):
-        self.desk, self.snapshot, self.calls, self.may_move = desk, snapshot, calls, may_move
+        self.desk, self.snapshot, self.calls = desk, snapshot, calls
+        self.mover = Mover(desk, stream, may_move)
         self.profile = profile_for(getattr(desk.bot, "model", "raspbot"))
         self.detector: Callable[[], object] = shared_detector  # find_object's (tests replace it)
 
@@ -76,8 +107,10 @@ class RaspbotTools:
         self.desk.start_ai_task()
 
     robot_arg = None  # its MCP tools take no robot name: there is one car (issue #567)
-    # The tools that only look (nothing moves): an AI task's recovery doesn't check them (#569)
-    look_tools = frozenset(("raspbot_status", "raspbot_camera", "raspbot_find_object"))
+    # The tools that only look (at most the camera moves): a recovery does not check them (#569)
+    look_tools = frozenset(
+        ("raspbot_status", "raspbot_camera", "raspbot_find_object", "raspbot_look")
+    )
 
     def ai_tools(self) -> list[str]:
         """The MCP tools for this car: its status, and one for each of its skills (its
@@ -103,65 +136,74 @@ class RaspbotTools:
     async def _move(
         self,
         direction: str,
-        seconds: float,
         stops: int,
+        target: float | None = None,
         *,
-        approach: bool = False,
         speed_pct: float | None = None,
+        limit_s: float = MOVE_MAX_S,
     ) -> dict:
         """`stops`: the car's STOP count when the call began. After a new STOP, nothing drives."""
         desk = self.desk
         speed = None if speed_pct is None else speed_pct / 100
         limit_before = desk.person_limit
-        owner = object()
-        until = time.monotonic() + seconds
-        result = "time_limit" if approach else "done"
-        message = ""
-        started = False
-        try:
-            while True:
-                now = time.monotonic()
-                if not self.may_move():
-                    result, message = "refused", NO_MOTION
-                    break
-                if drive_taken():  # issue #653
-                    result, message = "stopped", DRIVE_TAKEN
-                    break
-                if desk.stops != stops or (started and desk.driver is not owner):
-                    result, message = "stopped", "STOP ended the drive."
-                    break
-                if not desk.bot.connected:
-                    result, message = "disconnected", desk.status()["message"]
-                    break
-                if started and desk.bot.drive_stop:
-                    result = desk.bot.drive_stop
-                    break
-                if direction == "forward":
-                    distance, limit = desk.bot.fresh_distance_mm, desk.bot.obstacle_stop_mm
-                    if limit is not None and distance is not None and distance <= limit:
-                        result = "obstacle"
-                        break
-                if now >= until:
-                    break
-                if desk.driver is owner and not desk.moving:
-                    result, message = "stopped", "The drive input stopped."
-                    break
-                message = await desk.press(owner, direction, ai=True, speed=speed)
-                if message:
-                    result = "refused"
-                    break
-                started = True
-                await asyncio.sleep(min(desk.TICK_S, max(0, until - time.monotonic())))
-        finally:
-            await desk.release(owner)
-        out = {
-            "result": result,
-            "distance_mm": desk.bot.fresh_distance_mm,
-            "message": message,
-            "speed_pct": percent(desk.speed),
-        }
-        if started and (note := self._speed_note(speed, desk.person_limit != limit_before)):
+        low = desk.calibration.lowest.get(direction, 0)
+        if target is not None and low:
+            said = self._too_slow(direction, low, speed)
+            if said:
+                return self._answer(Move(direction, "refused", said), target)
+            if speed is None and self.desk.next_ai_speed() < low:
+                speed = low
+        move = await self.mover.run(direction, stops, target=target, speed=speed, limit_s=limit_s)
+        out = self._answer(move, target)
+        person = desk.person_limit != limit_before
+        if move.started is not None and (note := self._speed_note(speed, person)):
             out["speed_note"] = note
+        return out
+
+    def _too_slow(self, direction: str, low: float, speed: float | None) -> str:
+        """Why the car would not move at this speed, or ""."""
+        what = f"The car goes {SAY[direction]} only from {percent(low)} %"
+        if self.desk.ai_limit < low:
+            return (
+                f"{what}, and your limit is {percent(self.desk.ai_limit)} %. Ask the person to "
+                "raise the Speed slider or Max Speed."
+            )
+        if speed is not None and speed < low:
+            return f"{what}: give speed_pct {percent(low)} or more."
+        return ""
+
+    def _answer(self, move: Move, target: float | None) -> dict:
+        """What really happened, for the AI."""
+        desk, cal = self.desk, self.desk.calibration
+        speed = move.speed if move.started is not None else desk.speed
+        out = {
+            "result": move.result,
+            "distance_mm": desk.bot.fresh_distance_mm,
+            "message": move.message,
+            "speed_pct": percent(speed),
+        }
+        if move.started is None:
+            return out
+        turn = KIND[move.direction] == "turn"
+        amount = round(move.amount, 1)
+        out |= {"turned_deg": amount} if turn else {"driven_cm": amount}
+        if not turn:
+            out["drift"] = "not seen" if move.turned_deg is None else _side(move.turned_deg)
+            if move.ahead_cm is not None and move.direction in SIDES:
+                out["forward_cm"] = round(move.ahead_cm, 1)
+        why = ""
+        if not cal.measured:
+            why = "the car has no calibration (a person starts it on the Raspbot Control page)"
+        elif not move.seen:
+            by = "camera" if turn or move.direction in SIDES else "distance sensor"
+            why = f"the {by} could not follow the move, so this is from the time"
+        elif not cal.at(move.direction, speed).measured:
+            why = "the calibration did not measure this speed"
+        out["how"] = f"estimate: {why}" if why else "measured"
+        if target is not None and move.result in ("done", "time_limit") and amount < target / 5:
+            out["message"] = "The car hardly moved. Is it stuck, or is the speed too low?"
+        elif move.result == "time_limit" and target is not None:
+            out["message"] = f"One move lasts {MOVE_MAX_S:g} s at most: it ended before the target."
         return out
 
     def _speed_note(self, asked: float | None, person_moved: bool) -> str:
@@ -189,10 +231,12 @@ class RaspbotTools:
         except (LookupError, TimeoutError, OSError):
             return {}
 
-    async def _logged_move(self, tool: str, args: dict, direction: str, seconds: float, **kw):
+    async def _logged_move(
+        self, tool: str, args: dict, direction: str, target: float | None = None, **kw
+    ) -> dict:
         stops = self.desk.stops  # a STOP during the first picture ends it too (issue #625)
         before = await self._picture()
-        out = await self._move(direction, seconds, stops, **kw)
+        out = await self._move(direction, stops, target, **kw)
         after = await self._picture()
         pictures = {}
         if before or after:
@@ -221,8 +265,31 @@ class RaspbotTools:
             "person_limit_pct": None if limit is None else percent(limit),
         }
 
+    def _exact(self) -> dict:
+        """What the AI needs to know for exact moves: the calibration."""
+        cal = self.desk.calibration
+        sides = (SAY[d] for d in SIDES)
+        out = {
+            "calibration": cal.date or "none: the numbers of the moves are estimates",
+            "drive_directions": ["forward", "back", *(sides if cal.sideways else ())],
+            "lowest_speed_pct": {
+                f"turn {d}" if d in TURNS else SAY[d]: percent(v)
+                for d, v in cal.lowest.items()
+                if d not in SIDES or cal.sideways
+            },
+        }
+        if cal.measured:
+            at = self.desk.next_ai_speed()
+            turn, drive = cal.at("right", at), cal.at("forward", at)
+            out["at_this_speed"] = {
+                "speed_pct": percent(at),
+                "turn_deg_per_s": round(turn.rate),
+                "drive_cm_per_s": round(drive.rate, 1),
+            }
+        return out | self._looks()
+
     async def status(self) -> dict:
-        status = self._status() | self.profile.summary()
+        status = self._status() | self._exact() | self.profile.summary()
         return self.calls.write("raspbot_status", {}, "ok", status)["result"]
 
     async def camera(self) -> dict:
@@ -243,13 +310,27 @@ class RaspbotTools:
             if camera not in (None, self.name):
                 raise Refused(f"{self.name} has one camera, its own: leave out camera")
             finder.check_label(label)
+            looks = self.desk.looks
             jpeg = await self.snapshot()
             detector = await asyncio.to_thread(self.detector)
             out = await asyncio.to_thread(finder.look, detector, jpeg, label, self.name, None)
+            self._directions(out, looks)
         except (LookupError, FileNotFoundError, finder.NotFound, Refused) as e:
             self.calls.write("raspbot_find_object", args, "refused", str(e))
             raise Refused(str(e)) from e
         return self.calls.write("raspbot_find_object", args, "ok", out)["result"]
+
+    def _directions(self, out: dict, looks: tuple[float, float]) -> None:
+        """Each match's direction from the car's front, for raspbot_turn."""
+        cal, w, h = self.desk.calibration, out["width_px"], out["height_px"]
+        for one in out["found"]:
+            x, y = one["picture_px"]["x"] / w - 0.5, (one["picture_px"]["y"] - h / 2) / w
+            one["from_front"] = _side(sight.direction_deg(x, y, cal.focal, *looks))
+        out["from_front"] = (
+            "the direction from the car's front: turn by it with raspbot_turn. "
+            + ("Measured" if cal.measured else "An estimate: the car has no calibration")
+            + "."
+        )
 
     @staticmethod
     def _speed_arg(speed_pct: float | None) -> dict:
@@ -260,23 +341,78 @@ class RaspbotTools:
             raise Refused(f"speed_pct {speed_pct!r}: give 1 to 100")
         return {"speed_pct": speed_pct}
 
+    @staticmethod
+    def _amount(name: str, value, most: float) -> float:
+        if isinstance(value, bool) or not isinstance(value, int | float) or not 0 < value <= most:
+            raise Refused(f"{name} {value!r}: give more than 0 and at most {most:g}")
+        return value
+
+    async def turn(self, direction: str, degrees: float, speed_pct: float | None = None) -> dict:
+        speed = self._speed_arg(speed_pct)
+        if direction not in TURNS:
+            raise Refused(f"direction {direction!r}: give left or right")
+        args = {"direction": direction, "degrees": degrees} | speed
+        self._need("turn", "raspbot_turn", args)
+        self._amount("degrees", degrees, MAX_DEG)
+        return await self._logged_move("raspbot_turn", args, direction, degrees, **speed)
+
     async def drive(
-        self, direction: str, seconds: float = 0.5, speed_pct: float | None = None
+        self,
+        direction: str,
+        cm: float | None = None,
+        speed_pct: float | None = None,
+        seconds: float | None = None,
     ) -> dict:
         speed = self._speed_arg(speed_pct)
-        args = {"direction": direction, "seconds": seconds} | speed
-        if direction not in ("forward", "back", "left", "right"):
-            raise Refused(f"direction {direction!r}: give forward, back, left or right")
-        if not isinstance(seconds, int | float) or not 0 < seconds <= 1:
-            raise Refused(f"seconds {seconds!r}: give more than 0 and at most 1")
-        self._need("turn" if direction in ("left", "right") else "drive", "raspbot_drive", args)
-        return await self._logged_move("raspbot_drive", args, direction, seconds, **speed)
+        if direction in TURNS:
+            raise Refused(f"drive {direction}: to turn, use turn with degrees")
+        if direction not in DRIVE_DIRECTIONS:
+            raise Refused(f"direction {direction!r}: give {', '.join(DRIVE_DIRECTIONS)}")
+        if seconds is not None or cm is None:
+            raise Refused("the Raspbot drives by centimetres: give cm, not seconds")
+        args = {"direction": direction, "cm": cm} | speed
+        self._need("drive", "raspbot_drive", args)
+        self._amount("cm", cm, MAX_CM)
+        way = DRIVE_DIRECTIONS[direction]
+        if way in SIDES and not self.desk.calibration.sideways:
+            why = self.desk.calibration.no_side or "The car has no calibration for it."
+            self.calls.write("raspbot_drive", args, "refused", why)
+            raise Refused(f"The car cannot drive sideways by centimetres. {why}")
+        return await self._logged_move("raspbot_drive", args, way, cm, **speed)
+
+    async def look(self, direction: str, degrees: float | None = None) -> dict:
+        """Turn the camera only."""
+        if direction not in LOOKS:
+            raise Refused(f"direction {direction!r}: give {', '.join(LOOKS)}")
+        args = {"direction": direction} | ({} if degrees is None else {"degrees": degrees})
+        self._need("look", "raspbot_look", args)
+        ahead = direction == "ahead"
+        if not ahead:
+            self._amount("degrees", degrees, MAX_LOOK_DEG)
+        desk = self.desk
+        why = self.mover.why_not(desk.stops)
+        before = desk.looks
+        pan, tilt = (0, 0) if ahead else (n * degrees for n in LOOKS[direction])
+        message = why[1] if why else ""
+        if not why:
+            message = await self.mover.look(object(), pan, tilt, relative=not ahead)
+        result = why[0] if why else "refused" if message else "done"
+        turned = abs(desk.looks[0] - before[0]) + abs(desk.looks[1] - before[1])
+        out = {"result": result, "message": message} | self._looks()
+        if result == "done" and not ahead and turned < degrees - 0.5:
+            out["message"] = f"The camera turned only {turned:.0f}°: this is its end."
+        return self.calls.write("raspbot_look", args, result, out)["result"]
+
+    def _looks(self) -> dict:
+        """Where the camera looks, from the car's front."""
+        pan, tilt = self.desk.looks
+        return {"camera_direction": _side(-pan), "camera_up_deg": round(tilt, 1)}
 
     async def approach(self, speed_pct: float | None = None) -> dict:
         speed = self._speed_arg(speed_pct)
         self._need("approach", "raspbot_approach", speed)
         return await self._logged_move(
-            "raspbot_approach", speed, "forward", APPROACH_TIMEOUT_S, approach=True, **speed
+            "raspbot_approach", speed, "forward", limit_s=APPROACH_MAX_S, **speed
         )
 
     async def stop(self) -> dict:
@@ -284,7 +420,7 @@ class RaspbotTools:
         return self.calls.write("raspbot_stop", {}, "ok", self._status())["result"]
 
     async def call(self, tool: str, **args) -> dict:
-        """A tool by its name (status, camera, drive, approach, stop), for a program."""
+        """A tool by its name (TOOLS), for a program."""
         if tool not in TOOLS:
             raise Refused(f"{self.name} has no {tool} tool; its tools are {', '.join(TOOLS)}")
         return await getattr(self, tool)(**args)
@@ -296,9 +432,10 @@ def add_raspbot_tools(
     snapshot: Callable[[], Awaitable[bytes]],
     calls: CallLog,
     may_move: Callable[[], bool],
+    stream: Callable[[], AsyncIterator[bytes]] = _no_camera,
 ) -> RaspbotTools:
     """Register tools that share the page's controller and stream; returns the car's tools."""
-    car = RaspbotTools(desk, snapshot, calls, may_move)
+    car = RaspbotTools(desk, snapshot, calls, may_move, stream)
 
     async def run(tool: str, **args) -> dict:
         try:
@@ -311,10 +448,13 @@ def add_raspbot_tools(
     @server.tool(annotations=READ)
     async def raspbot_status() -> dict:
         """Read the Raspbot's connection, control, motion, camera and front distance in mm,
-        and its skills (drive, turn, approach, camera): a tool it has no skill for is refused.
+        and its skills (drive, turn, look, approach, camera): a tool it has no skill for is refused.
         Also the speed (speed_pct), Max Speed (max_speed_pct: your limit, only a person changes
         it), and whether a person set your limit with the Speed slider (person_set_limit,
-        person_limit_pct)."""
+        person_limit_pct). "calibration" is the date when the car measured itself, "none" without
+        one. "lowest_speed_pct": a slower move does not move the car. "drive_directions": what
+        raspbot_drive can do now. "camera_direction" and "camera_up_deg": where the camera looks
+        from the car's front."""
         return await run("status")
 
     @server.tool(annotations=READ)
@@ -326,29 +466,59 @@ def add_raspbot_tools(
     async def raspbot_find_object(label: str) -> dict:
         """Find an object by its name ("cup", "blue cube") in the Raspbot's camera picture, with
         the brain's object detector. Returns each match, the surest first, with its place in the
-        picture ("picture_px", the box's middle, and "box_px"): this camera has no table map. A
-        name the detector has no word for is refused with its words."""
+        picture ("picture_px", the box's middle, and "box_px") and its direction from the car's
+        front ("from_front", for example "12° left": turn by that with raspbot_turn). This camera
+        has no table map. A name the detector has no word for is refused with its words."""
         return await run("find_object", label=label)
+
+    @server.tool(annotations=MOVE)
+    async def raspbot_look(
+        ctx: Context, direction: LookDirection, degrees: LookDegrees | None = None
+    ) -> dict:
+        """Turn only the camera by degrees, from where it looks now: left, right, up or down. The
+        car does not move. "ahead" (no degrees): straight ahead. A turn and a drive first turn the
+        camera straight ahead by themselves. Returns where the camera looks from the car's front."""
+        mark_ai_tool(ctx)
+        return await run("look", direction=direction, degrees=degrees)
+
+    @server.tool(annotations=MOVE)
+    async def raspbot_turn(
+        ctx: Context, direction: TurnDirection, degrees: Degrees, speed_pct: SpeedPct | None = None
+    ) -> dict:
+        """Turn the car on the spot to the left or right by degrees, then stop. The brain follows
+        the turn in the camera pictures. One turn lasts 5 s at most, then it ends and says how far
+        it came. Returns "turned_deg" (what really happened), "how" ("measured", or "estimate" with
+        why) and the front distance. The car has no distance sensor at its sides or its back: a
+        person checks the clearance. speed_pct: as for raspbot_drive."""
+        mark_ai_tool(ctx)
+        return await run("turn", direction=direction, degrees=degrees, speed_pct=speed_pct)
 
     @server.tool(annotations=MOVE)
     async def raspbot_drive(
         ctx: Context,
-        direction: Direction,
-        seconds: DriveSeconds = 0.5,
+        direction: DriveDirection,
+        cm: Centimetres,
         speed_pct: SpeedPct | None = None,
     ) -> dict:
-        """Drive forward, back, left or right for up to one second, then stop.
-        Check the camera and distance first. Back and turns need a person to check clearance.
+        """Drive straight by centimetres, then stop: forward or back, and sideways when
+        raspbot_status lists it in "drive_directions". The brain holds the direction with the
+        camera. One move lasts 5 s at most, then it ends and says how far it came. Forward also
+        ends at 20 cm in front of an object ("obstacle"), and needs a current distance.
+        Returns "driven_cm" (what really happened), "drift" (the turn that nobody asked for), "how"
+        ("measured", or "estimate" with why) and the front distance. Check the camera and the
+        distance first. The car has no distance sensor at its sides or its back: a person checks
+        the clearance there.
         speed_pct: the speed, from 1 (slow) to Max Speed (raspbot_status). Without it, the speed
-        stays as it is; you start at 25. A person can change the speed at any time, also during a
-        move. You can't change Max Speed: when the task needs more speed, say so in words ("Please
-        raise Max Speed to 60 %.")."""
+        stays as it is (or goes up to the lowest that moves the car); you start at 25. A person can
+        change the speed at any time, also during a move. You can't change Max Speed: when the task
+        needs more speed, say so in words ("Please raise Max Speed to 60 %.")."""
         mark_ai_tool(ctx)
-        return await run("drive", direction=direction, seconds=seconds, speed_pct=speed_pct)
+        return await run("drive", direction=direction, cm=cm, speed_pct=speed_pct)
 
     @server.tool(annotations=MOVE)
     async def raspbot_approach(ctx: Context, speed_pct: SpeedPct | None = None) -> dict:
-        """Drive straight toward an object already aligned ahead. Stop at the front sensor's
+        """Drive straight toward an object already aligned ahead, with no distance to give (for a
+        distance, use raspbot_drive). Stop at the front sensor's
         20 cm threshold, on loss of the reading, or after at most 10 seconds. Inspect the camera
         first. An obstacle result means the sensor saw an object, which may be a different one.
         speed_pct: as for raspbot_drive."""

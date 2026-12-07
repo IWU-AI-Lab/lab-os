@@ -16,7 +16,8 @@ power, temperature and Wi-Fi. The Raspbot stops
 the motors by itself when no command came for WATCHDOG_S, or when the connection drops, so a brain
 or network that hangs never leaves the car driving.
 
-`FakeRaspbot` is the same without a car: tests and `lab-os serve` without a Raspbot use it.
+`FakeRaspbot` is the same without a car, for tests. `world.RoomRaspbot` is a fake one in a room,
+with a camera picture: `lab-os serve` without a Raspbot and the test mode use it (issue #657).
 """
 
 import asyncio
@@ -34,6 +35,7 @@ import yaml
 
 from lab_os import REPO_ROOT, config, logparts
 from lab_os.asker import AI_TOOL
+from lab_os.plugins.raspbot import calibration
 
 log = logging.getLogger(__name__)
 
@@ -106,6 +108,10 @@ class FakeRaspbot:
     @property
     def fresh_distance_mm(self) -> int | None:
         return self.distance_mm if self.connected else None
+
+    @property
+    def distance_at(self) -> float:
+        return time.monotonic()
 
     @property
     def shown_distance_mm(self) -> int | None:
@@ -232,6 +238,11 @@ class TcpRaspbot:
             writer.close()
 
     @property
+    def distance_at(self) -> float:
+        """When the last distance came."""
+        return self._distance_at
+
+    @property
     def fresh_distance_mm(self) -> int | None:
         if self.connected and time.monotonic() - self._distance_at <= DISTANCE_MAX_AGE_S:
             return self.distance_mm
@@ -272,6 +283,8 @@ DIRECTIONS = {
 }
 TURN = 0.6  # keep the existing slower turn speed
 STOPPED_WHEELS = (0.0, 0.0, 0.0, 0.0)
+SIDE_CLEAR_MM = 150  # a drive sideways nearer to the front stop has no wheel factors
+CALIBRATES = "The car calibrates itself now. STOP ends it."
 
 
 def wheel_speeds(forward: float, sideways: float, turn: float) -> tuple[float, ...]:
@@ -336,6 +349,8 @@ class RaspbotDesk:
 
     def __init__(self, bot, speed: float = 0.5) -> None:
         self.bot = bot
+        self.calibration = calibration.load(bot.name)  # what this car really does (issue #657)
+        self.reserved = None  # the calibration, while it runs: only it drives and looks
         self.max_speed = load_max_speed()
         self.speed = round(max(0.0, min(float(speed), self.max_speed)), 3)
         self.person_limit: float | None = None  # a person's slider value: the AI's limit
@@ -352,7 +367,8 @@ class RaspbotDesk:
         self.stops = 0  # STOPs so far
 
     def status(self, page=None) -> dict:
-        control = "free" if self.driver is None else "you" if self.driver is page else "other"
+        has = self.driver or self.reserved
+        control = "free" if has is None else "you" if has is page else "other"
         msg = {
             "type": "raspbot_status",
             "name": self.bot.name,
@@ -388,9 +404,11 @@ class RaspbotDesk:
         *,
         ai: bool = False,
         speed: float | None = None,
+        steer: float = 0.0,
     ) -> str:
         """Drive from a held button or stick. Return an empty string on success. `speed`: what the
-        AI chose for the move that starts now (None: the speed as it is)."""
+        AI chose for the move that starts now (None: the speed as it is). `steer`: a turn during
+        the move, to hold the direction (-1 … 1, right is positive)."""
         if direction == "stick" and stick is not None:
             if len(stick) not in (2, 3):
                 raise ValueError("expected two or three drive axes")
@@ -400,10 +418,12 @@ class RaspbotDesk:
             forward, sideways, turn = DIRECTIONS[direction]
         else:
             raise ValueError(f"unknown direction {direction!r}")
-        wheels = wheel_speeds(forward, sideways, turn)
+        wheels = self._even_out(wheel_speeds(forward, sideways, turn + steer), forward, sideways)
         self.held.add(page)
         if page in self._blocked:
             return "Let go of the button after STOP, then press again."
+        if self.reserved not in (None, page):
+            return CALIBRATES
         if self.driver is not None and self.driver is not page:
             return "Another page has control."
         if not self.bot.connected:
@@ -446,12 +466,31 @@ class RaspbotDesk:
         await self.bot.drive(self._wheels, require_clear=ai)
         return ""
 
+    def _even_out(self, wheels: tuple[float, ...], forward: float, sideways: float):
+        """The wheels with the calibration's factor for each one, never faster than 1. A turn on
+        the spot has none: it would look like a drive forward to the program on the car, which then
+        stops it in front of an object. A drive sideways has none near an object, for the same."""
+        if not forward:
+            mm, limit = self.bot.fresh_distance_mm, self.bot.obstacle_stop_mm
+            if not sideways or mm is None or mm <= (limit or 0) + SIDE_CLEAR_MM:
+                return wheels
+        even = [w * f for w, f in zip(wheels, self.calibration.wheels, strict=True)]
+        peak = max(1.0, *(abs(w) for w in even))
+        return tuple(w / peak for w in even)
+
+    @property
+    def looks(self) -> tuple[float, float]:
+        """Where the camera looks: left and up, degrees from the car's front."""
+        return self._look
+
     async def look(self, page, pan: float, tilt: float, *, relative: bool = False) -> str:
         """Turn the camera (degrees from its centre). Any page that may drive, while no other page
         has control. It never takes control, and the freeze is for the wheels only: the camera
         stays where it was looking. Returns "" when sent, else why not."""
         if page in self._blocked:
             return "Let go of the stick after STOP, then move it again."
+        if self.reserved not in (None, page):
+            return CALIBRATES
         if self.driver is not None and self.driver is not page:
             return "Another page has control."
         if not self.bot.connected:
@@ -508,6 +547,11 @@ class RaspbotDesk:
         self._ai_tools.add(AI_TOOL.get())
         self._change_speed(min(AI_START_SPEED, self.ai_limit))
 
+    def next_ai_speed(self) -> float:
+        """The speed of this AI tool's next move when it chooses none."""
+        speed = self.speed if AI_TOOL.get() in self._ai_tools else AI_START_SPEED
+        return min(speed, self.ai_limit)
+
     def _start_ai_move(self, speed: float | None) -> None:
         tool = AI_TOOL.get()
         if tool not in self._ai_tools:
@@ -542,7 +586,7 @@ class RaspbotDesk:
         """STOP, from any page: the car stops now; every page that holds a button must let go
         and press again, not only the driver (issue #647)."""
         self._blocked |= self.held
-        self.driver = None
+        self.driver = self.reserved = None
         self.stopped_by = by
         self.stops += 1  # an AI task watches it: STOP on any page ends the task (issue #567)
         log.info("raspbot: STOP pressed%s", f" ({by})" if by else "")
@@ -587,13 +631,15 @@ def from_registry(registry) -> RaspbotDesk:
     """The first `kind: raspbot` device in devices.yaml, or the fake one when there is none (only
     with `lab-os serve --fake raspbot`: the plug-in is off without a device). The
     test mode (`lab-os serve --simulate`, issue #563): a fake one with that device's name."""
+    from lab_os.plugins.raspbot.world import RoomRaspbot
+
     for d in registry.devices.values():
         if d.kind == "raspbot" and config.simulating():
-            return RaspbotDesk(FakeRaspbot(name=d.name, distance_mm=800), d.speed)
+            return RaspbotDesk(RoomRaspbot(d.name), d.speed)
         if d.kind == "raspbot":
             bot = TcpRaspbot(d.name, d.host or d.name, d.port or PORT, brain_key())
             return RaspbotDesk(bot, d.speed)
-    return RaspbotDesk(FakeRaspbot())
+    return RaspbotDesk(RoomRaspbot())
 
 
 def _summary(start: logparts.Start) -> logparts.Line | None:

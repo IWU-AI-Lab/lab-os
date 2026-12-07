@@ -987,15 +987,15 @@ async def test_ai_drive_refuses_forward_without_distance_or_control():
     bot = FakeRaspbot()
     desk = RaspbotDesk(bot)
     server = make_app(robots={"raspbot": desk})[BRAIN].chat.tools.server
-    out = await _raspbot_tool(server, "raspbot_drive", direction="forward")
+    out = await _raspbot_tool(server, "raspbot_drive", direction="forward", cm=5)
     assert out["result"] == "refused" and "distance" in out["message"]
     assert not bot.sent
     page = object()
     await desk.press(page, "back")
-    out = await _raspbot_tool(server, "raspbot_drive", direction="right", seconds=0.01)
+    out = await _raspbot_tool(server, "raspbot_turn", direction="right", degrees=0.5)
     assert out["result"] == "refused" and "control" in out["message"]
     await desk.release(page)
-    out = await _raspbot_tool(server, "raspbot_drive", direction="right", seconds=0.01)
+    out = await _raspbot_tool(server, "raspbot_turn", direction="right", degrees=0.5)
     assert out["result"] == "done"
     assert bot.sent[-2:] == [("drive", 0.15, 0.15, -0.15, -0.15), ("stop",)]
 

@@ -159,6 +159,10 @@
     .program-row > span:first-child { font: 600 0.85rem/1.2 var(--f-ui); }
     .program-row .btn { min-height: 2.5rem; }
     .raspbot-phone .program-row .btn { min-height: 44px; }
+    /* the Calibration panel (issue #657): the car measures itself */
+    .calibration ul { margin: 0.4rem 0; padding-left: 1.1rem; columns: 20rem; column-gap: 1.5rem; }
+    .calibration li { break-inside: avoid; }
+    .calibration p { margin: 0.4rem 0; }
   </style>
 </head>
 <!--
@@ -254,6 +258,24 @@
         </div>
       </dl>
       <p id="msg" class="msg" aria-live="polite"></p>
+    </div></section>
+    <section class="card programs calibration" aria-labelledby="calibration-title"><div class="in">
+      <h2 id="calibration-title">Calibration</h2>
+      <p>The car measures how it turns and drives. The AI then turns by degrees and drives by centimetres. <strong>The car moves by itself</strong> for 10 to 25 minutes, at up to Max Speed. Before you start:</p>
+      <ul>
+        <li>Charge the battery, and unplug the wall power.</li>
+        <li>Put the car on the floor, about 1.5 m in front of a flat wall that has things on it. Point it straight at the wall.</li>
+        <li>Clear the floor: 1 m at each side of the car and 1 m behind it. The car has no distance sensor there.</li>
+        <li>Switch on the light. Stay near the car, and keep STOP in reach.</li>
+      </ul>
+      <div class="program-rows">
+        <div class="program-row">
+          <button id="calibrate" class="btn" type="button" title="Start the calibration: the car moves by itself" disabled>Start</button>
+          <span id="calibration-state" class="pill off">Unavailable</span>
+        </div>
+      </div>
+      <p id="calibration-msg" class="msg" aria-live="polite"></p>
+      <ul id="calibration-lines" aria-label="The calibration's result" hidden></ul>
     </div></section>
     <section class="card programs" aria-labelledby="programs-title"><div class="in">
       <h2 id="programs-title">Programs</h2>
@@ -399,16 +421,42 @@
     }
     $("#programs-msg").textContent = [p?.busy ? "Working…" : programsSaid, why].filter(Boolean).join(" ");
   }
+  // the Calibration panel (issue #657): the page that starts it must stay open
+  let calibrationSaid = "";
+  $("#calibrate").onclick = () => { calibrationSaid = ""; send({ type: "calibrate" }); };
+  function showCalibration(s) {
+    const c = s?.calibration;
+    $("#calibrate").disabled = !c || c.running || !s.connected || !s.may_drive || !s.camera;
+    const pill = $("#calibration-state");
+    pill.textContent = !c ? "Unavailable" : c.running ? `${c.part} of ${c.parts}: ${c.step}`
+      : c.date ? `Measured ${c.date}` : "Not calibrated";
+    pill.className = `pill ${c?.running ? "warn" : c?.date ? "on" : "off"}`;
+    if (c?.running) calibrationSaid = "";
+    $("#calibration-msg").textContent = !c ? "" : c.running ? "The car moves by itself. STOP ends it. Keep this page open."
+      : [calibrationSaid || c.message, c.above].filter(Boolean).join(" ");
+    const list = $("#calibration-lines");
+    const text = JSON.stringify(c?.lines || []);
+    if (list.dataset.lines !== text) {
+      list.dataset.lines = text;
+      list.replaceChildren(...(c?.lines || []).map((line) => {
+        const li = document.createElement("li");
+        li.textContent = line;
+        return li;
+      }));
+      list.hidden = !c?.lines.length;
+    }
+  }
   function show(s) {
     lastStatus = s;
     showPrograms(s);
+    showCalibration(s);
     modelView?.update(s);
     showMedia(s);
     const st = $("#state");
     st.textContent = s.fake ? "Fake Raspbot" : s.connected ? "Connected" : "Not connected";
     st.className = `pill ${s.connected && !s.fake ? "on" : s.fake ? "off" : "bad"}`;
     const c = $("#control");
-    c.textContent = !s.may_drive ? "View only" : { you: "You", other: "Another page", free: "Free" }[s.control];
+    c.textContent = !s.may_drive ? "View only" : s.calibration?.running ? "Calibration" : { you: "You", other: "Another page", free: "Free" }[s.control];
     c.className = `pill ${s.control === "you" ? "on" : s.control === "other" || !s.may_drive ? "warn" : "off"}`;
     $("#moving").textContent = raspbotMotion(s);
     $("#distance").textContent = s.connected && s.distance_mm != null ? `${s.distance_mm / 10} cm` : "Unavailable";
@@ -438,6 +486,8 @@
         $("#media-msg").textContent = m.what === "picture" ? `Picture saved: ${m.path}`
           : m.on ? `Recording to ${m.path}`
           : m.path ? `Recording saved: ${m.path}` : "No recording was on.";
+      } else if (m.type === "calibration") {
+        calibrationSaid = m.message;
       } else if (m.type === "programs") {
         programsSaid = m.message;
         $("#programs-msg").textContent = programsSaid;
@@ -461,6 +511,7 @@
       showMedia(null);
       programsSaid = "";
       showPrograms(null);
+      showCalibration(null);
       setTimeout(connect, 2000);
     };
   }

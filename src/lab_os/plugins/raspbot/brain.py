@@ -16,7 +16,12 @@ def start(app: web.Application, parts: Parts) -> RaspbotTools:
     desk = parts.robot or RaspbotDesk(FakeRaspbot())
     add_raspbot(app, desk)
     return add_raspbot_tools(
-        parts.server, desk, app[CAMERA].snapshot, parts.calls, parts.motion_allowed
+        parts.server,
+        desk,
+        app[CAMERA].snapshot,
+        parts.calls,
+        parts.motion_allowed,
+        app[CAMERA].stream,
     )
 
 

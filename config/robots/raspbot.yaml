@@ -5,7 +5,8 @@ kind: car
 models: [raspbot]
 cameras: [front]  # its own camera, on the pan-tilt head
 skills:
-  - drive  # raspbot_drive forward and back
-  - turn  # raspbot_drive left and right (turns on the spot)
+  - drive  # raspbot_drive: straight by cm (sideways too, after a calibration that could measure it)
+  - turn  # raspbot_turn: on the spot by degrees
+  - look  # raspbot_look: only the camera, by degrees
   - approach  # raspbot_approach: forward until the ultrasonic sensor's 20 cm threshold
   - camera  # raspbot_camera

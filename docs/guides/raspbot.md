@@ -13,7 +13,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - The brain connects to the program on port 8765. The program sends the camera's picture on port 8766. The brain passes the picture on to the pages, the recordings and the labels, with one connection to the camera.
 - **The key:** the program accepts only the brain. The brain makes a random key at its first start with a Raspbot and keeps it in `.env` (`LAB_OS_RASPBOT_KEY`). **Deploy** copies the key to `~/.config/lab-os/raspbot-keys` on the Raspbot. The program refuses a connection with no key or a wrong key, for the commands and for the camera, and writes it to its log.
 - The Raspbot's address and the starting speed are in `config/devices.yaml` → `raspbot1` (`host`, `speed`).
-- Without a Raspbot in `devices.yaml`, the brain has no Raspbot pages (issue #477). To try the page without the car, run `uv run lab-os serve --fake raspbot`: the page drives a fake Raspbot with no camera.
+- Without a Raspbot in `devices.yaml`, the brain has no Raspbot pages (issue #477). To try the page without the car, run `uv run lab-os serve --fake raspbot`: the page drives a fake Raspbot in a small room. It has a camera picture and a front distance, and you can try the calibration with it.
 
 ## Safety
 - **STOP** (or Space on the keyboard) stops the car at once, on every page that shows the Raspbot, also on a page that only watches. After STOP, let go of the button (or the stick in VR) and press it again to drive. This is true for every page that holds a button, not only for the page that drove.
@@ -21,6 +21,8 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - **One driver at a time:** a page or an AI tool keeps control until it releases it. Another page shows "Another page" under Control.
 - **Front obstacle:** the program stops every move with a forward component when the ultrasonic sensor reads 20 cm or less. The sensor sees only the front. Check the clearance before you move sideways or back, or turn.
 - **Speed:** the program never drives faster than 120 of the board's 255 (100 % on the slider). All pages and the AI share one speed, and **Max Speed** limits it. A page that only watches cannot change the speed or **Max Speed**.
+- **An AI move** lasts 5 seconds at most (an approach: 10 seconds). Then the car stops, and the AI says how far it came.
+- **The calibration** has the same rules. It moves the car by itself, so stay near it and keep **STOP** in reach.
 - **Who may drive:** a page on the brain's computer. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`), or the Command Center allows it. The page says which address to add. When you turn **May drive** off in the Command Center, the open page becomes view-only at once, and the car stops if that page drives it. STOP still works.
 - **The venue:** when the venue does not permit motion, the page does not move the car or its camera. It says "This venue does not permit motion." STOP still works.
 
@@ -61,6 +63,25 @@ The service works only at start. When the router's Wi-Fi goes away later, raspbo
 3. Set **Speed**. Start low.
 4. Hold a button, or an arrow key (or W, A, S, D). Let go to stop.
 
+## Calibrate the car
+The car has no gyroscope and no wheel counters. In the calibration, it measures itself with its camera and its front distance sensor. The AI can then turn by degrees and drive by centimetres. You need no ruler. It takes 10 to 25 minutes.
+
+**The car moves by itself.** The car has no distance sensor at its sides or its back.
+1. Charge the battery. Unplug the wall power.
+2. Put the car on the floor, about 1.5 m in front of a flat wall that has things on it. Point it straight at the wall.
+3. Clear 1 m at each side of the car and 1 m behind it.
+4. Switch on the light.
+5. Set **Max Speed**. The calibration measures the speeds up to it.
+6. On the Raspbot Control page, in the Calibration panel, press **Start**. Keep the page open and stay near the car.
+
+- The panel shows the step, then the result and its date, for example "Turn 90° left: 88° to 93°". The brain keeps the result for this car.
+- **STOP** ends the calibration. It also ends when you move **Speed** or **Max Speed**, close the page that started it, or take **May drive** away from that screen. The car then keeps its earlier numbers.
+- If the car does not move well enough up to **Max Speed**, the panel says which **Max Speed** it needs. The calibration never changes **Max Speed**.
+- If you set **Max Speed** above the measured speeds later, the AI's numbers at those speeds are estimates. Calibrate again.
+- If the camera cannot measure the drives sideways well enough, the panel says so, and the AI does not drive sideways.
+- The calibration also finds a factor for each wheel, so that the car drives straight. The pages and the Quest use it too.
+- Calibrate again after a change of the floor, the wheels or the camera. Without a calibration, the car drives as before, and the AI says "estimate" with each number.
+
 ## Take a picture or record
 Use these buttons on the Raspbot Control page or in the headset:
 1. Press **Picture** to save one picture.
@@ -95,7 +116,7 @@ The camera's mount has two servos: servo 1 turns left and right (0° to 180°, c
 4. Put an object straight ahead, in the camera view and in the ultrasonic sensor's path.
 5. Ask the AI to look through the Raspbot camera and approach the object. It stops at the 20 cm sensor threshold or after 10 seconds.
 
-For single moves, tell the AI to go forward, go back or turn. Each move lasts at most one second. Check the space behind and beside the Raspbot before it goes back or turns. The AI never drives forward without a distance reading. The hub's assistant can drive from the brain's computer when **Full Access** is on.
+For single moves, tell the AI to turn by degrees, to drive forward or back by centimetres, or to look left, right, up or down with the camera. The brain follows the move with the camera and the distance sensor. The AI says how far the car really came, and if this number is measured or an estimate ([Calibrate the car](#calibrate-the-car)). Each move lasts 5 seconds at most. Check the space behind and beside the Raspbot before it goes back or turns. The AI never drives forward without a distance reading. The hub's assistant can drive from the brain's computer when **Full Access** is on.
 
 **The AI's speed:**
 - The AI starts at 25 % (or at **Max Speed**, if that is lower). It can choose its speed up to **Max Speed**. The **Speed** slider on each open page moves with it.
@@ -108,5 +129,6 @@ For single moves, tell the AI to go forward, go back or turn. Each move lasts at
 - **"raspbot1 does not answer":** the Raspbot is off, not on the router's Wi-Fi, or the program does not run. Run `ssh raspbot1 systemctl --user status lab-os-raspbot`. The program's log: `ssh raspbot1 journalctl --user -u lab-os-raspbot -n 50`.
 - **"Deploy the Raspbot program again":** the program is from before the key, or it has another key (for example, another computer's brain deployed last). In the Programs panel, press **Deploy** beside **lab-os program**.
 - **"raspbot1 does not answer" on a brain from before the key** (before 2026-12-06): the program refuses that brain. Update lab-os on that computer, start the brain again, then deploy.
+- **"The camera cannot follow the car" (the calibration):** the picture is too dark, or the wall is empty. Switch on the light. Put things with patterns on the wall and around the car.
 - **No camera picture:** the Yahboom program may hold the camera. In the Programs panel, press **Start** beside **lab-os program**.
 - After a change to the program, deploy it again. Never edit the program on the Raspbot.

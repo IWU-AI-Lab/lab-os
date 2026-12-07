@@ -65,7 +65,7 @@ Run `./scripts/install.sh` in the repository folder (`README.md` → "Install").
 | Part | Why the brain needs it | The setup |
 |---|---|---|
 | uv and `.venv` (Python 3.12) | everything | `install.sh` installs uv and runs `uv sync` |
-| LeRobot (the `so101` extra, ~5 GB) | the SO-101 arms, and OpenCV for the cameras | `install.sh`; a plain `uv sync` removes it again |
+| LeRobot (the `so101` extra, ~5 GB) | the SO-101 arms (OpenCV is in the base install since issue #657) | `install.sh`; a plain `uv sync` removes it again |
 | The models in git (`models/openwakeword/`, `models/smart-turn/`, the robot models) | the wake word, the end of a spoken question, the 3D views | checks them |
 | The labels model (`models/labels/yoloe-26m.onnx`, not in git) | the Raspbot's labels | builds it when it is missing or the words changed (`lab-os labels build`: the internet, a few GB, some minutes) |
 | scrcpy (`downloads/scrcpy/`) | Quest view | downloads it (`lab-os quest-view --install`) |

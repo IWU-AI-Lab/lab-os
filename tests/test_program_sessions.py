@@ -213,13 +213,13 @@ async def test_a_program_drives_the_fake_raspbot():
     bot = FakeRaspbot(distance_mm=1000)
     app = make_app(robots={"raspbot": RaspbotDesk(bot)})
     server = app[BRAIN].chat.tools.server
-    out = await run(server, "r = drive('right', 0.05)\nresult = r['result']")
+    out = await run(server, "r = turn('right', 2)\nresult = r['result']")
     assert out["result"] == "done" and out["value"] == "done", out
-    assert {"drive", "approach", "move_to"} <= set(out["functions"])
+    assert {"drive", "turn", "look", "approach", "move_to"} <= set(out["functions"])
     assert bot.sent[-1] == ("stop",)
     tools = [e["tool"] for e in app[TOOLS].calls.entries]
-    assert tools == ["run_program", "raspbot_drive", "run_program"]
-    out = await run(server, "drive('right', 0.05, robot='no-such-car')")
+    assert tools == ["run_program", "raspbot_turn", "run_program"]
+    out = await run(server, "turn('right', 2, robot='no-such-car')")
     assert out["result"] == "error" and "no robot called" in out["error"]
     out = await run(server, "snapshot('fake-raspbot')")  # the fake car has no camera
     assert out["result"] == "error"
@@ -231,7 +231,7 @@ async def test_stop_on_the_raspbot_page_ends_a_program_between_two_drives():
     car = RaspbotDesk(bot)
     app = make_app(robots={"raspbot": car})
     server = app[BRAIN].chat.tools.server
-    code = "print('waits')\nwait(20)\ndrive('right', 0.05)"  # STOP comes during the wait
+    code = "print('waits')\nwait(20)\nturn('right', 2)"  # STOP comes during the wait
     task = asyncio.create_task(run(server, code))
     async with asyncio.timeout(5):
         while not app[TOOLS].calls.entries:  # the program started
@@ -255,13 +255,13 @@ async def test_stop_during_the_raspbots_first_picture_then_nothing_drives():
         return b"\xff\xd8 picture"
 
     tools = RaspbotTools(car, snapshot, CallLog(), lambda: True)
-    task = asyncio.create_task(tools.call("drive", direction="right", seconds=0.1))
+    task = asyncio.create_task(tools.call("turn", direction="right", degrees=2))
     await asyncio.wait_for(asked.wait(), 2)
     await car.stop("a page")
     come.set()
     assert (await asyncio.wait_for(task, 2))["result"] == "stopped"
     assert not any(c[0] == "drive" for c in bot.sent)
-    assert (await tools.call("drive", direction="right", seconds=0.1))["result"] == "done"
+    assert (await tools.call("turn", direction="right", degrees=2))["result"] == "done"
 
 
 async def test_ai_control_shows_and_forgets_the_sessions(aiohttp_client):

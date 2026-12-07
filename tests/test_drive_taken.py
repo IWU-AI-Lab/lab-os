@@ -231,7 +231,7 @@ async def test_the_raspbots_ai_drive_ends(aiohttp_client):
     app = make_app(robots={"raspbot": desk})
     await aiohttp_client(app)
     car = next(r for r in app[ROBOT_TOOLS] if r.name == desk.bot.name)
-    await drive_ends(car, desk)
+    await drive_ends(car, desk, "turn", "degrees", 60, 2)
     assert desk.bot.last == ("stop",)
 
 
@@ -242,21 +242,21 @@ async def test_the_ros2_robots_ai_drive_ends(aiohttp_client):
     await until(lambda: desk.robot.connected)
     desk.robot.stop_check = "ok"
     [robot] = app[ROBOT_TOOLS]
-    await drive_ends(robot, desk)
+    await drive_ends(robot, desk, "drive", "seconds", 1, 0.1)
     await until(lambda: app[ros2_page.FAKE].commands[-1] == (0.0, 0.0))
 
 
-async def drive_ends(robot, desk) -> None:
+async def drive_ends(robot, desk, tool: str, arg: str, long: float, short: float) -> None:
     lost = {"n": 0}
     with asked_by(Asker(OTHER, lambda: lost["n"])):
-        drive = asyncio.create_task(robot.call("drive", direction="left", seconds=1))
+        drive = asyncio.create_task(robot.call(tool, direction="left", **{arg: long}))
     await until(lambda: desk.moving == "left")
     lost["n"] += 1
     out = await asyncio.wait_for(drive, 2)
     assert out["result"] == "stopped" and out["message"] == DRIVE_TAKEN
     assert desk.driver is None and desk.moving == "" and desk.stops == 0
     assert robot.calls.entries[-1]["outcome"] == "stopped"
-    out = await robot.call("drive", direction="left", seconds=0.1)  # another request goes on
+    out = await robot.call(tool, direction="left", **{arg: short})  # another request goes on
     assert out["result"] == "done"
 
 

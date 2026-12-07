@@ -196,7 +196,7 @@ async def test_the_time_limit_ends_a_task(aiohttp_server, started):
 async def test_a_task_on_the_fake_raspbot_says_what_it_cannot_do(aiohttp_server, started):
     seen = []
     steps = [
-        call("raspbot_drive", direction="right", seconds=0.05),
+        call("raspbot_turn", direction="right", degrees=2),
         call("finish", result="cannot", summary="It has no gripper.", missing_skill="pick_at"),
     ]
     server = await aiohttp_server(scripted(steps, seen))
@@ -207,11 +207,11 @@ async def test_a_task_on_the_fake_raspbot_says_what_it_cannot_do(aiohttp_server,
     out = await ended(task)
     assert out["result"] == "cannot" and "pick_at" in out["message"]
     offered = {t["function"]["name"] for t in seen[0]["tools"]}
-    assert {"raspbot_status", "raspbot_drive", "run_program", "finish"} <= offered
+    assert {"raspbot_status", "raspbot_drive", "raspbot_turn", "run_program", "finish"} <= offered
     assert not offered & {"move_to", "pick_at", "arm_status", "raspbot_stop"}
     assert 'robot="' in seen[0]["messages"][0]["content"]  # a car's programs name it by robot=
     tools = [e["tool"] for e in app[TOOLS].calls.entries]
-    assert "raspbot_drive" in tools and tools[-1] == "ai_task"
+    assert "raspbot_turn" in tools and tools[-1] == "ai_task"
     assert app[TOOLS].calls.entries[-1]["outcome"] == "refused"
 
 

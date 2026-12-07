@@ -6,6 +6,12 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-07 — The Raspbot: a turn and a step to the side look alike, and wheel factors can look like a drive forward (issue #657)
+**What:** (1) The car has no gyroscope and no wheel encoders, so the brain measures its moves in the camera's pictures. A turn of 1° and a step of 2.6 cm to the side (the wall at 1.5 m) move the picture's middle by the same pixels. (2) The camera is in front of the car's middle. In a turn it also moves to the side, so it sees about 4 % more than the real turn at 1.5 m. (3) The calibration gives each wheel a factor. With factors, the four wheels of a turn no longer add up to 0. The program on the car takes a sum above 0 as a drive forward, and stops it at 20 cm: the car could not turn away from an object. (4) On a car with a late picture and a long roll, a small turn missed its angle again and again, because the wheels had a shortest time.
+**Fix:** (1) `plugins/raspbot/sight.py` has one fit for each kind of move. The fit for sideways finds the turn from the picture's outer corners, which a turn also moves up and down. (2) The calibration turns full circles until the first picture is back, and corrects the angle with that (`turn_factor`). (3) `RaspbotDesk._even_out` uses no factors for a turn, and none for a drive sideways near an object. (4) The delay at the start and the roll at the end count together for a short move (`_Course._short`).
+**Existing work:** OpenCV's ORB features and matcher find the same corners in two pictures (optical flow loses them at 10 pictures a second in a fast turn). OpenCV is a base dependency now. No found project calibrates this car without encoders.
+**Tests:** a calibration takes the car 10 to 25 minutes. `tests/raspbot_room.py` has an event loop whose clock jumps to the next timer, so the whole calibration runs in about 20 s and gives the same result each time.
+
 ### 2026-12-07 — A program can end before its last move is in the AI tool log (issue #653)
 **What:** `test_a_programs_move_ends` failed once on GitHub (`[] == ['stopped']`). When May drive goes away (or at STOP), the program's own thread can end the program while its move still returns. The arm freezes at once in both cases, but the move writes its line in the log a moment later. The test looked too early.
 **Fix:** the test waits for the line, then checks that it is the only move and that the arm is frozen. With a slow thread and a move that returns late, the old test failed in the same way and the new one passed.
@@ -1201,6 +1207,7 @@ The VR Raspbot window moved only when you held the grip. On the Quest, a tracked
 **What:** the camera pictures (`camera_feed._encode`, `camera_snapshot`) use OpenCV. OpenCV comes only with the `so101` extra (LeRobot), so on a laptop with a plain `uv sync` the test mode's cameras failed.
 **Fix:** the test mode draws its test picture with Pillow (a base dependency), and both encoders fall back to Pillow when OpenCV is missing. A table map's grid still needs OpenCV; the test mode copies no table maps.
 **Also:** the tests' `conftest.py` now replaces `config.real_local_dir` (not `local_dir`): `local_dir()` is `real_local_dir()` unless the test mode is on, and the layers read both.
+**Since issue #657 (2026-12-07):** OpenCV is a base dependency (the Raspbot's exact moves), so a plain `uv sync` has it.
 
 ### 2026-12-04 — A fake screen's hub is in an iframe: the pages inside read `window.top` (issue #564)
 **What:** the Simulation page's Open shows the hub in an iframe of its own tab (`/simulation/screen`), so that the hub has the fake screen's exact size. The module pages inside the hub read the device name and `?res=` from `window.top`, and `window.top` is now the tab, not the hub. `device.js` also kept the iframe's `?device=` as this browser's own name, so a plain `/` in another tab opened as the fake device.
