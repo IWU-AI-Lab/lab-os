@@ -34,6 +34,7 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 - **Questions:** an agent sends its questions to the lead. The lead asks the builder, word for word, and gives the answer back.
 - **The end of a round:** when every agent of the round has merged or stopped, report and stop. "Continue" runs the next round in the same lanes.
 - **Until stop:** start the next issue in a lane as soon as that lane's agent merges. When the builder says stop, start no new agent: let each running agent finish and merge its job, then report.
+- **Look for leftover programs** (the builder, 2026-12-06) after each merge, and before the report at the end. Run `ps -u "$USER" -o pid,ppid,etime,args | grep -E "[s]cratchpad|[w]orktrees|[u]ntil "`. Stop each program that a finished agent of this session left. Do not stop a program of an agent that still runs. For a program of another session, check what it does and if something uses it. Then tell the builder.
 - **The report:** for each issue, one sentence on what it did. Then each problem not solved, one line each.
 
 ## The prompts

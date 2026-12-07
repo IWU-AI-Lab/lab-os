@@ -44,6 +44,7 @@ The green arms may be unplugged during lab-os testing. Don't assume they're ther
   - **Choices:** the choices the builder will see or live with, one sentence each, so that it makes sense to someone who hasn't read the session: the thing's everyday name, what it does now and what it did before ("The Training page now opens LeLab. Before, it only showed the checks."). No shorthand, no labels invented during the session, no file or function names.
 
   Everything else (tests, causes, files, details) goes in the pull request, not in the report.
+- **Leave no program running** (the builder, 2026-12-06). Before you send your report, stop every program that you started and that is not part of the job's result: test servers, browsers, commands that wait. Stop only your own. Give a test server a time limit (`timeout 600 …`). To wait for a program, wait for its own end (`gh pr checks N --watch`, `gh run watch N --exit-status`), or give the loop a time limit. Never wait with `until ! pgrep -f "<text>"`: the loop finds its own command line and never ends (`docs/dev/GOTCHAS.md`, 2026-12-06).
 - **Hacks are labeled**: `# HACK: …` + a line in `docs/plan/current-focus.md` → "Hacks to clean up".
 - **Every surprise** goes in `docs/dev/GOTCHAS.md`.
 - **Read the brain's log when a lab result says something went wrong** (quick job 85): `uv run lab-os logs --at 18:14` (the time the builder wrote) prints the minutes around it; `uv run lab-os logs` prints the end. Run it on the computer that ran the brain. The log is in `config/local/logs/` (not in git, 4 days kept).
