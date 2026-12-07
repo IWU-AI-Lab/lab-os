@@ -58,7 +58,8 @@ function keysMode() {
         const r = (keys.has(pair[0]) ? 1 : 0) - (keys.has(pair[1]) ? 1 : 0);
         if (r) rates[j] = r * k;
       }
-      return { type: "joint_input", t: performance.now(), source: "desktop-keys", rates };
+      const held = [...keys].some(this.handles); // also two opposite keys, whose rate is 0
+      return { type: "joint_input", t: performance.now(), source: "desktop-keys", rates, held };
     },
   };
 }
@@ -95,7 +96,9 @@ function mouseMode(sens) {
       const g = (buttons.has(0) ? 1 : 0) - (buttons.has(2) ? 1 : 0);
       if (g && joints.includes("gripper")) rates.gripper = g * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? SLOW : 1);
       dx = dy = 0;
-      return { type: "joint_input", t: performance.now(), source: "desktop-mouse", rates };
+      // held while the mouse rests too: after STOP, the arm waits until the key is let go (issue #647)
+      const held = [...keys].some(this.handles) || buttons.has(0) || buttons.has(2);
+      return { type: "joint_input", t: performance.now(), source: "desktop-mouse", rates, held };
     },
   };
 }

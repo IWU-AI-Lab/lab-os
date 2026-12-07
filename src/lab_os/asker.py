@@ -1,0 +1,46 @@
+"""The screen that started an AI request, and whether May drive was taken away from it since (issue
+#653).
+
+A question to the assistant, or an AI task, from another screen runs inside `asked_by(asker)`. A
+context variable carries the asker, so every step and every background task of the request has it.
+The robot tools, the programs and the task loop ask `drive_taken()` before and during each move.
+Once the permission is taken away, the request stays ended, also when the permission comes back. A
+request from the brain's own computer (also an AI tool's, over MCP) has no asker: it goes on.
+"""
+
+import contextlib
+import contextvars
+from collections.abc import Callable, Iterator
+
+DRIVE_TAKEN = "May drive was taken away from the screen that started this, so it ended."
+
+
+class Asker:
+    """One request's screen. `taken()`: how many times its address lost May drive so far."""
+
+    def __init__(self, address: str, taken: Callable[[], int]):
+        self.address = address
+        self._taken, self._before = taken, taken()
+
+    @property
+    def lost(self) -> bool:
+        return self._taken() != self._before
+
+
+ASKER: contextvars.ContextVar[Asker | None] = contextvars.ContextVar("asker", default=None)
+
+
+@contextlib.contextmanager
+def asked_by(asker: Asker | None) -> Iterator[None]:
+    """Everything in this block, and every task started in it, is this screen's request."""
+    token = ASKER.set(asker)
+    try:
+        yield
+    finally:
+        ASKER.reset(token)
+
+
+def drive_taken() -> bool:
+    """The screen that started this request lost May drive since: nothing of it moves any more."""
+    asker = ASKER.get()
+    return asker is not None and asker.lost

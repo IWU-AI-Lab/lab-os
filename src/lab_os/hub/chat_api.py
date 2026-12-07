@@ -14,12 +14,13 @@ from lab_os.ai.chat import Conversation
 from lab_os.ai.languages import LANGUAGES, clean_language
 from lab_os.ai.speech import VoiceError
 from lab_os.ai.voices import NoVoice
+from lab_os.asker import asked_by
 from lab_os.hub.app_state import BRAIN, Brain
 from lab_os.hub.greeting import greeting
 from lab_os.hub.hub_devices import HUB_DEVICES, DeviceError, clean_name
 from lab_os.hub.voice import preview_text, voice_ws
 from lab_os.personas import load_persona, persona_ids
-from lab_os.teleop.server import is_local, screen_may_drive
+from lab_os.teleop.server import asker_of, is_local, screen_may_drive
 
 log = logging.getLogger(__name__)
 
@@ -118,7 +119,7 @@ async def api_chat_post(request: web.Request) -> web.StreamResponse:
     )
     # the page may stop the answer (the Phone Remote's stop button, issue #543): it closes the
     # request, the next write fails, and the turn ends here
-    async with contextlib.aclosing(
+    asking = contextlib.aclosing(
         chat.ask(
             text,
             pages,
@@ -127,13 +128,15 @@ async def api_chat_post(request: web.Request) -> web.StreamResponse:
             device=device,
             may_drive=lambda: screen_may_drive(request),
         )
-    ) as events:
-        try:
-            async for event in events:
-                await resp.write((json.dumps(event) + "\n").encode())
-        except ConnectionResetError:
-            log.info("chat: %s stopped the answer", device or "a screen")
-            return resp
+    )
+    with asked_by(asker_of(request)):  # its moves end if the screen loses May drive (issue #653)
+        async with asking as events:
+            try:
+                async for event in events:
+                    await resp.write((json.dumps(event) + "\n").encode())
+            except ConnectionResetError:
+                log.info("chat: %s stopped the answer", device or "a screen")
+                return resp
     await resp.write_eof()
     return resp
 

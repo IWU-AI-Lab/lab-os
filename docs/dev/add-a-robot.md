@@ -109,7 +109,7 @@ When the brain or the Wi-Fi stops, nobody sends the zero. So the robot's own dri
 - **With no `odom` topic:** `cmd_vel_timeout_s` above 0 tells the plug-in that the lab saw the robot stop by itself. To check, run `ros2 topic pub --times 5 -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}}"` on the robot. The robot must stop within about 1 s after the last message.
 - **Neither:** the plug-in does not drive the robot. The page says why.
 
-The check moves the robot, so hold the button until it ends. If you let go, close the page or press STOP, the check ends at once with a zero velocity (issue #629). The next press starts a new check. After STOP, the page that started the check must let go first.
+The check moves the robot, so hold the button until it ends. If you let go, close the page or press STOP, the check ends at once with a zero velocity (issue #629). The next press starts a new check. After STOP, every page that holds a button must let go first (issue #647).
 
 If the robot does not stop, the plug-in refuses to drive it until the next connection. The page's **Stops without commands** fact shows the result.
 
@@ -123,7 +123,7 @@ A package outside this repository can add a kind. Give it an entry point in the 
 
 ## What stays shared
 
-The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, the freeze when input stops, one controller at a time, who may drive, the soft limits and the speed caps. A plug-in cannot leave out `stop`. The brain calls each plug-in's `stop` when it ends. A plug-in's page that has its own STOP message calls `stop_programs` (`lab_os.teleop.server`) too, so STOP on any page ends every plug-in's programs (`page_stop`). A plug-in's page that drives its own robot checks who may drive and `MOTION_ALLOWED` for each message, not only when it connects. It also puts a check in `ROBOT_PAGES` (`lab_os.teleop.server`): the brain runs it when May drive changes, and the robot holds still if that page drove it (example: `plugins/raspbot/page.py`).
+The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, the freeze when input stops, one controller at a time, who may drive, the soft limits and the speed caps. A plug-in cannot leave out `stop`. The brain calls each plug-in's `stop` when it ends. A plug-in's page that has its own STOP message calls `stop_programs` (`lab_os.teleop.server`) too, so STOP on any page ends every plug-in's programs (`page_stop`). A plug-in's page that drives its own robot checks who may drive and `MOTION_ALLOWED` for each message, not only when it connects. It also puts a check in `ROBOT_PAGES` (`lab_os.teleop.server`): the brain runs it when May drive changes, and the robot holds still if that page drove it (example: `plugins/raspbot/page.py`). An AI tool that moves its own robot asks `drive_taken()` (`lab_os.asker`) before each move and again and again during it: when it is true, the robot holds still and the result is `stopped` with `DRIVE_TAKEN` (example: `_move` in `plugins/raspbot/tools.py`).
 
 The arms drive through the shared teleop loop (`lab_os.teleop`), the shared arm tools (`lab_os.tools.robot`) and the shared kinematics (`lab_os.kinematics`). The shared fake arm (`--arm fake`, `lab_os.robots.fake.FakeArm`) is a software SO-101. It is a device of kind `fake` in `devices.yaml`, not a plug-in.
 

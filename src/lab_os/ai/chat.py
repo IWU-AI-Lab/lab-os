@@ -35,7 +35,8 @@ from lab_os.ai.history import ChatStore
 from lab_os.ai.languages import LANGUAGES, clean_language
 from lab_os.ai.models import NoSetup, Setup, load_setups, pick
 from lab_os.ai.spend import SpendLog
-from lab_os.ai.tools import BRAIN, DRIVE, MISSING, STOPPED, ChatTools
+from lab_os.ai.tools import BRAIN, DRIVE, MISSING, STOPPED, TAKEN, ChatTools
+from lab_os.asker import drive_taken
 from lab_os.personas import Persona
 from lab_os.term import ROUTINE
 from lab_os.tools.program import calculate
@@ -289,6 +290,9 @@ class Conversation:
         # every STOP so far, on any page: after a new one, no tool of the running question
         # moves a robot (issue #625)
         self.stops: Callable[[], int] = lambda: 0
+        # a tool that did not run because the asking screen lost May drive (its name): for the AI
+        # tool log (issue #653)
+        self.on_drive_taken: Callable[[str], object] = lambda tool: None
         # what each screen shows, for the device that asks (issue #542); None = not known here
         self.screens: Callable[[str], str] | None = None
         self.say_next: str | None = None  # a welcome a typed turn's page asks to hear (`say`)
@@ -521,7 +525,8 @@ class Conversation:
         sentence to show. `pages`: what the asking page can show ({id: title}); none = no
         open_page tool. `local`: asked on the brain's own computer (visitor mode's tools). `device`:
         the screen that asked: only it shows thinking and speaking (quick job 58). `may_drive`:
-        whether that screen may drive now; Full Access gives no more than that (issue #626)."""
+        whether that screen may drive now; Full Access gives no more than that (issue #626). A
+        question from another screen runs inside `asked_by` (issue #653)."""
         text = text.strip()
         pages = clean_pages(pages)
         if not text:
@@ -616,6 +621,10 @@ class Conversation:
                     if call.name in moves and self.stops() != stops:
                         only_pages = False
                         result = STOPPED
+                    elif drive_taken() and self.tools and self.tools.needs_drive(call.name):
+                        only_pages = False
+                        self.on_drive_taken(call.name)
+                        result = TAKEN
                     elif call.name == THINK and strong:
                         only_pages = False
                         if not answer:  # said at once, while the stronger model thinks

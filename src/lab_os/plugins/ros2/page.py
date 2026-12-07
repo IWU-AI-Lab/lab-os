@@ -89,6 +89,7 @@ async def ros2_ws(request: web.Request) -> web.WebSocketResponse:
                 elif kind == "release":  # also from a page that just became view-only
                     await desk.release(ws)
                 elif kind == "drive":
+                    desk.held.add(ws)  # also when it is refused below: STOP needs a new press
                     if not may_drive(request):
                         why = "View only."
                     elif not request.app[MOTION_ALLOWED]():

@@ -87,10 +87,12 @@ def parse_frame(raw: dict) -> XRFrame:
 @dataclass(frozen=True)
 class JointFrame:
     """Joint jogging: per joint, a speed from -1 to 1 (fraction of the jog speed). Joints not
-    listed (or not on this arm) hold still."""
+    listed (or not on this arm) hold still. `held`: a motor key or mouse button is down, also when
+    every rate is 0 (issue #647)."""
 
     t: float
     rates: dict[str, float]
+    held: bool = False
 
 
 def parse_joint_frame(raw: dict) -> JointFrame:
@@ -106,4 +108,4 @@ def parse_joint_frame(raw: dict) -> JointFrame:
         if not -1.0 <= v <= 1.0:
             raise ValueError(f"rates.{name}: expected -1..1, got {v}")
         out[str(name)] = v
-    return JointFrame(t=float(raw.get("t", 0.0)), rates=out)
+    return JointFrame(t=float(raw.get("t", 0.0)), rates=out, held=raw.get("held") is True)

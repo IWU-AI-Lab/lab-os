@@ -5,7 +5,9 @@ Input: per joint a speed from -1 to 1 (`JointFrame.rates`). Each tick the target
 current joints (no snap) and then keeps its own commanded position until a freeze: the xArm
 reports positions 0.25-0.8 s late, so restarting from a reading after each key press would jerk
 the joint back. After a freeze (stale input, STOP, page left), every rate must go back
-to 0 before anything moves again, like releasing the grip.
+to 0 and every motor key and mouse button must be let go (`JointFrame.held`) before anything moves
+again, like releasing the grip. The rates alone do not say it: in Mouse mode they are 0 while a
+number key is held and the mouse rests (issue #647).
 """
 
 from dataclasses import dataclass, field
@@ -35,13 +37,15 @@ class JogMapper:
         dt: float,
         speed_scale: float,
         limits: dict[str, JointLimit] | None = None,
+        held: bool = False,
     ) -> dict[str, float] | None:
-        """Joint targets for this tick, or None when nothing should move."""
+        """Joint targets for this tick, or None when nothing should move.
+        `held`: the page says that a motor key or mouse button is down, also at rate 0."""
         rates = {
             j: r for j, r in rates.items() if j in arm_joints and r
         }  # ignore other arms' joints
         if self.needs_release:
-            if not rates:
+            if not rates and not held:
                 self.needs_release = False
             return None
         if not rates:

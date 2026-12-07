@@ -275,8 +275,9 @@ class Ros2Desk:
     """Drives one ROS 2 robot for the pages and AI tools: control, STOP, the freeze and the Speed
     slider (0 … 1 of the caps). The same rules as the Raspbot's desk: the first page to drive has
     control until it lets go or closes; a held button sends again every 100 ms; when the input
-    stops for INPUT_TIMEOUT_S, the brain sends a zero velocity; after STOP, the page that drove or
-    started the stop check must let go of the button before it drives or checks again."""
+    stops for INPUT_TIMEOUT_S, the brain sends a zero velocity; after STOP, every page that holds
+    a button then, also one that was refused, must let go before it drives or starts the stop check
+    (issue #647)."""
 
     INPUT_TIMEOUT_S = 0.3
     TICK_S = 0.1
@@ -288,7 +289,8 @@ class Ros2Desk:
         self.driver = None
         self.moving = ""
         self._last_input = 0.0
-        self._blocked: set = set()
+        self.held: set = set()  # pages whose button is held now, also the refused ones
+        self._blocked: set = set()  # pages that held a button at STOP: they must let go first
         self._check: asyncio.Task | None = None
         # the page (or AI tool) whose press started the check, until it lets go: also after the
         # check ended, because its held button drives next
@@ -342,6 +344,7 @@ class Ros2Desk:
         if direction not in DIRECTIONS:
             raise ValueError(f"unknown direction {direction!r}")
         r = self.robot
+        self.held.add(page)
         if page in self._blocked:
             return "Let go of the button after STOP, then press again."
         if self.driver is not None and self.driver is not page:
@@ -370,6 +373,7 @@ class Ros2Desk:
     async def release(self, page) -> None:
         """The page let go of every button (or closed): a zero velocity, and control is free. A
         stop check that its press started ends too."""
+        self.held.discard(page)
         self._blocked.discard(page)
         checking = self._check_by is page and self._end_check()
         if self.driver is page:
@@ -392,11 +396,9 @@ class Ros2Desk:
         await self._halt(always=True)
 
     async def stop(self, by: str = "") -> None:
-        """STOP, from any page: a zero velocity at once; whoever drove, or started the stop check,
-        must let go first."""
-        for page in (self.driver, self._check_by):
-            if page is not None:
-                self._blocked.add(page)
+        """STOP, from any page: a zero velocity at once; every page that holds a button must let
+        go first, not only the one that drove or started the stop check (issue #647)."""
+        self._blocked |= self.held
         self.driver = None
         self.stops += 1
         self._end_check()

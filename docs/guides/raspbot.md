@@ -15,7 +15,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - Without a Raspbot in `devices.yaml`, the brain has no Raspbot pages (issue #477). To try the page without the car, run `uv run lab-os serve --fake raspbot`: the page drives a fake Raspbot with no camera.
 
 ## Safety
-- **STOP** (or Space on the keyboard) stops the car at once, on every page that shows the Raspbot, also on a page that only watches. After STOP, let go of the button and press it again to drive.
+- **STOP** (or Space on the keyboard) stops the car at once, on every page that shows the Raspbot, also on a page that only watches. After STOP, let go of the button (or the stick in VR) and press it again to drive. This is true for every page that holds a button, not only for the page that drove.
 - **The freeze:** when the page's input stops for 0.3 s (a page that hangs, lost Wi-Fi), the brain stops the car. On the car, the program stops the motors when no command comes for 0.5 s, when the brain's connection drops, and when the program ends.
 - **One driver at a time:** a page or an AI tool keeps control until it releases it. Another page shows "Another page" under Control.
 - **Front obstacle:** the program stops every move with a forward component when the ultrasonic sensor reads 20 cm or less. The sensor sees only the front. Check the clearance before you move sideways or back, or turn.

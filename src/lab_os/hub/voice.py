@@ -79,10 +79,11 @@ from lab_os.ai.wake import (
     WakeModels,
     sensitivity_level,
 )
+from lab_os.asker import Asker, asked_by
 from lab_os.hub.greeting import HELLOS, time_of_day
 from lab_os.hub.hub_devices import address_key
 from lab_os.personas import Persona
-from lab_os.teleop.server import is_local, screen_may_drive
+from lab_os.teleop.server import asker_of, is_local, screen_may_drive
 from lab_os.term import ROUTINE
 
 log = logging.getLogger(__name__)
@@ -710,17 +711,21 @@ class VoiceDesk:
         """A question is coming: open the chat's connection while the person talks."""
         asyncio.get_running_loop().create_task(self.chat.warm())
 
-    async def say_text(self, text: str, device: str | None = None) -> str:
+    async def say_text(self, text: str, device: str | None = None, address: str = "") -> str:
         """Speak a sentence aloud on a screen with the hub open (the MCP tool `say_aloud`, quick
-        job 80): the named device, else one on the brain's own computer, else any. A sentence
-        for the caller: what it did, or "Error: ..." and why not."""
+        job 80): the named device, or a screen at `address`, else one on the brain's own
+        computer, else any. A sentence for the caller: what it did, or "Error: ..." and why not."""
         text = " ".join(str(text or "").split())[:SPEAK_MAX_CHARS]
         if not text:
             return "Error: there's nothing to say."
         why = self.why_not()
         if why:
             return f"Error: {why}"
-        links = [lk for lk in self.links if not device or lk.device == device]
+        links = [
+            lk
+            for lk in self.links
+            if (not device or lk.device == device) and (not address or lk.address == address)
+        ]
         if not links:
             where = f"called {device!r} " if device else ""
             return f"Error: no screen {where}has the hub open, so nobody would hear it."
@@ -890,6 +895,7 @@ class VoiceLink:
         self.address = ""  # its computer's address: one page of each plays a sound (issue #442)
         self.local = local  # the page runs on the brain's computer (visitor mode's tools)
         self.may_drive: Callable[[], bool] = lambda: local  # its screen, now (issue #626)
+        self.asker: Callable[[], Asker | None] = lambda: None  # for each question (issue #653)
         self.own = own  # the Quest's page: its own sound, never muted or sent to
         self.since = time.monotonic()
         self.playing_for: VoiceLink | None = None  # another page's answer plays here (plays_on)
@@ -1528,19 +1534,20 @@ class VoiceLink:
     async def _turn(self, text: str, setup: VoiceSetup) -> None:
         speaker = Speaker(self, setup)
         try:
-            async for ev in self.desk.chat.ask(
-                text,
-                self.pages,
-                self.answer_in,
-                local=self.local,
-                device=self.device or "",
-                may_drive=self.may_drive,
-            ):
-                self.send(ev)
-                if ev["type"] == "text":
-                    if self.timing:
-                        self.timing.mark("first_text")
-                    speaker.add(ev["text"])
+            with asked_by(self.asker()):
+                async for ev in self.desk.chat.ask(
+                    text,
+                    self.pages,
+                    self.answer_in,
+                    local=self.local,
+                    device=self.device or "",
+                    may_drive=self.may_drive,
+                ):
+                    self.send(ev)
+                    if ev["type"] == "text":
+                        if self.timing:
+                            self.timing.mark("first_text")
+                        speaker.add(ev["text"])
         finally:
             if self._stopping:  # a new question stopped it: say nothing more
                 speaker.stopped = True
@@ -1757,6 +1764,7 @@ async def voice_ws(request: web.Request, desk: VoiceDesk) -> web.WebSocketRespon
     link.key = device or address_key(request.remote or "")  # its sound's key (quick job 169)
     link.address = request.remote or ""
     link.may_drive = lambda: screen_may_drive(request)
+    link.asker = lambda: asker_of(request)
     desk.links.add(link)
     try:
         async for msg in ws:

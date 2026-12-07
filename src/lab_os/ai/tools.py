@@ -13,6 +13,8 @@ from collections.abc import Callable
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from lab_os.asker import DRIVE_TAKEN
+
 log = logging.getLogger(__name__)
 
 NEVER = {
@@ -88,6 +90,9 @@ STOPPED = (
     "that the request stopped. Don't start it again unless they ask."
 )
 
+# The same after May drive was taken away from the asking screen (issue #653)
+TAKEN = f"Error: {DRIVE_TAKEN} Nothing moves any more. Tell the person why the request ended."
+
 
 class ChatTools:
     def __init__(self, server: MCPServer, full_access: Callable[[], bool] = lambda: False):
@@ -140,6 +145,10 @@ class ChatTools:
             )
         self._names, self.moves = {t["function"]["name"] for t in tools}, moves
         return tools
+
+    def needs_drive(self, name: str) -> bool:
+        """A tool of this question that needs May drive."""
+        return self._needs.get(name) == DRIVE
 
     async def call(self, name: str, arguments: str) -> str:
         """Run a listed tool; the result (or the reason it failed) as text for the model."""
