@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-06 — Commands that wait with `pgrep -f` never ended, and a test server ran for ten days
+**What:** VS Code showed "8 background commands running" when no agent ran. Agents had started loops such as `until ! pgrep -f "gh pr checks 553" >/dev/null; do sleep 10; done`. `pgrep -f` searches the whole command line of every process, and the loop's own shell has the same text there. So the loop found itself, or another loop like it, and never ended. Also, a session of 2026-11-26 left its test server (`serve_labels.py`, port 8091) running, which used 5 % of a processor core.
+**Fix:** all were stopped. Wait for the program itself (`gh pr checks N --watch`), or give the loop a time limit. Give a test server a time limit (`timeout 600 …`). The rule is in `AGENTS.md` ("Leave no program running"), and the lead's check is in `docs/plan/quick-jobs.md`.
+
 ### 2026-12-06 — The ROS 2 stop check moved the robot for a page that was not the driver (issue #629)
 **What:** the stop check drives the robot slowly before the first drive. The page that pressed becomes the driver only after the check. The rules for letting go, closing the page and STOP looked only at the driver. So the check went on after the button was let go, and after STOP the held button started a new check.
 **Fix:** `Ros2Desk` keeps the page that started the check (`_check_by`) until that page lets go, and the three rules look at it too. It stays after the check's end: a STOP between the end and the button's next message must also block that page. A new motion that starts before a page has control needs the same three rules.
