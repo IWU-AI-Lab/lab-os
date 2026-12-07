@@ -46,6 +46,24 @@ def _no_arm_plugged_in(monkeypatch):
     monkeypatch.setattr(devices, "port_exists", lambda path: False)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_camera(monkeypatch, tmp_path_factory):
+    """No camera counts as plugged in, and no camera stays open for the next test (issue #650): on
+    the lab desktop, a test opened the real stand camera, and the next test got its picture. A test
+    that gives its own folder of cameras, and the test mode's cameras, work as before."""
+    from lab_os import camera_feed, devices
+
+    real, none = devices.camera_paths, str(tmp_path_factory.mktemp("no-cameras"))
+
+    def camera_paths(name, registry=None, by_path=devices.BY_PATH_DIR, sys_dir=devices.SYS_DIR):
+        return real(name, registry, none if by_path == devices.BY_PATH_DIR else by_path, sys_dir)
+
+    monkeypatch.setattr(devices, "camera_paths", camera_paths)
+    yield
+    camera_feed.FEEDS.close_all()
+    camera_feed.FEEDS.take_back()
+
+
 @pytest.fixture
 def locked():
     """A registry with off-limits devices: the lab has none since step 11 (the green arms are

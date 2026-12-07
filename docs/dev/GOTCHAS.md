@@ -6,6 +6,15 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-07 — The tests opened the lab's real stand camera, and the next test used its picture (issue #650)
+**What:** `test_the_next_program_uses_what_the_first_one_found` failed now and then on the lab desktop, and never on GitHub (`IndexError`: no cube found). The `desk` fixture replaces `devices.camera_device`, but the brain's camera feeds (`camera_feed.FEEDS`) keep the function that they got at the import. So the "before and after" pictures of a move opened the real white stand camera, when it was plugged in and OpenCV was installed (`--extra so101`). The camera stays open for 5 s. `test_program.py` opened it. The next test on the same worker then got the real table's picture, not its own picture with the blue cube.
+**Fix:** `_no_real_camera` in `tests/conftest.py`: no test finds a real camera, and the open cameras close after each test. A function that is a default argument (`device=devices.camera_device`) does not change when a test replaces the name in its module.
+
+### 2026-12-07 — A page drew its 3D arm after the STOP warning, and the test's 5 s ended first (issue #650)
+**What:** `test_every_page_with_stop_shows_the_warning[/monitor/so101]` had a time-out on GitHub. The page shows the warning first, then loads and draws the 3D arm. Without a graphics card, that keeps the page's thread busy for seconds. The page's question to the brain (one each second) and Playwright's `wait_for_function` both wait for that thread. With a slowed processor (`Emulation.setCPUThrottlingRate` 12), the page asked up to 16 s late. Issue #627 made the time-out longer and the window smaller, but the test still measured the drawing.
+**Fix:** check the order, not the time. The page asks again only after it used the last answer. So the test waits for the page's second question, then looks once with `page.evaluate`.
+**Also:** two tests of #625 and #627 had the same kind of check. One wanted STOP to come within 0.5 s of a program's start. The other gave the activity list 0.1 s.
+
 ### 2026-12-07 — After STOP, a page that only waited could move the robot (issue #647)
 **What:** STOP blocked only the page that drove. A second page that also held a button kept sending its press, and STOP had made control free, so its next message drove. The arms had the same gap in two forms. (1) Page A let go after STOP and left. Page B, with its key still held, took control before the loop's next tick (both run about every 20 ms), so the loop never saw that the driver changed and never asked for a new grab. (2) In Mouse mode the rates are 0 while the mouse rests, so a held number key counted as let go.
 **Fix:** the desks keep every page that holds a button (`held`), also the refused and the view-only ones, and STOP blocks them all until their `release`. `TeleopLoop.release` freezes the arm at once when a page gives up control. `joint_input` says `held`. The VR Raspbot window waits for its sticks after a reconnect: for the brain, the new connection is a new page. A new way to drive needs the same rule: count who holds, not who drives.

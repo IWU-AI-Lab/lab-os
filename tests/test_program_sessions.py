@@ -229,9 +229,13 @@ async def test_stop_on_the_raspbot_page_ends_a_program_between_two_drives():
     """Issue #625: a program's wait moves nothing, and the Raspbot has its own STOP."""
     bot = FakeRaspbot(distance_mm=1000)
     car = RaspbotDesk(bot)
-    server = make_app(robots={"raspbot": car})[BRAIN].chat.tools.server
-    code = "print('waits')\nwait(0.5)\ndrive('right', 0.05)"
+    app = make_app(robots={"raspbot": car})
+    server = app[BRAIN].chat.tools.server
+    code = "print('waits')\nwait(20)\ndrive('right', 0.05)"  # STOP comes during the wait
     task = asyncio.create_task(run(server, code))
+    async with asyncio.timeout(5):
+        while not app[TOOLS].calls.entries:  # the program started
+            await asyncio.sleep(0.01)
     await asyncio.sleep(0.2)
     await car.stop("a page")
     out = await asyncio.wait_for(task, 5)

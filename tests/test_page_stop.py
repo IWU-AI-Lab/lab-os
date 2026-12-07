@@ -103,6 +103,9 @@ async def test_stop_on_a_page_ends_it(aiohttp_client, runners, api, name):
     assert await until(lambda: "disconnected: torque off" in runner.lines)
     assert "interrupted while it let go" not in runner.lines
     assert (await (await client.get(f"/api/{api}")).json())["said"] == said
+    async with asyncio.timeout(8):  # the activity list gets it just after the Training page
+        while said not in await activity(client):
+            await asyncio.sleep(0.02)
     await asyncio.sleep(0.1)
     assert (await activity(client)).count(said) == 1
 
@@ -216,8 +219,19 @@ STOP_PAGES = (
 
 @pytest.mark.parametrize("path", STOP_PAGES)
 async def test_every_page_with_stop_shows_the_warning(aiohttp_server, monkeypatch, path):
-    now = {"text": WARNING}
-    monkeypatch.setattr(training, "stop_warning", lambda: now["text"])
+    """The page asks the brain again only after it used the last answer. So at its second
+    question, the page must show the first answer: one look, however slowly it draws (#650)."""
+    now = {"text": WARNING, "asked": 0}
+
+    def words():
+        now["asked"] += 1
+        return now["text"]
+
+    async def used(text):
+        now.update(text=text, asked=0)
+        assert await until(lambda: now["asked"] >= 2, 30), f"{path} does not ask the brain"
+
+    monkeypatch.setattr(training, "stop_warning", words)
     server = await aiohttp_server(brain(Registry({}), ("so101", "raspbot", "ros2")))
     p, browser = await launch("--enable-unsafe-swiftshader")
     try:
@@ -226,11 +240,10 @@ async def test_every_page_with_stop_shows_the_warning(aiohttp_server, monkeypatc
         )  # small: GitHub draws 3D in software
         url = f"http://127.0.0.1:{server.port}{path}"
         await page.goto(url, wait_until="domcontentloaded")
-        await page.wait_for_function(SHOWN, arg=WARNING, timeout=15_000)
-        now["text"] = ""  # the program ended
-        await page.wait_for_function(
-            "() => document.querySelector('.bar .stop-warn').hidden", timeout=15_000
-        )
+        await used(WARNING)
+        assert await page.evaluate(SHOWN, WARNING)
+        await used("")  # the program ended
+        assert await page.evaluate("document.querySelector('.bar .stop-warn').hidden")
     finally:
         await browser.close()
         await p.stop()
