@@ -144,10 +144,16 @@ async def test_a_programs_move_ends(full, another_screen):
     await srv.check_drivers(app)
     await until(lambda: app[LOOP].frozen and app[LOOP].motion is None)
     await asyncio.wait_for(question, 5)
-    assert [e["outcome"] for e in app[TOOLS].calls.entries if e["tool"] != "run_program"] == [
-        "stopped"
-    ]
     assert DRIVE_TAKEN in tool_result(seen[-1])
+
+    def moves() -> list[dict]:
+        return [e for e in app[TOOLS].calls.entries if e["tool"] != "run_program"]
+
+    # on a busy computer, the program ends before its move writes its line in the log
+    await until(moves)
+    await asyncio.sleep(0.2)  # and no gripper move comes after it
+    assert [(e["tool"], e["outcome"]) for e in moves()] == [("move_joints", "stopped")]
+    assert app[LOOP].frozen and app[LOOP].motion is None
 
 
 async def test_a_questions_next_move_does_not_start(full, another_screen, monkeypatch):
