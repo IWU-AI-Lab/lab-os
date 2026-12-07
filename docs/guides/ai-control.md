@@ -172,6 +172,7 @@ The brain can run the AI's loop itself, with any model in `config/models.yaml`: 
 
 - **What you see:** each step shows in "What the AI did". The Task panel shows the step, the time and the cost so far, and at the end the result (Done, Failed, Can't do it, Stopped, Time limit, Cost limit or AI error) and the cost.
 - **STOP** on any page ends the task at once. The Task panel has its own STOP too.
+- **May drive:** if you turn May drive off for the device that started the task, the task ends at once and the robot holds still. The Task panel says why.
 - **Limits:** each task ends after **AI Task Time Limit** (5 min by default) or **AI Task Cost Limit** ($1.00 by default), both in ⚙ → Assistant. A task does not start when the monthly AI budget is used up. One task runs at a time. Only the brain's computer and the `drive_from` devices can start a task.
 - **Any robot:** the model gets only the tools of the robot's skills, `run_program` and `finish`. A task that needs another skill ends with "Can't do it".
 - **Any model:** a setup in `config/models.yaml` is an address, a model name and a key name. The `claude` setup needs `ANTHROPIC_API_KEY` in `.env`.

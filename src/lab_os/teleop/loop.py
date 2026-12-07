@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from lab_os.asker import Asker
 from lab_os.robots.base import Arm
 from lab_os.teleop.jog import JogMapper
 from lab_os.teleop.mapping import MODES, ClutchMapper
@@ -96,6 +97,7 @@ class Motion:
     # (a cosine; the wave, issue #455). Its top speed, in the middle of the step, stays
     # deg_per_s × the speed scale, so a step takes π/2 times as long. Off: as `smooth` says.
     pendulum: bool = False
+    asker: Asker | None = None  # the screen that asked: the move ends if it loses May drive
     result: str | None = None  # "arrived" / "stopped" once finished
     done: asyncio.Event = field(default_factory=asyncio.Event)
     _index: int = 0
@@ -544,7 +546,10 @@ class TeleopLoop:
         if not self.arm_connected:
             return  # nothing to drive; check_link reconnects
         if self.motion is not None:
-            self._step_motion(dt)
+            if self.motion.asker is not None and self.motion.asker.lost:  # issue #653
+                self._freeze()  # not a STOP: the other screens' requests go on
+            else:
+                self._step_motion(dt)
             return
         live = self.inputs.connected and now - self.inputs.received_at <= self.stale_after
         frame = self.inputs.latest

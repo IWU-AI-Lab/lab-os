@@ -8,6 +8,7 @@ import logging
 from aiohttp import web
 
 from lab_os import config, settings
+from lab_os.asker import ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.devices import load_registry
 from lab_os.hub.app_state import BRAIN, TOOLS, TOOLS_LEFT, TOOLS_PROJECT, WAVES, Brain
 from lab_os.hub.visitors import robots_here, spoken_name
@@ -244,7 +245,9 @@ async def _wave(app: web.Application) -> None:
 
     async def play():
         try:
-            await tools.call("wave")
+            out = await tools.call("wave")
+            if out.get("result") == "stopped" and drive_taken():  # the answer is over: said alone
+                await app[BRAIN].voice.say_text(DRIVE_TAKEN, address=ASKER.get().address)
         except Exception as e:  # refused after all, or the arm stopped answering: logged
             log.warning("wave: %s", e)
 

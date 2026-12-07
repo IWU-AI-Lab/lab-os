@@ -113,6 +113,7 @@ from lab_os.ai.spend import SpendLog
 from lab_os.ai.task_loop import TaskLoop
 from lab_os.ai.tools import ChatTools
 from lab_os.ai.voices import VoiceSetup, load_voices
+from lab_os.asker import DRIVE_TAKEN
 from lab_os.hub import (
     ai_control_api,
     cameras_api,
@@ -992,6 +993,8 @@ def create_brain_app(
         ScreensDesk(lambda: app[HUB_DEVICES]),
     )
     chat.stops = lambda: _stops(app)  # a STOP ends a question's moves (issue #625)
+    # AI Control says it too when a question's move does not run (issue #653)
+    chat.on_drive_taken = lambda tool: calls.write(tool, {}, "stopped", DRIVE_TAKEN)
     # what each screen shows, in every turn's instructions (issue #542)
     chat.screens = lambda device: app[HUB_DEVICES].summary(device)
     voice = VoiceDesk(
