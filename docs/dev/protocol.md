@@ -61,10 +61,11 @@ Sent every XR frame (72–120 Hz on a Quest).
 ### `joint_input`
 Joint jogging from a keyboard/mouse page: how fast to turn each motor, sent every ~16 ms while active (also when nothing is pressed, as a heartbeat for the dead-man rule). Never goes through IK.
 ```json
-{"type": "joint_input", "t": 123456.7, "source": "desktop-keys", "rates": {"shoulder_pan": 1.0, "gripper": -0.3}}
+{"type": "joint_input", "t": 123456.7, "source": "desktop-keys", "rates": {"shoulder_pan": 1.0, "gripper": -0.3}, "held": true}
 ```
 - `rates`: shared joint names → −1..1, a fraction of the jog speed (60 °/s × the venue speed scale). Missing joints hold still; joints the arm doesn't have are ignored (pages can stay generic across arms).
-- After any freeze, all rates must return to 0 before anything moves again (like releasing the grip).
+- `held`: a motor key or a mouse button is down, also when every rate is 0 (Mouse mode while the mouse rests, two opposite keys; issue #647). Missing = false.
+- After any freeze, all rates must return to 0 and `held` must be false before anything moves again (like releasing the grip).
 - Same control rules as `xr_input`. Switching between `xr_input` and `joint_input` freezes once and starts clean.
 
 ### `set_speed`
@@ -84,7 +85,7 @@ How the hand drives the arm, from the Arm Control page's "Hand → arm" choice. 
 - A change drops the clutch: release and grip again. `status.mode` says what's set. Doesn't take control.
 
 ### `session_end`
-The XR session ended (user exited, headset removed, Esc in desktop control). From the driving page: the server freezes the arm and frees control. From any other page: ignored.
+The XR session ended (user exited, headset removed, Esc in desktop control). From the driving page: the server freezes the arm at once and frees control. The next page that takes control must let go of its grip or keys first, also when it held them before (issue #647). From any other page: ignored.
 ```json
 {"type": "session_end"}
 ```
@@ -463,7 +464,7 @@ The page `/command-center` (`src/lab_os/hub/command_center.py`, `src/lab_os/hub/
 - `{"type": "drive", "dir": "<direction>"}`: sent every 100 ms while a button is held. The first page that drives has control. `forward`, `back`, `strafe-left`, `strafe-right`, `forward-left`, `forward-right`, `back-left` and `back-right` move the car. `left` and `right` turn it in place.
 - `{"type": "set_speed", "speed": 0.3}`: the Speed slider, 0 (none) … 1 (the program's cap); one speed for every page. Only a page that may drive.
 - `{"type": "release"}`: every button let go; the car stops and control is free.
-- `{"type": "stop", "device": "<name>"}`: STOP, from any page (also a view-only page). The page that drove must send `release` before it drives again.
+- `{"type": "stop", "device": "<name>"}`: STOP, from any page (also a view-only page). Every page that holds a button or a stick at that moment, also one whose `drive` was refused, must send `release` before it drives (issue #647).
 - `{"type": "drive", "dir": "stick", "stick": [forward, sideways, turn]}`: held stick input (each axis −1 … 1). Positive values drive forward, move right or turn right. `[forward, turn]` also works and sets sideways to zero.
 - `{"type": "look", "pan": 20.0, "tilt": -5.0}`: turn the camera, degrees from its centre (pan + = left, tilt + = up), at most 90. With optional `"relative": true`, add these degrees to the last camera target and keep the servo limits. It never takes control. The brain refuses it while another page has control, or after STOP until `release`. While the venue does not permit motion, `drive` and `look` get the `error` "This venue does not permit motion." (issue #624).
 - `{"type": "picture"}`, `{"type": "record", "on": true | false}`: save a picture or start / end a recording on the brain's computer (`recordings/raspbot/`). Answer: `{"type": "saved", "what": "picture" | "recording", "on": …, "path": "<the file>"}`, or an `error` without a camera. A recording also ends when the page that started it closes. The end's `path` is an `.mp4` (an `.mjpeg` without ffmpeg); a recording without pictures is deleted and the answer is an `error` (quick job 122).
@@ -496,7 +497,7 @@ Brain → the program on the Raspbot (`robots/raspbot/lab_os_raspbot.py`, TCP po
 - `{"type": "drive", "dir": "forward" | "back" | "left" | "right"}`: sent every 100 ms while a button is held. The first page that drives has control. `left` and `right` turn on the spot. The first drive after a connection starts the stop check; the answer is then `{"type": "error", "message": "Checking that <name> stops when the commands stop…"}`. While the venue does not permit motion, the answer is the `error` "This venue does not permit motion.", with no stop check (issue #624).
 - `{"type": "set_speed", "speed": 0.3}`: the Speed slider, 0 … 1 of the caps (`max_linear`, `max_angular`). Only a page that may drive.
 - `{"type": "release"}`: every button let go; the brain sends a zero velocity and control is free. It also cancels a stop check that this page started, and so does closing the page (issue #629). The next `drive` starts a new check.
-- `{"type": "stop", "device": "<name>"}`: STOP, from any page; a zero velocity at once. It cancels the stop check. The page that drove, or that started the check, must send `release` before it drives or checks again.
+- `{"type": "stop", "device": "<name>"}`: STOP, from any page; a zero velocity at once. It cancels the stop check. Every page that holds a button at that moment, also one whose `drive` was refused, must send `release` before it drives or starts the check (issue #647).
 
 Brain → page, every 0.2 s: `{"type": "ros2_status", "name": "raspbot1-ros", "fake": false, "connected": true, "address": "ws://192.168.8.175:9090", "moving": "" | "<dir>", "control": "free" | "you" | "other", "speed": 0.5, "camera": true, "distance_mm": 800 | null, "battery_v": 7.9 | null, "stop_check": "not_yet" | "checking" | "ok" | "failed", "urdf": "/models/…urdf" | "", "may_drive": true, "message": "<why not connected, or why it may not drive>", "page_address": "<a view-only page's address>"}`. A refused `drive` gets `{"type": "error", "message": …}`. `GET /api/ros2/status` gives the same status once. `GET /api/ros2/camera.mjpg` sends the camera topic's pictures as MJPEG; `404` without a camera topic or a connection.
 

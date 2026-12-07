@@ -185,6 +185,7 @@ export class RaspbotModule {
     ws.onclose = () => {
       if (this.ws !== ws || this.closed) return;
       this.status = null;
+      this.waitForNeutral = true; // the brain forgot this window: a stick still held must not drive after a STOP
       setTimeout(() => this.ws === ws && this._connect(), 2000);
     };
     this.ws = ws;

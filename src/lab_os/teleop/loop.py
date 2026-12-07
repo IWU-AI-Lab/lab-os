@@ -361,6 +361,16 @@ class TeleopLoop:
         if self.left:
             self.left.stop(why)
 
+    def release(self) -> None:
+        """The driving page let go of control: freeze now, not in the next tick. Another page that
+        holds its grip or a key can take control before that tick, and the arm would follow it
+        with no new grab (issue #647). The left arm freezes too."""
+        self.inputs.disconnect()
+        if self.motion is None:
+            self._freeze()
+        if self.left:
+            self.left.release()
+
     def stop_button(self) -> None:
         """A or X was pressed: STOP, also during an AI move. The next tick sees the same press in
         the input: it must not send the stop command again."""
@@ -564,7 +574,12 @@ class TeleopLoop:
 
         if kind == "joints":
             targets = self.jog.step(
-                frame.rates, self.arm.read_joints(), dt, self.speed_scale, self.arm.limits
+                frame.rates,
+                self.arm.read_joints(),
+                dt,
+                self.speed_scale,
+                self.arm.limits,
+                held=frame.held,
             )
         else:
             controller = frame.hands.get(self.mapper.config.hand)

@@ -300,7 +300,7 @@ def _release_control(app: web.Application, ws) -> None:
     """The driving page let go (or vanished): freeze (dead-man) and free control for others."""
     if app[CONTROL].get("ws") is ws:
         app[CONTROL]["ws"] = None
-        app[LOOP].inputs.disconnect()
+        app[LOOP].release()
         log.info("control released")
 
 

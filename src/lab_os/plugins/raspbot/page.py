@@ -391,6 +391,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                 elif kind == "release":  # also from a page that just became view-only
                     await desk.release(ws)
                 elif kind == "drive":
+                    desk.held.add(ws)  # also when it is refused below: STOP needs a new press
                     stick = raw.get("stick")
                     if stick is not None:
                         if not isinstance(stick, list) or len(stick) not in (2, 3):

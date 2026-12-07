@@ -290,8 +290,9 @@ class RaspbotDesk:
     A page drives by sending its button again and again while it is held (every 100 ms). The
     first page to drive while nobody does has control, until it lets go or closes. When the
     driver's input stops for INPUT_TIMEOUT_S (a page that hangs, a lost Wi-Fi), the car stops.
-    STOP stops the car and frees control; the page must let go of the button before it drives
-    again (a held button does not start the car again after STOP)."""
+    STOP stops the car and frees control. Every page that holds a button or a stick then, also one
+    that was refused, must let go before it drives (a held button never starts the car again after
+    STOP; issue #647)."""
 
     INPUT_TIMEOUT_S = 0.3
     TICK_S = 0.1
@@ -303,6 +304,7 @@ class RaspbotDesk:
         self.driver = None  # the page that drives, or None
         self.moving = ""  # the direction now, "" = stopped
         self._last_input = 0.0
+        self.held: set = set()  # pages whose button or stick is held now, also the refused ones
         self._blocked: set = set()  # pages that held a button at STOP: they must let go first
         self._look = (0.0, 0.0)
         self._wheels = STOPPED_WHEELS
@@ -356,6 +358,7 @@ class RaspbotDesk:
         else:
             raise ValueError(f"unknown direction {direction!r}")
         wheels = wheel_speeds(forward, sideways, turn)
+        self.held.add(page)
         if page in self._blocked:
             return "Let go of the button after STOP, then press again."
         if self.driver is not None and self.driver is not page:
@@ -428,6 +431,7 @@ class RaspbotDesk:
 
     async def release(self, page) -> None:
         """The page let go of every button (or closed): stop, and free control."""
+        self.held.discard(page)
         self._blocked.discard(page)
         if self.driver is page:
             self.driver = None
@@ -442,9 +446,9 @@ class RaspbotDesk:
             await self._halt(always=True)
 
     async def stop(self, by: str = "") -> None:
-        """STOP, from any page: the car stops now; whoever drove must let go and press again."""
-        if self.driver is not None:
-            self._blocked.add(self.driver)
+        """STOP, from any page: the car stops now; every page that holds a button must let go
+        and press again, not only the driver (issue #647)."""
+        self._blocked |= self.held
         self.driver = None
         self.stopped_by = by
         self.stops += 1  # an AI task watches it: STOP on any page ends the task (issue #567)
