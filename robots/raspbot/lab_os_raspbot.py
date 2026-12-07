@@ -6,12 +6,25 @@ Robots stay thin: this one file, the Python 3 of the Raspbot and Yahboom's own `
 never edit it on the Raspbot.
 
     TCP  :8765   the brain's commands, one JSON line each (lab_os/plugins/raspbot/driver.py):
+                 {"key": "<the key>"}: always the first line (see "The keys")
                  {"drive": [fl, rl, fr, rr]} or {"drive": [left, right]} (-1.0 … 1.0),
                  {"stop": true},
                  {"look": [pan, tilt]}: the camera's two servos, degrees from their centre
                  (pan + = left, tilt + = up), kept inside PAN_RANGE and TILT_RANGE (quick job 107)
                  {"diagnostics": true}: read the ultrasonic distance in mm
-    HTTP :8766   /camera.mjpg, the camera's picture (only when OpenCV and a camera are there)
+    HTTP :8766   /camera.mjpg, the camera's picture (only when OpenCV and a camera are there).
+                 It needs the key too: the header "Authorization: Bearer <the key>"
+
+The keys (issue #630): only a device with a key in KEYS_FILE may connect. Any other connection is
+refused and logged, and it never disturbs the brain's connection. The file has one line for each
+device, "<name> <key>". `lab-os raspbot deploy` writes the line "brain" (the key is in the brain's
+.env) and keeps the other lines. To add a device later:
+  1. Make a key: python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+  2. Add a line to KEYS_FILE on the Raspbot, for example "tablet <the key>" (a name with no space).
+  3. Give the key to the device. It sends the key as the brain does (the two ways above).
+The program reads the file at each connection, so it needs no restart. Every key gives the same
+rights, and one device at a time has the car: a new connection with a key replaces the old one.
+With no file or no line, the program refuses every connection: deploy again.
 
 Safety on the car itself: the motors stop when no command came for WATCHDOG_S, when the brain's
 connection drops, and when this program ends. SPEED_CAP is the fastest any command can drive.
@@ -19,11 +32,13 @@ Forward motion stops at the ultrasonic threshold. An AI forward command also req
 Yahboom's own app program ("raspbot.pyc", started at login) also drives the motors and holds the
 camera: stop it first (docs/guides/raspbot.md).
 
-Run `python3 lab_os_raspbot.py --fake` on any computer to try it without a car.
+Run `python3 lab_os_raspbot.py --fake` on any computer to try it without a car. It checks the key
+too: `--keys <file>` names another keys file.
 """
 
 import argparse
 import contextlib
+import hmac
 import json
 import logging
 import math
@@ -38,6 +53,9 @@ from pathlib import Path
 
 PORT = 8765
 CAMERA_PORT = 8766
+KEYS_FILE = Path.home() / ".config" / "lab-os" / "raspbot-keys"  # not in ~/lab-os
+KEY_WAIT_S = 5.0  # a connection that sends no key for this long is refused
+KEY_LINE_MAX = 1024  # bytes: the longest first line
 WATCHDOG_S = 0.5  # no command for this long: the motors stop
 # After a stop, the watchdog checks send zero to all four wheels again for this long: one failed
 # I2C write must not keep a wheel turning (issue #534). A new drive command ends it.
@@ -300,14 +318,38 @@ class Car:
             self.stop()
 
 
+def read_keys(path: Path) -> dict[str, str]:
+    """The keys file: each device's name → its key. Empty when the file is not there."""
+    try:
+        lines = path.read_text().splitlines()
+    except (OSError, ValueError) as e:
+        log.warning("cannot read the keys: %s", e)
+        return {}
+    pairs = (line.split() for line in lines if not line.lstrip().startswith("#"))
+    return {pair[0]: pair[1] for pair in pairs if len(pair) == 2}
+
+
+def who_has(key, path: Path) -> str:
+    """The name of the device that `key` belongs to, or "" when no device has it."""
+    if not isinstance(key, str) or not key:
+        return ""
+    given = key.encode(errors="replace")
+    for name, known in read_keys(path).items():
+        if hmac.compare_digest(known.encode(), given):
+            return name
+    return ""
+
+
 class CommandServer(socketserver.ThreadingTCPServer):
-    """One brain at a time: a new connection replaces the old one (the car stops in between)."""
+    """One brain at a time: a new connection replaces the old one (the car stops in between).
+    A connection without a key from the keys file never gets that far."""
 
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, address, car: Car, camera_port: int) -> None:
+    def __init__(self, address, car: Car, camera_port: int, keys: Path = KEYS_FILE) -> None:
         super().__init__(address, CommandHandler)
+        self.keys = keys
         self.car = car
         self.camera_port = camera_port
         self.current = None
@@ -315,17 +357,39 @@ class CommandServer(socketserver.ThreadingTCPServer):
 
 
 class CommandHandler(socketserver.StreamRequestHandler):
+    def _check_key(self) -> str:
+        """Read the first line. The device's name, or "" after a refusal."""
+        key = None
+        try:
+            self.connection.settimeout(KEY_WAIT_S)
+            msg = json.loads(self.rfile.readline(KEY_LINE_MAX))
+            key = msg.get("key") if isinstance(msg, dict) else None
+            self.connection.settimeout(None)
+        except (OSError, ValueError):  # it sent nothing, left, or sent something else
+            pass
+        name = who_has(key, self.server.keys)
+        if not name:
+            why = "the wrong key" if key else "no key"
+            log.warning("refused a connection from %s: %s", self.client_address[0], why)
+            with contextlib.suppress(OSError):
+                self.wfile.write(b'{"refused": "key"}\n')
+        return name
+
     def handle(self) -> None:
         srv: CommandServer = self.server
+        name = self._check_key()
+        if not name:
+            return
         with srv.lock:
             if srv.current is not None:  # the old brain is gone (or hangs): it loses the car
                 srv.car.stop()
                 with contextlib.suppress(OSError):
                     srv.current.shutdown(socket.SHUT_RDWR)
             srv.current = self.connection
-        log.info("brain connected from %s", self.client_address[0])
+        log.info("%s connected from %s", name, self.client_address[0])
         hello = {
             "hello": socket.gethostname(),
+            "key": True,  # this program checked the key (an older one says hello to anyone)
             "camera_port": srv.camera_port,
             "diagnostics": True,
             "mecanum": True,
@@ -361,7 +425,7 @@ class CommandHandler(socketserver.StreamRequestHandler):
                 if srv.current is self.connection:
                     srv.current = None
                     srv.car.stop()  # the brain's connection dropped
-            log.info("brain disconnected")
+            log.info("%s disconnected", name)
 
 
 class Camera:
@@ -425,11 +489,17 @@ class Camera:
                 self.viewers -= 1
 
 
-def camera_server(camera: Camera, port: int) -> ThreadingHTTPServer:
+def camera_server(camera: Camera, port: int, keys: Path = KEYS_FILE) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path != "/camera.mjpg":
                 self.send_error(404)
+                return
+            key = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+            if not who_has(key, keys):
+                why = "the wrong key" if key else "no key"
+                log.warning("refused the camera to %s: %s", self.client_address[0], why)
+                self.send_error(401)
                 return
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
@@ -456,6 +526,7 @@ def main(argv=None) -> None:
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--camera-port", type=int, default=CAMERA_PORT)
     parser.add_argument("--no-camera", action="store_true")
+    parser.add_argument("--keys", type=Path, default=KEYS_FILE, help="the file with the keys")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
@@ -464,12 +535,12 @@ def main(argv=None) -> None:
     camera_port = 0
     if not args.no_camera and not args.fake:
         try:
-            cam_srv = camera_server(Camera(), args.camera_port)
+            cam_srv = camera_server(Camera(), args.camera_port, args.keys)
             threading.Thread(target=cam_srv.serve_forever, daemon=True).start()
             camera_port = args.camera_port
         except (ImportError, OSError) as e:
             log.info("no camera picture: %s", e)
-    server = CommandServer(("0.0.0.0", args.port), car, camera_port)
+    server = CommandServer(("0.0.0.0", args.port), car, camera_port, args.keys)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log.info("ready on port %d (camera: %s)", args.port, camera_port or "none")
 

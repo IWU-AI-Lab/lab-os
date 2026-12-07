@@ -138,10 +138,13 @@ def commands(sub) -> dict:
     )
     rb.add_argument("action", choices=["deploy"])
     rb.add_argument("--to", default="raspbot1", help="the Raspbot's ssh name (default raspbot1)")
+    rb.add_argument("--config", help="the place's config folder (docs/dev/places.md)")
 
     def run(args) -> int:
         from lab_os.plugins.raspbot.driver import deploy
+        from lab_os.teleop.cli import use_config
 
+        use_config(args)  # the place's .env has the brain's key
         return deploy(args.to)
 
     return {"raspbot": run}

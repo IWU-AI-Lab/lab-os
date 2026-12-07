@@ -10,6 +10,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 ## How it works
 - A small program runs on the Raspbot: `robots/raspbot/lab_os_raspbot.py`. It uses Yahboom's own motor and servo library (`Raspbot_Lib`). The car moves only when the brain sends a command.
 - The brain connects to the program on port 8765. The program sends the camera's picture on port 8766. The brain passes the picture on to the pages, the recordings and the labels, with one connection to the camera.
+- **The key:** the program accepts only the brain. The brain makes a random key at its first start with a Raspbot and keeps it in `.env` (`LAB_OS_RASPBOT_KEY`). **Deploy** copies the key to `~/.config/lab-os/raspbot-keys` on the Raspbot. The program refuses a connection with no key or a wrong key, for the commands and for the camera, and writes it to its log.
 - The Raspbot's address and the starting speed are in `config/devices.yaml` → `raspbot1` (`host`, `speed`).
 - Without a Raspbot in `devices.yaml`, the brain has no Raspbot pages (issue #477). To try the page without the car, run `uv run lab-os serve --fake raspbot`: the page drives a fake Raspbot with no camera.
 
@@ -98,5 +99,7 @@ For single moves, tell the AI to go forward, go back or turn. Each move lasts at
 ## When something is wrong
 - **raspbot1 stops** (black screen, keyboard and mouse off): switch it off and on. Then run `ssh raspbot1 tail -n 20 lab-os/health.log`. The health log writes a line every 10 seconds (the power flags, the 5 V input, the temperature, the Wi-Fi link, the load, free memory and free disk). The lines before the "--- start" line show the last minute before the stop. `throttled=0x0` means no power or temperature problem.
 - **"raspbot1 does not answer":** the Raspbot is off, not on the router's Wi-Fi, or the program does not run. Run `ssh raspbot1 systemctl --user status lab-os-raspbot`. The program's log: `ssh raspbot1 journalctl --user -u lab-os-raspbot -n 50`.
+- **"Deploy the Raspbot program again":** the program is from before the key, or it has another key (for example, another computer's brain deployed last). In the Programs panel, press **Deploy** beside **lab-os program**.
+- **"raspbot1 does not answer" on a brain from before the key** (before 2026-12-06): the program refuses that brain. Update lab-os on that computer, start the brain again, then deploy.
 - **No camera picture:** the Yahboom program may hold the camera. In the Programs panel, press **Start** beside **lab-os program**.
 - After a change to the program, deploy it again. Never edit the program on the Raspbot.

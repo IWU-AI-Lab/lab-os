@@ -35,7 +35,7 @@ An AI tool (Claude Code, Codex, …) moves a robot only through the brain's tool
 - Details: `docs/guides/ai-control.md` → "Limits".
 
 ## Raspbot
-Keep the Raspbot Control page's **STOP** in reach during manual and AI drives. The pages and the AI tools share one drive controller. The brain stops the car when the page's input stops for 0.3 s; the car stops by itself when no command comes for 0.5 s. The program stops every move with a forward component at the 20 cm ultrasonic threshold. After every stop, it sends zero to all four wheels again for 0.3 s. The AI drives at 25 % of the top speed at most, and never forward without a distance reading of 0.3 s or newer. Check the clearance before you move sideways or back, or turn. See [the Raspbot guide](docs/guides/raspbot.md#safety).
+Keep the Raspbot Control page's **STOP** in reach during manual and AI drives. The pages and the AI tools share one drive controller. The brain stops the car when the page's input stops for 0.3 s; the car stops by itself when no command comes for 0.5 s. The program stops every move with a forward component at the 20 cm ultrasonic threshold. After every stop, it sends zero to all four wheels again for 0.3 s. The AI drives at 25 % of the top speed at most, and never forward without a distance reading of 0.3 s or newer. Check the clearance before you move sideways or back, or turn. The program takes commands only from the brain: it checks the brain's key (issue #630). See [the Raspbot guide](docs/guides/raspbot.md#safety).
 
 ## Remote mode
 Remote sessions (from home, Remote Control, any off-site connection) = **no motion by default**. Read-only checks only, unless someone is physically next to the robot.
