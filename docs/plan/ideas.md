@@ -114,6 +114,7 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 - **Related:** "Jetson Orin Nanos as on-device policy nodes (ExecuTorch-TensorRT)", "Faster AI arm control", and "LLMs/VLMs driving the green SO-101s" below.
 
 ### AI Raspbot navigation and closed-loop visual servoing
+*Parts 1 to 4 are issues #657 and #658 (2026-12-07). Part 5 (the floor tape) stays an idea. Also later: a microphone button in AI Control's Task panel (#659 makes the assistant start a task first).*
 - **What:** upgrade the Raspbot's AI MCP tools (`src/lab_os/plugins/raspbot/tools.py`) to use the hardware and vision features the brain already supports:
   1. **Active perception and mecanum alignment:** expose `raspbot_look(pan, tilt)` and mecanum strafing (`strafe-left`, `strafe-right`) already supported by `RaspbotDesk` so the AI can scan without spinning blindly and align laterally without losing sight of a target.
   2. **Pan-vs-ultrasonic alignment guard:** auto-center pan (or require `abs(pan_deg) <= 10°`) before `raspbot_approach` so the chassis does not drive forward while the camera is pointed sideways.
