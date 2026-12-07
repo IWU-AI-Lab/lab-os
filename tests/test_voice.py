@@ -743,9 +743,9 @@ async def test_the_device_languages_reach_the_turn(aiohttp_client, aiohttp_serve
     app, conv, _ = await voice_app(aiohttp_server, tmp_path)
     asked, real = [], conv.ask
 
-    def ask(text, pages=None, answer_in=None, local=False, device=""):
+    def ask(text, pages=None, answer_in=None, local=False, device="", may_drive=None):
         asked.append(answer_in)
-        return real(text, pages, answer_in, local=local, device=device)
+        return real(text, pages, answer_in, local=local, device=device, may_drive=may_drive)
 
     conv.ask = ask
     client = await aiohttp_client(app)

@@ -8,7 +8,7 @@ from aiohttp import web
 
 from lab_os.ai.task_loop import TaskRefused
 from lab_os.hub.app_state import AI_TASK, BRAIN, MCP, PROGRAMS, TOOLS
-from lab_os.teleop.server import DRIVE_FROM, LOOP, ROBOT_PLUGINS, is_local
+from lab_os.teleop.server import LOOP, ROBOT_PLUGINS, screen_may_drive
 
 
 async def api_ai_calls(request: web.Request) -> web.Response:
@@ -28,6 +28,7 @@ async def api_ai_calls(request: web.Request) -> web.Response:
             "motion_allowed": app[BRAIN].venue.motion_allowed,
             "control": tools.who_has_control(),
             "programs": app[PROGRAMS].summary(),
+            "may_forget": _may_start_task(request),
         },
         dumps=lambda o: json.dumps(o, default=str),
     )
@@ -42,7 +43,11 @@ async def api_ai_picture(request: web.Request) -> web.Response:
 
 
 async def api_ai_programs_end(request: web.Request) -> web.Response:
-    """AI Control's Forget: end a program session (its variables and pictures go)."""
+    """AI Control's Forget: end a program session (its variables and pictures go). Only a screen
+    that may drive (issue #626)."""
+    if not _may_start_task(request):
+        message = "Only a screen that may drive can forget the program memory."
+        return web.json_response({"ok": False, "message": message}, status=403)
     try:
         name = str((await request.json()).get("session") or "")
     except (ValueError, AttributeError):
@@ -68,7 +73,7 @@ def _stops(app: web.Application) -> int:
 
 def _may_start_task(request: web.Request) -> bool:
     """A task moves a robot: only from this computer, or a device that may drive (drive_from)."""
-    return is_local(request) or (request.remote or "") in request.app[DRIVE_FROM]
+    return screen_may_drive(request)
 
 
 async def api_ai_task_start(request: web.Request) -> web.Response:

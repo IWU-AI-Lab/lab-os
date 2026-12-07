@@ -2,7 +2,9 @@
 "tools" format. **Read tools only** (rule 5): every tool must be annotated read-only, and a few
 names are refused outright, so a move tool never reaches the hub's chat, unless ⚙ → Assistant →
 Full Access is on (quick job 80): then every tool, the move and picture tools included; a
-picture goes to the model as an image (`take_images`)."""
+picture goes to the model as an image (`take_images`).
+With Full Access, the assistant may do what the asking screen may do (issue #626): each tool needs
+what its button needs (`needs`), checked when the tools are listed and again at each call."""
 
 import json
 import logging
@@ -38,6 +40,47 @@ def not_for_chat() -> set[str]:
     return NOT_FOR_CHAT.union(*(p.picture_tools for p in plugins.discover().values()))
 
 
+def remote_refused() -> frozenset[str]:
+    """The robot plug-ins' tools that the chat offers only on the brain's computer."""
+    from lab_os import plugins
+
+    return frozenset().union(*(p.remote_refused for p in plugins.discover().values()))
+
+
+# What the asking screen must have for a tool (issue #626), the same as for its button
+DRIVE = "drive"  # May drive
+BRAIN = "brain"  # the brain's own computer
+MISSING = {
+    DRIVE: "this screen does not have the May drive permission (the Command Center on the brain's "
+    "computer gives it)",
+    BRAIN: "only the brain's own computer may do this",
+}
+ANY_SCREEN = {"open_on_device", "bring_back", "set_up_the_room", "say_aloud"}
+DRIVING_SCREEN = {"teleop_speed", "teleop_mode", "change_device_setting"}
+
+
+def _moves_a_robot(ann) -> bool:  # mcp_server.MOVE
+    return bool(ann and ann.destructive_hint and ann.open_world_hint)
+
+
+def _stops_a_robot(ann) -> bool:  # mcp_server.STOP: every screen may stop a robot
+    return bool(ann and ann.idempotent_hint and not ann.destructive_hint)
+
+
+def needs(tool, brain_only: frozenset[str] = frozenset()) -> str:
+    """What the asking screen must have for this MCP tool: "" (nothing), DRIVE or BRAIN. A tool
+    that changes something and is not in a list above needs the brain's computer. `brain_only`:
+    the plug-ins' `remote_refused`."""
+    ann = tool.annotations
+    if tool.name in brain_only:
+        return BRAIN
+    if tool.name in ANY_SCREEN or (ann and ann.read_only_hint) or _stops_a_robot(ann):
+        return ""
+    if tool.name in DRIVING_SCREEN or _moves_a_robot(ann):
+        return DRIVE
+    return BRAIN
+
+
 MAX_RESULT_CHARS = 14_000
 # A move tool's result after a STOP in the same question (issue #625)
 STOPPED = (
@@ -52,16 +95,24 @@ class ChatTools:
         self.full_access = full_access  # read when the tools are listed for a question
         self._names: set[str] = set()
         self.moves: set[str] = set()  # the listed tools that move a robot
+        self._needs: dict[str, str] = {}  # each tool of the question → what it needs
+        self._has: Callable[[str], bool] = lambda need: True  # what the asking screen has now
+        self.refused: dict[str, str] = {}  # the tools the asking screen may not use → the need
         self._images: list[dict] = []  # pictures from the last calls, for the model
 
     async def openai_tools(
-        self, skip: set[str] | frozenset = frozenset(), only: set[str] | None = None
+        self,
+        skip: set[str] | frozenset = frozenset(),
+        only: set[str] | None = None,
+        has: Callable[[str], bool] = lambda need: True,
     ) -> list[dict]:
         """The tools for one question (`skip`: names the chat has its own tool for). `only`:
-        exactly these tools, whatever Full Access says (an AI task's robot tools, issue #567)."""
+        exactly these tools, whatever Full Access says (an AI task, issue #567). `has`:
+        whether the asking screen has DRIVE or BRAIN now (issue #626); asked again at each call."""
         full = self.full_access()
-        hidden = not_for_chat()
+        hidden, brain_only = not_for_chat(), remote_refused()
         tools, moves = [], set()
+        self._has, self._needs, self.refused = has, {}, {}
         for t in await self.server.list_tools():
             ann = t.annotations
             if t.name in skip:
@@ -71,7 +122,11 @@ class ChatTools:
                     continue
             elif not full and (t.name in NEVER | hidden or not (ann and ann.read_only_hint)):
                 continue
-            if ann and ann.destructive_hint and ann.open_world_hint:  # mcp_server.MOVE
+            need = self._needs[t.name] = needs(t, brain_only)
+            if need and not has(need):
+                self.refused[t.name] = need
+                continue
+            if _moves_a_robot(ann):
                 moves.add(t.name)
             tools.append(
                 {
@@ -87,7 +142,10 @@ class ChatTools:
         return tools
 
     async def call(self, name: str, arguments: str) -> str:
-        """Run a read tool; the result (or the reason it failed) as text for the model."""
+        """Run a listed tool; the result (or the reason it failed) as text for the model."""
+        need = self._needs.get(name, "")
+        if need and not self._has(need):  # also when May drive went off during the question
+            return f"Error: {MISSING[need]}. Nothing was done. Tell the person what is missing."
         if name not in self._names:
             return f"Error: {name!r} isn't a tool you have now."
         try:

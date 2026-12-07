@@ -19,7 +19,7 @@ from lab_os.hub.greeting import greeting
 from lab_os.hub.hub_devices import HUB_DEVICES, DeviceError, clean_name
 from lab_os.hub.voice import preview_text, voice_ws
 from lab_os.personas import load_persona, persona_ids
-from lab_os.teleop.server import is_local
+from lab_os.teleop.server import is_local, screen_may_drive
 
 log = logging.getLogger(__name__)
 
@@ -119,7 +119,14 @@ async def api_chat_post(request: web.Request) -> web.StreamResponse:
     # the page may stop the answer (the Phone Remote's stop button, issue #543): it closes the
     # request, the next write fails, and the turn ends here
     async with contextlib.aclosing(
-        chat.ask(text, pages, answer_in, local=is_local(request), device=device)
+        chat.ask(
+            text,
+            pages,
+            answer_in,
+            local=is_local(request),
+            device=device,
+            may_drive=lambda: screen_may_drive(request),
+        )
     ) as events:
         try:
             async for event in events:

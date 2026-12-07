@@ -30,7 +30,7 @@ Only the brain's own computer and the devices with **May drive** (the Command Ce
 
 ## AI tools
 An AI tool (Claude Code, Codex, …) moves a robot only through the brain's tools on the brain's own computer: the same limits as Arm Control, and small steps for each call. Claude Code does not ask before each move (the move tools are on the repository's allow list), because STOP on every screen is enough. A coding session still asks before it runs anything that moves a real arm (`AGENTS.md`). Someone stays near the robot with STOP in reach.
-- The hub's assistant moves an arm only with **Full Access** or **The Assistant May Move the Arm** (both off by default), or for the wave.
+- The hub's assistant moves an arm only with **Full Access** or **The Assistant May Move the Arm** (both off by default), or for the wave. With Full Access, it does only what the screen that asks may do: a screen without **May drive** cannot move a robot through it. Training, the settings, restart and shut down need the brain's own computer.
 - **AI Tasks** (AI Control's Task panel) run the AI's loop on the brain with no question before each move. They are off by default (⚙ → Assistant → AI Tasks), and each task has a time limit and a cost limit.
 - Details: `docs/guides/ai-control.md` → "Limits".
 

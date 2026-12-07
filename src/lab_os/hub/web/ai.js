@@ -86,6 +86,10 @@ async function pollCalls() {
     $("#empty").hidden = count > 0;
     $("#n-calls").textContent = count ? `${count} this run` : "";
     showMemory(d.programs || []);
+    const forget = $("#forget");
+    forget.disabled = !d.may_forget;
+    forget.dataset.tip ??= forget.title;
+    forget.title = d.may_forget ? forget.dataset.tip : "Only a screen that may drive can forget the program memory.";
     if (d.mcp) {
       setPill("#c-tools", `On, port ${new URL(d.mcp).port}`, "on");
       $("#add-cmd").textContent = `claude mcp add --transport http lab-os ${d.mcp}`;
@@ -113,7 +117,7 @@ $("#forget").addEventListener("click", async () => {
   if (!memory) return;
   try {
     const r = await fetch("/api/ai-programs/end", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: memory.session }) });
-    showMemory((await r.json()).programs || []);
+    if (r.ok) showMemory((await r.json()).programs || []);
   } catch {
     setPill("#c-tools", "Brain not reachable", "bad");
   }

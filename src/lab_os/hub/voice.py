@@ -82,7 +82,7 @@ from lab_os.ai.wake import (
 from lab_os.hub.greeting import HELLOS, time_of_day
 from lab_os.hub.hub_devices import address_key
 from lab_os.personas import Persona
-from lab_os.teleop.server import is_local
+from lab_os.teleop.server import is_local, screen_may_drive
 from lab_os.term import ROUTINE
 
 log = logging.getLogger(__name__)
@@ -889,6 +889,7 @@ class VoiceLink:
         self.key = device  # its sound's key: its device name, else its address key (quick job 169)
         self.address = ""  # its computer's address: one page of each plays a sound (issue #442)
         self.local = local  # the page runs on the brain's computer (visitor mode's tools)
+        self.may_drive: Callable[[], bool] = lambda: local  # its screen, now (issue #626)
         self.own = own  # the Quest's page: its own sound, never muted or sent to
         self.since = time.monotonic()
         self.playing_for: VoiceLink | None = None  # another page's answer plays here (plays_on)
@@ -1528,7 +1529,12 @@ class VoiceLink:
         speaker = Speaker(self, setup)
         try:
             async for ev in self.desk.chat.ask(
-                text, self.pages, self.answer_in, local=self.local, device=self.device or ""
+                text,
+                self.pages,
+                self.answer_in,
+                local=self.local,
+                device=self.device or "",
+                may_drive=self.may_drive,
             ):
                 self.send(ev)
                 if ev["type"] == "text":
@@ -1750,6 +1756,7 @@ async def voice_ws(request: web.Request, desk: VoiceDesk) -> web.WebSocketRespon
     link = VoiceLink(desk, ws, device, local=is_local(request), own=own)
     link.key = device or address_key(request.remote or "")  # its sound's key (quick job 169)
     link.address = request.remote or ""
+    link.may_drive = lambda: screen_may_drive(request)
     desk.links.add(link)
     try:
         async for msg in ws:
