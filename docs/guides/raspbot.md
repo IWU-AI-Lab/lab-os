@@ -64,7 +64,7 @@ The service works only at start. When the router's Wi-Fi goes away later, raspbo
 4. Hold a button, or an arrow key (or W, A, S, D). Let go to stop.
 
 ## Calibrate the car
-The car has no gyroscope and no wheel counters. In the calibration, it measures itself with its camera and its front distance sensor. The AI can then turn by degrees and drive by centimetres. You need no ruler. It takes 10 to 20 minutes.
+The car has no gyroscope and no wheel counters. In the calibration, it measures itself with its camera and its front distance sensor. The AI can then turn by degrees and drive by centimetres. You need no ruler. It takes 10 to 25 minutes.
 
 **The car moves by itself.** The car has no distance sensor at its sides or its back.
 1. Charge the battery. Unplug the wall power.
