@@ -43,6 +43,7 @@ SENSOR_S = 0.05  # how old a distance reading is when it comes
 SENSOR_MAX_MM = 3000  # a longer distance is not exact
 STEER_S = 1.0  # the brain takes out a wrong direction in about this time
 STEER_MAX = 0.35
+STOOD_CM, STOOD_MM, STOOD_PART = 8.0, 15, 0.005  # nothing changed: the car stood still
 SHORT_S = 0.1  # a move that ends this soon after the start's delay never has its full speed
 SHORTEST_S = 0.06
 
@@ -183,13 +184,17 @@ class Mover:
 
     async def picture(self) -> sight.View:
         """The camera's view while the car stands still, or an empty view."""
+        return await self.compute(sight.view, await self.jpeg())
+
+    async def jpeg(self) -> bytes:
+        """A picture that the camera took after this call began, or b""."""
         until = now() + self.desk.calibration.delay_s.mean + 0.1  # a picture from before is old
         with contextlib.suppress(LookupError, OSError, TimeoutError, aiohttp.ClientError):
             async with asyncio.timeout(5), contextlib.aclosing(self.stream()) as pictures:
                 async for jpeg in pictures:
                     if now() >= until:
-                        return await self.compute(sight.view, jpeg)
-        return sight.view(b"")
+                        return jpeg
+        return b""
 
     async def run(
         self,
@@ -203,10 +208,13 @@ class Mover:
         hold: bool = True,
         owner=None,
         enough: Callable[[], bool] = lambda: False,
+        guide=None,
     ) -> Move:
         """One move in a direction of `driver.DIRECTIONS`, until `target` (degrees or cm), for
         `seconds`, or until `enough()`, `limit_s` or the front stop. `hold`: keep the direction
-        with the camera. Never raises for a refusal: `Move.result` says it."""
+        with the camera. `guide`: an object to drive to (`follow.Follower`): it steers, and the
+        move ends ("lost") when the camera does not see it any more. Never raises for a refusal:
+        `Move.result` says it."""
         owner = owner or object()
         move = Move(direction)
         if why := self.why_not(stops):
@@ -223,7 +231,7 @@ class Mover:
             while eye.open and not eye.pictures and now() < until and not self.why_not(stops):
                 await eye.next(0.2)
             before = None if kind == "turn" else await ranger.still()
-            course = _Course(self.desk, move, ranger, before)
+            course = _Course(self.desk, move, ranger, before, guide)
             try:
                 await self._drive(
                     course, stops, owner, target, seconds, speed, limit_s, hold, enough
@@ -242,7 +250,7 @@ class Mover:
     async def _drive(
         self, course, stops, owner, target, seconds, speed, limit_s, hold, enough
     ) -> None:
-        desk, move = self.desk, course.move
+        desk, move, guide = self.desk, course.move, course.guide
         pressed, steer, first_speed = -math.inf, 0.0, None
         while True:
             if why := self.why_not(stops):
@@ -260,6 +268,9 @@ class Mover:
                 if limit is not None and mm is not None and mm <= limit:
                     move.result = "obstacle"
                     return
+            if guide is not None and guide.lost:
+                move.result = "lost"
+                return
             at = now()
             if move.started is not None:
                 if not desk.moving:
@@ -309,7 +320,10 @@ class _Course:
     """How far one move has come: the calibration's times, put right by the pictures and the front
     distance."""
 
-    def __init__(self, desk: RaspbotDesk, move: Move, ranger: _Ranger, before: float | None):
+    def __init__(
+        self, desk: RaspbotDesk, move: Move, ranger: _Ranger, before: float | None, guide=None
+    ) -> None:
+        self.guide = guide
         self.desk, self.move, self.ranger, self.before = desk, move, ranger, before
         self.cal, self.kind = desk.calibration, KIND[move.direction]
         self.sign = -1 if move.direction in ("left", "back", "strafe-left") else 1
@@ -380,15 +394,20 @@ class _Course:
         return self.now(at) + numbers.roll >= target
 
     def steer(self, at: float) -> float:
-        """The turn that brings the car back to its direction."""
+        """The turn that brings the car back to its direction, or to the object."""
+        if self.guide is not None:
+            return self._turn_by(self.guide.deg)
         if self.kind == "turn" or not self.move.turns:
             return 0.0
         when, turn = self.move.turns[-1]
         delay = self.cal.delay_s.mean
         if at - when > OLD_PICTURE_S + delay:
             return 0.0
+        return self._turn_by(-turn)
+
+    def _turn_by(self, deg: float) -> float:
         rate = max(20.0, self.cal.at("right", max(self.desk.speed, 0.01)).rate)
-        wanted = -turn / max(STEER_S, 3 * delay) / rate
+        wanted = deg / max(STEER_S, 3 * self.cal.delay_s.mean) / rate
         return max(-STEER_MAX, min(wanted, STEER_MAX))
 
     def end(self, after: float | None, target: float | None) -> None:
@@ -408,8 +427,20 @@ class _Course:
                 move.ahead_cm = ahead * self.before / 10
             if (amount := self._seen(shown[-1])) is not None:
                 move.amount, move.seen = amount, True
+            if self.kind == "drive" and self._stood(shown[-1], after):
+                move.amount, move.seen = 0.0, True
+                return
         if self.kind == "drive" and self.before is not None and after is not None:
             amount = self.sign * (self.before - after) / 10
             # a plausible change; another one means that the sensor sees another thing now
-            if target is None or abs(amount - move.amount) <= 8 + 0.4 * abs(move.amount):
+            straight = target is None and self.guide is None
+            if straight or abs(amount - move.amount) <= 8 + 0.4 * abs(move.amount):
                 move.amount, move.seen = amount, True
+
+    def _stood(self, sample: tuple[float, float, float, float], after: float | None) -> bool:
+        """By the times the car moved, but the camera and the sensor saw no change: the car is
+        stuck."""
+        _, turn, _, ahead = sample
+        if self.move.amount < STOOD_CM or abs(turn) > 1 or abs(ahead) > STOOD_PART:
+            return False
+        return self.before is None or after is None or abs(self.before - after) < STOOD_MM

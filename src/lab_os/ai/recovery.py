@@ -8,10 +8,15 @@ Two checks, and nothing here names a robot or a model:
   `look_tools`: status, camera, previews) are not steps.
 - **The camera:** the model compares the before and after pictures and calls `check_step` (for
   example "the cube did not move").
+
+A robot that roams (a car, issue #658) meets an obstacle every few moves. Its `not_failures` are the
+results that are only news for the model, and `Failures` counts its failed steps in a row. The robot
+itself says when it is stuck.
 """
 
 import json
 import re
+from dataclasses import dataclass
 
 RETRIES = 3  # tries again after a failed step; the next failure ends the task
 CHECK = "check_step"
@@ -54,9 +59,9 @@ def _parse(answer: str) -> dict | None:
     return d if isinstance(d, dict) else None
 
 
-def _why(d: dict) -> str | None:
+def _why(d: dict, news: frozenset[str]) -> str | None:
     result = d.get("result")
-    if result in FAILED:
+    if result in FAILED and result not in news:
         said = d.get("message") or d.get("error") or d.get("problem") or d.get("why")
         return str(said or FAILED[result])
     if d.get("short") is True:
@@ -64,9 +69,12 @@ def _why(d: dict) -> str | None:
     return None
 
 
-def problem_in(tool: str, answer: str, look_tools: set[str]) -> str | None:
+def problem_in(
+    tool: str, answer: str, look_tools: set[str], news: frozenset[str] = frozenset()
+) -> str | None:
     """The problem a step's answer shows (a sentence), or None when it shows none. A look tool
-    and a stop are never a failed step: STOP ends the task by itself."""
+    and a stop are never a failed step: STOP ends the task by itself. `news`: the robot's
+    `not_failures`."""
     if tool in look_tools:
         return None
     if answer.startswith("Error:"):
@@ -74,12 +82,12 @@ def problem_in(tool: str, answer: str, look_tools: set[str]) -> str | None:
     d = _parse(answer)
     if not d or d.get("result") == "stopped":
         return None
-    why = _why(d)
+    why = _why(d, news)
     if why or tool != "run_program":
         return why
     for c in reversed(d.get("calls") or []):  # a program that ran, but one of its moves failed
         r = c.get("result") if isinstance(c, dict) else None
-        if isinstance(r, dict) and (why := _why(r)):
+        if isinstance(r, dict) and (why := _why(r, news)):
             return f"{c.get('call')}: {why}"
     return None
 
@@ -96,12 +104,34 @@ def check_answer(arguments: str) -> str | None:
     return " ".join(str(a.get("problem") or "").split()) or "the step did not work"
 
 
-def try_again(problem: str, failures: int) -> str:
+@dataclass
+class Failures:
+    """The failed steps of a task. `in_a_row` (a robot that roams): a step that worked starts the
+    count again, as soon as the model checked it or went on without a problem."""
+
+    in_a_row: bool = False
+    count: int = 0
+    _worked: bool = False
+
+    def failed(self) -> None:
+        self.count += 1
+        self._worked = False
+
+    def worked(self, checked: bool = False) -> None:
+        if self.in_a_row and (checked or self._worked):
+            self.count = 0
+        self._worked = True
+
+
+ARM_IDEAS = "look again, change the height, the angle or the place"
+ROAM_IDEAS = "look around, choose another direction or another speed"
+
+
+def try_again(problem: str, failures: int, ideas: str = ARM_IDEAS) -> str:
     """What the loop tells the model after a failed step."""
     return (
         f"The check found a problem: {problem}. Try again in another way (try {failures} of "
-        f"{RETRIES}): for example look again, change the height, the angle or the place. Don't "
-        "repeat the same step."
+        f"{RETRIES}): for example {ideas}. Don't repeat the same step."
     )
 
 
