@@ -787,6 +787,7 @@ async def test_a_swipe_on_the_brain_starts_the_other_devices_too():
     assert not any(m["type"] in ("start", "card") for m in busy.got)
 
 
+@pytest.mark.documents
 async def test_a_start_press_joins_the_start_that_runs(aiohttp_client, monkeypatch):
     """Issue #443: a reloaded page or a screen started later joins the start that runs: the same
     conversation and no second greeting. Screens of one start count as one start."""

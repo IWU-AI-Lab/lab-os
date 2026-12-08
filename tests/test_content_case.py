@@ -112,6 +112,7 @@ def test_the_scripts_show_words_with_a_capital_letter():
     assert not bad, "a script shows words that start with a small letter:\n" + "\n".join(bad)
 
 
+@pytest.mark.documents
 def test_the_rule_is_written_down():
     """Future sessions keep it: the rule is in AGENTS.md and DESIGN.md, with this test named."""
     root = WEB.parents[1]

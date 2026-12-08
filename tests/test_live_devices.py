@@ -3,6 +3,7 @@ Devices panel's list, the Cameras page, the assistant's list_devices, and the se
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 from lab_os import devices
@@ -171,6 +172,7 @@ def test_seen_devices_are_kept_and_removed(tmp_path):
     assert {d["id"] for d in live.listing()} == {"so101-white", "usb:0c45:7403:x"}
 
 
+@pytest.mark.documents
 async def test_the_brain_list_and_its_users(aiohttp_client, monkeypatch, tmp_path):
     """The brain looks, pushes the list to the hub pages, and the API, the Cameras page and the
     assistant's list_devices tell the same story."""

@@ -59,7 +59,7 @@ Do this before each lab day:
 cd ~/lab-os
 git switch main && git pull
 uv sync --extra so101
-uv run pytest -q
+uv run pytest -q -n auto
 ```
 
 ---

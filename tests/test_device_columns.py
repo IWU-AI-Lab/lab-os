@@ -2,6 +2,7 @@
 makes wider or narrower. The width stays after a reload, a double click puts the column back,
 and the table never gets wider than the window. In a real browser (`headless.py`)."""
 
+import pytest
 from headless import launch
 from test_hub_server import make_app
 
@@ -37,6 +38,7 @@ async def line_box(page, i: int):
     return await page.locator(f"#mod-slot .detail .rz[data-i='{i}']").bounding_box()
 
 
+@pytest.mark.documents
 async def test_drag_keep_and_double_click(aiohttp_server):
     server = await aiohttp_server(make_app())
     p, browser = await launch()
@@ -89,6 +91,7 @@ async def test_drag_keep_and_double_click(aiohttp_server):
         await p.stop()
 
 
+@pytest.mark.documents
 async def test_a_narrow_window_still_fits(aiohttp_server):
     server = await aiohttp_server(make_app())
     p, browser = await launch()

@@ -316,6 +316,7 @@ def test_a_window_that_keeps_the_pipe_open_does_not_hide_the_end(tmp_path):
     runner._signal(runner.proc, 15)  # the "window" too
 
 
+@pytest.mark.documents
 def test_a_hack_line_for_rerun_usage_data():
     assert lt.child_env()["CI"] == "1"
     focus = (Path(__file__).resolve().parents[1] / "docs/plan/current-focus.md").read_text()

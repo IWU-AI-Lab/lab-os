@@ -135,6 +135,7 @@ def test_list_devices():
     assert devices["so101-white"]["active_in_venue"] is False
 
 
+@pytest.mark.documents
 def test_the_real_docs():
     tools = ProjectTools(REPO)
     names = {d["name"] for d in tools.list_docs()["docs"]}

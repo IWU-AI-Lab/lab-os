@@ -5,6 +5,7 @@ import re
 from datetime import date
 from pathlib import Path
 
+import pytest
 from test_hub_facts import _git  # same folder (pytest puts it on the path)
 from test_hub_server import make_app
 
@@ -99,6 +100,7 @@ def test_the_fonts_are_bundled_with_their_license():
     assert "SIL OPEN FONT LICENSE" in (fonts / "OFL.txt").read_text().upper()
 
 
+@pytest.mark.documents
 def test_ask_bar_icons_sit_in_the_middle_of_their_cells():
     """Quick job 22: the mic and history buttons were narrower than the space between their lines
     (the bar's flex gap after the mic, its right padding after the last button), so the icons sat

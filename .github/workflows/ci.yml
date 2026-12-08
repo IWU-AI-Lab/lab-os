@@ -1,5 +1,10 @@
 # Lint + tests once for each push: a push to main, or a push to a branch with a pull request.
 # (A push to a branch with no pull request runs nothing.) No hardware: tests use the fake arm only.
+#
+# The tests run in three parts at the same time (issue #697; docs/dev/dev-setup.md → "The tests on
+# GitHub"). No part waits for another job: GitHub lists a job that waits only when its turn comes,
+# and `gh pr checks --watch` could end before that. So each part decides itself what it runs, and
+# only `check` waits.
 name: CI
 
 on:
@@ -8,7 +13,7 @@ on:
   pull_request:
 
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -27,6 +32,56 @@ jobs:
       - name: Format check
         run: uv run ruff format --check .
 
+  tests:
+    name: tests ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false # every part says what fails
+      matrix:
+        part: [1, 2, 3] # tests/test_ci.py checks that the parts together are all tests
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit and main, for the next step
+
+      # A push to main always runs all tests.
+      - name: All tests, or only the ones that read documents
+        id: scope
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 scripts/ci_scope.py | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "tests=all" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+      # For a change of only documents, part 1 runs the few tests; the other parts end here.
+      - uses: astral-sh/setup-uv@v10.3.2
+        if: steps.scope.outputs.tests != 'documents' || matrix.part == 1
+        with:
+          enable-cache: true
+
+      - name: Install (exactly what uv.lock pins)
+        if: steps.scope.outputs.tests != 'documents' || matrix.part == 1
+        run: uv sync --locked
+
       # The browser tests use the Google Chrome that the runner has (tests/headless.py): no download.
-      - name: Tests (in parallel, one worker per CPU)
-        run: uv run pytest -q -n auto
+      - name: Tests (this part, one worker per CPU)
+        if: steps.scope.outputs.tests != 'documents'
+        run: uv run pytest -q -n auto --splits ${{ strategy.job-total }} --group ${{ matrix.part }}
+
+      - name: Tests that read documents
+        if: steps.scope.outputs.tests == 'documents' && matrix.part == 1
+        run: uv run pytest -q -n auto -m documents
+
+  # The one result: green only when every job above ran and passed.
+  check:
+    needs: [lint, tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        run: |
+          echo "lint: ${{ needs.lint.result }}, tests: ${{ needs.tests.result }}"
+          [ "${{ needs.lint.result }}" = success ] && [ "${{ needs.tests.result }}" = success ]

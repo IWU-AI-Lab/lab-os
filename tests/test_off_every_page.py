@@ -48,6 +48,7 @@ async def shut_down(server) -> None:
 
 # One page alone in the browser for each test: on GitHub, the browser has no graphics card, and
 # 19 pages open at once (with 3D pages drawn in software) kept the last ones from linking at all.
+@pytest.mark.documents
 @pytest.mark.parametrize("path", [path for path, _, _ in PAGES])
 async def test_every_page_says_lab_os_is_off(aiohttp_server, path):
     server = await aiohttp_server(make_app())

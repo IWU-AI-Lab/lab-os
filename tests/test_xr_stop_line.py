@@ -98,6 +98,7 @@ async def whole(page, words):
     return mine
 
 
+@pytest.mark.documents
 @pytest.mark.parametrize(
     "names",
     [["so101-white"], [LONG], ["so101-white", "so101-green"], [LONG, f"{LONG}-2"]],
@@ -122,6 +123,7 @@ async def test_stop_not_confirmed_is_whole(aiohttp_server, names):
         await p.stop()
 
 
+@pytest.mark.documents
 async def test_the_green_arm_warning_is_whole(aiohttp_server, monkeypatch):
     monkeypatch.setattr(teleop_server, "stop_warning", lambda app: WARNING)
     server = await aiohttp_server(stop_app(["so101-white"], stop_failed=False))
