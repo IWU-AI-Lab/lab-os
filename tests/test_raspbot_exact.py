@@ -13,7 +13,7 @@ from test_hub_server import make_app
 
 from lab_os import config
 from lab_os.hub.server import ROBOT_TOOLS
-from lab_os.plugins.raspbot import calibration, sight
+from lab_os.plugins.raspbot import calibrate, calibration, sight
 from lab_os.plugins.raspbot.calibrate import NO_DISTANCE, NO_SIGHT, correct, wheel_factors
 from lab_os.plugins.raspbot.calibration import KIND, Calibration, Level, Spread
 from lab_os.plugins.raspbot.driver import CALIBRATES, FakeRaspbot, RaspbotDesk
@@ -227,6 +227,40 @@ def test_a_missing_distance_stops_the_drive_and_not_the_calibration(monkeypatch,
             else:
                 assert NO_DISTANCE in said and len(missed) == 3
             assert len(missed) == min(misses, 3) and not car.desk.moving
+
+    play(monkeypatch, scene)
+
+
+def test_a_problem_sideways_keeps_the_turns_and_drives(monkeypatch):
+    """raspbot1, lab step RB.36: a box in front of the car in the last steps lost 14 minutes."""
+
+    async def scene():
+        async with Car() as car:
+
+            async def box(_low):
+                car.calibrator.cal.wheels = (9.0,) * 4  # what a later step changes is not kept
+                raise calibrate.Ended("Something is 20 cm in front of the car.")
+
+            car.calibrator._side_levels = box
+            said = await car.calibrate()
+            assert said == f"Something is 20 cm in front of the car. {calibrate.KEEPS_NEW}"
+            cal = car.desk.calibration
+            assert cal.measured and not cal.sideways and max(cal.wheels) < 1.4
+            assert set(cal.levels) == {"left", "right", "forward", "back"} and len(cal.tests) == 4
+            assert calibration.load(car.bot.name) == cal
+
+    play(monkeypatch, scene)
+
+
+def test_a_car_that_turns_during_a_drive_sideways_does_not_do_it(monkeypatch):
+    async def scene():
+        monkeypatch.setattr(calibrate, "SIDE_DEG_S", -1.0)  # each car turns too much
+        monkeypatch.setattr(calibrate, "STRAIGHT_DEG_S", -1.0)
+        async with Car() as car:
+            assert await car.calibrate() == "The calibration is complete."
+            cal = car.desk.calibration
+            assert "a second during it" in cal.no_side and not cal.sideways
+            assert car.calibrator.trim[1:] == [0.0, 0.0] and len(cal.tests) == 4
 
     play(monkeypatch, scene)
 

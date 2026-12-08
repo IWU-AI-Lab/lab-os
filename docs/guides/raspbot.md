@@ -75,10 +75,11 @@ The car has no gyroscope and no wheel counters. In the calibration, it measures 
 6. On the Raspbot Control page, in the Calibration panel, press **Start**. Keep the page open and stay near the car.
 
 - The panel shows the step, then the result and its date, for example "Turn 90° left: 88° to 93°". The brain keeps the result for this car.
-- **STOP** ends the calibration. It also ends when you move **Speed** or **Max Speed**, close the page that started it, or take **May drive** away from that screen. The car then keeps its earlier numbers.
+- **STOP** ends the calibration. It also ends when you move **Speed** or **Max Speed**, close the page that started it, or take **May drive** away from that screen. Before the drives sideways, the car then keeps its earlier numbers.
 - If the car does not move well enough up to **Max Speed**, the panel says which **Max Speed** it needs. The calibration never changes **Max Speed**.
 - If you set **Max Speed** above the measured speeds later, the AI's numbers at those speeds are estimates. Calibrate again.
-- If the camera cannot measure the drives sideways well enough, the panel says so, and the AI does not drive sideways.
+- If the camera cannot measure the drives sideways well enough, or the car turns too much during them, the panel says so, and the AI does not drive sideways.
+- The drives sideways come last. The car saves the turns and the drives before them. If the calibration ends during the drives sideways, the car keeps the new numbers for turns and drives.
 - The calibration also finds a factor for each wheel, so that the car drives straight. The pages and the Quest use it too.
 - Calibrate again after a change of the floor, the wheels or the camera. Without a calibration, the car drives as before, and the AI says "estimate" with each number.
 

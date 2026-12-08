@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — The Raspbot's calibration lost 14 minutes in its last steps (lab step RB.36)
+**What:** raspbot1 turns by 12° to 16° a second when it drives sideways, and the wheels' factors did not take it away in 3 tries. The calibration did the long drives sideways anyway. The car came in front of a box and stopped there (the front stop). The calibration kept nothing, because it saved only at the end.
+**Fix:** a car that still turns by more than 6° a second sideways does not do those drives, and the AI does not drive sideways. The test of the turns and drives now comes before the drives sideways, and the numbers are saved then. Why raspbot1 turns sideways is not known (the floor, a wheel or the weight).
+
 ### 2026-12-08 — One missing distance reading ended the Raspbot's calibration (lab step RB.36)
 **What:** after 6 minutes, the calibration said "The car stopped by itself." The car's log (`journalctl --user -u lab-os-raspbot` on raspbot1) said `drive stopped: sensor_unavailable`. The program on the car stops an AI's drive forward at the first reading that is missing. Why the reading was missing is not known.
 **Fix:** the car still stops. The calibration then waits up to 5 s for the sensor and does the drive again, 3 times at most. After that it says that the distance sensor lost the wall.
