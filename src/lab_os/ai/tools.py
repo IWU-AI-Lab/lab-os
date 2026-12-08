@@ -14,6 +14,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from lab_os.asker import DRIVE_TAKEN
+from lab_os.tools.shots import META
 
 log = logging.getLogger(__name__)
 
@@ -173,7 +174,8 @@ class ChatTools:
         for c in result.content:  # a picture (camera_snapshot, pose_view): kept for the model
             if getattr(c, "type", "") == "image":
                 url = f"data:{c.mime_type};base64,{c.data}"
-                self._images.append({"tool": name, "url": url})
+                about = (getattr(c, "meta", None) or {}).get(META) or {}
+                self._images.append(about | {"tool": name, "url": url})
         if getattr(result, "structured_content", None):
             text = json.dumps(result.structured_content, ensure_ascii=False)
         else:
@@ -183,6 +185,7 @@ class ChatTools:
         return text[:MAX_RESULT_CHARS]
 
     def take_images(self) -> list[dict]:
-        """The pictures the tool calls since the last time returned ({"tool", "url"}), once."""
+        """The pictures the tool calls since the last time returned ({"tool", "url"}, and a
+        camera picture's `Shot.about`), once."""
         images, self._images = self._images, []
         return images

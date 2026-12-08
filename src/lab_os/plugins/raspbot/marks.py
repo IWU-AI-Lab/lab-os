@@ -24,6 +24,15 @@ def scale_px(deg: float, width: int, focal: float, pan: float, tilt: float) -> f
     return x if 0 <= x < width else None
 
 
+def looks_words(looks: tuple[float, float]) -> str:
+    """Where the camera looks from the car's front: "30° left and 10° up", or "ahead"."""
+    pan, tilt = looks
+    words = side(-pan) if round(pan) else "ahead"
+    if round(tilt):
+        words += f" and {abs(tilt):.0f}° {'up' if tilt > 0 else 'down'}"
+    return words
+
+
 def mark(jpeg: bytes, focal: float, looks: tuple[float, float], distance_mm: int | None) -> bytes:
     """The picture with the scale under it. `looks`: where the camera looks (left and up positive).
     A picture that can't be read stays as it is."""
@@ -49,11 +58,8 @@ def mark(jpeg: bytes, focal: float, looks: tuple[float, float], distance_mm: int
         if half <= x <= w - half:
             d.text((x - half, h + size // 3), text, fill=LIGHT, font=font)
     front = "no reading" if distance_mm is None else f"{distance_mm / 10:.0f} cm"
-    pan, tilt = looks
-    words = f"Front distance: {front}. The camera looks {side(-pan) if round(pan) else 'ahead'}"
-    if round(tilt):
-        words += f" and {abs(tilt):.0f}° {'up' if tilt > 0 else 'down'}"
-    d.text((size // 2, h + 2 * size), words + ".", fill=LIGHT, font=font)
+    words = f"Front distance: {front}. The camera looks {looks_words(looks)}."
+    d.text((size // 2, h + 2 * size), words, fill=LIGHT, font=font)
     buffer = io.BytesIO()
     out.save(buffer, "JPEG", quality=85)
     return buffer.getvalue()
