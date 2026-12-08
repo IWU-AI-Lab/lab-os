@@ -15,6 +15,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 **Fix:** start each program that gets a SIGINT with `lab_os.ctrl_c.popen`. A small Python step in the new process takes SIGINT back, then becomes the program. `preexec_fn` can hang in a program with threads. A SIGINT in the first moment waits: it is blocked until that step is ready. The pages say "limp" only after code 0.
 **Also:** STOP while the trained policy loads its model says "The green arm may still hold or move: hold it, and switch off its power." LeRobot looks at Ctrl+C only after the model is loaded, so lab-os ends it by force after 5 s.
 
+### 2026-12-08 — A short hold is not a stop: a stopped SO-101 loses its squeeze (issue #648)
+**What:** the arm must hold while a Quest controller's position is an estimate (WebXR's `emulatedPosition`), and go on by itself after a short gap. The driver's `stop()` does not fit a short gap. An SO-101's `stop()` sets the goal to where the motors are. The gripper then no longer squeezes the object it holds, and a joint that sags under its load sags more each time. With no new command, an SO-101 holds at its last goal. The xArm's worker thread goes on toward its last goal, so "no new command" is not a hold there.
+**Fix:** a short gap sends no stop command. A driver that goes on by itself has `hold()` (the xArm). After 0.5 s, the arm freezes as after STOP. The xArm's worker also forgets the goal before a hold: it made a speed from the old and the new goal, and aimed up to 36° back.
+**Not measured:** how often the Quest sets the flag in normal use (lab step VR.40).
+
 ### 2026-12-07 — The Raspbot: a stuck car said that it drove (issue #658)
 **What:** a drive compares the distance sensor's change with the way that the time gives. When the two are far apart, the sensor probably sees another thing now, so the brain uses the time. A car whose wheels turn on the spot has no change at all. The brain took that for another thing, and said "driven 60 cm, an estimate".
 **Fix:** when the camera's picture and the distance both did not change, the car did not move (`_Course._stood` in `plugins/raspbot/moves.py`): 0 cm, measured. An AI task counts these moves, and ends when the car is stuck (`trip.py`).
@@ -67,7 +72,7 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ### 2026-12-06 — A pinch hand out of view looked like a pinch let go (issue #628)
 **What:** with bare hands, the left pinch is the clutch and the right wrist moves the arm. When the left hand went out of view, the Quest page sent grip 0: the same as a pinch let go. When the hand came back with the pinch still held, the brain saw a new grab.
-**Fix:** while the left hand is out of view, the page sends the right hand without a position (`pinchInView` in `hand-choice.js`). The brain's rule for lost tracking then applies. Not covered: WebXR may estimate a controller's position for a time when the cameras do not see it (`emulatedPosition`). The page sends that position, so the brain does not see lost tracking. Not checked on the real Quest.
+**Fix:** while the left hand is out of view, the page sends the right hand without a position (`pinchInView` in `hand-choice.js`). The brain's rule for lost tracking then applies. Not covered: WebXR may estimate a controller's position for a time when the cameras do not see it (`emulatedPosition`). The page sends that position, so the brain does not see lost tracking. Not checked on the real Quest. (Covered since issue #648, 2026-12-08: the entry above.)
 
 ### 2026-12-06 — Two tests measured how busy GitHub's runner was, not what the code did (issue #637)
 **What:** two tests failed now and then on GitHub. The code was right.

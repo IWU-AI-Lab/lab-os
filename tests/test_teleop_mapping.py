@@ -1,4 +1,5 @@
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -121,6 +122,44 @@ def test_a_grip_pressed_while_tracking_was_lost_is_not_a_grab():
     assert not m.needs_release  # put down with the grip open: nothing to let go
     assert m.step(ctrl(grip=1.0), JOINTS, DT, 1.0) is None
     assert m.needs_release and m.lost_grab
+
+
+def guess(**kw):
+    """A controller whose position is an estimate (issue #648)."""
+    return replace(ctrl(**kw), estimated=True)
+
+
+def test_no_position_after_an_estimate_still_needs_a_new_grip():
+    """The rule of issue #628 stays, also within the short gap and with a grip that reads 0."""
+    m = ClutchMapper()
+    m.step(ctrl(grip=1.0), JOINTS, DT, 1.0)
+    m.step(guess(grip=1.0), JOINTS, DT, 1.0)
+    m.step(ctrl(tracked=False), JOINTS, DT, 1.0)
+    m.step(guess(grip=1.0), JOINTS, DT, 1.0)
+    assert m.step(ctrl(grip=1.0), JOINTS, DT, 1.0) is None
+    assert m.needs_release and m.lost_grab
+
+
+def test_a_grip_pressed_in_a_long_estimate_is_not_a_grab():
+    m = ClutchMapper()
+    for _ in range(50):
+        assert m.step(guess(), JOINTS, DT, 1.0) is None
+    assert not m.needs_release  # the grip is open: nothing to let go
+    m.step(guess(grip=1.0), JOINTS, DT, 1.0)
+    assert m.needs_release and m.lost_grab
+    assert m.step(ctrl(grip=1.0), JOINTS, DT, 1.0) is None
+    m.step(ctrl(), JOINTS, DT, 1.0)
+    assert m.step(ctrl(grip=1.0), JOINTS, DT, 1.0) == JOINTS
+
+
+def test_an_estimated_release_does_not_count_after_a_long_gap():
+    """With bare hands the pinch is a guess too: only a release that is seen counts."""
+    m = ClutchMapper()
+    m.step(ctrl(grip=1.0), JOINTS, DT, 1.0)
+    for _ in range(50):
+        m.step(guess(grip=0.0), JOINTS, DT, 1.0)
+    assert m.step(ctrl(grip=1.0), JOINTS, DT, 1.0) is None
+    assert m.needs_release
 
 
 def test_after_reset_grip_must_be_released_first():
