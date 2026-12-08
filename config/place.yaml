@@ -17,6 +17,7 @@ ai_tasks:             # AI Control's Task panel (issue #567): the brain runs the
   model: arm          # the setup in models.yaml that the panel offers first
   time_limit_min: 5   # each task ends after this long
   cost_limit_usd: 1.0 # ... or when it has cost this much (counted in the AI spend)
+  pictures: 3         # how many of its last pictures the model sees in each step (1 to 8)
 drive_from:           # other devices that may drive a real arm, by name or address; read when the brain
                       # starts, the same as `lab-os serve --drive-from` (quick job 95). The rest only watch.
                       # The Command Center changes it (quick job 134: kept in local/place.yaml).

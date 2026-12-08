@@ -255,6 +255,19 @@ SECTIONS: list[Section] = [
             ),
             Field(
                 "place",
+                "ai_tasks.pictures",
+                "AI Task Pictures",
+                "number",
+                "How many of its last pictures the AI sees in each step of a task. More pictures "
+                "cost more for each step.",
+                min=1,
+                max=8,
+                step=1,
+                default=3,
+                applies="next",
+            ),
+            Field(
+                "place",
                 "chat_keep_minutes",
                 "Keep a Conversation For",
                 "number",

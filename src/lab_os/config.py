@@ -20,6 +20,7 @@ another one with
 starter. Setup: docs/dev/places.md.
 """
 
+import contextlib
 import copy
 import functools
 import logging
@@ -335,13 +336,20 @@ def assistant_full_access() -> bool:
     return load_yaml("place.yaml").get("assistant_full_access") is True
 
 
-AI_TASKS_DEFAULTS = {"on": False, "model": "arm", "time_limit_min": 5.0, "cost_limit_usd": 1.0}
+AI_TASKS_DEFAULTS = {
+    "on": False,
+    "model": "arm",
+    "time_limit_min": 5.0,
+    "cost_limit_usd": 1.0,
+    "pictures": 3,
+}
+AI_TASK_PICTURES = (1, 8)  # the fewest and the most
 
 
 def ai_tasks() -> dict:
     """place.yaml's `ai_tasks` as it is now (⚙ → Assistant → AI Tasks, issue #567): whether the
-    AI Control page may start a task, the setup it offers first, and each task's limits (minutes
-    and US dollars). Off when left out."""
+    AI Control page may start a task, the setup it offers first, each task's limits (minutes and
+    US dollars), and how many of its last pictures the model sees. Off when left out."""
     raw = load_yaml("place.yaml").get("ai_tasks")
     raw = raw if isinstance(raw, dict) else {}
     out = dict(AI_TASKS_DEFAULTS)
@@ -357,6 +365,9 @@ def ai_tasks() -> dict:
             continue
         if value > 0:
             out[key] = value
+    with contextlib.suppress(KeyError, TypeError, ValueError, OverflowError):
+        low, high = AI_TASK_PICTURES
+        out["pictures"] = min(high, max(low, int(raw["pictures"])))
     return out
 
 
