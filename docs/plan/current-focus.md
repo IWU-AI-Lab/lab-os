@@ -12,7 +12,7 @@
    - Lane 3: #623 (an unconfirmed arm STOP), then #637 (two unreliable tests; #624, #625 and #626 wait for it), #624 (drive permission: a real arm plugged in later, May drive taken away, the venue's motion rule), #625 (STOP ends the whole "hand me the cube"), #626 (Full Access follows the asking screen; Deploy on the brain only; Forget needs May drive).
    - Lane 2: #627 (STOP ends LeRobot Control and the trained policy), #628 (A/X during an AI move; a new grip after lost tracking; waits for #623), #629 (the ROS 2 stop check; waits for #624), #630 (the Raspbot program accepts only the brain's key).
    - Lane 1: #631 (the Muted tooltip names the removed M).
-4. **STOP fixes, second group** (2026-12-06; from the lead's report, checked in the code). #647, #648, #650, #651, #652 and #653 are done. #649 is open. They merge without the builder (the exception in `AGENTS.md`).
+4. **STOP fixes, second group** (2026-12-06; from the lead's report, checked in the code). Done 2026-12-08: #647 to #653. The lab steps are open.
    - Lane 2: #647 (STOP: every page that holds a drive button must let go; first), #648 (the arm holds while a Quest controller's position is an estimate), #649 (the cut-off STOP line in VR).
    - Lane 3: #650 (unreliable tests; first), #651 (STOP always ends LeRobot, with the true text), #652 (after STOP, Claude Code and Codex need Resume on AI Control).
    - Lane 1: #653 (May drive taken away ends the AI program that the screen started).
@@ -20,8 +20,7 @@
    - Lane 1, in this order: #665 (Max Speed; the AI chooses its speed), #657 (the car calibrates itself; the AI turns by degrees and drives by centimetres), #658 (AI tasks with a goal: drive to an object, look for something, wander), #661 (test a small driving model, OmniVLA-edge; after the others, not for Tuesday).
    - Lane 2: #659 (speak a goal to the assistant, for every robot).
    - With the builder in the lab: #660 (back up raspbot1's card, then delete what it does not need). It has the label `backlog`, so no lane takes it.
-   - Done 2026-12-07: #657, #658, #659 and #665.
-   - Lane 1, next: #674 (the model keeps its last 3 pictures, with the time, and can ask for older ones), then #661.
+   - Done 2026-12-08: #657, #658, #659, #665, #674 (the model keeps its last 3 pictures, with the time, and can ask for older ones) and #661 (the result: do not use the small driving model, `docs/dev/driving-model.md`). #660 is open.
    - **Tuesday's order:** start the card copy of #660. While it runs, do part 1 (the arm) of `docs/guides/lab-checklist.md` → "First: AI control". Then put the card back and do parts 2 to 4.
 6. **The voice's models** (#675, label `backlog`): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Not this week (the builder); move it to lane 3 after the lab week.
 7. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
@@ -38,7 +37,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 4. **Fixes after the showing** (done 2026-12-06). #603 to #611.
 5. **Safety and permission fixes** (done 2026-12-06). #623 to #631, #637.
 6. **The Raspbot drives by itself.** #665, #657 to #661, #674.
-7. **STOP fixes, second group.** #647 to #653.
+7. **STOP fixes, second group** (done 2026-12-08). #647 to #653.
 8. **The next plan.** From the builder's ideas.
 
 ## Waiting on others
