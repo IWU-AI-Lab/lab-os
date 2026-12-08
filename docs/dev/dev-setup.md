@@ -93,6 +93,18 @@ Not checked (only for working on lab-os): Node (the JS tests, `~/.local/bin`; `t
 - Create another folder when needed: `git worktree add ../lab-os-<name> -b <branch>`; list them: `git worktree list`.
 - **Parallel coding sessions (2026-11-09):** one folder + branch per step (run `uv sync` in each new folder). Only run steps in parallel that don't share files (e.g. typed chat vs. MCP read tools vs. cameras; not chat vs. screens, which both change the hub page). Each session only edits its own step's lines in `docs/plan/current-focus.md`, and merges `main` into its branch and runs the full tests before its PR. Remove a folder when its branch is merged: `git worktree remove ../lab-os-<name>`.
 
+## The tests on GitHub (issue #697, 2026-12-08)
+To run all tests on your computer, use `uv run pytest -q -n auto`. It uses every CPU and takes about 2 minutes on the lab desktop. Without `-n auto`, the tests take 13 minutes there.
+
+`.github/workflows/ci.yml` runs these jobs at the same time:
+- **lint**: ruff's lint and format checks.
+- **tests 1, 2 and 3**: each part runs about a third of the tests' time. `pytest-split` chooses the part from the times in `.test_durations`. A test with no time there counts as an average test, so a new test needs no change. `tests/test_ci.py` checks that every test is in exactly one part.
+- **check**: waits for all the others. It is green only when all of them passed.
+
+**A pull request that changes only documents** runs lint and the tests with the mark `@pytest.mark.documents`, in part 1. Parts 2 and 3 end at once. Documents are the texts and pictures in `docs/` and the `.md` files at the top of the repository (`scripts/ci_scope.py`). For all other changes, and for each push to `main`, all tests run. When a new test reads a document of this repository, put the mark on it.
+
+When one part takes much longer than the others, measure the times again: run `uv run pytest -q -n auto --store-durations --clean-durations`, then commit `.test_durations`.
+
 ## Working away from the lab
 **Most of the system is plain software and can be built anywhere** — your own laptop at home. Give home its own config folder (its name, devices, venues, `.env`): `uv run lab-os new-place ~/my-lab-os`, then `uv run lab-os serve --config ~/my-lab-os` (`docs/dev/places.md`).
 

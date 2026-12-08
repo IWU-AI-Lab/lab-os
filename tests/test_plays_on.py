@@ -11,6 +11,7 @@ from test_voice import key, voice_app  # noqa: F401 (key: the fixture, used belo
 SHOT = os.environ.get("LAB_OS_SHOT_DIR")  # set it to keep screenshots (a person looks at them)
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_the_speaker_button_chooses_where_the_sounds_play(aiohttp_server, tmp_path):
     from lab_os.hub.server import HUB_DEVICES

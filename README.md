@@ -52,6 +52,6 @@ The docs are in folders by who reads them:
 - **`docs/dev/`, how to work on it:** `dev-setup.md` (branches and folders), `project-scaffold.md` (what the repository contains), `protocol.md` (messages, MCP tools and HTTP endpoints), `places.md` (config folders, devices, other places), `personas.md`, `chat.md` (AI setups, keys, spend), `driving-model.md` (the test of a small driving model for the Raspbot), `GOTCHAS.md` (surprises and their fixes).
 - **`docs/design/`:** the approved hub design (`DESIGN.md`, `hub-concept.html`). **`docs/device_manuals/`:** manuals (the Newline). **`docs/archive/`:** closed focuses and other history, by date.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the linter and the tests once for each push to `main` and once for each push to a pull request's branch. A branch without a pull request gets no run. The tests run in parallel (`pytest -n auto`) and take about 15 s.
+GitHub Actions (`.github/workflows/ci.yml`) runs the linter and the tests once for each push to `main` and once for each push to a pull request's branch. A branch without a pull request gets no run. The tests run in three parts at the same time, and a change of only documents runs fewer (`docs/dev/dev-setup.md` → "The tests on GitHub").
 
 The repository is private. The license is not decided yet: we ask the professor first.

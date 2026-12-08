@@ -71,6 +71,7 @@ def greetings(spoken):
     return [d for d, text in spoken if text.startswith("Good ")]
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_one_greeting_for_every_screen_and_none_after_a_reload(
     aiohttp_server, tmp_path, spoken
@@ -113,6 +114,7 @@ async def test_one_greeting_for_every_screen_and_none_after_a_reload(
         await p.stop()
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_start_and_back_fast_on_several_screens(aiohttp_server, tmp_path, spoken):
     """Start, then Back to the start screen at once or during the startup, 5 times on each of
@@ -165,6 +167,7 @@ def stage(app, window):
     return app[HUB_DEVICES].windows[window].stage
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_a_reload_of_the_only_screen_joins_with_no_greeting(aiohttp_server, tmp_path, spoken):
     """Issue #498: only one hub screen is open. It is reloaded on the hub, then pressed again: no
@@ -198,6 +201,7 @@ async def test_a_reload_of_the_only_screen_joins_with_no_greeting(aiohttp_server
         await p.stop()
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_a_command_center_start_right_after_back_starts(aiohttp_server, tmp_path, spoken):
     """Issue #498: Start all in the Command Center in the 0.6 s after Back starts the screen; the
@@ -223,6 +227,7 @@ async def test_a_command_center_start_right_after_back_starts(aiohttp_server, tm
         await p.stop()
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_the_command_center_list_follows_the_screen(aiohttp_server, tmp_path, spoken):
     """Issue #498: the brain's list says what the screen really shows: "hub" from the press on, so
@@ -250,6 +255,7 @@ async def test_the_command_center_list_follows_the_screen(aiohttp_server, tmp_pa
         await p.stop()
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_back_keeps_the_conversation_while_another_screen_shows_the_hub(
     aiohttp_server, tmp_path, spoken

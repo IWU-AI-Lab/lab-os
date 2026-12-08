@@ -404,6 +404,7 @@ async def test_the_shutdown_warning_names_both_arms(aiohttp_client):
     assert "so101-white and so101-green go limp" in r["warning"]
 
 
+@pytest.mark.documents
 async def test_the_status_report_and_api_have_the_left_arm(aiohttp_client):
     from lab_os.hub.server import lab_status
 

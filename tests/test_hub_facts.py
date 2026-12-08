@@ -4,6 +4,8 @@ import os
 import subprocess
 from datetime import date, timedelta
 
+import pytest
+
 from lab_os.hub.commits import commits_per_day
 from lab_os.hub.internet import check_once
 from lab_os.hub.project import FOCUS_FILE, parse_steps, project_summary
@@ -62,6 +64,7 @@ def test_project_summary_without_the_file(tmp_path):
     assert project_summary(tmp_path / "missing.md") == {"available": False}
 
 
+@pytest.mark.documents
 def test_the_real_focus_file_has_steps():
     s = project_summary(FOCUS_FILE)
     assert s["available"] and s["of"] >= 1

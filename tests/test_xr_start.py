@@ -104,6 +104,7 @@ async def vr_on_hub(page):
         pytest.fail(f"the VR hub did not reach the hub: {why}")
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_fast_starts_and_restarts_leave_one_clean_state(
     aiohttp_server,
@@ -148,6 +149,7 @@ async def test_fast_starts_and_restarts_leave_one_clean_state(
         await p.stop()
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_a_restart_stops_the_greeting(
     aiohttp_server,
@@ -184,6 +186,7 @@ async def test_a_restart_stops_the_greeting(
         await p.stop()
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_a_greeting_when_another_screen_shows_the_hub(
     aiohttp_server,
@@ -217,6 +220,7 @@ async def test_a_greeting_when_another_screen_shows_the_hub(
         await p.stop()
 
 
+@pytest.mark.documents
 @pytest.mark.usefixtures("key")
 async def test_a_reload_on_the_hub_greets_again(
     aiohttp_server,

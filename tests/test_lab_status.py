@@ -4,6 +4,7 @@ the next step and warnings, offered to the hub's chat too. Fake arm, no internet
 import json
 from dataclasses import replace
 
+import pytest
 from mcp import Client
 from test_hub_server import VENUE, make_app
 
@@ -11,6 +12,7 @@ from lab_os.ai.tools import ChatTools
 from lab_os.hub.server import BRAIN, lab_status
 
 
+@pytest.mark.documents
 def test_the_report_has_only_real_facts():
     app = make_app()
     r = lab_status(app)
@@ -29,6 +31,7 @@ def test_the_report_has_only_real_facts():
     assert "this computer's brain only" in r["ai_spend"]["counts"]
 
 
+@pytest.mark.documents
 def test_limits_off_and_warm_servos_are_warnings():
     app = make_app(venue=replace(VENUE, floor=False))
     from lab_os.teleop.server import LOOP
@@ -40,11 +43,13 @@ def test_limits_off_and_warm_servos_are_warnings():
     assert any(x.startswith("servos warm (63") for x in w)
 
 
+@pytest.mark.documents
 def test_a_public_venue_says_nothing_about_spend():
     app = make_app(venue=replace(VENUE, public=True))
     assert "ai_spend" not in lab_status(app)
 
 
+@pytest.mark.documents
 async def test_the_hub_chat_and_ai_tools_get_it(aiohttp_client):
     app = make_app()
     await aiohttp_client(app)  # startup builds the MCP server
@@ -59,6 +64,7 @@ async def test_the_hub_chat_and_ai_tools_get_it(aiohttp_client):
     assert "lab_status" in names
 
 
+@pytest.mark.documents
 async def test_an_unplugged_arm_is_a_warning_and_the_api_says_disconnected(aiohttp_client):
     from lab_os.teleop.server import LOOP
 
@@ -76,6 +82,7 @@ async def test_an_unplugged_arm_is_a_warning_and_the_api_says_disconnected(aioht
     assert arm["connected"] is False and "unplugged" in arm["problem"]
 
 
+@pytest.mark.documents
 async def test_a_stop_that_is_not_confirmed_is_a_warning(aiohttp_client):
     """Issue #623: a STOP from a page fails, then a second one works."""
     from lab_os.teleop.server import LOOP, handle_message

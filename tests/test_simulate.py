@@ -167,6 +167,7 @@ def test_every_robot_and_camera_is_on_the_list_as_simulated(sim):
     assert "quest-a" not in got  # not a robot or a camera
 
 
+@pytest.mark.documents
 async def test_the_status_says_simulated(sim, aiohttp_client):
     arm = FakeArm(name="so101-white")
     arm.connect()

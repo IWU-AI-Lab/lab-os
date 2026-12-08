@@ -91,6 +91,7 @@ def test_each_segment_points_as_in_the_boxes_model(angles):
     assert np.linalg.norm(ours[2] - before[2]) < 0.006
 
 
+@pytest.mark.documents
 def test_the_mapping_and_the_files():
     assert set(mapping()) == {
         "shoulder_pan",

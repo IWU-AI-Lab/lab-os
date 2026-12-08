@@ -125,6 +125,7 @@ def test_settings_warns_about_a_hidden_panel():
     assert "not fit on the screen, so the hub does not show" in js
 
 
+@pytest.mark.documents
 def test_the_dictionary_names_the_log():
     words = (SRC.parent.parent / "docs" / "design" / "dictionary.md").read_text()
     assert "**Recent Activity log**" in words

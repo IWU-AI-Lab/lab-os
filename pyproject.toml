@@ -35,6 +35,7 @@ dev = [
     "playwright>=1.65.3",
     "pytest>=8",
     "pytest-aiohttp>=1.1.1",
+    "pytest-split>=0.11.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.17",
 ]
@@ -56,6 +57,9 @@ asyncio_mode = "auto"
 # with -n (pytest-xdist): an idle worker takes tests from a busy one, so a few slow tests at the
 # end of the list don't keep the run waiting (9 s instead of 14 s). Without -n it does nothing.
 addopts = "--dist worksteal"
+markers = [
+    "documents: reads a document of this repo (docs/, a .md file at the top): GitHub runs it also for a change of only documents",
+]
 
 [tool.ruff]
 line-length = 100
