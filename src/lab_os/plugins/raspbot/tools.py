@@ -38,6 +38,7 @@ from lab_os.robots.profiles import profile_for
 from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import MOVE, READ, STOP, mark_ai_tool
+from lab_os.tools.shots import Shot, now
 
 TurnDirection = Literal["left", "right"]
 DriveDirection = Literal["forward", "back", "sideways left", "sideways right"]
@@ -128,7 +129,6 @@ class RaspbotTools:
     # The task ends when `stuck()` says why.
     roams = True
     not_failures = frozenset(("obstacle", "time_limit", "lost", "not_seen"))
-    show_pictures = 6  # raspbot_look_around's, all around
 
     def stuck(self) -> str:
         return self.trip.stuck()
@@ -359,8 +359,14 @@ class RaspbotTools:
         except LookupError as e:
             self.calls.write("raspbot_camera", {}, "refused", str(e))
             raise Refused(str(e)) from e
+        taken = now()
         self.calls.write("raspbot_camera", {}, "ok", {"bytes": len(jpeg)})
-        return {"camera": self.name, "image_jpeg": await self._marked(jpeg, looks)}
+        return {
+            "camera": self.name,
+            "direction": marks.looks_words(looks),
+            "taken": taken,
+            "image_jpeg": await self._marked(jpeg, looks),
+        }
 
     async def _marked(self, jpeg: bytes, looks: tuple[float, float]) -> bytes:
         """The picture with the scale in degrees and the front distance under it."""
@@ -369,7 +375,8 @@ class RaspbotTools:
 
     async def look_around(self, behind: bool = False) -> dict:
         """Pictures of every side, with their directions: the camera turns, and for `behind` the car
-        turns too. The JPEGs are under "images_jpeg"."""
+        turns too. The JPEGs are under "images_jpeg", and what their labels need (`Shot`) under
+        "shots"."""
         args = {"behind": behind}
         for skill in ("look", "camera", *(("turn",) if behind else ())):
             self._need(skill, "raspbot_look_around", args)
@@ -377,6 +384,7 @@ class RaspbotTools:
         sees = sight.width_deg(self.desk.calibration.focal)
         step = min(LOOK_STEP_DEG, 5 * math.floor(sees / 5))
         shots: list[tuple[float, bytes]] = []  # (the direction from the first front, the picture)
+        about: list[dict] = []
         turned, why = 0.0, None
         for half in range(2 if behind else 1):
             if half:
@@ -391,6 +399,7 @@ class RaspbotTools:
                 if not (jpeg := await self.mover.jpeg()):
                     why = "refused", "The Raspbot's camera does not answer."
                     break
+                about.append({"direction": marks.looks_words(looks), "taken": now()})
                 shots.append((turned - looks[0], await self._marked(jpeg, looks)))
         why = why or self.mover.why_not(stops)
         if not why:
@@ -408,7 +417,7 @@ class RaspbotTools:
         if behind:
             out["turned"] = side(turned)
         self.calls.write("raspbot_look_around", args, result, out)
-        return out | {"images_jpeg": [jpeg for _, jpeg in shots]}
+        return out | {"images_jpeg": [jpeg for _, jpeg in shots], "shots": about}
 
     async def _turn_to_the_back(self, stops: int) -> tuple[float, tuple[str, str] | None]:
         """Turn the car around in a few moves. Returns how far it came, and why it ended early."""
@@ -690,7 +699,8 @@ def add_raspbot_tools(
         """See one JPEG picture from the Raspbot's camera. Keep the robot still while looking.
         Under the picture is a scale: the degrees to the left and right of the car's front (turn by
         them with raspbot_turn), and the front distance."""
-        return Image(data=(await run("camera"))["image_jpeg"], format="jpeg")
+        r = await run("camera")
+        return Shot(r["image_jpeg"], r["camera"], r["direction"], r["taken"])
 
     @server.tool(annotations=READ)
     async def raspbot_find_object(label: str) -> dict:
@@ -719,8 +729,8 @@ def add_raspbot_tools(
         then looks to where its back was; every direction is from its front as it is now."""
         mark_ai_tool(ctx)
         out = await run("look_around", behind=behind)
-        images = out.pop("images_jpeg")
-        return [out, *(Image(data=jpeg, format="jpeg") for jpeg in images)]
+        images = zip(out.pop("images_jpeg"), out.pop("shots"), strict=True)
+        return [out, *(Shot(jpeg, car.name, **about) for jpeg, about in images)]
 
     @server.tool(annotations=MOVE)
     async def raspbot_turn(

@@ -33,6 +33,7 @@ from lab_os.tools.program import (
 )
 from lab_os.tools.project import NotFound, ProjectTools
 from lab_os.tools.robot import Refused, RobotTools
+from lab_os.tools.shots import Shot
 
 log = logging.getLogger(__name__)
 
@@ -202,7 +203,7 @@ def create_mcp_server(
         piece, also when there's no picture (the fake arm has no camera)."""
         r = await run("camera_snapshot", camera=camera, width_px=width_px, grid=grid, board=board)
         jpeg = r.pop("image_jpeg", None)  # none: board true, and no picture ("picture" says why)
-        return [Image(data=jpeg, format="jpeg"), r] if jpeg else [r]
+        return [Shot(jpeg, camera), r] if jpeg else [r]
 
     @server.tool(annotations=READ)
     async def table_point(camera: str, x_px: float, y_px: float, width_px: int = 640) -> dict:
@@ -366,7 +367,7 @@ def create_mcp_server(
             tools.calls.write("run_program", {"session": session}, outcome, brief)
         finally:
             PROGRAM.reset(token)
-        return [out, *(Image(data=j, format="jpeg") for j in images)]
+        return [out, *images]
 
     return server
 

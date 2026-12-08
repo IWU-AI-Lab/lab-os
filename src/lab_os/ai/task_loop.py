@@ -25,6 +25,10 @@ in the AI spend (kind "task"). STOP on any page ends the task at once: a model r
 off; a running move or program ends on STOP by itself. It ends in the same way when May drive is
 taken away from the screen that started it (lab_os.asker, issue #653); no other robot stops then.
 
+The pictures (issue #674, `lab_os.ai.pictures`): the model calls the camera when it wants one. Each
+request ends with its last few pictures, with how old they are. The brain keeps older ones for 1
+hour, and the model can ask for them (list_pictures, get_pictures).
+
 Recovery and memory (issue #569): after each step the loop checks the result (the robot's own
 readings, and the model's camera check, `lab_os.ai.recovery`) and has the model try again in
 another way, a limited number of times. Each robot has its own memory (`lab_os.ai.robot_memory`):
@@ -43,9 +47,10 @@ from collections.abc import Awaitable, Callable
 import aiohttp
 
 from lab_os import config
-from lab_os.ai import recovery
+from lab_os.ai import pictures, recovery
 from lab_os.ai.client import AiError, Reply, Usage, estimate, stream_chat
 from lab_os.ai.models import NoSetup, Setup, load_setups, pick
+from lab_os.ai.pictures import PictureStore, TaskPictures
 from lab_os.ai.robot_memory import RobotMemory
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.tools import ChatTools
@@ -64,8 +69,8 @@ LAST_S, LAST_PART = (
 MAX_TASK_CHARS = 500
 TICK_S = 0.1  # how often a running request checks for STOP and the time limit
 QUIET_S = 90.0  # a model that thinks before it answers is quiet for a while
-SHOW_PICTURES = 4  # pictures sent with one round (the newest); older rounds' are left out
 NOTE = "Now:"  # how the note after each step begins (a robot that roams)
+SEEN = "The picture comes after the tool answers."  # a camera's answer has no words
 TAKEN = "May drive taken away"  # why a task ended; the page gets "stopped" and the sentence
 NOT_SAID = "not started"  # the sentence before the first move was cut off (issue #659)
 NOT_STARTED = "The task did not start, because something interrupted its first sentence."
@@ -106,8 +111,7 @@ The robot: {name} ({title}). Its skills: {skills}. The tools act on it.
 In a run_program program, name it in each robot call: {program_arg}="{name}".
 
 Work in a loop: look first (the status, camera pictures), then move with one tool or write one \
-short program (run_program), then look again and check the result. Go on until the task is \
-done.{goal}
+short program (run_program), then check the result. Go on until the task is done.{goal}
 - Done and checked: call finish with result "done".
 - Tried and can't: call finish with "failed", and say why.
 - The task needs a skill this robot doesn't have: don't try. Call finish with "cannot", and name \
@@ -117,6 +121,8 @@ Each step costs money and time: this task ends after {minutes:g} minutes or ${do
 {steps} Write one short line before each move.
 
 {check}
+
+{pictures}
 
 What earlier tasks on this robot learned (its memory; newest first). Use it: a program that \
 worked can do the same task again in one step.
@@ -130,9 +136,19 @@ Notes on the tools (written for every AI tool; use only the tools you have):
 
 STEPS = "Prefer one program for several moves."
 CHECK = """\
-After each move, check it: look at the after picture and the numbers, and call check_step (ok, or \
-the problem). The brain also checks the robot's own readings. After a failed step, try again in \
-another way. After {retries} tries again, the next failed step ends the task."""
+After each move, check it: read the numbers, call the camera when you need a picture, and call \
+check_step (ok, or the problem). The brain also checks the robot's own readings. After a failed \
+step, try again in another way. After {retries} tries again, the next failed step ends the task."""
+PICTURES = """\
+Pictures: you decide when you look. Call the camera when you need a picture. A move's answer \
+brings none (its "pictures" are files, and you cannot open them). At the end of the messages, you \
+see your last pictures (up to {show}; after a step with more, all of that step). Each has a \
+label: how long ago it was, and which camera took it or where the camera looked. That direction is \
+from the robot's front at that time, and so is the scale in the picture: after the robot moved, \
+they are not from its front as it is now.
+The brain keeps your older pictures for 1 hour, also those of earlier tasks. When you need one \
+(for example to go back to a thing that you saw), call list_pictures, then get_pictures with up to \
+{get_max} numbers in one call."""
 
 # The same parts for a robot that roams (issue #658)
 ROAM_GOAL = """
@@ -147,7 +163,8 @@ picture. If the time is over first, it is an open goal: "done", and say that you
 After each step, the brain tells you the time, and your path as an estimate. Use the path: go to \
 places where you were not yet."""
 ROAM_STEPS = (
-    "Call the move and the next look in one answer: they run in this order, and it saves time."
+    "When you need a picture after a move, call the move and the look in one answer: they run in "
+    "this order, and it saves time."
 )
 ROAM_CHECK = """\
 The brain measures each move. An obstacle is not a failed step, and a move that ended early is not \
@@ -177,6 +194,7 @@ class TaskLoop:
         settings: Callable[[], dict] = config.ai_tasks,
         setups: Callable[[], dict[str, Setup]] = load_setups,
         memory: RobotMemory | None = None,
+        store: PictureStore | None = None,
     ):
         """`tools`: the brain's MCP tools (only the robot's are offered). `robots()`: every robot
         a task may drive. `stops()`: a count that grows with each STOP on any page."""
@@ -184,6 +202,7 @@ class TaskLoop:
         self.stops, self.settings, self.setups = stops, settings, setups
         self.sessions = sessions if sessions is not None else ProgramSessions()
         self.memory = memory if memory is not None else RobotMemory()
+        self.store = store if store is not None else PictureStore()
         self._task: asyncio.Task | None = None
         self._http: aiohttp.ClientSession | None = None
         self.state: dict = {}  # the running or last task, for the page
@@ -330,7 +349,8 @@ class TaskLoop:
             t["function"]["name"]: (t["function"]["parameters"] or {}).get("properties") or {}
             for t in offered
         }
-        tools = [*offered, recovery.CHECK_TOOL, FINISH_TOOL]
+        tools = [*offered, *pictures.TOOLS, recovery.CHECK_TOOL, FINISH_TOOL]
+        shown = TaskPictures(self.store, robot.name, text, settings["pictures"])
         look = set(getattr(robot, "look_tools", ()))
         roams = getattr(robot, "roams", False)
         news = getattr(robot, "not_failures", frozenset())
@@ -347,6 +367,7 @@ class TaskLoop:
             goal=ROAM_GOAL if roams else "",
             steps=ROAM_STEPS if roams else STEPS,
             check=(ROAM_CHECK if roams else CHECK).format(retries=recovery.RETRIES),
+            pictures=PICTURES.format(show=settings["pictures"], get_max=pictures.GET_MAX),
             memory=self._remembered(robot.name),
         )
         sent: list[dict] = [
@@ -382,9 +403,11 @@ class TaskLoop:
                     robot.start_task()  # not before: a goal that was not said starts nothing
                 reply = Reply()
                 offer = [FINISH_TOOL] if ending else tools
-                ask = asyncio.create_task(self._ask(setup, sent, reply, offer))
+                note = self._note(robot, last) if roams and self.state["rounds"] > 1 else ""
+                request = [*sent, *_now(note, shown.next_parts())]
+                ask = asyncio.create_task(self._ask(setup, request, reply, offer))
                 why = await self._wait(ask, stops0, deadline if ending else last)
-                self._count(setup, sent, reply)
+                self._count(setup, request, reply)
                 if why == "time limit" and time.monotonic() < deadline:
                     continue  # a slow answer: the model still gets its chance to end the task
                 if why:
@@ -417,6 +440,10 @@ class TaskLoop:
                         result = result or why
                     elif time.monotonic() >= last:
                         answer = "Error: not run: the time is over."
+                    elif call.name in (pictures.LIST, pictures.GET):
+                        logged, answer = shown.call(call.name, _object(call.arguments))
+                        bad = answer.startswith("Error:")
+                        self.calls.write(call.name, logged, "refused" if bad else "ok", answer)
                     else:
                         if call.name == recovery.CHECK:
                             problem = recovery.check_answer(call.arguments)
@@ -429,6 +456,9 @@ class TaskLoop:
                             remaining = last - time.monotonic()
                             arguments = _arguments(call, robot, params, remaining)
                             answer = await self.tools.call(call.name, arguments)
+                            if images := self.tools.take_images():
+                                shown.add(images)
+                                answer = answer or SEEN
                             problem = recovery.problem_in(call.name, answer, look, news)
                             if problem:
                                 self.calls.write("ai_check", {}, "error", problem)
@@ -449,9 +479,6 @@ class TaskLoop:
                                 tail = recovery.try_again(problem, failures.count, ideas)
                             answer = f"{answer}\n\n{tail}" if answer else tail
                     sent.append({"role": "tool", "tool_call_id": call.id, "content": answer})
-                show = getattr(robot, "show_pictures", SHOW_PICTURES)
-                note = self._note(robot, last) if roams else ""
-                _add_pictures(sent, self.tools.take_images(), show, note)
         except AiError as e:
             result, message = "AI error", str(e)
         except asyncio.CancelledError:
@@ -660,27 +687,8 @@ def _minutes(seconds: float) -> str:
     return f"{int(seconds // 60)} min {int(seconds % 60)} s"
 
 
-def _add_pictures(
-    sent: list[dict], images: list[dict], show: int = SHOW_PICTURES, note: str = ""
-) -> None:
-    """Send this round's `note` and pictures (the newest `show`) after the tool results, and leave
-    out those of earlier rounds: each picture costs input tokens in every later request, and an old
-    note is wrong."""
-    for m in list(sent):
-        if m["role"] == "user" and isinstance(m.get("content"), list):
-            m["content"] = [
-                p if p.get("type") != "image_url" else {"type": "text", "text": "(left out)"}
-                for p in m["content"]
-                if not p.get("text", "").startswith(NOTE)
-            ]
-            if not m["content"]:
-                sent.remove(m)
-    parts: list[dict] = [{"type": "text", "text": note}] if note else []
-    if images:
-        parts.append({"type": "text", "text": "The pictures from those tool calls:"})
-    if not parts:
-        return
-    for im in images[-show:]:
-        parts.append({"type": "text", "text": f"From {im['tool']}:"})
-        parts.append({"type": "image_url", "image_url": {"url": im["url"]}})
-    sent.append({"role": "user", "content": parts})
+def _now(note: str, shown: list[dict]) -> list[dict]:
+    """The end of a request: the note and the pictures. It is new for each request and does not stay
+    in the messages: each picture costs tokens, and the times and the note change."""
+    parts = [*([{"type": "text", "text": note}] if note else []), *shown]
+    return [{"role": "user", "content": parts}] if parts else []

@@ -80,9 +80,19 @@ def _http_error(setup: Setup, status: int, body: str) -> AiError:
     return AiError(f"{who} answered with an error (HTTP {status}). Try again in a moment.")
 
 
+PICTURE_TOKENS = 450  # about one camera picture, when a service gives no usage
+
+
+def _tokens(part) -> int:
+    if isinstance(part, dict) and part.get("type") == "image_url":
+        return PICTURE_TOKENS  # not its size as text: that is many times more
+    return len(json.dumps(part)) // 4
+
+
 def estimate(messages: list[dict], text: str) -> Usage:
-    chars_in = sum(len(json.dumps(m.get("content") or "")) for m in messages)
-    return Usage(tokens_in=chars_in // 4 + 1, tokens_out=len(text) // 4 + 1, estimated=True)
+    contents = [m.get("content") or "" for m in messages]
+    tokens = sum(sum(map(_tokens, c)) if isinstance(c, list) else _tokens(c) for c in contents)
+    return Usage(tokens_in=tokens + 1, tokens_out=len(text) // 4 + 1, estimated=True)
 
 
 async def stream_chat(
