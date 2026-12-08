@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — In VR, a canvas cuts a long text with no sign (issue #649)
+**What:** a VR window draws its words on a canvas of a fixed size. `fillText` has no wrap: a text wider than the canvas loses its two ends. "STOP not confirmed: press STOP again" is longer than the other states, so it was cut off in the Monitor windows and AI Control in VR, also with a short arm name. With two arms, "press STOP again" lost its end. A second cause: a plane that is nearer to you hides the row under it when you look down, so two rows looked correct on the canvas, but the green arm's warning box covered the first one.
+**Fix:** `stateLine` in `xr/modules.js` puts the state on its own row when one line is too long; only a row that is still too long (a long name) gets smaller. The state line is now as near to you as the warning. `tests/test_xr_stop_line.py` measures each `fillText` against its canvas in a headless browser. The test does not see a plane that hides another: look at a picture (`/xr?preview`).
+
 ### 2026-12-08 — A short hold is not a stop: a stopped SO-101 loses its squeeze (issue #648)
 **What:** the arm must hold while a Quest controller's position is an estimate (WebXR's `emulatedPosition`), and go on by itself after a short gap. The driver's `stop()` does not fit a short gap. An SO-101's `stop()` sets the goal to where the motors are. The gripper then no longer squeezes the object it holds, and a joint that sags under its load sags more each time. With no new command, an SO-101 holds at its last goal. The xArm's worker thread goes on toward its last goal, so "no new command" is not a hold there.
 **Fix:** a short gap sends no stop command. A driver that goes on by itself has `hold()` (the xArm). After 0.5 s, the arm freezes as after STOP. The xArm's worker also forgets the goal before a hold: it made a speed from the old and the new goal, and aimed up to 36° back.

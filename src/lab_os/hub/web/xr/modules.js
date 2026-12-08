@@ -278,7 +278,7 @@ export class ArmHologram {
     this.stopWarn.position.set(0, -0.238, 0.05);
     this.group.add(this.stopWarn);
     this.status = new CanvasPlane(1.0, 0.1, PX);
-    this.status.mesh.position.set(0, -0.32, 0.02);
+    this.status.mesh.position.set(0, -0.328, 0.05); // as near as the warning, which else hides its first row (issue #649)
     this.group.add(this.status.mesh);
     // the grab bar under the state line moves the window (xr/grab.js); the docked core sits at its right
     this.grabBar = new GrabBar();
@@ -333,12 +333,12 @@ export class ArmHologram {
     const s = this.units[0].feed.status;
     const who = { free: "Free", ai: "The AI tools" }[s?.control] || (s ? "An input page" : "");
     const none = this.kind && !s && this.units[0].feed.heard; // no arm of this kind
+    const word = armWord(s), name = s?.arm?.name || "Arm", control = who ? `   Control: ${who}` : "";
     const line = none ? `No ${KINDS[this.kind].robot} is connected to the brain`
-      : two ? (s ? `Control: ${who}` : "Connecting to the brain") : `${s?.arm?.name || "Arm"}: ${armWord(s)}${who ? `   Control: ${who}` : ""}`;
+      : two ? (s ? `Control: ${who}` : "Connecting to the brain") : `${name}: ${word}${control}`;
     this.status.paint((g, w, h) => {
-      g.textAlign = "center"; g.textBaseline = "middle"; g.font = `${FONT.linesW} ${h * 0.4}px ${FONT.lines}`;
-      g.fillStyle = line.includes(STOP_FAILED) ? C.danger : C.dim;
-      g.fillText(line, w / 2, h / 2);
+      const part = (text) => ({ text, color: line.includes(STOP_FAILED) ? C.danger : C.dim });
+      stateLine(g, w, h, [part(line)], none || two ? null : [[part(`${name}${control}`)], [part(word)]]);
     }, line);
     if (this.log) this._paintLog();
   }
@@ -376,6 +376,29 @@ function armWord(s) {
   return !s ? "Connecting to the brain" : s.arm?.connected === false ? "Disconnected" : s.stop_failed ? STOP_FAILED : s.frozen ? "Held still" : s.clutch ? "Following" : "Holding";
 }
 
+/** A state line in the middle of its canvas. `one`: its parts ({text, color, title: the CAPS title's font}) on one
+ *  line. `rows`: the same words on two lines, for when one line is too long (issue #649: "STOP not confirmed: press
+ *  STOP again" was cut off). A row that is still too long (a long arm name) gets smaller, only that row. */
+function stateLine(g, w, h, one, rows) {
+  const font = (p, k) => {
+    g.font = p.title ? `600 ${h * 0.36 * k}px ${FONT.ui}` : `${FONT.linesW} ${h * 0.4 * k}px ${FONT.lines}`;
+    spaced(g, p.title ? 0.18 : 0);
+  };
+  const width = (parts, k = 1) => parts.reduce((sum, p) => { font(p, k); return sum + g.measureText(p.text).width; }, 0);
+  const room = w * 0.98, lines = rows && width(one) > room ? rows : [one];
+  g.textBaseline = "middle"; g.textAlign = "left";
+  lines.forEach((parts, i) => {
+    const k = Math.min(1, room / width(parts));
+    let x = (w - width(parts, k)) / 2;
+    for (const p of parts) {
+      font(p, k); g.fillStyle = p.color;
+      g.fillText(p.text, x, lines.length > 1 ? h * (0.26 + 0.48 * i) : h / 2);
+      x += g.measureText(p.text).width;
+    }
+  });
+  spaced(g, 0);
+}
+
 /** One arm as a hologram: the line-drawn model turning slowly on its floor grid, a callout per joint
  *  and, with two arms, its name and state under it. Each unit has the same look (quick job 119). */
 class HoloArm {
@@ -389,7 +412,7 @@ class HoloArm {
     this.arm = null; this.loading = null; this.kind = null;
     this.callouts = [];
     this.name = new CanvasPlane(1.0, 0.1, PX);
-    this.name.mesh.position.set(0, -0.08, 0.02); // under its grid, beside STOP
+    this.name.mesh.position.set(0, -0.095, 0.02); // under its grid, beside STOP
     this.group.add(this.name.mesh);
   }
   load() {
@@ -475,15 +498,9 @@ class HoloArm {
     if (!two) return;
     const word = armWord(s), title = `${this.side === "left" ? "LEFT" : "RIGHT"} ARM`, name = s?.arm?.name || "";
     this.name.paint((g, w, h) => {
-      g.textBaseline = "middle"; g.textAlign = "center";
-      g.font = `600 ${h * 0.36}px ${FONT.ui}`; spaced(g, 0.18);
-      const a = `${title}   `; const aw = g.measureText(a).width;
-      g.font = `${FONT.linesW} ${h * 0.4}px ${FONT.lines}`; spaced(g, 0);
-      const b = `${name}   ${word}`; const bw = g.measureText(b).width;
-      const x0 = (w - aw - bw) / 2;
-      g.textAlign = "left";
-      g.font = `600 ${h * 0.36}px ${FONT.ui}`; spaced(g, 0.18); g.fillStyle = C.primary; g.fillText(a, x0, h / 2);
-      g.font = `${FONT.linesW} ${h * 0.4}px ${FONT.lines}`; spaced(g, 0); g.fillStyle = word === STOP_FAILED ? C.danger : C.dim; g.fillText(b, x0 + aw, h / 2);
+      const a = { text: `${title}   `, color: C.primary, title: true };
+      const part = (text) => ({ text, color: word === STOP_FAILED ? C.danger : C.dim });
+      stateLine(g, w, h, [a, part(`${name}   ${word}`)], [[a, part(name)], [part(word)]]);
     }, `${name}|${word}`);
   }
 }
