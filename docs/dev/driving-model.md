@@ -54,7 +54,7 @@ uv run --script scripts/driving_model/measure.py
 ./scripts/driving_model/measure_on_pi.sh
 ```
 
-`measure_on_pi.sh` moves nothing. It stops if raspbot1 has less than 3 GB of free storage, so do issue #660 first. It puts everything (uv, Python, PyTorch, the model) in one new folder on the Pi, and deletes that folder at the end. It was tested with a folder on the lab desktop in place of the Pi, not on a Pi.
+`measure_on_pi.sh` moves nothing. It stops if raspbot1 has less than 3 GB of free storage (issue #660 made enough space). It puts everything (uv, Python, PyTorch, the model) in one new folder on the Pi, and deletes that folder at the end. It was tested with a folder on the lab desktop in place of the Pi, not on a Pi.
 
 ## Not tested
 **NoMaD** (https://github.com/robodhruv/visualnav-transformer) takes no goal in words. It explores, or drives to a goal picture. An AI task can already wander (issue #658).

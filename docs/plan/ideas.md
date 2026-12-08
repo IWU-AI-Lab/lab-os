@@ -56,7 +56,7 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
   - the driving code that lab-os has on the brain (`raspbot_drive_to`, the calibration), moved to the car;
   - AprilTags on the walls, so that the car knows where it is when it sees one;
   - later, a small network that learns from the builder's driving (as in Donkeycar): the desktop trains it, the car runs it.
-- **First step:** measure a small detector and speech on the real Pi, after the card cleanup (#660).
+- **First step:** measure a small detector and speech on the real Pi (the card cleanup, #660, is done).
 - **Hardware:** a headless system leaves more memory and processor time. The 8 GB Pi 5 has the same processor, so it is not faster. A Raspberry Pi AI HAT+ can make the detector faster (check the space and the battery). A Jetson Orin Nano can run a small vision language model, but its board needs 9 to 20 V and the car's battery is 7.4 V: it needs its own battery.
 - **If the lab buys a robot:** look for wheel encoders, a gyroscope, a lidar, a depth camera, ROS 2 support, and a computer such as a Jetson Orin. The Raspbot has no encoders, gyroscope or lidar, and this probably limits its navigation more than its computer does.
 - **Between the two:** a local vision language model on the lab desktop's GPU (no cloud, but the car needs the router's Wi-Fi). The `local` setup in `config/models.yaml` is the place for it.

@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ssh -o ConnectTimeout=10 "$PI" true || { echo "$PI does not answer. Is it on?"; exit 1; }
 free_mb="$(ssh "$PI" 'df -Pm "$HOME" | awk "NR==2 {print \$4}"')"
 if [ "$free_mb" -lt "$NEED_MB" ]; then
-    echo "$PI has $free_mb MB of free storage. The test needs $NEED_MB MB. Do issue #660 first."
+    echo "$PI has $free_mb MB of free storage. The test needs $NEED_MB MB. Delete something on it first."
     exit 1
 fi
 if ! ssh "$PI" "mkdir $FOLDER"; then
