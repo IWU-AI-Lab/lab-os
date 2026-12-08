@@ -588,6 +588,7 @@ class TeleopLoop:
             )
         else:
             controller = frame.hands.get(self.mapper.config.hand)
+            was_following = self.mapper.engaged
             targets = self.mapper.step(
                 controller,
                 self.arm.read_joints(),
@@ -604,6 +605,10 @@ class TeleopLoop:
         if targets is None:
             if kind == "pose" and self.mapper.lost_grab:
                 self._freeze()  # tracking lost while driving: as after STOP (issue #628)
+            elif kind == "pose" and was_following and self.mapper.paused:
+                # the position is an estimate (issue #648). Not a stop: an SO-101's stop holds
+                # where the motors are, so its gripper would let go of what it squeezes
+                getattr(self.arm, "hold", lambda: None)()
             return
         self._resume()
         relative = self.relative_cap()

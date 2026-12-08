@@ -52,4 +52,7 @@ class Arm(Protocol):
 
     def resume(self) -> None: ...
 
+    # Optional, for a driver that goes on toward its last target by itself (the xArm's worker):
+    # `hold()` stays where the arm is now, and the next move_joints moves it again (issue #648).
+
     def close(self) -> None: ...
