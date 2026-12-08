@@ -1061,6 +1061,7 @@ def create_brain_app(
         start_off=set(place.start_off),  # issue #531: the Command Center changes it
         # a simulated screen with no tab goes back to its start screen like a hub (issue #564)
         idle_after_s=lambda: reset_after_s(load_theme(), app[BRAIN].venue),
+        page_ids=lambda: {page: vid for vid, (_, page) in device_views(plugins).items() if page},
     )
     app[QUEST_VIEW] = quest_view or QuestView()
     app[QUEST_WIFI] = quest_wifi_results

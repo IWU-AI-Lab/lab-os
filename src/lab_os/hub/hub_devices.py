@@ -30,7 +30,8 @@ after it closes: when the brain restarts, the pages reconnect and the list fills
 - **The Phone Remote** (issue #542): the phone's remote page (`/remote`) connects like a hub page,
   with `&kind=remote`, so the Command Center lists the phone with its sound and microphone
   buttons. It shows no pages: "Open on…", the assistant's screens, a start and Back leave it out,
-  and it is always listed as showing the Phone Remote.
+  and it is always listed as showing the Phone Remote. A page that a phone opens by its own address
+  (`/ai`) connects the same way, with `&kind=page&page=/ai`, and is listed as showing that page.
 - **Simulated screens** (issue #564, only in the test mode): the Simulation page's fake devices.
   The brain keeps a window for each of their screens by itself (`simulate`), with the screen's
   size, so they are listed, previewed and sent pages like a real hub. The page's Open button
@@ -80,6 +81,7 @@ ADDRESS_PREFIX = "addr-"  # the key of a page with no name, from its address (`a
 UNNAMED_SETTINGS = ("sound", "plays_on", "mic")
 UNNAMED = "Unnamed device"  # a page with no device name, as people see it (quick jobs 153, 167)
 REMOTE = "remote"  # the Phone Remote's view id: what a remote window always shows (issue #542)
+PAGE = "page"  # the kind of a page that a phone opened by its own address
 
 # "This device" settings: key → allowed values (None = a bool, list = a list of camera names). ""
 # means "not set" (the default).
@@ -308,7 +310,8 @@ class Window:
     hub_since: float = 0.0  # when it last left its start screen (time.monotonic(); issue #443)
     # the hub's panels that have no room on this screen (issue #556: ⚙ warns about them)
     hidden_panels: list[str] = field(default_factory=list)
-    remote: bool = False  # the Phone Remote (issue #542): no pages, no start screen
+    # the Phone Remote (issue #542), or a page a phone opened by its address: nothing opens on it
+    remote: bool = False
     simulated: bool = False  # a screen of the Simulation page (issue #564): kept by the brain
     tab: bool = False  # a simulated screen's tab is open: its page has the window now
     idle_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
@@ -353,6 +356,7 @@ class HubDevices:
         activity: Activity | None = None,
         start_off: set[str] | None = None,
         idle_after_s: Callable[[], float] | None = None,
+        page_ids: Callable[[], dict[str, str]] | None = None,
     ):
         self.windows: dict[str, Window] = {}
         # a simulated screen with no tab: back to its start screen after this (the hub's reset)
@@ -360,12 +364,21 @@ class HubDevices:
         # the addresses that may not start lab-os from their own start screen (issue #531)
         self.start_off: set[str] = start_off if start_off is not None else set()
         self.modules = modules
+        self.page_ids = page_ids or dict  # a page's address → its view id (a phone's own page)
         self.settings = store or DeviceSettings()
         self.activity = activity  # the Command Center's activity list (quick job 149)
 
     def _note(self, w: Window, text: str) -> None:
         if self.activity is not None:
             self.activity.add(f"{self.shown(w.key) if w.device else w.address} {text}", "page")
+
+    def _opened(self, w: Window) -> str:
+        """What opened with the window, for the activity list."""
+        if not w.remote:
+            return "the hub"
+        if w.showing == REMOTE:
+            return "the Phone Remote"
+        return self.modules().get(w.showing, w.showing)
 
     # ---------- the list ----------
     def of(self, device: str) -> list[Window]:
@@ -480,7 +493,11 @@ class HubDevices:
             elif not d["named"]:
                 name = f"{name} (an {UNNAMED.lower()} at {d['address'] or 'an unknown address'})"
             if d["remote"]:
-                lines.append(f"- {name}: the Phone Remote (a phone; it shows no pages)")
+                what = " and ".join(
+                    "the Phone Remote" if w["showing"]["id"] == REMOTE else w["showing"]["title"]
+                    for w in d["windows"]
+                )
+                lines.append(f"- {name}: {what} (a phone; no page can be opened on it)")
                 continue
             shows = []
             for w in d["windows"]:
@@ -655,7 +672,9 @@ class HubDevices:
         device = self.resolve(device)
         wins = [w for w in self.of(device) if w.id != sender_window]
         if wins and all(w.remote for w in wins):
-            raise DeviceError(f"{self.shown(device)} is a Phone Remote: it shows no pages")
+            raise DeviceError(
+                f"{self.shown(device)} is a phone (Phone Remote): no page opens on it"
+            )
         wins = [w for w in wins if not w.remote]
         if not wins:
             raise DeviceError(
@@ -708,7 +727,9 @@ class HubDevices:
         if target is None:
             raise DeviceError(f"that window of {device} isn't open any more")
         if target.remote:
-            raise DeviceError(f"{self.shown(device)} is a Phone Remote: it shows no pages")
+            raise DeviceError(
+                f"{self.shown(device)} is a phone (Phone Remote): no page opens on it"
+            )
         module = target.showing
         await self._send(target, {"type": "close"})
         target.showing, target.sent_from, target.sent_from_window = None, "", ""
@@ -773,7 +794,7 @@ class HubDevices:
 
     # ---------- the page's connection ----------
     def apply_state(self, w: Window, msg: dict) -> None:
-        if w.remote:  # always the Phone Remote (issue #542): only its monitor's size changes
+        if w.remote:  # it always shows its one page (issue #542): only its monitor's size changes
             msg = {k: v for k, v in msg.items() if k == "screen"}
         if msg.get("stage") in STAGES:
             w.set_stage(msg["stage"])
@@ -854,6 +875,10 @@ class HubDevices:
             w = Window(wid, name, ws, address, here=here)
             if request.query.get("kind") == REMOTE:  # the Phone Remote (issue #542)
                 w.remote, w.stage, w.showing = True, "hub", REMOTE
+            elif request.query.get("kind") == PAGE:  # a page a phone opened by its address
+                path = request.query.get("page", "")[:80]
+                w.remote, w.stage = True, "hub"
+                w.showing = self.page_ids().get(path) or path or PAGE
             first = not self.of(w.key)
         self.windows[wid] = w
         log.info(  # a page connecting: the log file only (issue #593)
@@ -864,7 +889,7 @@ class HubDevices:
             extra=ROUTINE,
         )
         if first:
-            self._note(w, "opened the Phone Remote" if w.remote else "opened the hub")
+            self._note(w, f"opened {self._opened(w)}")
         try:
             settings = self.settings.get(w.key)
         except DeviceError:
@@ -919,7 +944,7 @@ class HubDevices:
                 w.back_timer.cancel()
             log.info("device %s left (window %s)", name or "(no name)", wid, extra=ROUTINE)
             if not self.of(w.key):
-                self._note(w, "closed the Phone Remote" if w.remote else "closed the hub")
+                self._note(w, f"closed {self._opened(w)}")
             await self.broadcast()
         return ws
 

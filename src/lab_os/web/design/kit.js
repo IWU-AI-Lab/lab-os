@@ -15,11 +15,13 @@
 //   - on its own screen: "lab-os is off" when the brain stops (issue #499: Cameras, Diagnostics, Settings, the
 //     System Map and others had no link to the brain, so they never heard it). A page with no link of its own
 //     after its scripts run opens a watcher's one (/static/link.js, `?role=monitor`: it gets only brain_off and errors);
+//   - on a phone, on its own screen: the page is a device in the Command Center, as the Phone Remote is. A phone has
+//     no hub around the page, so without this the phone was not listed and its May drive could not be changed;
 //   <script type="module" src="/web/design/kit.js"></script>
 import { brainWindow, fullscreenButton, goFullscreen, isFull } from "/web/fullscreen.js";
 import { theme } from "/web/theme.js";
 import "/web/no-menu.js";
-import { deviceName, prefs } from "/web/device.js";
+import { connectDevice, deviceName, prefs } from "/web/device.js";
 import { onStopWarning } from "/web/stop-warning.js";
 
 const root = document.documentElement.style;
@@ -86,6 +88,9 @@ if (barStop) {
 
 // the bar: the place's name and the brain's clock (pages under lab-os-teleop have neither endpoint)
 const place = document.querySelector(".bar .place");
+// a phone, by the same rule as the brain's (hub/server.py → _phone); the Phone Remote connects by itself
+const agent = navigator.userAgent;
+const onPhone = (agent.includes("iPhone") || (agent.includes("Android") && agent.includes("Mobile"))) && !agent.includes("OculusBrowser");
 const clock = document.querySelector(".bar .clock");
 let offset = 0;
 if (!embedded) {
@@ -94,6 +99,7 @@ if (!embedded) {
     .then((h) => {
       if (!h) return;
       toHub.hidden = false;
+      if (onPhone && document.body.dataset.hubLink !== "off") connectDevice({ kind: "page", state: () => ({ stage: "hub" }) });
       if (h.title && place) place.textContent = h.title;
     })
     .catch(() => {});
