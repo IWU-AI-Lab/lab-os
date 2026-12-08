@@ -21,7 +21,7 @@
    - Lane 2: #659 (speak a goal to the assistant, for every robot).
    - With the builder in the lab: #660 (back up raspbot1's card, then delete what it does not need). It has the label `backlog`, so no lane takes it.
    - Done 2026-12-07: #657, #658, #659 and #665.
-   - Lane 1, next: #671 (the model sees the camera's picture after each move), then #661.
+   - Lane 1, next: #661.
    - **Tuesday's order:** start the card copy of #660. While it runs, do part 1 (the arm) of `docs/guides/lab-checklist.md` → "First: AI control". Then put the card back and do parts 2 to 4.
 6. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
 
@@ -36,7 +36,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 3. **Robot plug-ins** (done 2026-12-05). #477, #478.
 4. **Fixes after the showing** (done 2026-12-06). #603 to #611.
 5. **Safety and permission fixes** (done 2026-12-06). #623 to #631, #637.
-6. **The Raspbot drives by itself.** #665, #657 to #661, #671.
+6. **The Raspbot drives by itself.** #665, #657 to #661.
 7. **STOP fixes, second group.** #647 to #653.
 8. **The next plan.** From the builder's ideas.
 
