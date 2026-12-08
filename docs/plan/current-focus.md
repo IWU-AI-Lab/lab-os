@@ -21,7 +21,7 @@
    - Lane 2: #659 (speak a goal to the assistant, for every robot).
    - With the builder in the lab: #660 (back up raspbot1's card, then delete what it does not need). It has the label `backlog`, so no lane takes it.
    - Done 2026-12-07: #657, #658, #659 and #665.
-   - Lane 1, next: #674 (the model keeps its last 3 pictures, with the time and the place, and can ask for older ones), then #661.
+   - Lane 1, next: #674 (the model keeps its last 3 pictures, with the time, and can ask for older ones), then #661.
    - **Tuesday's order:** start the card copy of #660. While it runs, do part 1 (the arm) of `docs/guides/lab-checklist.md` → "First: AI control". Then put the card back and do parts 2 to 4.
 6. **The voice's models** (#675, label `backlog`): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Not this week (the builder); move it to lane 3 after the lab week.
 7. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
