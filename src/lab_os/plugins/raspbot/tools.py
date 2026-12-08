@@ -7,6 +7,10 @@ raspbot_turn turns by degrees and raspbot_drive drives by centimetres (issue #65
 the brain follows the move, and the answer says what really happened. raspbot_approach has no
 distance: it drives to the front stop. raspbot_look turns only the camera.
 
+For a task with a goal (issue #658): raspbot_drive_to drives to an object by its name (`follow`),
+raspbot_look_around gives pictures of every side, the pictures have a scale in degrees (`marks`),
+and `Trip` keeps the task's estimated path and says when the car is stuck.
+
 `RaspbotTools` is the car as a program's robot too (issue #566): `call("drive", ...)` does what
 raspbot_drive does, with the same checks and the same log entry, so `run_program` drives it. A
 drive takes a camera picture before and after (in the AI tool log).
@@ -15,6 +19,7 @@ The AI chooses its speed, up to Max Speed and a person's Speed slider (issue #66
 changes Max Speed: only a person does, on a page."""
 
 import asyncio
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Literal
 
@@ -23,10 +28,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from lab_os.object_labels import shared_detector
-from lab_os.plugins.raspbot import sight
+from lab_os.plugins.raspbot import marks, sight
 from lab_os.plugins.raspbot.calibration import KIND, SIDES, TURNS
 from lab_os.plugins.raspbot.driver import RaspbotDesk, percent
+from lab_os.plugins.raspbot.follow import LOST_S, Follower
 from lab_os.plugins.raspbot.moves import APPROACH_MAX_S, MOVE_MAX_S, Move, Mover
+from lab_os.plugins.raspbot.trip import Trip, side, wrap
 from lab_os.robots.profiles import profile_for
 from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
@@ -49,8 +56,23 @@ DRIVE_DIRECTIONS = {
 }
 LOOKS = {"left": (1, 0), "right": (-1, 0), "up": (0, 1), "down": (0, -1), "ahead": (0, 0)}
 SAY = {v: k for k, v in DRIVE_DIRECTIONS.items()} | {"left": "left", "right": "right"}
+TURN_FIRST_DEG = 10.0  # drive_to: an object further to the side needs a turn on the spot first
+AFTER_TURN_DEG = 25.0  # after that turn, the object is not further than this from the front
+LOOK_STEP_DEG = 60.0  # look_around: from one picture to the next, if the camera sees this much
+TURN_PART_DEG, TURN_PARTS = 90.0, 4  # look_around's turn to the back: one move is not enough
 PICTURE_WAIT_S = 3.0  # a drive's before and after picture: left out after this long
-TOOLS = ("status", "camera", "find_object", "look", "turn", "drive", "approach", "stop")
+TOOLS = (
+    "status",
+    "camera",
+    "find_object",
+    "look",
+    "look_around",
+    "turn",
+    "drive",
+    "drive_to",
+    "approach",
+    "stop",
+)
 # each skill's MCP tool (config/robots/raspbot.yaml)
 SKILL_TOOLS = {
     "camera": "raspbot_camera",
@@ -67,12 +89,6 @@ class Refused(Exception):
 
 class NoSkill(Refused):
     """A tool the car has no skill for (its profile)."""
-
-
-def _side(deg: float) -> str:
-    """A direction as words: 3.2 → "3.2° right"."""
-    deg = round(deg, 1)
-    return f"{abs(deg):g}° {'right' if deg > 0 else 'left'}" if deg else "0°"
 
 
 async def _no_camera() -> AsyncIterator[bytes]:
@@ -94,6 +110,7 @@ class RaspbotTools:
         self.desk, self.snapshot, self.calls = desk, snapshot, calls
         self.mover = Mover(desk, stream, may_move)
         self.profile = profile_for(getattr(desk.bot, "model", "raspbot"))
+        self.trip = Trip()  # the task's path
         self.detector: Callable[[], object] = shared_detector  # find_object's (tests replace it)
 
     @property
@@ -105,11 +122,31 @@ class RaspbotTools:
     def start_task(self) -> None:
         """An AI task starts on the car."""
         self.desk.start_ai_task()
+        self.trip = Trip()
+
+    # An AI task may wander (issue #658): these results are news for the model, not failed steps.
+    # The task ends when `stuck()` says why.
+    roams = True
+    not_failures = frozenset(("obstacle", "time_limit", "lost", "not_seen"))
+    show_pictures = 6  # raspbot_look_around's, all around
+
+    def stuck(self) -> str:
+        return self.trip.stuck()
+
+    def task_note(self) -> str:
+        """What the task's model gets after each step."""
+        return self.trip.words()
 
     robot_arg = None  # its MCP tools take no robot name: there is one car (issue #567)
-    # The tools that only look (at most the camera moves): a recovery does not check them (#569)
+    # The tools for looking: a recovery does not check them (#569)
     look_tools = frozenset(
-        ("raspbot_status", "raspbot_camera", "raspbot_find_object", "raspbot_look")
+        (
+            "raspbot_status",
+            "raspbot_camera",
+            "raspbot_find_object",
+            "raspbot_look",
+            "raspbot_look_around",
+        )
     )
 
     def ai_tools(self) -> list[str]:
@@ -121,6 +158,10 @@ class RaspbotTools:
                 out.append(tool)
         if self.profile.has("camera"):
             out.insert(out.index("raspbot_camera") + 1, "raspbot_find_object")
+            if self.profile.has("look"):
+                out.append("raspbot_look_around")
+            if self.profile.has("approach"):
+                out.append("raspbot_drive_to")
         return out
 
     def _need(self, skill: str, tool: str, args: dict) -> None:
@@ -146,19 +187,31 @@ class RaspbotTools:
         desk = self.desk
         speed = None if speed_pct is None else speed_pct / 100
         limit_before = desk.person_limit
-        low = desk.calibration.lowest.get(direction, 0)
-        if target is not None and low:
-            said = self._too_slow(direction, low, speed)
+        if target is not None:
+            said, speed = self._speed_for(direction, speed)
             if said:
                 return self._answer(Move(direction, "refused", said), target)
-            if speed is None and self.desk.next_ai_speed() < low:
-                speed = low
         move = await self.mover.run(direction, stops, target=target, speed=speed, limit_s=limit_s)
+        self.trip.add(move, target)
         out = self._answer(move, target)
-        person = desk.person_limit != limit_before
+        return self._with_speed_note(out, move, speed, limit_before)
+
+    def _with_speed_note(
+        self, out: dict, move: Move, speed: float | None, limit_before: float | None
+    ) -> dict:
+        person = self.desk.person_limit != limit_before
         if move.started is not None and (note := self._speed_note(speed, person)):
             out["speed_note"] = note
         return out
+
+    def _speed_for(self, direction: str, speed: float | None) -> tuple[str, float | None]:
+        """Why the car would not move ("" when it does), and the speed that moves it."""
+        low = self.desk.calibration.lowest.get(direction, 0)
+        if not low:
+            return "", speed
+        if said := self._too_slow(direction, low, speed):
+            return said, speed
+        return "", low if speed is None and self.desk.next_ai_speed() < low else speed
 
     def _too_slow(self, direction: str, low: float, speed: float | None) -> str:
         """Why the car would not move at this speed, or ""."""
@@ -188,7 +241,7 @@ class RaspbotTools:
         amount = round(move.amount, 1)
         out |= {"turned_deg": amount} if turn else {"driven_cm": amount}
         if not turn:
-            out["drift"] = "not seen" if move.turned_deg is None else _side(move.turned_deg)
+            out["drift"] = "not seen" if move.turned_deg is None else side(move.turned_deg)
             if move.ahead_cm is not None and move.direction in SIDES:
                 out["forward_cm"] = round(move.ahead_cm, 1)
         why = ""
@@ -234,9 +287,15 @@ class RaspbotTools:
     async def _logged_move(
         self, tool: str, args: dict, direction: str, target: float | None = None, **kw
     ) -> dict:
+        return await self._logged(
+            tool, args, lambda stops: self._move(direction, stops, target, **kw)
+        )
+
+    async def _logged(self, tool: str, args: dict, move: Callable[[int], Awaitable[dict]]) -> dict:
+        """Do `move(stops)`, with a picture before and after it in the log."""
         stops = self.desk.stops  # a STOP during the first picture ends it too (issue #625)
         before = await self._picture()
-        out = await self._move(direction, stops, target, **kw)
+        out = await move(stops)
         after = await self._picture()
         pictures = {}
         if before or after:
@@ -294,13 +353,75 @@ class RaspbotTools:
 
     async def camera(self) -> dict:
         self._need("camera", "raspbot_camera", {})
+        looks = self.desk.looks
         try:
             jpeg = await self.snapshot()
         except LookupError as e:
             self.calls.write("raspbot_camera", {}, "refused", str(e))
             raise Refused(str(e)) from e
         self.calls.write("raspbot_camera", {}, "ok", {"bytes": len(jpeg)})
-        return {"camera": self.name, "image_jpeg": jpeg}
+        return {"camera": self.name, "image_jpeg": await self._marked(jpeg, looks)}
+
+    async def _marked(self, jpeg: bytes, looks: tuple[float, float]) -> bytes:
+        """The picture with the scale in degrees and the front distance under it."""
+        focal, mm = self.desk.calibration.focal, self.desk.bot.fresh_distance_mm
+        return await self.mover.compute(marks.mark, jpeg, focal, looks, mm)
+
+    async def look_around(self, behind: bool = False) -> dict:
+        """Pictures of every side, with their directions: the camera turns, and for `behind` the car
+        turns too. The JPEGs are under "images_jpeg"."""
+        args = {"behind": behind}
+        for skill in ("look", "camera", *(("turn",) if behind else ())):
+            self._need(skill, "raspbot_look_around", args)
+        stops, owner = self.desk.stops, object()
+        sees = sight.width_deg(self.desk.calibration.focal)
+        step = min(LOOK_STEP_DEG, 5 * math.floor(sees / 5))
+        shots: list[tuple[float, bytes]] = []  # (the direction from the first front, the picture)
+        turned, why = 0.0, None
+        for half in range(2 if behind else 1):
+            if half:
+                turned, why = await self._turn_to_the_back(stops)
+            for pan in (step, 0, -step):
+                why = why or self.mover.why_not(stops)
+                if not why and (message := await self.mover.look(owner, pan, 0)):
+                    why = "refused", message
+                if why:
+                    break
+                looks = self.desk.looks
+                if not (jpeg := await self.mover.jpeg()):
+                    why = "refused", "The Raspbot's camera does not answer."
+                    break
+                shots.append((turned - looks[0], await self._marked(jpeg, looks)))
+        why = why or self.mover.why_not(stops)
+        if not why:
+            await self.mover.look(owner, 0, 0)
+        result, message = why or ("done", "")
+        out = {
+            "result": result,
+            "message": message,
+            "pictures": [
+                f"Picture {n}: {side(wrap(deg - turned))}" for n, (deg, _) in enumerate(shots, 1)
+            ],
+            "directions": "from the car's front as it is now, to the middle of each picture",
+            "distance_mm": self.desk.bot.fresh_distance_mm,
+        }
+        if behind:
+            out["turned"] = side(turned)
+        self.calls.write("raspbot_look_around", args, result, out)
+        return out | {"images_jpeg": [jpeg for _, jpeg in shots]}
+
+    async def _turn_to_the_back(self, stops: int) -> tuple[float, tuple[str, str] | None]:
+        """Turn the car around in a few moves. Returns how far it came, and why it ended early."""
+        turned = 0.0
+        for _ in range(TURN_PARTS):
+            part = min(TURN_PART_DEG, 180 - turned)
+            if part < 10:
+                break
+            out = await self._move("right", stops, part)
+            turned += out.get("turned_deg", 0.0)
+            if out["result"] not in ("done", "time_limit"):
+                return turned, (out["result"], out["message"])
+        return turned, None
 
     async def find_object(self, label: str, camera: str | None = None) -> dict:
         """Find an object by its name in the car's camera picture: picture places only."""
@@ -312,20 +433,23 @@ class RaspbotTools:
             finder.check_label(label)
             looks = self.desk.looks
             jpeg = await self.snapshot()
-            detector = await asyncio.to_thread(self.detector)
-            out = await asyncio.to_thread(finder.look, detector, jpeg, label, self.name, None)
+            detector = await self.mover.compute(self.detector)
+            out = await self._matches(detector, jpeg, label)
             self._directions(out, looks)
         except (LookupError, FileNotFoundError, finder.NotFound, Refused) as e:
             self.calls.write("raspbot_find_object", args, "refused", str(e))
             raise Refused(str(e)) from e
         return self.calls.write("raspbot_find_object", args, "ok", out)["result"]
 
+    async def _matches(self, detector, jpeg: bytes, label: str) -> dict:
+        return await self.mover.compute(finder.look, detector, jpeg, label, self.name, None)
+
     def _directions(self, out: dict, looks: tuple[float, float]) -> None:
         """Each match's direction from the car's front, for raspbot_turn."""
         cal, w, h = self.desk.calibration, out["width_px"], out["height_px"]
         for one in out["found"]:
             x, y = one["picture_px"]["x"] / w - 0.5, (one["picture_px"]["y"] - h / 2) / w
-            one["from_front"] = _side(sight.direction_deg(x, y, cal.focal, *looks))
+            one["from_front"] = side(sight.direction_deg(x, y, cal.focal, *looks))
         out["from_front"] = (
             "the direction from the car's front: turn by it with raspbot_turn. "
             + ("Measured" if cal.measured else "An estimate: the car has no calibration")
@@ -406,7 +530,7 @@ class RaspbotTools:
     def _looks(self) -> dict:
         """Where the camera looks, from the car's front."""
         pan, tilt = self.desk.looks
-        return {"camera_direction": _side(-pan), "camera_up_deg": round(tilt, 1)}
+        return {"camera_direction": side(-pan), "camera_up_deg": round(tilt, 1)}
 
     async def approach(self, speed_pct: float | None = None) -> dict:
         speed = self._speed_arg(speed_pct)
@@ -414,6 +538,110 @@ class RaspbotTools:
         return await self._logged_move(
             "raspbot_approach", speed, "forward", limit_s=APPROACH_MAX_S, **speed
         )
+
+    async def drive_to(self, label: str, speed_pct: float | None = None) -> dict:
+        """Drive to an object by its name: the camera steers the car."""
+        args = {"label": label} | self._speed_arg(speed_pct)
+        for skill in ("approach", "turn", "camera"):
+            self._need(skill, "raspbot_drive_to", args)
+        stops = self.desk.stops
+        try:
+            finder.check_label(label)
+            detector = await self.mover.compute(self.detector)
+            finder.words_for(detector, label)
+        except (FileNotFoundError, finder.NotFound) as e:
+            self.calls.write("raspbot_drive_to", args, "refused", str(e))
+            raise Refused(str(e)) from e
+        speed = None if speed_pct is None else speed_pct / 100
+
+        async def go(_stops: int) -> dict:  # a STOP while the detector loads counts too
+            return await self._drive_to(label, detector, stops, speed)
+
+        return await self._logged("raspbot_drive_to", args, go)
+
+    async def _drive_to(self, label: str, detector, stops: int, speed: float | None) -> dict:
+        desk, mover, limit_before = self.desk, self.mover, self.desk.person_limit
+
+        def ended(result: str, message: str) -> dict:
+            return self._answer(Move("forward", result, message), None)
+
+        said, speed = self._speed_for("forward", speed)
+        if said:
+            return ended("refused", said)
+        if why := mover.why_not(stops):
+            return ended(*why)
+        if message := await mover.look(object(), 0, 0):
+            return ended("refused", message)
+        speed = desk.next_ai_speed() if speed is None else speed
+        turned = used = 0.0
+
+        def unseen(result: str, message: str) -> dict:
+            if why := mover.why_not(stops):
+                return ended(*why)
+            if follower.problem:
+                return ended("refused", follower.problem)
+            return ended(result, message) | {"turned": side(turned)}
+
+        def go_on() -> bool:
+            return mover.why_not(stops) is None
+
+        async def look(jpeg: bytes) -> dict:
+            return await self._matches(detector, jpeg, label)
+
+        async with Follower(mover.stream, look, desk.calibration) as follower:
+            if not await follower.find(go_on=go_on):
+                return unseen(
+                    "not_seen",
+                    f"The camera sees no {label} in front of the car. Look around, turn to it, and "
+                    "try again.",
+                )
+            if abs(deg := follower.deg) > TURN_FIRST_DEG:
+                way = "right" if deg > 0 else "left"
+                low = desk.calibration.lowest.get(way, 0)
+                if low and (said := self._too_slow(way, low, None)):
+                    return ended("refused", said)
+                follower.pause()
+                turn = await mover.run(way, stops, target=abs(deg), speed=max(speed, low))
+                self.trip.add(turn, abs(deg))
+                turned = math.copysign(turn.amount, deg)
+                if turn.result != "done":
+                    message = turn.message or f"The car did not turn to the {label}. Call it again."
+                    return ended(turn.result, message) | {"turned": side(turned)}
+                used = turn.ended - turn.started
+                if not await follower.find(AFTER_TURN_DEG, go_on):
+                    return unseen("lost", f"The camera does not see the {label} after the turn.")
+            left = MOVE_MAX_S - used
+            move = await mover.run("forward", stops, speed=speed, limit_s=left, guide=follower)
+        at_end = move.ended - follower.seen_at <= LOST_S
+        arrived = move.result == "obstacle" and at_end and follower.ahead
+        self.trip.add(move, arrived=arrived)
+        out = self._answer(move, None)
+        out.pop("drift", None)
+        out["turned"] = side(turned + (move.turned_deg or 0.0))
+        out["object_from_front"] = side(follower.deg)
+        if arrived:
+            out["result"] = "arrived"
+            out["message"] = (
+                f"The car stands in front of something, and the {label} is straight ahead in the "
+                "picture. Check it in a picture."
+            )
+        elif move.result == "obstacle":
+            out["message"] = (
+                f"Something is in front of the car, and the {label} is not straight ahead. Drive "
+                "around it."
+            )
+        elif move.result == "lost":
+            out["message"] = (
+                f"The camera did not see the {label} any more, so the car stopped. Look again. A "
+                "thing that is very near is hard to see: if it is straight ahead in the picture, "
+                "raspbot_approach goes the rest."
+            )
+        elif move.result == "time_limit":
+            out["message"] = (
+                f"One move lasts {MOVE_MAX_S:g} s at most, and the car is not there yet. Call it "
+                "again to go on."
+            )
+        return self._with_speed_note(out, move, speed, limit_before)
 
     async def stop(self) -> dict:
         await self.desk.stop("AI tool")
@@ -459,7 +687,9 @@ def add_raspbot_tools(
 
     @server.tool(annotations=READ)
     async def raspbot_camera() -> Image:
-        """See one JPEG picture from the Raspbot's camera. Keep the robot still while looking."""
+        """See one JPEG picture from the Raspbot's camera. Keep the robot still while looking.
+        Under the picture is a scale: the degrees to the left and right of the car's front (turn by
+        them with raspbot_turn), and the front distance."""
         return Image(data=(await run("camera"))["image_jpeg"], format="jpeg")
 
     @server.tool(annotations=READ)
@@ -480,6 +710,17 @@ def add_raspbot_tools(
         camera straight ahead by themselves. Returns where the camera looks from the car's front."""
         mark_ai_tool(ctx)
         return await run("look", direction=direction, degrees=degrees)
+
+    @server.tool(annotations=MOVE)
+    async def raspbot_look_around(ctx: Context, behind: bool = False) -> list:
+        """Look around in one call: 3 pictures (left, ahead, right), each with its direction from
+        the car's front and a scale in degrees. Only the camera turns. behind true: the car also
+        turns around on the spot (the sides must be clear), and you get 3 more pictures. The car
+        then looks to where its back was; every direction is from its front as it is now."""
+        mark_ai_tool(ctx)
+        out = await run("look_around", behind=behind)
+        images = out.pop("images_jpeg")
+        return [out, *(Image(data=jpeg, format="jpeg") for jpeg in images)]
 
     @server.tool(annotations=MOVE)
     async def raspbot_turn(
@@ -516,11 +757,26 @@ def add_raspbot_tools(
         return await run("drive", direction=direction, cm=cm, speed_pct=speed_pct)
 
     @server.tool(annotations=MOVE)
+    async def raspbot_drive_to(ctx: Context, label: str, speed_pct: SpeedPct | None = None) -> dict:
+        """Drive to an object by its name ("chair", "backpack"; the names of raspbot_find_object, so
+        "chair" and not "red chair": with more than one chair, turn to the red one first).
+        The brain finds it in the camera's picture, turns to it, and steers so that it stays in the
+        middle. The object must be in the picture with the camera straight ahead: turn to it first.
+        With more than one, it takes the one that is nearest to the car's front.
+        "arrived": the object is in front of the car, at the front sensor's 20 cm. "time_limit": the
+        5 s of one move are over: call it again to go on. "lost": the camera did not see the object
+        for 0.5 s. "not_seen": it was not in the picture, and the car did not move. "obstacle":
+        another thing is in the way: drive around it. speed_pct: as for raspbot_drive."""
+        mark_ai_tool(ctx)
+        return await run("drive_to", label=label, speed_pct=speed_pct)
+
+    @server.tool(annotations=MOVE)
     async def raspbot_approach(ctx: Context, speed_pct: SpeedPct | None = None) -> dict:
         """Drive straight toward an object already aligned ahead, with no distance to give (for a
-        distance, use raspbot_drive). Stop at the front sensor's
-        20 cm threshold, on loss of the reading, or after at most 10 seconds. Inspect the camera
-        first. An obstacle result means the sensor saw an object, which may be a different one.
+        distance, use raspbot_drive; for an object that the detector knows, raspbot_drive_to).
+        Stop at the front sensor's 20 cm threshold, on loss of the reading, or after at most 10
+        seconds. Inspect the camera first. An obstacle result means the sensor saw an object, which
+        may be a different one.
         speed_pct: as for raspbot_drive."""
         mark_ai_tool(ctx)
         return await run("approach", speed_pct=speed_pct)

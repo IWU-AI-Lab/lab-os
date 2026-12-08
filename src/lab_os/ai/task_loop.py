@@ -10,6 +10,12 @@ Swappable parts, so nothing here names a robot or a model:
   skills: a task that needs another skill ends with "cannot". A robot may also have `start_task()`
   (called before a task's first model request) and `max_speed_api` (the address of its Max Speed,
   for the Task panel's box; issue #665).
+- **A robot that roams** (`roams`, a car; issue #658): its goal may have an end ("drive to the
+  chair") or be open ("wander for 3 minutes"); the model reads that from the words. No number of
+  steps ends such a task, only the time, the cost, STOP, failed steps in a row, or the robot's
+  `stuck()`. After each step the model gets the time and the robot's `task_note()` (its path).
+  Shortly before the time limit the robot moves no more, and the model ends the task: an open goal
+  is then done.
 
 Every move goes through the brain's own MCP tools, so it has every check an AI tool's call has
 (STOP, the soft limits, the floor, the speed caps, one controller at a time) and shows on the AI
@@ -50,11 +56,16 @@ from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramSessions
 log = logging.getLogger(__name__)
 
 SESSION = "task"  # the program session of a task: it ends with the task
-MAX_ROUNDS = 40  # model requests in one task
+MAX_ROUNDS = 40  # model requests in one task (a robot that roams has no such limit)
+LAST_S, LAST_PART = (
+    30.0,
+    0.2,
+)  # roaming: the end of the time limit (at most this part) is for finish
 MAX_TASK_CHARS = 500
 TICK_S = 0.1  # how often a running request checks for STOP and the time limit
 QUIET_S = 90.0  # a model that thinks before it answers is quiet for a while
 SHOW_PICTURES = 4  # pictures sent with one round (the newest); older rounds' are left out
+NOTE = "Now:"  # how the note after each step begins (a robot that roams)
 TAKEN = "May drive taken away"  # why a task ended; the page gets "stopped" and the sentence
 NOT_SAID = "not started"  # the sentence before the first move was cut off (issue #659)
 NOT_STARTED = "The task did not start, because something interrupted its first sentence."
@@ -66,9 +77,10 @@ FINISH_TOOL = {
         "name": FINISH,
         "description": "End the task. result: done (the task is done, and you checked it), "
         "failed (you tried and can't do it), or cannot (the robot lacks a skill the task needs; "
-        "name it in missing_skill). summary: one sentence for the person. note: one short "
-        "lesson for the next task on this robot (for example 'the grip needs 1 cm lower for "
-        "small bricks'), or leave it out. keep_program: true keeps the last program that worked, "
+        "name it in missing_skill). summary: one sentence for the person (an open "
+        "goal: one or two, on what the robot did and saw). note: one short lesson for the "
+        "next task on this robot (for example 'the grip needs 1 cm lower for small "
+        "bricks'), or leave it out. keep_program: true keeps the last program that worked, "
         "for later tasks on this robot.",
         "parameters": {
             "type": "object",
@@ -94,18 +106,17 @@ The robot: {name} ({title}). Its skills: {skills}. The tools act on it.
 In a run_program program, name it in each robot call: {program_arg}="{name}".
 
 Work in a loop: look first (the status, camera pictures), then move with one tool or write one \
-short program (run_program), then look again and check the result. Go on until the task is done.
+short program (run_program), then look again and check the result. Go on until the task is \
+done.{goal}
 - Done and checked: call finish with result "done".
 - Tried and can't: call finish with "failed", and say why.
 - The task needs a skill this robot doesn't have: don't try. Call finish with "cannot", and name \
 the skill in missing_skill.
 - A result that says "stopped": call finish with "failed". Never move again after a stop.
-Each step costs money and time: this task ends after {minutes:g} minutes or ${dollars:.2f}. Prefer \
-one program for several moves. Write one short line before each move.
+Each step costs money and time: this task ends after {minutes:g} minutes or ${dollars:.2f}. \
+{steps} Write one short line before each move.
 
-After each move, check it: look at the after picture and the numbers, and call check_step (ok, or \
-the problem). The brain also checks the robot's own readings. After a failed step, try again in \
-another way. After {retries} tries again, the next failed step ends the task.
+{check}
 
 What earlier tasks on this robot learned (its memory; newest first). Use it: a program that \
 worked can do the same task again in one step.
@@ -115,6 +126,39 @@ the task.
 
 Notes on the tools (written for every AI tool; use only the tools you have):
 {notes}"""
+
+
+STEPS = "Prefer one program for several moves."
+CHECK = """\
+After each move, check it: look at the after picture and the numbers, and call check_step (ok, or \
+the problem). The brain also checks the robot's own readings. After a failed step, try again in \
+another way. After {retries} tries again, the next failed step ends the task."""
+
+# The same parts for a robot that roams (issue #658)
+ROAM_GOAL = """
+Read from the words which kind of goal it is:
+- A goal with an end ("drive to the red chair"): go on until you are there, check it in a picture, \
+then finish with "done".
+- An open goal ("wander for 3 minutes", "find out where you can go"): go on until the time in the \
+goal is over. Without a time, go on until you know the answer, or until the brain says that the \
+time is over. Then finish with "done", and say in one or two sentences what you did and saw.
+- A search ("look for a cup"): finish with "done" as soon as you see it and checked it in a \
+picture. If the time is over first, it is an open goal: "done", and say that you did not find it.
+After each step, the brain tells you the time, and your path as an estimate. Use the path: go to \
+places where you were not yet."""
+ROAM_STEPS = (
+    "Call the move and the next look in one answer: they run in this order, and it saves time."
+)
+ROAM_CHECK = """\
+The brain measures each move. An obstacle is not a failed step, and a move that ended early is not \
+one: choose another direction, or go on. Call check_step only when a picture shows that a move did \
+not do what its answer says (ok false, and the problem). After a failed step, try again in another \
+way. After {retries} failed steps in a row, the next one ends the task. A robot that is stuck ends \
+the task too."""
+TIME_OVER = """\
+The time is over, and the robot does not move any more. Call finish now. An open goal or a search: \
+"done", and say in one or two sentences what you did and saw. A goal with an end that you did not \
+reach: "failed", and say how far you came."""
 
 
 class TaskRefused(Exception):
@@ -288,6 +332,9 @@ class TaskLoop:
         }
         tools = [*offered, recovery.CHECK_TOOL, FINISH_TOOL]
         look = set(getattr(robot, "look_tools", ()))
+        roams = getattr(robot, "roams", False)
+        news = getattr(robot, "not_failures", frozenset())
+        ideas = recovery.ROAM_IDEAS if roams else recovery.ARM_IDEAS
         program_arg = "robot" if robot.profile.kind == "car" else "arm"
         system = SYSTEM.format(
             name=robot.name,
@@ -297,7 +344,9 @@ class TaskLoop:
             minutes=settings["time_limit_min"],
             dollars=limit_usd,
             notes=self.tools.server.instructions,  # with the robot plug-ins' lines
-            retries=recovery.RETRIES,
+            goal=ROAM_GOAL if roams else "",
+            steps=ROAM_STEPS if roams else STEPS,
+            check=(ROAM_CHECK if roams else CHECK).format(retries=recovery.RETRIES),
             memory=self._remembered(robot.name),
         )
         sent: list[dict] = [
@@ -308,27 +357,36 @@ class TaskLoop:
         self.calls.write("ai_task", args, "next", "")
         log.info("AI task started: %r on %s with %s/%s", text, robot.name, setup.name, setup.model)
         result, message, nudges = "", "", 0
-        failures, learned = 0, {"program": ""}
+        failures, learned = recovery.Failures(in_a_row=roams), {"program": ""}
         try:
             if said is not None:
                 result = await self._wait_said(said, stops0)
                 self.state["_t0"] = time.monotonic()
             deadline = time.monotonic() + limit_s
+            # from here on, a robot that roams stands still and the model ends the task
+            last = deadline - min(LAST_S, LAST_PART * limit_s) if roams else deadline
+            ending = False
             while not result:
                 why = self._why_end(stops0, deadline, limit_usd)
                 if why:
                     result = why
                     break
-                if self.state["rounds"] >= MAX_ROUNDS:
+                if not ending and time.monotonic() >= last:
+                    ending = True
+                    sent.append({"role": "user", "content": TIME_OVER})
+                if self.state["rounds"] >= MAX_ROUNDS and not roams:
                     result, message = "failed", f"It took more than {MAX_ROUNDS} steps."
                     break
                 self.state["rounds"] += 1
                 if self.state["rounds"] == 1 and hasattr(robot, "start_task"):
                     robot.start_task()  # not before: a goal that was not said starts nothing
                 reply = Reply()
-                ask = asyncio.create_task(self._ask(setup, sent, reply, tools))
-                why = await self._wait(ask, stops0, deadline)
+                offer = [FINISH_TOOL] if ending else tools
+                ask = asyncio.create_task(self._ask(setup, sent, reply, offer))
+                why = await self._wait(ask, stops0, deadline if ending else last)
                 self._count(setup, sent, reply)
+                if why == "time limit" and time.monotonic() < deadline:
+                    continue  # a slow answer: the model still gets its chance to end the task
                 if why:
                     result = why
                     break
@@ -357,33 +415,43 @@ class TaskLoop:
                     elif why := self._why_end(stops0, deadline, limit_usd):
                         answer = f"Error: not run: {why}."
                         result = result or why
+                    elif time.monotonic() >= last:
+                        answer = "Error: not run: the time is over."
                     else:
                         if call.name == recovery.CHECK:
                             problem = recovery.check_answer(call.arguments)
                             seen = ("error", problem) if problem else ("ok", "It worked.")
                             self.calls.write("ai_check", {}, *seen)
                             answer = "" if problem else "Good. Go on."
+                            if not problem:
+                                failures.worked(checked=True)
                         else:
-                            remaining = deadline - time.monotonic()
+                            remaining = last - time.monotonic()
                             arguments = _arguments(call, robot, params, remaining)
                             answer = await self.tools.call(call.name, arguments)
-                            problem = recovery.problem_in(call.name, answer, look)
+                            problem = recovery.problem_in(call.name, answer, look, news)
                             if problem:
                                 self.calls.write("ai_check", {}, "error", problem)
                             elif call.name == "run_program":
                                 learned["program"] = _program_that_ran(arguments, answer)
+                            if not problem and call.name not in look:
+                                failures.worked()
+                            if roams and self.stops() == stops0 and (stuck := robot.stuck()):
+                                result, message, problem = "failed", stuck, None
                         if problem:
-                            failures += 1
-                            self.state["retries"] = min(failures, recovery.RETRIES)
-                            if failures > recovery.RETRIES:
+                            failures.failed()
+                            self.state["retries"] = min(failures.count, recovery.RETRIES)
+                            if failures.count > recovery.RETRIES:
                                 result, message = "failed", recovery.gave_up(problem)
                                 learned["auto"] = message
                                 tail = "The task ended: too many failed steps."
                             else:
-                                tail = recovery.try_again(problem, failures)
+                                tail = recovery.try_again(problem, failures.count, ideas)
                             answer = f"{answer}\n\n{tail}" if answer else tail
                     sent.append({"role": "tool", "tool_call_id": call.id, "content": answer})
-                _add_pictures(sent, self.tools.take_images())
+                show = getattr(robot, "show_pictures", SHOW_PICTURES)
+                note = self._note(robot, last) if roams else ""
+                _add_pictures(sent, self.tools.take_images(), show, note)
         except AiError as e:
             result, message = "AI error", str(e)
         except asyncio.CancelledError:
@@ -397,6 +465,15 @@ class TaskLoop:
             self._learn(robot.name, text, result or "failed", message, learned)
         if ended is not None:
             ended(dict(self.state))
+
+    def _note(self, robot, last: float) -> str:
+        """What a robot that roams gets after each step: the time and its path."""
+        left = max(0.0, last - time.monotonic())
+        since = time.monotonic() - self.state["_t0"]
+        return (
+            f"{NOTE} {_minutes(since)} since the start; the robot can move for {_minutes(left)} "
+            f"more. {robot.task_note()}"
+        )
 
     async def _wait_said(self, said: Awaitable[bool], stops0: int) -> str:
         """Wait until the goal was said (""), or why the task ends before the first move."""
@@ -579,19 +656,31 @@ def _arguments(call, robot, params: dict, remaining_s: float) -> str:
     return json.dumps(args)
 
 
-def _add_pictures(sent: list[dict], images: list[dict]) -> None:
-    """Send this round's pictures (the newest few) after the tool results, and leave out the
-    pictures of earlier rounds: each picture costs input tokens in every later request."""
-    for m in sent:
+def _minutes(seconds: float) -> str:
+    return f"{int(seconds // 60)} min {int(seconds % 60)} s"
+
+
+def _add_pictures(
+    sent: list[dict], images: list[dict], show: int = SHOW_PICTURES, note: str = ""
+) -> None:
+    """Send this round's `note` and pictures (the newest `show`) after the tool results, and leave
+    out those of earlier rounds: each picture costs input tokens in every later request, and an old
+    note is wrong."""
+    for m in list(sent):
         if m["role"] == "user" and isinstance(m.get("content"), list):
             m["content"] = [
                 p if p.get("type") != "image_url" else {"type": "text", "text": "(left out)"}
                 for p in m["content"]
+                if not p.get("text", "").startswith(NOTE)
             ]
-    if not images:
+            if not m["content"]:
+                sent.remove(m)
+    parts: list[dict] = [{"type": "text", "text": note}] if note else []
+    if images:
+        parts.append({"type": "text", "text": "The pictures from those tool calls:"})
+    if not parts:
         return
-    parts: list[dict] = [{"type": "text", "text": "The pictures from those tool calls:"}]
-    for im in images[-SHOW_PICTURES:]:
+    for im in images[-show:]:
         parts.append({"type": "text", "text": f"From {im['tool']}:"})
         parts.append({"type": "image_url", "image_url": {"url": im["url"]}})
     sent.append({"role": "user", "content": parts})

@@ -101,17 +101,23 @@ def table_place(box_px: dict, m: TableMap, width_px: int) -> dict | None:
     }
 
 
-def look(detector, jpeg: bytes, label: str, camera: str, m: TableMap | None) -> dict:
-    """Find `label` in the picture `jpeg` of `camera` with `detector` (`Detector`: its `names`
-    and `detect`). `m`: the camera's table map, or None. Blocking (~75 ms): run it in a thread."""
-    label = check_label(label)
-    words = matching_words(label, list(detector.names))
+def words_for(detector, label: str) -> list[str]:
+    """The detector's words that `label` names, or NotFound with every word it has."""
+    words = matching_words(check_label(label), list(detector.names))
     if not words:
         raise NotFound(
             f"the object detector has no word for {label!r}. Its words: "
             f"{', '.join(detector.names)}. To add one, put it in config/labels.yaml and run "
             f"`{BUILD}`."
         )
+    return words
+
+
+def look(detector, jpeg: bytes, label: str, camera: str, m: TableMap | None) -> dict:
+    """Find `label` in the picture `jpeg` of `camera` with `detector` (`Detector`: its `names`
+    and `detect`). `m`: the camera's table map, or None. Blocking (~75 ms): run it in a thread."""
+    label = check_label(label)
+    words = words_for(detector, label)
     w, h = _picture_size(jpeg)
     hits = [d for d in detector.detect(jpeg) if d["name"] in words]
     hits.sort(key=lambda d: d["score"], reverse=True)

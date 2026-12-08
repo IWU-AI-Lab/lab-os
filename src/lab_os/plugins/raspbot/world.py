@@ -7,6 +7,7 @@ import asyncio
 import math
 from bisect import bisect_left
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -18,6 +19,25 @@ KEEP_S = 2.0  # how long it remembers where it was (for the late camera)
 CATCH_UP_S = 5.0  # after a long time with no look at the room, only this much is played
 CM_PER_PX = 0.5  # the walls' pictures
 WALL_UP_CM, WALL_DOWN_CM = 220, 12  # above and below the camera
+
+
+@dataclass(frozen=True)
+class Thing:
+    """Something that stands on the floor of the room, as a round post of one colour."""
+
+    x: float
+    y: float
+    radius: float = 15.0
+    up_cm: float = 40.0  # above the camera
+    rgb: tuple[int, int, int] = (200, 30, 30)
+
+    def hits(self, x: float, y: float, angles: np.ndarray) -> np.ndarray:
+        """How far it is in each direction (inf: not there)."""
+        dx, dy = self.x - x, self.y - y
+        along = dx * np.sin(angles) + dy * np.cos(angles)
+        off = dx * np.cos(angles) - dy * np.sin(angles)
+        half = np.sqrt(np.maximum(0, self.radius**2 - off**2))
+        return np.where((np.abs(off) < self.radius) & (along > 0), along - half, np.inf)
 
 
 def _wall(rng: np.random.Generator, width_cm: float) -> np.ndarray:
@@ -54,7 +74,10 @@ class Room:
         wall_cm: float = 150.0,
         plain: bool = False,  # empty walls: the pictures do not help
         seed: int = 1,
+        things: tuple[Thing, ...] = (),
     ) -> None:
+        self.things = list(things)
+        self.held = False  # the wheels turn, and the car does not move
         self.rng = np.random.default_rng(seed)
         self.gains, self.dead, self.cm_s, self.slip = np.array(gains), dead, cm_s, slip
         self.arm_cm, self.start_s, self.roll_s, self.noise = arm_cm, start_s, roll_s, noise
@@ -107,6 +130,8 @@ class Room:
             math.degrees((fl + rl - fr - rr) / 4 / self.arm_cm),
         )
         self.speed += (np.array(want) - self.speed) * min(1, STEP_S / self.roll_s)
+        if self.held:
+            self.speed[:] = 0
         ahead, right, turn = (float(s) * STEP_S for s in self.speed)
         a = math.radians(self.turn)
         self.x += ahead * math.sin(a) + right * math.cos(a)
@@ -134,8 +159,11 @@ class Room:
         """The front distance sensor."""
         self.step()
         a = math.radians(self.turn)
-        near, _ = self._hits(self.x + 9 * math.sin(a), self.y + 9 * math.cos(a), np.array([a]))
-        return max(20, round(float(near[0]) * 10 + self.rng.normal(0, 2)))
+        x, y = self.x + 9 * math.sin(a), self.y + 9 * math.cos(a)
+        beam = np.radians(np.array([-6.0, -3.0, 0.0, 3.0, 6.0]))  # for the things only
+        near = float(self._hits(x, y, np.array([a]))[0][0])
+        near = min([near, *(float(t.hits(x, y, a + beam).min()) for t in self.things)])
+        return max(20, round(near * 10 + self.rng.normal(0, 2)))
 
     def picture(self) -> bytes:
         """The camera's newest picture: the room as it was `camera_s` ago."""
@@ -149,9 +177,9 @@ class Room:
         a = math.radians(turn)
         bend = np.arctan((np.arange(w) - (w - 1) / 2) / f)
         v = (np.arange(h) - (h - 1) / 2) / f - math.tan(math.radians(tilt))
-        near, column = self._hits(
-            x + 6 * math.sin(a), y + 6 * math.cos(a), a - math.radians(pan) + bend
-        )
+        eye = x + 6 * math.sin(a), y + 6 * math.cos(a)
+        angles = a - math.radians(pan) + bend
+        near, column = self._hits(*eye, angles)
         rows = (v[:, None] * (near * np.cos(bend))[None, :] + WALL_UP_CM) / CM_PER_PX
         if self.plain:
             image = np.full((h, w), 120, np.uint8)
@@ -165,6 +193,14 @@ class Room:
                 borderValue=90,  # the floor and the ceiling
             )
             image = cv2.add(image, self.rng.integers(0, 7, image.shape, np.uint8))
+        if self.things:
+            image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+            nearest = near
+            far = [(t, t.hits(*eye, angles)) for t in self.things]
+            for t, d in sorted(far, key=lambda f: -f[1].min()):
+                seen = d < nearest
+                rows = v[:, None] * (np.where(seen, d, 1) * np.cos(bend))[None, :]
+                image[seen[None, :] & (rows > -t.up_cm) & (rows < WALL_DOWN_CM)] = t.rgb[::-1]
         return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 70])[1].tobytes()
 
 

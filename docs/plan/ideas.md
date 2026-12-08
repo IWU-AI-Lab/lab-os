@@ -114,15 +114,10 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 - **Related:** "Jetson Orin Nanos as on-device policy nodes (ExecuTorch-TensorRT)", "Faster AI arm control", and "LLMs/VLMs driving the green SO-101s" below.
 
 ### AI Raspbot navigation and closed-loop visual servoing
-*Parts 1 to 4 are issues #657 and #658 (2026-12-07). Part 5 (the floor tape) stays an idea. Also later: a microphone button in AI Control's Task panel (#659 makes the assistant start a task first).*
-- **What:** upgrade the Raspbot's AI MCP tools (`src/lab_os/plugins/raspbot/tools.py`) to use the hardware and vision features the brain already supports:
-  1. **Active perception and mecanum alignment:** expose `raspbot_look(pan, tilt)` and mecanum strafing (`strafe-left`, `strafe-right`) already supported by `RaspbotDesk` so the AI can scan without spinning blindly and align laterally without losing sight of a target.
-  2. **Pan-vs-ultrasonic alignment guard:** auto-center pan (or require `abs(pan_deg) <= 10°`) before `raspbot_approach` so the chassis does not drive forward while the camera is pointed sideways.
-  3. **HUD visual grounding on `raspbot_camera`:** draw a center reticle, horizontal angle ticks (−30° to +30°), `YOLOE` bounding boxes with labels, pan/tilt angles, and ultrasonic distance on `raspbot_camera` snapshots.
-  4. **Closed-loop 10 Hz visual servoing (`raspbot_approach_object`):** let the VLM select a semantic target from `config/labels.yaml`, then run a local proportional controller on the brain that steers `stick=(fwd, strafe, turn)` to keep the `YOLOE` box centered while stopping at the ultrasonic threshold (or immediately if the target disappears for >0.5 s), inspired by [OWLS (CVPR 2026)](https://openreview.net/attachment?id=sCGgRkBvwc&name=pdf) and [Dear LLaVA, Please Drive](https://arxiv.org/html/2609.22925v1).
-  5. **Floor-tape virtual boundary:** poll the Yahboom board's 4-channel line tracker (`read_data_array(0x0a, 1)`) in `lab_os_raspbot.py`'s watchdog loop so autonomous AI drives cannot cross taped lab boundaries.
-- **Why:** current open-loop timed bursts (`0.5–1.0 s`) drift on tile/carpet and blind `raspbot_approach` stops on any object in the narrow ultrasonic beam (~20–40 % estimated success in clutter). Steps 1–3 lift expected success to ~55–70 % with ~2× fewer VLM calls; closed-loop visual servoing lifts it to ~80–90 % in one VLM call.
-- **Plugs into:** `lab_os.plugins.raspbot.tools`, `lab_os.plugins.raspbot.driver`, `lab_os.object_labels`, and `robots/raspbot/lab_os_raspbot.py`.
+*Issues #657 and #658 (2026-12-07) built the camera look, the exact moves, the scale on the picture and the drive to an object. These parts stay ideas:*
+- **Floor-tape virtual boundary:** poll the Yahboom board's 4-channel line tracker (`read_data_array(0x0a, 1)`) in `lab_os_raspbot.py`'s watchdog loop, so that an AI drive cannot cross taped lab boundaries.
+- **A microphone button in AI Control's Task panel** (since #659, the assistant starts a task from a spoken goal).
+- **Plugs into:** `robots/raspbot/lab_os_raspbot.py`, `lab_os.plugins.raspbot.driver`, AI Control's page.
 - **Related:** "The Raspbot's board extras" and "Hybrid 3D lab digital twin and live front-only 3D perception" below.
 
 ### Hybrid 3D lab digital twin and live front-only 3D perception

@@ -124,6 +124,25 @@ For single moves, tell the AI to turn by degrees, to drive forward or back by ce
 - At 0 %, the AI's move ends and the car stands still. The AI's answer says why.
 - The AI cannot change **Max Speed**. If it needs more speed, it asks you. **Max Speed** is also in AI Control's Task panel when the robot is the Raspbot.
 
+## Give the Raspbot a goal
+The car drives by itself to do a task. **Warning:** the car has no distance sensor at its sides or its back, and the front sensor does not see stairs, table edges, cables or thin legs. Use the floor only. Close the way to stairs.
+1. [Calibrate the car](#calibrate-the-car).
+2. Put the car on the floor. Pick up the cables. Stay near the car, with **STOP** in reach.
+3. Open ⚙ → Assistant. Switch on **AI Tasks**.
+4. Open AI Control. In the Task panel, set **Robot** to the Raspbot, and set **Max Speed**.
+5. Type the goal. Click **Start**.
+
+Examples:
+- A goal with an end: "Drive to the red chair." "Find the backpack and stop in front of it."
+- An open goal: "Wander around the room for 3 minutes." "Look for a cup." "Find out where you can go."
+
+What the car does:
+- It drives to an object that the object detector knows (the words in `config/labels.yaml`). The camera steers the car. The car stops 20 cm in front of the object, or when the camera does not see the object for 0.5 s.
+- It looks around with the camera. To see behind it, the car turns around.
+- It remembers where it was in this task. This path is an estimate, and it gets less exact with each move.
+- It turns away from an obstacle and goes on. If it cannot move, or cannot get away from its place, the task ends as Failed and says why.
+- The limits and the results of a task: [AI Tasks](ai-control.md#the-brain-runs-the-task-itself-ai-tasks).
+
 ## When something is wrong
 - **raspbot1 stops** (black screen, keyboard and mouse off): switch it off and on. Then run `ssh raspbot1 tail -n 20 lab-os/health.log`. The health log writes a line every 10 seconds (the power flags, the 5 V input, the temperature, the Wi-Fi link, the load, free memory and free disk). The lines before the "--- start" line show the last minute before the stop. `throttled=0x0` means no power or temperature problem.
 - **"raspbot1 does not answer":** the Raspbot is off, not on the router's Wi-Fi, or the program does not run. Run `ssh raspbot1 systemctl --user status lab-os-raspbot`. The program's log: `ssh raspbot1 journalctl --user -u lab-os-raspbot -n 50`.

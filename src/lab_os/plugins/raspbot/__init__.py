@@ -17,7 +17,15 @@ turn by that. raspbot_look turns only the camera. Read what each move really did
 "driven_cm", "how"), and use that for the next one. When the requested object is straight ahead in
 the camera and in the ultrasonic sensor's path, use raspbot_approach to stop at the 20 cm
 threshold. The sensor measures the nearest object in its beam. It cannot tell objects apart. The
-car has no distance sensor at its sides or its back. Choose your speed with speed_pct: you start at
+car has no distance sensor at its sides or its back.
+To go to an object by its name, use raspbot_drive_to: the camera steers, and you call it again until
+it says "arrived". raspbot_look_around gives pictures of every side with their directions. The scale
+under each picture gives the degrees from the car's front.
+How to drive: look, choose a free direction, make a short move, look again. Drive slowly near things
+(less than 1 m in front) and faster in free space. When something is in the way, turn to a free
+direction and go on. A small, low or thin thing (a cable, a chair's leg) can be in the way although
+the front distance is long: look at the floor in the picture. Keep away from people, cables, stairs
+and table edges. Choose your speed with speed_pct: you start at
 25 %, and Max Speed is your limit. A person can change the speed at any time with the Speed slider.
 You cannot change Max Speed: when a task needs more speed, ask for it in words
 ("Please raise Max Speed to 60 %.").
@@ -77,12 +85,23 @@ PLUGIN = RobotPlugin(
         "raspbot_status": "Read the Raspbot",
         "raspbot_camera": "Took a picture",
         "raspbot_look": "Turn the camera",
+        "raspbot_look_around": "Look around",
         "raspbot_turn": "Turn",
         "raspbot_drive": "Drive",
+        "raspbot_drive_to": "Drive to an object",
         "raspbot_approach": "Approach",
     },
-    remote_refused=frozenset({"raspbot_look", "raspbot_turn", "raspbot_drive", "raspbot_approach"}),
-    picture_tools=frozenset({"raspbot_camera", "raspbot_find_object"}),
+    remote_refused=frozenset(
+        {
+            "raspbot_look",
+            "raspbot_look_around",
+            "raspbot_turn",
+            "raspbot_drive",
+            "raspbot_drive_to",
+            "raspbot_approach",
+        }
+    ),
+    picture_tools=frozenset({"raspbot_camera", "raspbot_find_object", "raspbot_look_around"}),
     web=Path(__file__).parent / "web",
     start=_hook("start"),
     connect=_hook("connect"),

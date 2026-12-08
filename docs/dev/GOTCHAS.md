@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-07 — The Raspbot: a stuck car said that it drove (issue #658)
+**What:** a drive compares the distance sensor's change with the way that the time gives. When the two are far apart, the sensor probably sees another thing now, so the brain uses the time. A car whose wheels turn on the spot has no change at all. The brain took that for another thing, and said "driven 60 cm, an estimate".
+**Fix:** when the camera's picture and the distance both did not change, the car did not move (`_Course._stood` in `plugins/raspbot/moves.py`): 0 cm, measured. An AI task counts these moves, and ends when the car is stuck (`trip.py`).
+**Also:** near a wall with few corners, the camera cannot follow a turn, and the answer says "estimate". On the fake Raspbot such a turn of 100° was 84° to 102°. The path of a long task is therefore not exact, and the text for the model says so.
+
 ### 2026-12-07 — The Raspbot: a turn and a step to the side look alike, and wheel factors can look like a drive forward (issue #657)
 **What:** (1) The car has no gyroscope and no wheel encoders, so the brain measures its moves in the camera's pictures. A turn of 1° and a step of 2.6 cm to the side (the wall at 1.5 m) move the picture's middle by the same pixels. (2) The camera is in front of the car's middle. In a turn it also moves to the side, so it sees about 4 % more than the real turn at 1.5 m. (3) The calibration gives each wheel a factor. With factors, the four wheels of a turn no longer add up to 0. The program on the car takes a sum above 0 as a drive forward, and stops it at 20 cm: the car could not turn away from an object. (4) On a car with a late picture and a long roll, a small turn missed its angle again and again, because the wheels had a shortest time.
 **Fix:** (1) `plugins/raspbot/sight.py` has one fit for each kind of move. The fit for sideways finds the turn from the picture's outer corners, which a turn also moves up and down. (2) The calibration turns full circles until the first picture is back, and corrects the angle with that (`turn_factor`). (3) `RaspbotDesk._even_out` uses no factors for a turn, and none for a drive sideways near an object. (4) The delay at the start and the roll at the end count together for a short move (`_Course._short`).
