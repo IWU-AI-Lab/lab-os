@@ -37,7 +37,7 @@ from lab_os.plugins.raspbot.calibration import (
     Spread,
     save,
 )
-from lab_os.plugins.raspbot.driver import TURN, RaspbotDesk, percent
+from lab_os.plugins.raspbot.driver import NO_READING, TURN, RaspbotDesk, percent
 from lab_os.plugins.raspbot.moves import Move, Mover, now
 
 log = logging.getLogger(__name__)
@@ -58,6 +58,8 @@ TRY_S = 0.7
 MOVES = {"turn": 6.0, "drive": 1.8, "side": 1.5}  # in TRY_S: degrees or cm. Less is no real move
 TURN_S, SIDE_S = 1.6, 1.4
 DRIVE_CM, SIDE_CM = 60.0, 40.0
+SENSOR_TRIES = 3  # a drive that a missing distance stopped gets this many
+SENSOR_WAIT_S = 5.0  # how long the calibration waits until the distance is back
 STEADY_S = 0.3  # after the start, the car has its full speed
 WORST_SIDE = 0.2  # a larger spread: sideways is not exact enough
 STEPS = (
@@ -75,6 +77,10 @@ STEPS = (
 NO_SIGHT = (
     "The camera cannot follow the car. Switch on the light, and put the car in front of a wall "
     "that has things on it. If that does not help, set a lower Max Speed, then start again."
+)
+NO_DISTANCE = (
+    "The distance sensor lost the wall. Put the car straight in front of a flat wall, then start "
+    "again."
 )
 KEEPS = "The car keeps the numbers that it had."
 
@@ -323,12 +329,22 @@ class Calibrator:
             raise Ended("A person moved the Speed slider during the calibration. Start it again.")
 
     async def _go(self, direction: str, speed: float, **how) -> Move:
-        """One move. It ends the calibration when the car could not do it."""
-        self._check()
-        move = await self.mover.run(
-            direction, self.stops, speed=min(speed, self.top), owner=self.owner, **how
-        )
-        self._check()
+        """One move. It ends the calibration when the car could not do it. The car stops a drive
+        forward when its sensor misses a reading: the drive starts again when the sensor is back."""
+        for _ in range(SENSOR_TRIES):
+            self._check()
+            if direction == "forward":
+                await self._sensor_back()
+            move = await self.mover.run(
+                direction, self.stops, speed=min(speed, self.top), owner=self.owner, **how
+            )
+            self._check()
+            if move.result != "sensor_unavailable" and move.message != NO_READING:
+                break
+            log.info("raspbot: the calibration: a distance reading was missing, the car stopped")
+            self.heading += move.turned_deg or 0.0
+        else:
+            raise Ended(NO_DISTANCE)
         if move.result == "obstacle":
             raise Ended("Something is 20 cm in front of the car.")
         if move.result not in ("done", "time_limit") or move.started is None:
@@ -338,6 +354,15 @@ class Calibrator:
         else:
             self.heading += move.turned_deg or 0.0
         return move
+
+    async def _sensor_back(self) -> None:
+        """Wait until the front distance is there."""
+        until = now() + SENSOR_WAIT_S
+        while self.desk.bot.fresh_distance_mm is None or self.desk.bot.drive_stop:
+            if now() >= until:
+                raise Ended(NO_DISTANCE)
+            await asyncio.sleep(0.1)
+            self._check()
 
     async def _still(self) -> sight.View:
         self._check()

@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — One missing distance reading ended the Raspbot's calibration (lab step RB.36)
+**What:** after 6 minutes, the calibration said "The car stopped by itself." The car's log (`journalctl --user -u lab-os-raspbot` on raspbot1) said `drive stopped: sensor_unavailable`. The program on the car stops an AI's drive forward at the first reading that is missing. Why the reading was missing is not known.
+**Fix:** the car still stops. The calibration then waits up to 5 s for the sensor and does the drive again, 3 times at most. After that it says that the distance sensor lost the wall.
+
 ### 2026-12-08 — raspbot1 turns too fast for its camera, also at 10 % (lab step RB.36)
 **What:** the calibration stopped in "The lowest speed for a turn" with "The camera cannot follow the car", in good light and with 700 corners in the picture. A recording of 5 turns of about 0.7 s showed why. The car turned about 50° at 10 %, 57° at 15 %, 69° at 20 % and 102° at 35 %; the estimate for 10 % was 6°. The pictures (10 a second) were blurred. `sight.Track` compared each one with a key picture up to 16° away. After one failed match it kept that key, and the car turned out of its view, so 4 of the 5 turns were lost. The fake Raspbot turns slower and has no blur.
 **Fix:** when the key picture does not match, a turn uses the last picture that did. The recording's turns up to 35 % are then followed to the end.
