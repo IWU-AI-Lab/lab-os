@@ -241,6 +241,29 @@ async def test_the_assistant_knows_what_each_screen_shows(aiohttp_client):
         await ws.close()
 
 
+async def test_a_page_a_phone_opens_by_its_address_is_a_device(aiohttp_client):
+    """Lab step AI.25 (2026-12-08): a phone on /ai was not in the Command Center, so its May drive
+    could not be changed."""
+    app = make_app()
+    client = await aiohttp_client(app)
+    ws = await client.ws_connect("/ws/hub-device?device=josh-phone&kind=page&page=/ai")
+    assert (await ws.receive_json(timeout=2))["type"] == "welcome"
+    await ws.send_json({"type": "hello", "stage": "hub"})
+    await settle(client)
+    (phone,) = (await (await client.get("/api/hub-devices")).json())["devices"]
+    assert phone["name"] == "josh-phone" and phone["address"] and phone["remote"]
+    assert phone["windows"][0]["showing"] == {"id": "ai", "title": "AI Control"}
+    assert "- josh-phone: AI Control (a phone" in app[BRAIN].chat.system_prompt(None, None, "")
+    live = (await (await client.get("/api/live-devices")).json())["devices"]
+    assert any(d["what"].startswith("AI Control is open in 1 window") for d in live)
+    # no page opens on it, as on the Phone Remote
+    r = await client.post(
+        "/api/hub-devices/open", json={"module": "monitor", "device": "josh-phone"}
+    )
+    assert r.status == 400
+    await ws.close()
+
+
 def test_the_remote_page_connects_as_a_device():
     js = (REPO_ROOT / "src/lab_os/hub/web/remote.js").read_text()
     assert 'connectDevice({ kind: "remote"' in js

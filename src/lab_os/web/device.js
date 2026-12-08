@@ -137,7 +137,8 @@ async function screenInfo() {
  * h.onIdle(from): back to the start screen, asked from the Command Center (quick job 168);
  * h.onOff(): lab-os was shut down (the page is covered; close the microphone).
  * h.kind: "remote" for the Phone Remote (issue #542): the brain lists it with its sound and microphone, but
- * never opens a page on it or starts it.
+ * never opens a page on it or starts it. "page": a page that a phone opened by its own address (/web/design/kit.js),
+ * listed the same way, as showing that page.
  */
 export function connectDevice(h) {
   const name = deviceName();
@@ -178,7 +179,7 @@ export function connectDevice(h) {
 
   function open() {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    const kind = h.kind ? `&kind=${encodeURIComponent(h.kind)}` : "";
+    const kind = h.kind ? `&kind=${encodeURIComponent(h.kind)}${h.kind === "page" ? `&page=${encodeURIComponent(location.pathname)}` : ""}` : "";
     ws = new WebSocket(`${scheme}://${location.host}/ws/hub-device?device=${encodeURIComponent(name)}&window=${encodeURIComponent(wid)}${kind}`);
     ws.onmessage = async (e) => {
       let m;

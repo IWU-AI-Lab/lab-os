@@ -139,7 +139,11 @@ def live_entries(
         out += p.live(app, registry) if p.live else []
     for screen in app[HUB_DEVICES].listing():
         n = len(screen["windows"])
-        opened = "The Phone Remote is open" if screen["remote"] else "The hub is open"  # #542
+        opened = "The hub is open"
+        if screen["remote"]:  # the Phone Remote (#542), or a page a phone opened by its address
+            opened = f"{screen['windows'][0]['showing']['title']} is open"
+            if screen["windows"][0]["showing"]["id"] == "remote":
+                opened = f"The {opened}"
         if screen.get("simulated"):  # the Simulation page's fake screens (issue #564)
             out.append(
                 {
