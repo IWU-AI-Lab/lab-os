@@ -23,9 +23,9 @@
    - Done 2026-12-08: #657, #658, #659, #665, #674 (the model keeps its last 3 pictures, with the time, and can ask for older ones) and #661 (the result: do not use the small driving model, `docs/dev/driving-model.md`), and #660 (the result: `docs/plan/log.md`, 2026-12-08). The lab steps are open.
    - **In the lab:** parts 2 to 4 of `docs/guides/lab-checklist.md` → "First: AI control".
 6. **The arm finds and picks what it sees** (2026-12-08; from the lab results of AI.2 to AI.27).
+   - **First, before the other lanes start:** lane 3, #697 (two unreliable tests, then faster GitHub tests).
    - Lane 1, in this order: #691 (correct the lens; the wrist camera gives places on the table), #692 (`find_object` with both cameras, and by colour), #693 (correct the hanging arm; the hand-over says the true result), #694 (AI tasks trust the picture; **Continue** replies to the last task).
    - Lane 2: #695 (All Pages in the Phone Remote's menu, AI Control's Moves status, the repeated JPEG lines), then #696 ("May drive" becomes "Drive Permission").
-   - Lane 3: #697 (faster GitHub tests).
    - The stand camera stays where it is: its stand is attached to the base under the arm. Decide again after #692.
 7. **The voice's models** (#675, label `backlog`): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Not this week (the builder); move it to lane 3 after the lab week.
 8. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
