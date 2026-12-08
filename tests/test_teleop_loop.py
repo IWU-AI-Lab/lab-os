@@ -590,3 +590,72 @@ async def test_a_late_arm_loop_goes_in_the_log(caplog):
     await asyncio.sleep(0.4)
     task.cancel()
     assert sum("the arm loop was late by" in r.message for r in caplog.records) == 1
+
+
+def estimate(**kw):
+    """A controller that the headset's cameras do not see: its position is an estimate."""
+    raw = msg(**kw)
+    raw["hands"]["right"]["estimated"] = True
+    return raw
+
+
+def follow_then_estimate(gap_s, x_estimate=0.4):
+    """Hold the grip, move, then `gap_s` of estimated positions far away. Returns the loop, the
+    arm, its joints at the start of the gap and the time after it."""
+    loop, arm = make_loop()
+    feed(loop, msg(grip=1.0), now=0.0)
+    for i in range(1, 50):
+        feed(loop, msg(x=0.1, grip=1.0), now=i * DT)
+    held, now = arm.read_joints(), 50 * DT
+    assert held["shoulder_pan"] > 5
+    for _ in range(round(gap_s / DT)):
+        feed(loop, estimate(x=x_estimate, grip=1.0), now)
+        assert arm.read_joints() == held  # from the first estimate on
+        now += DT
+    return loop, arm, held, now
+
+
+def test_a_short_estimate_holds_then_follows_from_the_new_hand_position():
+    """Issue #648. The hand moved 50 cm in the gap: the arm does not go there."""
+    loop, arm, held, now = follow_then_estimate(0.4)
+    s = loop.status()
+    assert not s["clutch"] and not s["needs_release"]
+    for i in range(10):  # the real position, the grip still held (lighter, but not let go)
+        feed(loop, msg(x=0.6, grip=0.5), now + i * DT)
+    assert loop.status()["clutch"] and arm.read_joints()["shoulder_pan"] == held["shoulder_pan"]
+    for i in range(10, 60):
+        feed(loop, msg(x=0.65, grip=0.5), now + i * DT)
+    assert math.isclose(arm.read_joints()["shoulder_pan"], held["shoulder_pan"] + 10, abs_tol=0.1)
+
+
+def test_a_long_estimate_needs_a_new_grab():
+    loop, arm, held, now = follow_then_estimate(0.6)
+    s = loop.status()
+    assert s["frozen"] and s["needs_release"] and arm.stopped  # the box: "Let go of the grip"
+    for i in range(20):  # the real position, the grip still held
+        feed(loop, msg(x=0.6, grip=1.0), now + i * DT)
+    assert loop.status()["needs_release"] and arm.read_joints() == held
+    feed(loop, msg(x=0.6), now + 0.5)
+    assert not loop.status()["needs_release"]
+    feed(loop, msg(x=0.6, grip=1.0), now + 0.52)
+    feed(loop, msg(x=0.7, grip=1.0), now + 0.54)
+    assert not loop.frozen and arm.read_joints()["shoulder_pan"] > held["shoulder_pan"]
+
+
+def test_a_stops_the_arm_while_the_position_is_an_estimate():
+    loop, arm, held, now = follow_then_estimate(0.1)
+    feed(loop, estimate(grip=1.0, a=True), now)
+    assert loop.frozen and arm.stopped
+    for i in range(1, 10):  # A let go, the real position back in time: still a new grip
+        feed(loop, msg(x=0.6, grip=1.0), now + i * DT)
+    assert loop.status()["needs_release"] and arm.read_joints() == held
+
+
+def test_an_estimate_asks_a_driver_that_goes_on_by_itself_to_hold_once():
+    loop, arm = make_loop()
+    holds = []
+    arm.hold = lambda: holds.append(1)
+    feed(loop, msg(grip=1.0), now=0.0)
+    for i in range(1, 6):
+        feed(loop, estimate(grip=1.0), now=i * DT)
+    assert holds == [1] and not loop.frozen

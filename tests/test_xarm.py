@@ -251,6 +251,21 @@ def test_stop_holds_where_the_servo_is_now():
     assert len(moves(fake)) == n
 
 
+def test_hold_stays_here_and_the_next_goal_starts_from_here():
+    """Issue #648: no freeze, and no speed from the goal before the hold (a jump back)."""
+    arm, fake = motion_arm()
+    t = stream(arm, "wrist_roll", 0.0, 100.0, 20, T())
+    arm.hold()
+    arm._tick(t)
+    held = xarm.position_to_degrees("wrist_roll", moves(fake)[-1][1][2])
+    goal = 100.0 * 0.02 * 19
+    assert held == pytest.approx(goal, abs=5.0)  # not the aim lead_s ahead of the goal (30°)
+    arm.move_joints({"wrist_roll": held + 1.0}, 1.0)
+    arm._tick(t + 0.02)
+    aimed = xarm.position_to_degrees("wrist_roll", moves(fake)[-1][1][2])
+    assert aimed == pytest.approx(held + 1.0, abs=0.5)
+
+
 def test_a_stop_the_worker_cannot_send_is_not_confirmed_until_a_second_one_works(caplog):
     """Issue #623: the worker thread sends the stop, so stop() itself can't fail."""
     arm, fake = motion_arm()

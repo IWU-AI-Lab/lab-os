@@ -3,6 +3,7 @@ hand and arm stay together; the relative mode can drift apart (it slips at limit
 model, a fake arm, hand paths made up in code. No hardware, no headset."""
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -340,3 +341,25 @@ def test_relative_keeps_up_with_a_quick_hand():
 
     assert reach(180.0) < 0.005
     assert reach(None) > 0.02
+
+
+@pytest.mark.parametrize("moved, follows", [(0.05, True), (0.20, False)])
+def test_after_a_short_estimate_the_hand_must_still_be_at_the_gripper(moved, follows):
+    """Issue #648: within 0.5 s, but a hand too far from the gripper must grab again."""
+    start = dict(SO101_READY)
+    t0 = tip(start)
+    m = mapper()
+    joints = follow(m, [t0], start, ticks_per_point=5)
+    back = add(t0, (0.0, 0.0, moved))
+    for _ in range(10):
+        guess = replace(hand(back), estimated=True)
+        assert m.step(guess, joints, DT, 1.0, LIMITS, arm_frame=True) is None
+    out = m.step(hand(back), joints, DT, 1.0, LIMITS, arm_frame=True)
+    if follows:
+        assert m.engaged and math.dist(tip(joints | out), tip(joints)) < 0.002  # no jump
+        return
+    assert out is None and m.needs_release and m.lost_grab
+    assert follow(m, [t0], joints) == joints  # back at the gripper, the grip still held
+    m.step(hand(t0, grip=0.0), joints, DT, 1.0, LIMITS, arm_frame=True)
+    m.step(hand(t0), joints, DT, 1.0, LIMITS, arm_frame=True)
+    assert m.engaged

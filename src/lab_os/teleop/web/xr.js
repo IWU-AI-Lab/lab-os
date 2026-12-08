@@ -21,7 +21,7 @@ import { ARM_BASE, XRScene } from "./xr-scene.js";
 import { getArmFeed } from "./arm/arm-feed.js";
 import { ArmMoves } from "./arm-moves.js";
 import { inFront, leftOf } from "./arm-place.js";
-import { loadHandChoice, pickSource, pinchInView, saveHandChoice } from "./hand-choice.js";
+import { loadHandChoice, pickSource, pinchInView, readPose, saveHandChoice } from "./hand-choice.js";
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v || 0));
 // Pinch: thumb tip to index tip. Apart (6 cm+) = 0, touching (1.5 cm; the joints' centres) = 1.
@@ -56,11 +56,8 @@ function readController(src, frame, refSpace) {
   const gp = src.gamepad;
   // "xr-standard" mapping: 0 trigger, 1 squeeze (grip), 3 thumbstick press, 4 A/X, 5 B/Y.
   const btn = (i) => (gp && gp.buttons[i]) || { pressed: false, value: 0 };
-  const p = pose && pose.transform.position;
-  const o = pose && pose.transform.orientation;
   return {
-    pos: p ? [p.x, p.y, p.z] : null,
-    quat: o ? [o.x, o.y, o.z, o.w] : null,
+    ...readPose(pose),
     trigger: clamp01(btn(0).value),
     grip: clamp01(btn(1).value),
     buttons: { thumbstick: btn(3).pressed, a: btn(4).pressed, b: btn(5).pressed },
@@ -87,14 +84,11 @@ const isHand = (src) => !!src.hand || (src.profiles || []).some((p) => p.include
 function readHand(src, frame, refSpace) {
   if (!src.hand) {
     const c = readController(src, frame, refSpace);
-    return { pos: c.pos, quat: c.quat, pinch: c.trigger };
+    return { pos: c.pos, quat: c.quat, estimated: c.estimated, pinch: c.trigger };
   }
   const w = jointPose(frame, src.hand, "wrist", refSpace);
-  const p = w && w.transform.position;
-  const o = w && w.transform.orientation;
   return {
-    pos: p ? [p.x, p.y, p.z] : null,
-    quat: o ? [o.x, o.y, o.z, o.w] : null,
+    ...readPose(w),
     pinch: w ? pinch(frame, src.hand, refSpace) : 0,
   };
 }
@@ -106,7 +100,7 @@ export function handsAsController(h) {
   if (h.left) out.left = { pos: h.left.pos, quat: h.left.quat, trigger: 0, grip: 0, ...none };
   if (h.right) {
     out.right = {
-      pos: h.right.pos, quat: h.right.quat,
+      pos: h.right.pos, quat: h.right.quat, estimated: h.right.estimated,
       trigger: h.right.pinch, grip: h.left && h.left.pos ? h.left.pinch : 0, ...none,
     };
   }

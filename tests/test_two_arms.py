@@ -139,6 +139,32 @@ def test_lost_tracking_of_one_hand_holds_only_its_arm_until_a_new_grab(side):
     assert not lost.frozen and lost.mapper.engaged
 
 
+@pytest.mark.parametrize("side", ["right", "left"])
+def test_an_estimated_position_holds_only_its_own_arm(side):
+    """Issue #648: a short gap goes on by itself, a long one needs a new grip."""
+    right, left = two_arms()
+    now = grab_and_move(right, x_right=0.05, x_left=0.05)
+    held, other = (right, left) if side == "right" else (left, right)
+    real = {"right": controller(x=0.08, grip=1.0), "left": controller(x=0.08, grip=1.0)}
+    gap = real | {side: controller(x=0.3, grip=1.0) | {"estimated": True}}
+    before = (pan(held), pan(other))
+    for _ in range(10):
+        now += DT
+        feed(right, frame(**gap), now)
+    assert pan(held) == before[0] and not held.mapper.engaged
+    assert pan(other) > before[1] and other.mapper.engaged
+    now += DT
+    feed(right, frame(**real), now)
+    assert held.mapper.engaged and pan(held) == pytest.approx(before[0], abs=0.1)
+    for _ in range(40):
+        now += DT
+        feed(right, frame(**gap), now)
+    s = right.status()
+    arm = s if side == "right" else s["left_arm"]
+    assert arm["frozen"] and arm["needs_release"]
+    assert not other.frozen and other.mapper.engaged
+
+
 def test_the_dead_man_rule_freezes_both():
     right, left = two_arms()
     now = grab_and_move(right, x_right=0.05, x_left=0.05)

@@ -53,6 +53,7 @@ Sent every XR frame (72–120 Hz on a Quest).
   `"webcam"` from the webcam page (`/webcam`, preview 2, 2026-11-19; `docs/archive/guides-2026-11-25/webcam-teleop.md`): the same as `"hands"` (`grip` = the left pinch or Space held), but only `hands.right`, no `frame` (relative only) and `quat` the hand's turn from the camera (since 2026-11-22, quick job 88; `[0, 0, 0, 1]` when it can't be measured, so the wrist holds). `pos` counts the hand's moves 0.8 times, toward and away 0.4 times (1.5 from quick job 88 to quick job 120). `pivot` is `"wrist"` (below). `trigger` is 1 from a right pinch or a fist, and stays 1 until the hand opens (quick job 120). `pos` is in metres estimated from one camera (toward/away from the hand's size in the picture). It's `null` while the right hand is out of the picture; after that the page sends `grip` 0 until the clutch is let go and pressed again. The server doesn't read `source`.
 - `pivot` (optional, since 2026-11-25, quick job 120): `"wrist"` when a turn of the hand turns the gripper about the wrist (the hand moves the wrist point; only `wrist_flex` moves for a tilt). Without it the gripper point stays and the whole arm moves to tilt it (the Quest). Only a relative grab on an arm with kinematics uses it.
 - `pos` / `quat` are `null` when tracking is lost. The arm holds. If the grip was held, the arm freezes, and the grip must be released and pressed again when tracking is back, as after STOP (issue #628). A missing hand key counts the same. With `source: "hands"`, the page also sends the right hand's `pos` and `quat` as `null` while the left hand (the pinch) is out of view.
+- `estimated` (optional, per hand, issue #648): `true` while the headset's cameras do not see the controller or the hand, and `pos` is an estimate (WebXR's `emulatedPosition`). The arm holds at once. When the position is real again within 0.5 s and the grip is still held, the arm follows again from the new hand position (1:1: only with the hand within `capture_cm` of the gripper). After a longer gap, or with the hand too far in 1:1, the arm freezes and the grip must be released and pressed again. A release counts only with a real position. With `source: "hands"`, the right hand is `estimated` also while the left hand (the pinch) is. The buttons count as usual: A/X stops.
 - `trigger`, `grip`: 0..1 (analog).
 - `buttons.a` is the lower face button on **either** controller (A on the right, X on the left); `buttons.b` is the upper one (B / Y). With two arms, either one stops both arms. A press is the same as `stop`, from any page, also while the AI tools or another page have control (issue #628). The rest of the message is still ignored then.
 - Two arms at once (`lab-os serve --left-arm`, preview 3, 2026-11-19): the same message. `hands.right` drives the first arm, `hands.left` the second (its own `grip` and `trigger`). Each hand's `pos` / `quat` is measured from its own 3D arm (the left hand from the left 3D arm). While Y is held (the grips move the 3D arms), and after it until each grip is let go, the page sends both grips as 0, so the arms hold.
@@ -94,6 +95,8 @@ The XR session ended (user exited, headset removed, Esc in desktop control). Fro
 The STOP button, from any page (input or monitor). Freezes the arm (both arms with `--left-arm`) like A/X; it always sends the arm's stop command, also to a frozen arm (issue #623), so a second STOP tries again; the driver must release the clutch and press it again to continue. Control stays where it is.
 
 It also ends LeRobot Control and the trained policy, when one of them runs (issue #627): the green follower goes limp. So do `stop` on `/ws/raspbot` and `/ws/ros2`, and A/X in an `xr_input` from any page. `GET /api/stop-warning` → `{"warning": "STOP makes the green arm go limp: hold it."}` while one runs, else `{"warning": ""}`. Every page that shows STOP asks for it once a second (`/web/stop-warning.js`).
+
+After each of these, the MCP tools that move a robot refuse every AI tool outside lab-os until `POST /api/ai-resume` (issue #652, below).
 ```json
 {"type": "stop"}
 ```
@@ -121,7 +124,7 @@ Broadcast to all clients at 10 Hz.
   "left_arm": null
 }
 ```
-- `frozen`: dead-man freeze is active (input stale > 250 ms, disconnected, session ended, tracking lost with the grip held, or A/X pressed).
+- `frozen`: dead-man freeze is active (input stale > 250 ms, disconnected, session ended, tracking lost with the grip held, an estimated position for more than 0.5 s with the grip held, or A/X pressed).
 - `stop_failed` (issue #623): the arm is frozen, but its stop command failed, so it can still move. The pages show "STOP not confirmed: press STOP again" in red. `false` again when a STOP works, when the arm reconnects, or when something drives it.
 - `needs_release`: after a freeze, the operator must release the grip and press it again before the arm moves.
 - `speed_scale` / `max_speed_scale`: the speed now (`set_speed` changes it) and the venue's cap, the slider's end.
@@ -260,13 +263,16 @@ The robot tools' calls this brain run (the last 50 after `T`, epoch seconds), fo
 ```json
 {"calls": [{"time": "2026-11-10T12:44:04.120", "t": 1794336244.12, "tool": "move_to",
             "args": {"x_cm": 60, "y_cm": 0, "z_cm": 5}, "outcome": "clipped", "result": {"result": "arrived", "clipped": ["went 26% of the way: …"], "…": "…"}}],
- "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "control": "free", "may_forget": true}
+ "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "control": "free", "may_forget": true,
+ "ai_stop": {"stopped": true, "at": 1794336250.3, "by": "pi7"}, "may_resume": true}
 ```
 `outcome`: `ok`, `clipped`, `short` (the move ended `stopped_short`), `refused` (then `result` is the sentence why), `stopped`, `error`, `next` (a pick's step, or a program that starts). `mcp`: null when the AI tools are off (`--mcp-port 0`, or their port was taken).
 
 Issue #566: a call that a program made has `"program": 3` (the program's number this run); the program's own entries are `"tool": "run_program"`, one at its start (`outcome` `next`, `args` with its `code` and `session`) and one at its end (`result`: `{"result", "error", "line", "seconds", "kept"}`). A move with pictures has `"pictures": {"before": {"so101-white-cam-stand": "0007-before-so101-white-cam-stand.jpg"}, "after": {…}}`. `programs`: the program sessions, `[{"session": "main", "variables": ["cube"], "pictures": 2, "runs": 3, "started", "used"}]`.
 
 `GET /api/ai-pictures/{name}`: one of those pictures (JPEG), `404` for a name that isn't in this run's log. `POST /api/ai-programs/end {"session": "main"}` (AI Control's **Forget**): the session's variables and pictures go; → `{"ok": true, "programs": [...]}` (`ok` false: there was no such session). Only a screen that may drive: else `403` with `message` (issue #626; `may_forget` in `/api/ai-calls` says it before).
+
+`ai_stop` (issue #652): a person's STOP that still holds for the AI tools outside lab-os (Claude Code, Codex): when it came (epoch seconds) and on which device (`""`: the page did not say). Their moves and programs are refused, for every robot. `POST /api/ai-resume` (AI Control's **Resume**) ends it and moves nothing: → `{"ok": true, "ai_stop": {"stopped": false, "at": null, "by": ""}}`. Only a screen that may drive: else `403` with `message` (`may_resume` says it before). No MCP tool does it, and `restart_lab_os` is refused over MCP while it holds. An AI's own `stop` does not set it.
 
 Issue #567: an AI task (the brain's own loop) writes its steps in the same log: `"tool": "ai_task"` at its start (`outcome` `next`, `args` `{"task", "model", "robot"}`) and at its end (`outcome` `ok` = done, `refused` = the robot lacks a skill, `stopped` = STOP or May drive taken away, `error` = failed, a limit or an AI error; `result` `{"result", "message", "cost_usd", "seconds"}`), and `"tool": "ai_says"` with the model's own words as `result`. The robot tools it calls are logged as usual. Issue #569 adds `"tool": "ai_check"` (a step's check: `outcome` `ok` or `error`, `result` the problem) and `"tool": "ai_memory"` (a note or program kept in the robot's memory: `args` `{"robot"}`, `result` the note). Issue #674 adds `"tool": "list_pictures"` (`args` `{}` or `{"older_than_min"}`) and `"tool": "get_pictures"` (`args` `{"numbers": "14, 12"}`): the model asked for older pictures (`outcome` `ok` or `refused`, `result` the answer in words).
 

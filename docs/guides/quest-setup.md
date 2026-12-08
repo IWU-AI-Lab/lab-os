@@ -23,7 +23,7 @@ With the controllers:
 - **Right thumbstick** up or down: the speed, in 5 % steps, up to the venue's top speed. The Speed slider on the page does the same.
 - **Left grip** (hold): move and turn the 3D arm onto the real arm. **Y** puts it in front of you, a little below your eyes, turned the way you look. The real arm does not move. The Quest's browser keeps the position. Then a hand move toward the front of the arm moves the gripper forward, from any side.
 
-The arm freezes when you release the grip, when tracking stops, when the connection drops, or when the session ends. After a freeze, release the grip and press it again.
+The arm freezes when you release the grip, when tracking stops, when the connection drops, or when the session ends. After a freeze, release the grip and press it again. When the Quest's cameras do not see the controller for less than 0.5 s, the arm holds still, then follows again.
 
 **Bare hands:** in the hub's VR or AR Arm Control, select **Options** → **Hand → Arm** → **Hands**, then put the controllers down. Without Hands, controllers put down hold the arm still. **Switch to Hands by Itself** (Off by default) lets the hands drive while the controllers are down.
 - The **right wrist** moves the arm. Hold a **left pinch** for the clutch. A **right pinch** is the gripper.
