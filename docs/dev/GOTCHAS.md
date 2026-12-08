@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — In VR, a canvas cuts a long text with no sign (issue #649)
+**What:** a VR window draws its words on a canvas of a fixed size. `fillText` has no wrap: a text wider than the canvas loses its two ends. "STOP not confirmed: press STOP again" is longer than the other states, so it was cut off in the Monitor windows and AI Control in VR, also with a short arm name. With two arms, "press STOP again" lost its end. A second cause: a plane that is nearer to you hides the row under it when you look down, so two rows looked correct on the canvas, but the green arm's warning box covered the first one.
+**Fix:** `stateLine` in `xr/modules.js` puts the state on its own row when one line is too long; only a row that is still too long (a long name) gets smaller. The state line is now as near to you as the warning. `tests/test_xr_stop_line.py` measures each `fillText` against its canvas in a headless browser. The test does not see a plane that hides another: look at a picture (`/xr?preview`).
+
 ### 2026-12-08 — `uv run` gave LeRobot each Ctrl+C two times (issue #651)
 **What:** Stop sends SIGINT to the whole process group: `uv` and its child. With no terminal, `uv` (0.13.5) also sends each SIGINT that it gets to its child. So LeRobot Control got two. The second one can stop LeRobot while it lets go of the motors. A fake program behind the real `uv run` showed it: `KeyboardInterrupt` in its cleanup, code 130. The tests before did not use `uv`. Not seen on the real arm.
 **Fix:** lab-os starts `lerobot-teleoperate` from its own environment, without `uv run`. The trained policy never used `uv`.
