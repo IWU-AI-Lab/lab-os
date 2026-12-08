@@ -14,7 +14,19 @@ Run the commands in a terminal on the lab desktop, in `~/lab-os`. The hub is at 
 
 **(wake word)** in a step means the active persona's wake word: "hey Jarvis" for J.A.R.V.I.S., "OK computer" for the Lab Assistant (⚙ → Assistant).
 
-You need no ruler. Measure with these:
+Measure with a tape measure in inches. Report the distance in inches.
+
+| In the step | On the tape |
+|---|---|
+| 10 cm | 4 in |
+| 20 cm | 8 in |
+| 35 cm | 14 in |
+| 50 cm | 19 3/4 in |
+| 1 m | 3 ft 3 in |
+| 1.5 m | 4 ft 11 in |
+| 2 m | 6 ft 7 in |
+
+With no tape measure, use these:
 - a sheet of letter paper (short edge 21.6 cm, long edge 27.9 cm);
 - a bank card (8.6 cm long, 5.4 cm wide);
 - the cube (3 cm);
@@ -34,6 +46,8 @@ You need no ruler. Measure with these:
   - Ask for what a person can tell: heard or not, a normal or a raised voice, near or far. Do not ask for counts that are not exact, such as steps walked.
 
 ## Start: update (10 min)
+Connect the lab desktop to the router's Wi-Fi, `GL-B7-5G`. The desktop can select `IWU-AI-LAB` by itself after a start. On that network, the phone and raspbot1 do not find the brain. Run `hostname -I`. The output must show `192.168.8.130`. Connect your phone to the router's Wi-Fi too.
+
 Do this before each lab day:
 ```bash
 cd ~/lab-os
@@ -69,17 +83,17 @@ If you copy raspbot1's card (issue #660), put the card back first. Turn on raspb
 - **RB.1** Quick job 142. Put raspbot1 on the stand. Hold **Sideways right**. → do the front left and rear right wheels turn forward and the other wheels turn back? (yes / no) Hold **Forward right**. → do only the front left and rear right wheels turn forward? (yes / no) Put a box within 20 cm of the front sensor. → do the wheels stop for **Forward right** and still turn for **Sideways right**? (yes / no)
 - **RB.3** Issues #532 and #534. Hold **Sideways left** for 5 s, then let go. Do the same with **Back** and **Forward**. → did all four wheels stop at the same time each time? (yes / no: which wheel kept turning, after which button)
 - **RB.6** Quick job 144. Centre the camera. → do the model camera and the real camera point forward? (yes / no) Turn the camera left and up. → do the two cameras turn in the same directions? (yes / no)
-- **RB.8** Issues #451 and #504. Run `uv run lab-os labels build` once, then start the brain again. Put a few things in front of raspbot1. Press **Labels off**. → is there a label on most objects, with no label over another? (yes / no) → are the names correct? (yes / no: which name is wrong)
+- **RB.8** Issues #451 and #504. If `config/labels.yaml` changed after the last build, run `uv run lab-os labels build`, then start the brain again (on 2026-12-08, the lab desktop's build is current). Put a few things in front of raspbot1. Press **Labels off**. → is there a label on most objects, with no label over another? (yes / no) → are the names correct? (yes / no: which name is wrong)
 
 ### 3. The Raspbot: speed and calibration
 Charge raspbot1's battery first. From RB.33 on, the car drives on the floor. Use the battery there, not the wall power. Do not go on to the next step if the car does not stop when it must.
 - **RB.32** Issue #665. If AI Control shows **AI tools stopped**, press **Resume**. Put raspbot1 on the stand, with the lab-os program and more than 1 m free in front of its sensor. Open **Raspbot Control** on the desktop and on your phone (with **May drive** on). Set **Max Speed** to 50 %. Ask Claude Code: "Use raspbot_approach at 50 %." → do both Speed sliders go to 50 %? (yes / no) During the move, lower **Speed** to 15 % on the phone. → do the wheels turn slower at once? (yes / no) Lower **Speed** to 0 %. → do the wheels stop, and does the AI say why? (yes / no: what it says)
-- **RB.33** Issue #665. Do RB.32 first. Put raspbot1 on the floor, 1.5 m in front of a large box. Keep **STOP** in reach. Set **Max Speed** and **Speed** to 50 %. Hold **Forward** until the car stops. → does the car stop before it touches the box? (yes / no) → how far from the box is it? (in bank card lengths)
-- **RB.34** Issue #665. Do RB.33 first, and only if the car stopped before the box. Put raspbot1 back, 1.5 m in front of the box. Keep **STOP** in reach. Ask Claude Code: "Use raspbot_approach at 50 %." → does the car stop before it touches the box? (yes / no) → how far from the box is it? (in bank card lengths)
+- **RB.33** Issue #665. Do RB.32 first. Put raspbot1 on the floor, 1.5 m in front of a large box. Keep **STOP** in reach. Set **Max Speed** and **Speed** to 50 %. Hold **Forward** until the car stops. → does the car stop before it touches the box? (yes / no) → how far from the box is the car's front? (in inches; the limit is 8 in)
+- **RB.34** Issue #665. Do RB.33 first, and only if the car stopped before the box. Put raspbot1 back, 1.5 m in front of the box. Keep **STOP** in reach. Ask Claude Code: "Use raspbot_approach at 50 %." → does the car stop before it touches the box? (yes / no) → how far from the box is the car's front? (in inches; the limit is 8 in)
 - **RB.35** Issue #657. Do this before the calibration. Use raspbot1's battery: unplug the wall power. Put raspbot1 on the floor, with 1 m free around it. Keep **STOP** in reach. Set **Max Speed** to 50 %. Ask Claude Code: "Use raspbot_turn: left, 360 degrees, 50 %." Press **STOP** about 2 s after the car starts. → did the car stop at once? (yes / no) Press **Resume** on AI Control. Ask for the same turn again, and do not press **STOP**. → did the car stop by itself after 5 s or less? (yes / no) → did the car turn at all? (yes / no)
 - **RB.36** Issue #657. Do RB.35 first, and only if STOP worked. Charge the battery. On the desktop, open **Raspbot Control** and do what the Calibration panel says. Press **Start** and stay near the car (10 to 25 minutes). → did it say "The calibration is complete."? (yes / no: copy the message and the step) → copy the result's lines. → did the car touch something, or leave its 1 m? (yes / no)
 - **RB.37** Issue #657. Do RB.36 first. Put a sheet of paper under the car, with its edge along the car's side. Ask Claude Code 5 times: "Use raspbot_turn: right, 90 degrees." Then 5 times to the left. → how many of the 10 turns were a right angle, to the eye? (0 to 10) → write what the tool said for each turn (`turned_deg` and `how`).
-- **RB.38** Issue #657. Do RB.36 first. On the floor, mark 50 cm: the long edge and then the short edge of a sheet of letter paper. Put the car's front at the first mark, with 1.5 m free in front of it. Ask Claude Code: "Use raspbot_drive: forward, 50 cm", then "back, 50 cm", 5 times each. → how far from the mark did the car stop? (in bank card lengths, for each drive) → write what the tool said for each drive (`driven_cm`, `drift` and `how`). → did the car drive straight? (yes / left / right)
+- **RB.38** Issue #657. Do RB.36 first. On the floor, make two marks 50 cm apart (19 3/4 in). Put the car's front at the first mark, with 1.5 m free in front of it. Ask Claude Code: "Use raspbot_drive: forward, 50 cm", then "back, 50 cm", 5 times each. → how far from the mark did the car's front stop? (in inches, before or after the mark, for each drive) → write what the tool said for each drive (`driven_cm`, `drift` and `how`). → did the car drive straight? (yes / left / right)
 
 ### 4. The Raspbot: goals, typed and spoken
 - **RB.39** Issue #658. Do RB.36 first. Put raspbot1 on the floor, with a chair 2 m in front of it and a clear floor between them. Stay near the car, with **STOP** in reach. Switch on **AI Tasks**. In AI Control's Task panel, select raspbot1 and type "Drive to the chair". Click **Start**. Do this 5 times, each time from another place that sees the chair. → how many times did it stop in front of the chair? (0 to 5) → did the car touch something? (no / yes: what) → was the result in the Task panel true each time? (yes / no: what it said)
