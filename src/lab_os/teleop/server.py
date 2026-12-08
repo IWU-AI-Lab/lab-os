@@ -20,8 +20,9 @@ over, never grabbed. While the AI tools move the arm (lab_os.tools), they have c
 teleop input is ignored, except A/X: from any page, at any time, it is STOP (issue #628). Any page,
 monitors included, can send `stop`; it also ends an AI move, and with two arms at once
 (`TeleopLoop.left`) it stops both arms. It also ends a program that a robot plug-in started and that
-drives a robot past the loop (`stop_programs`, issue #627); so does a robot page's own STOP. `GET
-/api/stop-warning` gives the words that the pages show near STOP.
+drives a robot past the loop (`stop_programs`, issue #627); so does a robot page's own STOP. After
+each of these, Claude Code and the other MCP clients wait for Resume on AI Control (`AI_STOP`, issue
+#652). `GET /api/stop-warning` gives the words that the pages show near STOP.
 
 `local_control_only` (the brain sets it for a real arm served to the network): input pages from
 other computers are watchers, so another screen can show the hub and the arm but only STOP it.
@@ -57,6 +58,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 from lab_os import REPO_ROOT
 from lab_os import plugins as robot_plugins
 from lab_os.activity import note
+from lab_os.ai_stop import AiStop
 from lab_os.asker import Asker
 from lab_os.plugins.base import NO_MOTION
 from lab_os.teleop.loop import TeleopLoop
@@ -85,6 +87,7 @@ CLIENTS = web.AppKey("clients", set)
 PAGES = web.AppKey("pages", dict)  # page's WebSocket → its PageQueue (quick job 454)
 INPUTS = web.AppKey("inputs", set)
 OUTBOX = web.AppKey("outbox", asyncio.Queue)
+AI_STOP = web.AppKey("ai_stop", AiStop)  # a person's STOP, until Resume on AI Control (#652)
 STOP_HELD = web.AppKey("stop_held", set)  # the pages with A or X down now: one press, one STOP
 # The one input WebSocket that currently drives the arm, or None. A dict so handlers can mutate it.
 CONTROL = web.AppKey("control", dict)
@@ -288,7 +291,9 @@ async def _page_sender(app: web.Application, ws, queue: PageQueue) -> None:
 
 def stop_programs(app: web.Application, who: str = "") -> None:
     """A page's STOP, whichever robot the page is for: each plug-in ends the programs it started
-    that drive its robots past the loop (LeRobot Control, the trained policy; issue #627)."""
+    that drive its robots past the loop (LeRobot Control, the trained policy; issue #627). The AI
+    tools outside lab-os move no robot until Resume on AI Control (issue #652)."""
+    app[AI_STOP].press(who)
     for p in app[ROBOT_PLUGINS]:
         if p.page_stop is None:
             continue
@@ -618,6 +623,7 @@ def create_app(
     app[PAGES] = {}
     app[INPUTS] = set()
     app[STOP_HELD] = set()
+    app[AI_STOP] = AiStop()
     app[OUTBOX] = asyncio.Queue()
     app[CONTROL] = {"ws": None}
     app[NAMES] = {}

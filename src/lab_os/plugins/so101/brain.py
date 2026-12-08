@@ -27,6 +27,8 @@ def stop_warning(_app: web.Application) -> str:
 def start(app: web.Application, parts: Parts) -> None:
     """The Training page's endpoints (the green set: LeLab, LeRobot Control, the trained policy)
     and its two AI tools. The page itself is `Page.file`."""
+    from mcp.server.mcpserver import Context
+
     from lab_os.hub.system_tools import ACT
     from lab_os.plugins.so101 import training
 
@@ -41,9 +43,11 @@ def start(app: web.Application, parts: Parts) -> None:
         return await (training.green_start() if on else training.green_stop())
 
     @parts.server.tool(annotations=ACT)
-    async def training_lerobot_teleop(on: bool) -> dict:
+    async def training_lerobot_teleop(ctx: Context, on: bool) -> dict:
         """The Training page's LeRobot Control (the green leader drives the green follower, with
         the Rerun view): start after its checks, or stop."""
+        if on:  # it moves the follower: not after a person's STOP (issue #652)
+            parts.server.check_resume(ctx, "training_lerobot_teleop", {"on": on})
         return await (training.lerobot_start(app) if on else training.lerobot_stop(app))
 
 

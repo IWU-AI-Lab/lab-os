@@ -70,7 +70,7 @@ function addCall(c) {
   li.className = `call ${c.outcome}${inside ? " in-program" : ""}`;
   const time = new Date(c.t * 1000).toLocaleTimeString([], { hour12: false });
   const a = args(c.args), s = summary(c);
-  const tool = c.tool === "run_program" ? `Program ${c.program}` : TOOL[c.tool] || c.tool;
+  const tool = c.tool === "run_program" && c.program != null ? `Program ${c.program}` : TOOL[c.tool] || c.tool;
   const outcome = c.outcome === "next" && ["run_program", "ai_task"].includes(c.tool) ? "Running" : cap(c.outcome);
   li.innerHTML = `<span class="t">${time}</span><span class="tool">${esc(tool)}</span><span class="o">${esc(outcome)}</span>` +
     (inside ? `<span class="prog">In program ${esc(c.program)}</span>` : "") +
@@ -91,8 +91,9 @@ async function pollCalls() {
     forget.disabled = !d.may_forget;
     forget.dataset.tip ??= forget.title;
     forget.title = d.may_forget ? forget.dataset.tip : "Only a screen that may drive can forget the program memory.";
+    showStopped(d.ai_stop, d.may_resume);
     if (d.mcp) {
-      setPill("#c-tools", `On, port ${new URL(d.mcp).port}`, "on");
+      setPill("#c-tools", ...(d.ai_stop.stopped ? ["Stopped", "bad"] : [`On, port ${new URL(d.mcp).port}`, "on"]));
       $("#add-cmd").textContent = `claude mcp add --transport http lab-os ${d.mcp}`;
     } else setPill("#c-tools", "Off", "off");
     setPill("#c-motion", d.motion_allowed ? "Allowed here" : "Not allowed here", d.motion_allowed ? "on" : "warn");
@@ -103,6 +104,29 @@ async function pollCalls() {
     setPill("#c-tools", "Brain not reachable", "bad");
   }
 }
+
+/* ---------- a person's STOP holds for the AI tools until Resume (issue #652) ---------- */
+function showStopped(s, mayResume) {
+  $("#ai-stopped").hidden = !s.stopped;
+  if (!s.stopped) return;
+  const at = new Date(s.at * 1000).toLocaleTimeString([], { hour12: false });
+  $("#ai-stopped-text").textContent = `STOP was pressed${s.by ? ` on ${s.by}` : ""} at ${at}. Claude Code, Codex and the other AI tools cannot move a robot until `
+    + (mayResume ? "you press Resume. Resume moves nothing." : "someone presses Resume on a screen that may drive.");
+  const b = $("#resume");
+  b.disabled = !mayResume;
+  b.dataset.tip ??= b.title;
+  b.title = mayResume ? b.dataset.tip : "Only a screen that may drive can press Resume.";
+}
+$("#resume").addEventListener("click", async () => {
+  try {
+    const r = await fetch("/api/ai-resume", { method: "POST" });
+    const d = await r.json();
+    if (r.ok) showStopped(d.ai_stop, true);
+    else $("#ai-stopped-text").textContent = d.message;
+  } catch {
+    setPill("#c-tools", "Brain not reachable", "bad");
+  }
+});
 
 /* ---------- what the programs keep (issue #566) ---------- */
 let memory = null;

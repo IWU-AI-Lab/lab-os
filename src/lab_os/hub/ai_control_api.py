@@ -1,15 +1,19 @@
-"""AI Control's endpoints (/api/ai-calls, /api/ai-pictures, /api/ai-programs, /api/ai-task, /api/ai-
-memory).
+"""AI Control's endpoints (/api/ai-calls, /api/ai-pictures, /api/ai-programs, /api/ai-resume,
+/api/ai-task, /api/ai-memory).
 """
 
 import json
+import logging
 
 from aiohttp import web
 
+from lab_os.activity import note
 from lab_os.ai.task_loop import TaskRefused
 from lab_os.asker import asked_by
 from lab_os.hub.app_state import AI_TASK, BRAIN, MCP, PROGRAMS, TOOLS
-from lab_os.teleop.server import LOOP, ROBOT_PLUGINS, asker_of, screen_may_drive
+from lab_os.teleop.server import AI_STOP, LOOP, ROBOT_PLUGINS, asker_of, screen_may_drive
+
+log = logging.getLogger(__name__)
 
 
 async def api_ai_calls(request: web.Request) -> web.Response:
@@ -30,6 +34,8 @@ async def api_ai_calls(request: web.Request) -> web.Response:
             "control": tools.who_has_control(),
             "programs": app[PROGRAMS].summary(),
             "may_forget": _may_start_task(request),
+            "ai_stop": app[AI_STOP].status(),
+            "may_resume": _may_start_task(request),
         },
         dumps=lambda o: json.dumps(o, default=str),
     )
@@ -55,6 +61,20 @@ async def api_ai_programs_end(request: web.Request) -> web.Response:
         name = ""
     ended = request.app[PROGRAMS].end(name)
     return web.json_response({"ok": ended, "programs": request.app[PROGRAMS].summary()})
+
+
+async def api_ai_resume(request: web.Request) -> web.Response:
+    """AI Control's Resume (issue #652): after a person's STOP, Claude Code and the other MCP
+    clients may move a robot again. It moves nothing. Only a screen that may drive."""
+    if not _may_start_task(request):
+        message = "Only a screen that may drive can press Resume."
+        return web.json_response({"ok": False, "message": message}, status=403)
+    stop = request.app[AI_STOP]
+    if stop.stopped:
+        stop.resume()
+        log.info("Resume pressed on AI Control (%s)", request.remote)
+        note(request.app, "Resume pressed on AI Control: AI tools may move a robot again")
+    return web.json_response({"ok": True, "ai_stop": stop.status()})
 
 
 async def api_ai_task(request: web.Request) -> web.Response:
@@ -138,6 +158,7 @@ def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/ai-calls", api_ai_calls)
     app.router.add_get("/api/ai-pictures/{name}", api_ai_picture)
     app.router.add_post("/api/ai-programs/end", api_ai_programs_end)
+    app.router.add_post("/api/ai-resume", api_ai_resume)
     app.router.add_get("/api/ai-task", api_ai_task)
     app.router.add_post("/api/ai-task/start", api_ai_task_start)
     app.router.add_get("/api/ai-memory", api_ai_memory)

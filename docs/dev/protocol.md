@@ -94,6 +94,8 @@ The XR session ended (user exited, headset removed, Esc in desktop control). Fro
 The STOP button, from any page (input or monitor). Freezes the arm (both arms with `--left-arm`) like A/X; it always sends the arm's stop command, also to a frozen arm (issue #623), so a second STOP tries again; the driver must release the clutch and press it again to continue. Control stays where it is.
 
 It also ends LeRobot Control and the trained policy, when one of them runs (issue #627): the green follower goes limp. So do `stop` on `/ws/raspbot` and `/ws/ros2`, and A/X in an `xr_input` from any page. `GET /api/stop-warning` → `{"warning": "STOP makes the green arm go limp: hold it."}` while one runs, else `{"warning": ""}`. Every page that shows STOP asks for it once a second (`/web/stop-warning.js`).
+
+After each of these, the MCP tools that move a robot refuse every AI tool outside lab-os until `POST /api/ai-resume` (issue #652, below).
 ```json
 {"type": "stop"}
 ```
@@ -260,13 +262,16 @@ The robot tools' calls this brain run (the last 50 after `T`, epoch seconds), fo
 ```json
 {"calls": [{"time": "2026-11-10T12:44:04.120", "t": 1794336244.12, "tool": "move_to",
             "args": {"x_cm": 60, "y_cm": 0, "z_cm": 5}, "outcome": "clipped", "result": {"result": "arrived", "clipped": ["went 26% of the way: …"], "…": "…"}}],
- "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "control": "free", "may_forget": true}
+ "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "control": "free", "may_forget": true,
+ "ai_stop": {"stopped": true, "at": 1794336250.3, "by": "pi7"}, "may_resume": true}
 ```
 `outcome`: `ok`, `clipped`, `short` (the move ended `stopped_short`), `refused` (then `result` is the sentence why), `stopped`, `error`, `next` (a pick's step, or a program that starts). `mcp`: null when the AI tools are off (`--mcp-port 0`, or their port was taken).
 
 Issue #566: a call that a program made has `"program": 3` (the program's number this run); the program's own entries are `"tool": "run_program"`, one at its start (`outcome` `next`, `args` with its `code` and `session`) and one at its end (`result`: `{"result", "error", "line", "seconds", "kept"}`). A move with pictures has `"pictures": {"before": {"so101-white-cam-stand": "0007-before-so101-white-cam-stand.jpg"}, "after": {…}}`. `programs`: the program sessions, `[{"session": "main", "variables": ["cube"], "pictures": 2, "runs": 3, "started", "used"}]`.
 
 `GET /api/ai-pictures/{name}`: one of those pictures (JPEG), `404` for a name that isn't in this run's log. `POST /api/ai-programs/end {"session": "main"}` (AI Control's **Forget**): the session's variables and pictures go; → `{"ok": true, "programs": [...]}` (`ok` false: there was no such session). Only a screen that may drive: else `403` with `message` (issue #626; `may_forget` in `/api/ai-calls` says it before).
+
+`ai_stop` (issue #652): a person's STOP that still holds for the AI tools outside lab-os (Claude Code, Codex): when it came (epoch seconds) and on which device (`""`: the page did not say). Their moves and programs are refused, for every robot. `POST /api/ai-resume` (AI Control's **Resume**) ends it and moves nothing: → `{"ok": true, "ai_stop": {"stopped": false, "at": null, "by": ""}}`. Only a screen that may drive: else `403` with `message` (`may_resume` says it before). No MCP tool does it, and `restart_lab_os` is refused over MCP while it holds. An AI's own `stop` does not set it.
 
 Issue #567: an AI task (the brain's own loop) writes its steps in the same log: `"tool": "ai_task"` at its start (`outcome` `next`, `args` `{"task", "model", "robot"}`) and at its end (`outcome` `ok` = done, `refused` = the robot lacks a skill, `stopped` = STOP or May drive taken away, `error` = failed, a limit or an AI error; `result` `{"result", "message", "cost_usd", "seconds"}`), and `"tool": "ai_says"` with the model's own words as `result`. The robot tools it calls are logged as usual. Issue #569 adds `"tool": "ai_check"` (a step's check: `outcome` `ok` or `error`, `result` the problem) and `"tool": "ai_memory"` (a note or program kept in the robot's memory: `args` `{"robot"}`, `result` the note).
 

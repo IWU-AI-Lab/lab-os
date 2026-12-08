@@ -9,7 +9,8 @@ and the project tools
 (project_status, list_docs, read_doc, search_docs, git_status, git_log, list_devices) are read;
 stop is always allowed; move_joints, gripper, move_to and go_to_pose are move (never allow-list
 them: each one should ask). The hub's buttons as tools (quick job 80)
-are added by lab_os.hub.system_tools.
+are added by lab_os.hub.system_tools. After a person's STOP, the move tools refuse every MCP client
+until Resume on AI Control (`LabServer`, issue #652).
 """
 
 import asyncio
@@ -22,8 +23,9 @@ from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from lab_os.ai_stop import REFUSED, AiStop
 from lab_os.asker import AI_TOOL
-from lab_os.tools.calllog import PROGRAM
+from lab_os.tools.calllog import PROGRAM, CallLog
 from lab_os.tools.program import (
     DEFAULT_LIMIT_S,
     SESSION,
@@ -45,24 +47,25 @@ INSTRUCTIONS = """\
 Tools for the lab's robot arm, through the lab-os brain. Call arm_status first: it gives the joint
 angles, the gripper's position (cm from the arm's base: x forward, y to the arm's left, z up, 0 =
 the table, also for an arm standing on a plate), the tool angle (0 = gripper pointing up, 90 =
-forward, 180 = straight down), who has control, the per-call limits, and the robot's skills
-(its profile): a tool that isn't in "skills" is refused. Moves are small on purpose:
-a call moves at most max_joint_change_deg per joint or max_move_cm (move_to) and says when it went
-only part of the way; call again to continue. Every move returns where the arm really ended up:
-check it before the next move. "result": "stopped_short" means the arm didn't get there (off_by_cm,
-joints_short_deg and a message say how far): don't grip or carry on as if it had. Refusals say why;
-don't retry a refusal unchanged. If a move result says it was stopped, don't move again until the
-user says so. camera_snapshot takes a real picture from a camera; on a camera with a table map it
-has a cm grid of the table on it (table_point turns a pixel into cm): use it for an object's x and
-y, then the wrist camera to fine-tune. find_object("cup") finds an object by its name with the
-brain's object detector and gives its x and y on the table (on a camera with a table map) and its
-place in the picture: use it first, then check with the picture. pose_view draws the arm as it is
-now (no camera): look at it after a move, with marks where you think the objects are, before you
-grip. Moves don't wait for
-approval; someone watches the arm with STOP in reach, so say one short line before each move. Named
-poses (list_poses, go_to_pose): "ready" is the working pose, reaching forward a little above the
-table: start a task from there. "home" is the folded pose the arm is left in: go there when the user
-says you're done or asks for home.
+forward, 180 = straight down), who has control, the per-call limits, and the robot's skills (its
+profile): a tool that isn't in "skills" is refused. Moves are small on purpose: a call moves at most
+max_joint_change_deg per joint or max_move_cm (move_to) and says when it went only part of the way;
+call again to continue. Every move returns where the arm really ended up: check it before the next
+move. "result": "stopped_short" means the arm didn't get there (off_by_cm, joints_short_deg and a
+message say how far): don't grip or carry on as if it had. Refusals say why; don't retry a refusal
+unchanged. If a move result says it was stopped, don't move again until the user says so. After a
+person presses STOP, every move and program is refused, for every robot, until a person presses
+Resume on AI Control: tell the user, and wait. Your own stop call needs no Resume. camera_snapshot
+takes a real picture from a camera; on a camera with a table map it has a cm grid of the table on it
+(table_point turns a pixel into cm): use it for an object's x and y, then the wrist camera to
+fine-tune. find_object("cup") finds an object by its name with the brain's object detector and gives
+its x and y on the table (on a camera with a table map) and its place in the picture: use it first,
+then check with the picture. pose_view draws the arm as it is now (no camera): look at it after a
+move, with marks where you think the objects are, before you grip. Moves don't wait for approval;
+someone watches the arm with STOP in reach, so say one short line before each move. Named poses
+(list_poses, go_to_pose): "ready" is the working pose, reaching forward a little above the table:
+start a task from there. "home" is the folded pose the arm is left in: go there when the user says
+you're done or asks for home.
 
 Picking something up: find it with find_object, or on the stand camera's grid; move_to within
 max_move_cm of the point above it; then pick_at (open, above, straight down, close, lift in one
@@ -111,6 +114,39 @@ def mark_ai_tool(ctx: Context) -> None:
     AI_TOOL.set(headers.get("mcp-session-id") or "")
 
 
+class LabServer(MCPServer):
+    """The MCP server, with a person's STOP kept for the AI tools outside lab-os (issue #652): until
+    Resume on AI Control, a tool that moves a robot is refused before it starts. The brain's own AI
+    (the assistant, an AI task) calls the tools with no MCP request, so this never refuses it."""
+
+    def __init__(self, *args, calls: CallLog, ai_stop: AiStop | None = None, **kw) -> None:
+        super().__init__(*args, **kw)
+        self.calls, self.ai_stop = calls, ai_stop or AiStop()
+
+    def waits_for_resume(self, ctx: Context | None) -> bool:
+        """This call is an MCP client's, and a person's STOP holds."""
+        if ctx is None or not self.ai_stop.stopped:
+            return False
+        try:
+            return ctx.request_context is not None
+        except ValueError:  # the brain's own AI
+            return False
+
+    def check_resume(self, ctx: Context | None, tool: str, args: dict) -> None:
+        """Refuse an MCP client's call while a person's STOP holds. Every MOVE tool has this check;
+        a tool that only sometimes moves a robot, or ends the STOP, calls it itself."""
+        if self.waits_for_resume(ctx):
+            self.calls.write(tool, args, "refused", REFUSED)
+            raise ToolError(f"Refused: {REFUSED}")
+
+    async def call_tool(self, name: str, arguments: dict, context: Context | None = None):
+        tool = self._tool_manager.get_tool(name)
+        ann = tool.annotations if tool else None
+        if ann and ann.destructive_hint and ann.open_world_hint:  # MOVE
+            self.check_resume(context, name, arguments)
+        return await super().call_tool(name, arguments, context)
+
+
 def create_mcp_server(
     tools: RobotTools,
     project: ProjectTools | None = None,
@@ -119,16 +155,17 @@ def create_mcp_server(
     sessions: ProgramSessions | None = None,
     more_instructions: list[str] | tuple[str, ...] = (),
     stops: Callable[[], int] | None = None,
-) -> MCPServer:
+    ai_stop: AiStop | None = None,
+) -> LabServer:
     """`tools`: the first arm's (the default); `other_arms`: the tools of every other connected
     arm (two arms at once), reached by naming the arm (quick job 80). `more_robots`: the other
     robots a program may drive (the robot plug-ins', the Raspbot's); `sessions`: the program
     sessions (the AI Control page shows them and ends them). `more_instructions`: the robot
     plug-ins' lines in the instructions. `stops`: every STOP so far, on any robot: a program ends
-    at a new one (default: the first arm's)."""
+    at a new one (default: the first arm's). `ai_stop`: a person's STOP, kept until Resume."""
     # each robot plug-in that is on adds its lines (`RobotPlugin.instructions`, issue #477)
     text = "\n\n".join([INSTRUCTIONS.rstrip(), *more_instructions]) + "\n"
-    server = MCPServer(name="lab-os", instructions=text)
+    server = LabServer(name="lab-os", instructions=text, ai_stop=ai_stop, calls=tools.calls)
     if project:
         add_project_tools(server, project, tools.calls)
     sessions = sessions if sessions is not None else ProgramSessions()
@@ -291,7 +328,7 @@ def create_mcp_server(
         return await run("stop", arm=arm)
 
     @server.tool(annotations=READ)
-    async def preview_move(moves: list[dict], arm: str | None = None) -> dict:
+    async def preview_move(ctx: Context, moves: list[dict], arm: str | None = None) -> dict:
         """Check a move or a path of moves before it runs; nothing moves. `moves`: a list of
         move tool calls, each {"tool": "move_to" | "pick_at" | "move_joints" | "gripper" |
         "go_to_pose", and its arguments}, e.g. [{"tool": "move_to", "x_cm": 20, "y_cm": 0,
@@ -302,7 +339,10 @@ def create_mcp_server(
         why), what would be clipped, where the arm would end, its lowest point (lowest_cm) and
         its largest joint change, and whether the arm can move now. Stops at the first refusal.
         A real move can still stop short (load, sag)."""
-        return await run("preview_move", moves=moves, arm=arm)
+        result = await run("preview_move", moves=moves, arm=arm)
+        if server.waits_for_resume(ctx):
+            result |= {"can_move_now": False, "now": REFUSED}
+        return result
 
     @server.tool(annotations=MOVE)
     async def run_program(

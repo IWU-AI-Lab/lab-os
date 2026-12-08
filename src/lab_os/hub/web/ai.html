@@ -53,6 +53,12 @@
     .notes li { display: flex; align-items: center; gap: 0.6rem; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text); }
     .notes li span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
     .notes li b { font: 600 0.62rem/1 var(--f-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); margin-right: 0.4rem; }
+    .page:has(> #ai-stopped:not([hidden])) { grid-template-rows: auto auto minmax(0, 1fr); }
+    #ai-stopped { background: var(--danger); }
+    #ai-stopped .in { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }
+    #ai-stopped .words { flex: 1 1 16rem; min-width: 0; }
+    #ai-stopped h2 { margin: 0 0 0.3rem; color: var(--danger); }
+    #ai-stopped p { margin: 0; font: var(--w-lines) 0.9rem/1.4 var(--f-lines); color: var(--text); }
     .moving .view { animation: moving 1.6s ease-in-out infinite; }
     @keyframes moving { 50% { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--c) 45%, transparent)); } }
   </style>
@@ -65,6 +71,8 @@
   "Forget" ends a program session (/api/ai-programs/end).
   The Task panel (issue #567): a task, a model and a robot; Start has the brain run the AI's loop
   itself (/api/ai-task/start), and its steps show in "What the AI did". STOP ends it.
+  After a person's STOP, the "AI tools stopped" card shows until Resume (issue #652): Claude Code and
+  the other AI tools move no robot before that (/api/ai-resume; it moves nothing).
   Max Speed (issue #665): the chosen robot's speed limit, when it has one (the Raspbot).
   Its Memory list (issue #569): the chosen robot's notes and programs from earlier tasks
   (/api/ai-memory), each with Delete.
@@ -84,6 +92,13 @@
     <span class="clock"></span>
     <button id="stop" class="stop" type="button" title="Stop the arm at once (ends an AI move; works from every page)">STOP</button>
   </header>
+  <section class="card" id="ai-stopped" role="status" hidden><div class="in">
+    <div class="words">
+      <h2>AI tools stopped</h2>
+      <p id="ai-stopped-text"></p>
+    </div>
+    <button id="resume" class="btn primary" type="button" title="Permit the AI tools to move a robot again. Nothing moves now.">Resume</button>
+  </div></section>
   <main class="split">
     <section class="card view"><div class="in">
       <h2><svg class="ico"><use href="/web/design/icons.svg#i-arm"/></svg><span id="arm-name">The arm</span> <small id="side-note"></small></h2>

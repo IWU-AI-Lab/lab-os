@@ -70,7 +70,7 @@ class Requirements:
 class Parts:
     """What the brain gives a plug-in's `start`: the parts it may add to."""
 
-    server: Any  # the MCP server (FastMCP): the plug-in adds its AI tools to it
+    server: Any  # the MCP server (tools.mcp_server.LabServer): the plug-in adds its tools
     calls: Any  # the AI tools' call log (lab_os.tools.calllog.CallLog)
     motion_allowed: Callable[[], bool]  # the venue allows motion now
     robot: Any = None  # its robot from `lab-os serve` (`connect`); None: start makes its fake
