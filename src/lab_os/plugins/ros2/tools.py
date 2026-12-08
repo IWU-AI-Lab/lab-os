@@ -22,6 +22,7 @@ from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.robots.profiles import profile_for
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import MOVE, READ, STOP
+from lab_os.tools.shots import Shot
 
 Direction = Literal["forward", "back", "left", "right"]
 DriveSeconds = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
@@ -151,7 +152,8 @@ def add_ros2_tools(
     async def ros2_camera() -> Image:
         """See one JPEG picture from the ROS 2 robot's camera. Keep the robot still while
         looking."""
-        return Image(data=(await run("camera"))["image_jpeg"], format="jpeg")
+        r = await run("camera")
+        return Shot(r["image_jpeg"], r["camera"])
 
     @server.tool(annotations=MOVE)
     async def ros2_drive(direction: Direction, seconds: DriveSeconds = 0.5) -> dict:

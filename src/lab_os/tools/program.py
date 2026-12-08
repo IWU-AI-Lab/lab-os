@@ -47,6 +47,7 @@ from RestrictedPython.Guards import (
 from lab_os.asker import ASKER, DRIVE_TAKEN, asked_by
 from lab_os.robots.profiles import Profile
 from lab_os.tools.calllog import PROGRAM
+from lab_os.tools.shots import Shot, now
 
 log = logging.getLogger(__name__)
 
@@ -307,13 +308,14 @@ class ProgramSession:
     used: float = field(default_factory=time.time)
     busy: threading.Lock = field(default_factory=threading.Lock)
 
-    def keep_picture(self, jpeg: bytes, about: dict) -> dict:
-        """Keep a picture (at most KEEP_PICTURES, the newest); what the program gets for it."""
+    def keep_picture(self, jpeg: bytes, about: dict, shot: dict) -> dict:
+        """Keep a picture (at most KEEP_PICTURES, the newest); what the program gets for it.
+        `shot`: what its label needs (`Shot`)."""
         n = self.next_picture
         self.next_picture += 1
         h, w = _jpeg_size(jpeg)
         about = {"picture": n} | about | {"width_px": w, "height_px": h}
-        self.pictures[n] = about | {"jpeg": jpeg}
+        self.pictures[n] = about | {"jpeg": jpeg, "shot": shot}
         while len(self.pictures) > KEEP_PICTURES:
             self.pictures.pop(min(self.pictures))
         return about
@@ -579,7 +581,8 @@ class ProgramRunner:
             if not jpeg:
                 raise ProgramError(f"snapshot: no picture from {camera}")
             calls.append({"call": "snapshot", "args": {"camera": camera}})
-            picture = session.keep_picture(jpeg, about)
+            shot = {"direction": r.get("direction", ""), "taken": r.get("taken") or now()}
+            picture = session.keep_picture(jpeg, about, shot)
             shown.append(picture["picture"])
             return picture
 
@@ -597,7 +600,8 @@ class ProgramRunner:
                     "crop: the part must be at least 8 × 8 pixels inside the picture"
                 )
             about = {"camera": kept["camera"], "crop_of": n, "at_px": [x, y]}
-            part = session.keep_picture(_crop(kept["jpeg"], x, y, w, h), about)
+            shot = kept["shot"] | {"part": True}
+            part = session.keep_picture(_crop(kept["jpeg"], x, y, w, h), about, shot)
             shown.append(part["picture"])
             return part
 
@@ -614,7 +618,7 @@ class ProgramRunner:
             log.info("program: %s (%s)", out["result"], out.get("error"))
         kept = variables(session.glb)
         pictures = [
-            {k: v for k, v in session.pictures[n].items() if k != "jpeg"}
+            {k: v for k, v in session.pictures[n].items() if k not in ("jpeg", "shot")}
             for n in shown
             if n in session.pictures
         ]
@@ -626,10 +630,11 @@ class ProgramRunner:
             "pictures": pictures,
         }
 
-    def images(self, out: dict) -> list[bytes]:
-        """The JPEGs of the newest pictures this run made (at most SHOW_PICTURES), for the AI."""
+    def images(self, out: dict) -> list[Shot]:
+        """The newest pictures this run made (at most SHOW_PICTURES), for the AI."""
         numbers = [p["picture"] for p in out.get("pictures", [])][-SHOW_PICTURES:]
-        return [self.session.pictures[n]["jpeg"] for n in numbers if n in self.session.pictures]
+        kept = [self.session.pictures[n] for n in numbers if n in self.session.pictures]
+        return [Shot(p["jpeg"], p["camera"], **p["shot"]) for p in kept]
 
 
 def _surest_cube(r: dict) -> dict | None:

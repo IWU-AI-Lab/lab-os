@@ -322,6 +322,7 @@ DEVICE_VIEWS = {
 DEFAULT_RESET_AFTER_S = 1800.0
 MAX_COMMIT_DAYS = 90
 AI_CHECK_EVERY_S = (60.0, 20.0)  # while connected / while not
+OLD_PICTURES_EVERY_S = 60.0
 # quick job 73: started on the fake arm with no --arm, the brain looks this often for an SO-101
 # plugged in since, and takes it once the fake arm has been still this long
 NEW_ARM_EVERY_S = 2.0
@@ -793,6 +794,19 @@ async def _ai_task(app: web.Application):
     await brain.voice.close()
 
 
+async def _old_pictures_task(app: web.Application):
+    """Delete the AI tasks' pictures after 1 hour, also when no task runs (issue #674)."""
+
+    async def run():
+        while True:
+            app[AI_TASK].store.clean()
+            await asyncio.sleep(OLD_PICTURES_EVERY_S)
+
+    task = asyncio.create_task(run())
+    yield
+    task.cancel()
+
+
 def _fake_arm_in_use(app: web.Application) -> bool:
     """Someone drives the fake arm, or did a moment ago (a wave between two steps)."""
     loop = app[LOOP]
@@ -1123,6 +1137,7 @@ def create_brain_app(
     app.cleanup_ctx.append(_internet_task)
     app.cleanup_ctx.append(_mcp_task)
     app.cleanup_ctx.append(_ai_task)
+    app.cleanup_ctx.append(_old_pictures_task)
     app.cleanup_ctx.append(_quest_view_task)
     app.cleanup_ctx.append(_new_arm_task)
     app.cleanup_ctx.append(_adb_reverse_task)

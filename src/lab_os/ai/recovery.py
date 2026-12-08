@@ -6,8 +6,8 @@ Two checks, and nothing here names a robot or a model:
   the gripper closed on nothing, "stopped_short", "obstacle", ...; `short`; a refusal). Every
   robot's tools answer this way, so one check fits every robot. A robot's "look" tools (its
   `look_tools`: status, camera, previews) are not steps.
-- **The camera:** the model compares the before and after pictures and calls `check_step` (for
-  example "the cube did not move").
+- **The camera:** the model takes a picture when it needs one, and calls `check_step` (for example
+  "the cube did not move").
 
 A robot that roams (a car, issue #658) meets an obstacle every few moves. Its `not_failures` are the
 results that are only news for the model, and `Failures` counts its failed steps in a row. The robot
@@ -24,8 +24,8 @@ CHECK_TOOL = {
     "type": "function",
     "function": {
         "name": CHECK,
-        "description": "Say whether the last step worked. Call it after each move: compare the "
-        "after picture with the before picture and read the robot's numbers. ok: true when it "
+        "description": "Say whether the last step worked. Call it after each move: read the "
+        "robot's numbers, and when you need a picture, call the camera first. ok: true when it "
         "worked. ok: false, and the problem in one sentence (for example 'the cube did not "
         "move'), when it didn't.",
         "parameters": {
