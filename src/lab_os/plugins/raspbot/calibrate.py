@@ -74,7 +74,7 @@ STEPS = (
 )
 NO_SIGHT = (
     "The camera cannot follow the car. Switch on the light, and put the car in front of a wall "
-    "that has things on it."
+    "that has things on it. If that does not help, set a lower Max Speed, then start again."
 )
 KEEPS = "The car keeps the numbers that it had."
 

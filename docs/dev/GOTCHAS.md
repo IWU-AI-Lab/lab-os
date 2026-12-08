@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — raspbot1 turns too fast for its camera, also at 10 % (lab step RB.36)
+**What:** the calibration stopped in "The lowest speed for a turn" with "The camera cannot follow the car", in good light and with 700 corners in the picture. A recording of 5 turns of about 0.7 s showed why. The car turned about 50° at 10 %, 57° at 15 %, 69° at 20 % and 102° at 35 %; the estimate for 10 % was 6°. The pictures (10 a second) were blurred. `sight.Track` compared each one with a key picture up to 16° away. After one failed match it kept that key, and the car turned out of its view, so 4 of the 5 turns were lost. The fake Raspbot turns slower and has no blur.
+**Fix:** when the key picture does not match, a turn uses the last picture that did. The recording's turns up to 35 % are then followed to the end.
+**Still open:** at 50 % (about 190° a second), one picture matched nothing, and the turn was lost. Calibrate raspbot1 with Max Speed at 35 %.
+
 ### 2026-12-08 — A phone on AI Control was not in the Command Center (lab step AI.25)
 **What:** the Command Center lists the pages that connect to `/ws/hub-device`. Only the hub and the Phone Remote did. A phone that opened `/ai` by its address was not listed, also with `?device=`, so its May drive could not be changed there. When the phone went from the Phone Remote to `/ai`, it left the list.
 **Fix:** on a phone, `/web/design/kit.js` connects each page that is open by itself (`&kind=page&page=/ai`). On a computer, a page in its own window is still not listed: the hub there is.
