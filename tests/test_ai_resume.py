@@ -145,7 +145,7 @@ async def test_no_ai_tool_ends_the_stop(aiohttp_client, monkeypatch):
     monkeypatch.setattr(shutdown_api, "stop_brain", did)
     monkeypatch.setattr(training, "lerobot_start", did)
     monkeypatch.setattr(training, "lerobot_stop", did)
-    registry = Registry({"so101-white": Device("so101-white", "so101_follower")})
+    registry = Registry({"so101-white": Device("so101-white", "so101")})
     app = make_app(plugins=plugins.active(registry, []))
     client = await aiohttp_client(app)
     async with Client(server_of(app)) as ai:
