@@ -62,6 +62,23 @@ async def until(check, timeout: float = 10.0) -> None:
 # ---- the pictures ----
 
 
+def test_a_fast_turn_is_followed_from_picture_to_picture(monkeypatch):
+    """raspbot1, lab step RB.36: blurred pictures match the one before, not the key picture."""
+
+    def fit(a, b, _focal):
+        turn = b.xy - a.xy
+        return sight.Fit(turn_deg=turn, corners=40) if abs(turn) <= 13 else None
+
+    monkeypatch.setattr(sight, "fit_turn", fit)
+    monkeypatch.setitem(sight.FITS, "turn", fit)
+    track = sight.Track("turn")
+    for n, heading in enumerate((0, 5, 12, 22, 32, 45, 57, 57)):
+        assert track.add(sight.View(heading, range(40)), n * 0.1)
+    assert [s[1] for s in track.samples] == [0, 5, 12, 22, 32, 45, 57, 57]
+    assert not track.add(sight.View(90, range(40)), 0.8)  # too far from each picture
+    assert track.samples[-1][1] == 57
+
+
 def test_the_pictures_say_how_the_car_moved(monkeypatch):
     async def scene():
         async with Car() as car:

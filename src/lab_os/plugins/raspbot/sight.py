@@ -229,7 +229,8 @@ def direction_deg(x: float, y: float, focal: float, pan: float, tilt: float) -> 
 @dataclass
 class Track:
     """Follows one move through the camera's pictures. Each new picture is compared with a key
-    picture, not with the one before it, so small errors do not add up."""
+    picture, not with the one before it, so small errors do not add up. In a fast turn the pictures
+    are blurred, and the key picture soon does not match: then the last one that did is the key."""
 
     kind: str  # "turn", "drive" or "side"
     focal: float = DEFAULT_FOCAL
@@ -249,6 +250,10 @@ class Track:
             fit = Fit()
         else:
             fit = FITS[self.kind](self._key, v, self.focal)
+            if fit is None and self.kind == "turn" and self.last is not self._key:
+                fit = fit_turn(self.last, v, self.focal)
+                if fit is not None:
+                    self._key, self._base = self.last, self.samples[-1][1:]
             if fit is None:
                 return False
         new = (fit.turn_deg, fit.side, fit.ahead)
