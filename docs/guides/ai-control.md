@@ -65,7 +65,7 @@ After you press STOP (on any page, on the Phone Remote, or A/X on the Quest), Cl
 | `go_to_pose` | move | A named pose |
 | `pick_at` | move | A full pick in one call ("Picking up") |
 | `run_program` | move | One short Python program that calls the robot functions ("One program") |
-| `stop` | always | Stop now and hold, for any controller |
+| `stop` | always | Stop now and hold, for any controller. It also ends LeRobot Control and the trained policy: the green arm then goes limp, and the answer says so |
 
 Each move gives back where the arm **really** stopped, and a `clipped` list of what the brain limited. With two arms, give a tool's `arm` (for example `"so101-green"`); `arm_status` lists the others in `other_arms`.
 

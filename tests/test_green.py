@@ -2,6 +2,9 @@
 exactly the two green arms are plugged in the way LeLab expects. Fake folders, no real ports."""
 
 import json
+import subprocess
+import sys
+import time
 
 import pytest
 
@@ -163,6 +166,39 @@ def test_stop_lelab_stops_the_one_the_launcher_started(tmp_path, monkeypatch):
     assert green.started_lelab(note) == p.pid
     assert green.stop_lelab(note, wait_s=3) == "LeLab stopped."
     assert p.wait(timeout=3) is not None
+
+
+def test_ctrl_c_reaches_a_lelab_started_by_a_program_that_ignores_it(tmp_path, monkeypatch):
+    """Issue #651: `lab-os green` from a script with `&`."""
+    monkeypatch.setattr(green, "_answers", lambda port: False)
+    note, said = tmp_path / "started.json", tmp_path / "said"
+    script = tmp_path / "lelab"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, time\n"
+        f"said = pathlib.Path({str(said)!r})\n"
+        "try:\n    said.write_text('runs')\n    time.sleep(30)\n"
+        "except KeyboardInterrupt:\n    said.write_text('got Ctrl+C')\n"
+    )
+    script.chmod(0o755)
+    launcher = (
+        "import sys; from pathlib import Path; from lab_os import green\n"
+        "green.check = green.Check; green.remember = lambda c: None\n"
+        "green.STARTED, green._lelab = Path(sys.argv[1]), lambda: sys.argv[2]\n"
+        "green.main()\n"
+    )
+    ignores = ["sh", "-c", "trap '' INT; exec \"$@\"", "sh"]
+    p = subprocess.Popen(
+        [*ignores, sys.executable, "-c", launcher, str(note), str(script)], start_new_session=True
+    )
+    try:
+        end = time.monotonic() + 15
+        while not (said.exists() and said.read_text() == "runs") and time.monotonic() < end:
+            time.sleep(0.05)
+        assert green.stop_lelab(note, wait_s=10) == "LeLab stopped."
+        assert p.wait(timeout=3) == 0 and said.read_text() == "got Ctrl+C"
+    finally:
+        p.kill()
 
 
 def test_another_program_at_that_pid_is_left_alone(tmp_path, monkeypatch):
