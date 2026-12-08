@@ -33,7 +33,19 @@ In the Claude Code session, type for example:
 
 > Pick up the cube that's 15 cm in front of the base and put it 10 cm to the left.
 
-Watch **AI Control** (`/ai`) during the moves. It shows each call as it happens, with the result. **STOP** on any page stops an AI move at once. The AI is then told not to move again until you say so.
+Watch **AI Control** (`/ai`) during the moves. It shows each call as it happens, with the result. **STOP** on any page stops an AI move at once.
+
+## After STOP: Resume
+After you press STOP (on any page, on the Phone Remote, or A/X on the Quest), Claude Code, Codex and every other AI tool that you connected cannot move a robot. This is true for all robots, also when STOP came between two moves. The AI gets a refusal that tells it to wait for you.
+1. Open AI Control (`/ai`). The **AI tools stopped** card shows when and where STOP was pressed.
+2. Make sure that the robots can move safely.
+3. Press **Resume**. Nothing moves: Resume only permits the next call, for all robots.
+4. Tell the AI tool to continue.
+
+- Only the brain's computer and the screens with **May drive** can press **Resume**. No AI tool can do it, and an AI tool cannot restart lab-os before **Resume**.
+- The tools that only read, `preview_move` and `stop` continue to work. The AI's own `stop` does not need a **Resume**.
+- The hub's assistant, the Task panel and driving by hand do not need a **Resume**.
+- After a restart of the brain, the AI tools can move a robot again.
 
 ## The tools
 **Positions** are in cm from the arm's base: x forward (where the arm points with `shoulder_pan` at 0), y to the arm's left, z up from the table. An arm on a plate has its table height in `config/devices.yaml` (`table_z_cm`; `so101-white`: −1.6). **Tool angle** is the gripper's tilt: 0 = up, 90 = forward, 180 = straight down. Joints use the shared names, in degrees.
@@ -85,10 +97,10 @@ The brain limits and refuses. It never trusts the numbers that it gets. `SAFETY.
 - **The same path as Arm Control:** the soft limits (3° inside the real limits), the venue's `max_speed_scale`, and a limited speed (all joints arrive together). A move to a named pose speeds up for 0.5 s at the start and slows down for 0.5 s at the end.
 - **Small steps for each call** (`ai_tools` in `config/venues/<venue>.yaml`): at most **30° for each joint** (`move_joints`, `go_to_pose`; not the gripper) or **10 cm** (`move_to`). A larger request goes part of the way and says so.
 - **The floor:** nothing goes below `min_z_cm` (0.8 cm above the table in both venues). The jaw tips then stop 0.2 cm above the table. The brain checks the whole path. An arm that is already lower can move up, never down. If one arm stops higher than the other, stop the brain and measure it: `uv run --extra so101 lab-os measure-arm <arm>`.
-- **Refused, nothing moves:** the venue has `motion_allowed: false`; Arm Control has control; another AI move still runs; lab-os is shutting down; an unknown arm, joint or pose; a point out of reach or a path where the arm would flip; anything that is not a number.
+- **Refused, nothing moves:** a person pressed STOP and nobody pressed **Resume** ("After STOP: Resume"); the venue has `motion_allowed: false`; Arm Control has control; another AI move still runs; lab-os is shutting down; an unknown arm, joint or pose; a point out of reach or a path where the arm would flip; anything that is not a number.
 - **One controller at a time:** while an AI move runs, Arm Control input is refused, and the pages show the AI tools as the controller.
 - **Switching limits off:** the limit for each call, the speed cap and the floor are on by default. Set each one to `off` under `limits:` in the venue file, or in ⚙ → Safety Limits and Shut Down, then restart the brain. A public venue or one with `limits_locked: true` cannot switch them off. STOP, the soft joint limits and one controller at a time always stay.
-- **Stopping:** `stop`, STOP on any page, or a cancelled tool call freezes the arm.
+- **Stopping:** `stop`, STOP on any page, or a cancelled tool call freezes the arm. After STOP on a page, an AI tool needs **Resume**.
 - **Unplugged:** the move ends with `"result": "disconnected"`, and every move is refused until the arm is back. The brain connects again by itself.
 
 ## 4. On the real arm (`so101-white`, in the lab)
@@ -98,7 +110,7 @@ Do this only with the builder at the arm, with a hand near STOP. In a coding ses
 3. Start the brain slowly: `uv run --extra so101 lab-os serve --speed 0.3`. The terminal says "Plugged in: so101-white" and "AI tools can move the REAL so101-white". To show the hub on other screens too, add `--host 0.0.0.0`. Other screens only watch, and their STOP works.
 4. In Claude Code, type `/mcp` → `lab-os` → reconnect.
 5. Start with small steps: "Read the arm's status", "Go to the ready pose", "Move the gripper 3 cm lower, pointing straight down". Then give the full task with your real measurements.
-6. To stop, press STOP on any page (or Esc on Arm Control). Ctrl+C stops the brain, and the SO-101 goes limp: hold it if it is lifted.
+6. To stop, press STOP on any page (or Esc on Arm Control). To continue with Claude Code, press **Resume** on AI Control. Ctrl+C stops the brain, and the SO-101 goes limp: hold it if it is lifted.
 
 **Poses:** `ready` reaches forward, about 5 cm up (Arm Control and the fake arm start there). `handover` holds an object out to a person, about 28 cm out and 20 cm up. `home` is the folded pose where the builder leaves the arm. Two joints of `home` are past their soft limits, so the move stops at the limits and says so (`clipped`). When the brain lets go of the arm, it settles into the real rest.
 

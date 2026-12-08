@@ -189,6 +189,7 @@ from lab_os.quest_view import wifi_results as quest_wifi_results
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.recording import Recorder
 from lab_os.teleop.server import (
+    AI_STOP,
     CONTROL,
     LOOP,
     MOTION_ALLOWED,
@@ -971,6 +972,7 @@ def create_brain_app(
         sessions=app[PROGRAMS],
         stops=lambda: _stops(app),
         more_instructions=[p.instructions for p in plugins if p.instructions],
+        ai_stop=app[AI_STOP],
     )
     add_lab_status(server, lambda: lab_status(app), app[TOOLS].calls)
     add_system_tools(server, app)
