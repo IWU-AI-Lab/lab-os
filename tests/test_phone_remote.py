@@ -14,7 +14,7 @@ from test_hub_devices import next_of, page, settle  # same folder (pytest puts i
 from test_hub_server import make_app
 
 from lab_os import REPO_ROOT, cli, startup_summary
-from lab_os.hub import tls
+from lab_os.hub import live_devices_api, tls
 from lab_os.hub.screens import SHOW, ScreensDesk
 from lab_os.hub.server import BRAIN, HUB_DEVICES, PAGES
 
@@ -254,6 +254,7 @@ async def test_a_page_a_phone_opens_by_its_address_is_a_device(aiohttp_client):
     assert phone["name"] == "josh-phone" and phone["address"] and phone["remote"]
     assert phone["windows"][0]["showing"] == {"id": "ai", "title": "AI Control"}
     assert "- josh-phone: AI Control (a phone" in app[BRAIN].chat.system_prompt(None, None, "")
+    await live_devices_api.look_at_devices(app)  # (the brain's own look may come later)
     live = (await (await client.get("/api/live-devices")).json())["devices"]
     assert any(d["what"].startswith("AI Control is open in 1 window") for d in live)
     # no page opens on it, as on the Phone Remote
