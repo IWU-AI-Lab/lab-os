@@ -23,6 +23,8 @@ class ControllerState:
     grip: float
     buttons: dict[str, bool]
     thumbstick: tuple[float, float]
+    # The headset's cameras don't see it: `pos` is a guess (WebXR's emulatedPosition, issue #648)
+    estimated: bool = False
 
     @property
     def tracked(self) -> bool:
@@ -66,6 +68,7 @@ def parse_controller(raw: dict) -> ControllerState:
         grip=_unit(raw.get("grip", 0.0), "grip"),
         buttons={name: bool(buttons.get(name, False)) for name in BUTTON_NAMES},
         thumbstick=_floats(raw.get("thumbstick", [0.0, 0.0]), 2, "thumbstick"),
+        estimated=bool(raw.get("estimated", False)),
     )
 
 

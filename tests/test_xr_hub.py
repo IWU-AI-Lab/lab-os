@@ -362,6 +362,22 @@ def test_a_lost_pinch_hand_is_lost_tracking():
     assert "pinchInView(hands, bare.left)" in xr
 
 
+def test_an_estimated_position_is_sent_as_one():
+    """Issue #648: WebXR's emulatedPosition, for a controller and for each of the bare hands."""
+    at = "transform: {position: {x: 1, y: 2, z: 3}, orientation: {x: 0, y: 0, z: 0, w: 1}}"
+    seen = {"pos": [1, 2, 3], "quat": [0, 0, 0, 1]}
+    assert _hand_choice(f"m.readPose({{{at}, emulatedPosition: false}})") == seen
+    guess = _hand_choice(f"m.readPose({{{at}, emulatedPosition: true}})")
+    assert guess == seen | {"estimated": True}
+    assert _hand_choice("m.readPose(null)") == {"pos": None, "quat": None}
+    hands = '{"right": {"pos": [1, 2, 3], "quat": [0, 0, 0, 1], "grip": 1}}'
+    pinch = _hand_choice(f"m.pinchInView({hands}, {{pos: [0, 1, 0], estimated: true}})")
+    assert pinch["right"]["estimated"] and pinch["right"]["pos"] == [1, 2, 3]
+    xr = (SRC / "teleop/web/xr.js").read_text()
+    assert "...readPose(pose)" in xr and "...readPose(w)" in xr
+    assert "estimated: h.right.estimated" in xr
+
+
 def test_hand_control_only_when_you_choose_it():
     """Quick job 114 (the builder, 2026-11-24: "HUGE issue"): putting the controllers down no
     longer switches to the hands by itself. Off by default: the controllers drive, and with them

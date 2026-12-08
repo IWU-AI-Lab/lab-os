@@ -10,6 +10,10 @@ Two mappings, chosen by whether the arm has kinematics (lab_os.kinematics):
 - Grip held = clutch engaged = the arm follows the controller. Released = the arm freezes.
 - Lost tracking (no controller, or one without a position) drops the clutch. A grip still held when
   tracking comes back does nothing: let go, then grab again, as after STOP (issue #628).
+- A position that is an estimate (`ControllerState.estimated`, issue #648) never moves the arm: it
+  holds. Real again within `estimate_s`, with the grip still held: a new grab from where the hand
+  and the arm are now (1:1: only with the hand within `capture_m` of the gripper). Later, or too
+  far: let go, then grab again.
 - Relative (`mode: relative`, the default): on engage, remember the controller pose and the arm's
   *current* joints; afterwards the arm moves by how far the controller has moved since then,
   scaled (1.0 since 2026-11-16, like LeRobot's Isaac Arm Control and telegrip:
@@ -62,6 +66,7 @@ class MappingConfig:
     capture_m: float = 0.08  # 1:1: the clutch engages only with the hand this close to the gripper
     grip_on: float = 0.6  # hysteresis: engage above this...
     grip_off: float = 0.4  # ...release below this
+    estimate_s: float = 0.5  # an estimated position longer than this needs a new grip
     deg_per_m: float = 200.0  # joint space: 10 cm of hand motion → 20° of joint motion
     tip_m_per_hand_m: float = 1.0  # IK: 10 cm of hand motion → 10 cm of gripper motion
     slip_m: float = 0.002  # IK: a target further than this from what the arm reached slips
@@ -151,6 +156,10 @@ class ClutchMapper:
     # again once the grip is let go. A controller put down with the grip open needs nothing.
     lost_grab: bool = False
     _untracked: bool = False  # no position in the last step
+    # An estimated position interrupted a grab, and the grip is still held: the arm holds, and
+    # follows again if the real position comes back in time
+    paused: bool = False
+    _estimate_s: float | None = None  # how long the position has been an estimate; None = real
     _anchor_pos: Vec3 | None = None
     _anchor_quat: Quat | None = None
     _twist: dict[int, float] = field(default_factory=dict)  # unwrapped twist per axis, degrees
@@ -177,7 +186,7 @@ class ClutchMapper:
 
     def reset(self, require_release: bool = True) -> None:
         """Drop the clutch (e.g. on connection loss). Requires a fresh grip press to move again."""
-        self.engaged = False
+        self.engaged = self.paused = False
         self.needs_release = require_release
         self._anchor_pos = self._anchor_quat = None
 
@@ -203,9 +212,9 @@ class ClutchMapper:
         cfg = self.config
         if controller is None or not controller.tracked:
             held = controller is not None and controller.grip >= cfg.grip_off
-            if self.engaged or held:
+            if self.engaged or self.paused or held:
                 self.needs_release = self.lost_grab = True
-            self.engaged = False  # tracking lost = clutch released
+            self.engaged = self.paused = False  # tracking lost = clutch released
             self._untracked = True
             self.hand_gap_m = None
             return None
@@ -213,12 +222,18 @@ class ClutchMapper:
             self._untracked = False
             if controller.grip >= cfg.grip_off:  # pressed while it was away: not a new grab
                 self.needs_release = self.lost_grab = True
+        if controller.estimated:
+            self._hold_estimate(controller, dt)
+            return None
+        resume = self._end_estimate(controller, dt)
         one_to_one = cfg.mode == "one_to_one" and self.kinematics is not None and arm_frame
         if one_to_one and not self.engaged:
             tip = self.kinematics.fk(arm_joints)[0]
             self.hand_gap_m = math.dist(tip, self._hand_in_arm(controller.pos))
         elif not one_to_one:
             self.hand_gap_m = None
+        if resume and one_to_one and self.hand_gap_m > cfg.capture_m:
+            self.needs_release = self.lost_grab = True  # the hand moved too far from the gripper
 
         if self.needs_release:
             if controller.grip < cfg.grip_off:
@@ -227,7 +242,7 @@ class ClutchMapper:
 
         if (
             not self.engaged
-            and controller.grip > cfg.grip_on
+            and (controller.grip > cfg.grip_on or resume)
             and not (one_to_one and self.hand_gap_m > cfg.capture_m)  # 1:1: grab the gripper
         ):
             self.engaged = True
@@ -282,6 +297,30 @@ class ClutchMapper:
                 delta *= k  # all arm joints slowed together: they arrive at the same time
             self._commanded[joint] = self._commanded.get(joint, desired[joint]) + delta
         return {j: self._commanded[j] for j in desired}
+
+    def _hold_estimate(self, controller: ControllerState, dt: float) -> None:
+        """The position is an estimate: drop the clutch, and count how long. A release doesn't
+        clear `needs_release` here: a pinch may be a guess too."""
+        held = controller.grip >= self.config.grip_off
+        self._estimate_s = 0.0 if self._estimate_s is None else self._estimate_s + dt
+        self.paused = (self.engaged or self.paused) and held
+        self.engaged = False
+        self.hand_gap_m = None
+        if held and self._estimate_s > self.config.estimate_s:
+            self.needs_release = self.lost_grab = True
+            self.paused = False
+
+    def _end_estimate(self, controller: ControllerState, dt: float) -> bool:
+        """The position is real. True when the grab that an estimate interrupted goes on."""
+        if self._estimate_s is None:
+            return False
+        too_long = self._estimate_s + dt > self.config.estimate_s
+        resume, self.paused, self._estimate_s = self.paused, False, None
+        if controller.grip < self.config.grip_off:
+            return False
+        if too_long:
+            self.needs_release = self.lost_grab = True
+        return resume and not too_long
 
     def _grab_wrist(self, joints: dict[str, float]) -> None:
         """pivot_wrist: remember the wrist point and the gripper's length from it, in the arm's

@@ -360,6 +360,12 @@ class XArm:
             self.stopped = True
             self._hold = True
 
+    def hold(self) -> None:
+        """Hold where the arm is now, without a freeze: the next move_joints moves it again (a
+        Quest controller's position is an estimate for a moment, issue #648)."""
+        with self._lock:
+            self._hold = True
+
     def resume(self) -> None:
         with self._lock:
             self.stopped = self.stop_failed = False
@@ -383,6 +389,7 @@ class XArm:
             if hold:
                 self._goal = {}
         if hold:
+            self._prev_goal = {}  # the next goal starts from here: no speed from the old one
             try:
                 self._command({j: v for j, v in est.items()}, now, 0.1, est)
             except Exception as e:  # e.g. the USB just went: the teleop loop's status says it
