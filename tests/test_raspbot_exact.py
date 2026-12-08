@@ -231,7 +231,33 @@ def test_a_missing_distance_stops_the_drive_and_not_the_calibration(monkeypatch,
     play(monkeypatch, scene)
 
 
-def test_a_problem_sideways_keeps_the_turns_and_drives(monkeypatch):
+@pytest.mark.parametrize("times", [1, 99])
+def test_a_late_brain_stops_the_move_and_not_the_calibration(monkeypatch, times):
+    """raspbot1, lab step RB.36: the brain's computer was busy, and the car stopped as it must."""
+
+    async def scene():
+        async with Car() as car:
+            desk, press, late = car.desk, car.desk.press, []
+
+            async def slow(page, direction, **how):
+                if desk.driver is page and desk.moving and len(late) < times:
+                    late.append(direction)
+                    await asyncio.sleep(desk.INPUT_TIMEOUT_S + 0.3)
+                return await press(page, direction, **how)
+
+            desk.press = slow
+            said = await car.calibrate()
+            if times == 1:
+                assert said == "The calibration is complete."
+            else:
+                assert calibrate.TOO_LATE in said and len(late) == 3
+            assert not desk.moving
+
+    play(monkeypatch, scene)
+
+
+@pytest.mark.parametrize("step", ["_straight_sideways", "_side_levels"])
+def test_a_problem_sideways_keeps_the_turns_and_drives(monkeypatch, step):
     """raspbot1, lab step RB.36: a box in front of the car in the last steps lost 14 minutes."""
 
     async def scene():
@@ -241,7 +267,7 @@ def test_a_problem_sideways_keeps_the_turns_and_drives(monkeypatch):
                 car.calibrator.cal.wheels = (9.0,) * 4  # what a later step changes is not kept
                 raise calibrate.Ended("Something is 20 cm in front of the car.")
 
-            car.calibrator._side_levels = box
+            setattr(car.calibrator, step, box)
             said = await car.calibrate()
             assert said == f"Something is 20 cm in front of the car. {calibrate.KEEPS_NEW}"
             cal = car.desk.calibration

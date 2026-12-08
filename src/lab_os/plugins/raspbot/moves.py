@@ -26,7 +26,7 @@ from lab_os.asker import DRIVE_TAKEN, drive_taken
 from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot import driver, sight
 from lab_os.plugins.raspbot.calibration import KIND, Numbers
-from lab_os.plugins.raspbot.driver import RaspbotDesk
+from lab_os.plugins.raspbot.driver import INPUT_STOPPED, RaspbotDesk
 
 log = logging.getLogger(__name__)
 
@@ -274,7 +274,7 @@ class Mover:
             at = now()
             if move.started is not None:
                 if not desk.moving:
-                    move.result, move.message = "stopped", "The drive input stopped."
+                    move.result, move.message = "stopped", INPUT_STOPPED
                     return
                 course.look(at)
                 if course.far_enough(at, target) or enough():

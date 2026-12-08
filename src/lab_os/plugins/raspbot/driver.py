@@ -284,6 +284,7 @@ DIRECTIONS = {
 TURN = 0.6  # keep the existing slower turn speed
 STOPPED_WHEELS = (0.0, 0.0, 0.0, 0.0)
 SIDE_CLEAR_MM = 150  # a drive sideways nearer to the front stop has no wheel factors
+INPUT_STOPPED = "The drive input stopped."
 NO_READING = "The ultrasonic sensor has no current distance."
 CALIBRATES = "The car calibrates itself now. STOP ends it."
 
@@ -441,7 +442,7 @@ class RaspbotDesk:
             and time.monotonic() - self._last_input > self.INPUT_TIMEOUT_S
         ):
             await self._halt()
-            return "The drive input stopped."
+            return INPUT_STOPPED
         if forward > 0:
             distance = self.bot.fresh_distance_mm
             if limit is not None and distance is not None and distance <= limit:

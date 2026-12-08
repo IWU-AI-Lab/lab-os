@@ -40,7 +40,7 @@ from lab_os.plugins.raspbot.calibration import (
     Spread,
     save,
 )
-from lab_os.plugins.raspbot.driver import NO_READING, TURN, RaspbotDesk, percent
+from lab_os.plugins.raspbot.driver import INPUT_STOPPED, NO_READING, TURN, RaspbotDesk, percent
 from lab_os.plugins.raspbot.moves import Move, Mover, now
 
 log = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ TRY_S = 0.7
 MOVES = {"turn": 6.0, "drive": 1.8, "side": 1.5}  # in TRY_S: degrees or cm. Less is no real move
 TURN_S, SIDE_S = 1.6, 1.4
 DRIVE_CM, SIDE_CM = 60.0, 40.0
-SENSOR_TRIES = 3  # a drive that a missing distance stopped gets this many
+MOVE_TRIES = 3  # a move that a missing distance or a late brain stopped gets this many
 SENSOR_WAIT_S = 5.0  # how long the calibration waits until the distance is back
 STEADY_S = 0.3  # after the start, the car has its full speed
 SIDE_DEG_S = 6.0  # a car that turns more during a drive sideways does not do it
@@ -73,9 +73,9 @@ STEPS = (
     "Full turns",
     "The lowest speed for a drive",
     "Straight or not",
-    "Sideways",
     "Drives",
     "The test",
+    "Sideways",
     "Drives sideways",
 )
 NO_SIGHT = (
@@ -85,6 +85,10 @@ NO_SIGHT = (
 NO_DISTANCE = (
     "The distance sensor lost the wall. Put the car straight in front of a flat wall, then start "
     "again."
+)
+TOO_LATE = (
+    "The brain's computer was too slow, and the car stopped 3 times. Close the other programs on "
+    "it, then start again."
 )
 KEEPS = "The car keeps the numbers that it had."
 KEEPS_NEW = "The car keeps the new numbers for turns and drives. The AI does not drive sideways."
@@ -296,21 +300,21 @@ class Calibrator:
             raise Ended(self._too_slow("drive forward and back"))
         self._at("Straight or not")
         await self._straight(low)
+        self._at("Drives")
+        await self._levels(DRIVES, low)
+        self._at("The test")
+        await self._test(TURNS, 90.0, "Turn 90° {}", ("left", "right"))
+        await self._test(DRIVES, 50.0, "Drive 50 cm {}", ("forward", "back"))
+        self.cal.no_side = "The calibration ended before it. The AI does not drive sideways."
+        self._keep(self.cal)
+        self.cal.no_side = ""
         self._at("Sideways")
         low_side = await self._lowest(SIDES)
         if len(low_side) < 2:
             self.cal.no_side = self._too_slow("drive sideways")
         else:
             await self._straight_sideways(low_side)
-        self._at("Drives")
-        await self._levels(DRIVES, low)
-        self._at("The test")
-        await self._test(TURNS, 90.0, "Turn 90° {}", ("left", "right"))
-        await self._test(DRIVES, 50.0, "Drive 50 cm {}", ("forward", "back"))
         if not self.cal.no_side:
-            self.cal.no_side = "The calibration ended before it. The AI does not drive sideways."
-            self._keep(self.cal)
-            self.cal.no_side = ""
             self._at("Drives sideways")
             await self._side_levels(low_side)
             if all(self.cal.levels.get(d) for d in SIDES):
@@ -348,8 +352,9 @@ class Calibrator:
 
     async def _go(self, direction: str, speed: float, **how) -> Move:
         """One move. It ends the calibration when the car could not do it. The car stops a drive
-        forward when its sensor misses a reading: the drive starts again when the sensor is back."""
-        for _ in range(SENSOR_TRIES):
+        forward when its sensor misses a reading, and each move when the next command is late: the
+        move then starts again."""
+        for _ in range(MOVE_TRIES):
             self._check()
             if direction == "forward":
                 await self._sensor_back()
@@ -357,12 +362,18 @@ class Calibrator:
                 direction, self.stops, speed=min(speed, self.top), owner=self.owner, **how
             )
             self._check()
-            if move.result != "sensor_unavailable" and move.message != NO_READING:
+            sensor = move.result == "sensor_unavailable" or move.message == NO_READING
+            late = move.result == "input_timeout" or move.message == INPUT_STOPPED
+            if not sensor and not late:
                 break
-            log.info("raspbot: the calibration: a distance reading was missing, the car stopped")
-            self.heading += move.turned_deg or 0.0
+            why = "a distance reading was missing" if sensor else "the brain was late"
+            log.info("raspbot: the calibration: %s, the car stopped (%s)", why, direction)
+            if KIND[direction] == "turn":
+                self.heading += move.amount * (1 if direction == "right" else -1)
+            else:
+                self.heading += move.turned_deg or 0.0
         else:
-            raise Ended(NO_DISTANCE)
+            raise Ended(NO_DISTANCE if sensor else TOO_LATE)
         if move.result == "obstacle":
             raise Ended("Something is 20 cm in front of the car.")
         if move.result not in ("done", "time_limit") or move.started is None:
