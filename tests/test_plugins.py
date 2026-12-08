@@ -12,6 +12,7 @@ import sample_robot
 
 from lab_os import logparts, plugins
 from lab_os.devices import Device, Registry
+from lab_os.hub import live_devices_api
 from lab_os.hub.server import BRAIN, create_brain_app
 from lab_os.plugins import Page, RobotPlugin
 from lab_os.robots.fake import FakeArm
@@ -157,6 +158,7 @@ async def test_a_sample_plug_in_shows_on_the_hub_command_center_and_system_map(a
         )
         assert "Sample Control" in await (await client.get("/sample")).text()
         # the Command Center: its device (live list, Diagnostics) and its module for that device
+        await live_devices_api.look_at_devices(client.app)  # (the brain's own look may come later)
         live = await (await client.get("/api/live-devices")).json()
         assert any(d["id"] == "sample1" and d["model"] == "sample-bot" for d in live["devices"])
         assert "sample1" in seen["names"]
