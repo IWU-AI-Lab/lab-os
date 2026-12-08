@@ -8,13 +8,16 @@ times each:
 4. how much the car turns and slides during a drive, for the wheels' factors;
 5. drives at several speeds (the front distance sensor), and drives sideways (the camera);
 6. a test: turns of 90° and drives of 50 cm, as the AI does them.
+The turns and drives are kept before the drives sideways, which come last: the car has no sensor at
+its sides. A car that turns too much sideways does not do them.
 
 Every move goes through `Mover`, so the safety rules are the same as for the AI: STOP, the freeze,
 Max Speed, the Speed slider, the front stop, May drive and the venue's rule. While it runs, nobody
-else drives (`RaspbotDesk.reserved`). Only a calibration that ends well is kept."""
+else drives (`RaspbotDesk.reserved`). A calibration that ends before that is not kept."""
 
 import asyncio
 import contextlib
+import copy
 import logging
 import math
 import time
@@ -61,6 +64,7 @@ DRIVE_CM, SIDE_CM = 60.0, 40.0
 SENSOR_TRIES = 3  # a drive that a missing distance stopped gets this many
 SENSOR_WAIT_S = 5.0  # how long the calibration waits until the distance is back
 STEADY_S = 0.3  # after the start, the car has its full speed
+SIDE_DEG_S = 6.0  # a car that turns more during a drive sideways does not do it
 WORST_SIDE = 0.2  # a larger spread: sideways is not exact enough
 STEPS = (
     "The camera",
@@ -71,8 +75,8 @@ STEPS = (
     "Straight or not",
     "Sideways",
     "Drives",
-    "Drives sideways",
     "The test",
+    "Drives sideways",
 )
 NO_SIGHT = (
     "The camera cannot follow the car. Switch on the light, and put the car in front of a wall "
@@ -83,6 +87,7 @@ NO_DISTANCE = (
     "again."
 )
 KEEPS = "The car keeps the numbers that it had."
+KEEPS_NEW = "The car keeps the new numbers for turns and drives. The AI does not drive sideways."
 
 
 class Ended(Exception):
@@ -156,7 +161,7 @@ class Calibrator:
         self.step = 0
         self._task: asyncio.Task | None = None
         self._why = ""  # why the page ended it
-        self._kept = desk.calibration  # what the car keeps if this does not end well
+        self._kept = self._old = desk.calibration  # what the car keeps if this does not end well
 
     # ---- the page ----
 
@@ -201,7 +206,7 @@ class Calibrator:
         if not desk.bot.mecanum or desk.bot.obstacle_stop_mm is None:
             return "Deploy the current Raspbot program before the calibration."
         self.page, self.message, self.step, self._why = page, "", 0, ""
-        self._kept = desk.calibration
+        self._kept = self._old = desk.calibration
         self.owner = desk.reserved = object()
         self.stops = desk.stops
         self._task = asyncio.create_task(self._run())
@@ -225,20 +230,18 @@ class Calibrator:
         desk.start_ai_task()  # up to Max Speed, until a person lowers the slider
         try:
             cal = await self._measure()
-            cal.date = time.strftime("%Y-%m-%d %H:%M")
-            save(desk.bot.name, cal)
-            self._kept = cal
+            self._keep(cal)
             self.message = "The calibration is complete."
         except Ended as e:
-            self.message = f"{e} {KEEPS}"
+            self.message = f"{e} {self._keeps()}"
         except asyncio.CancelledError:
-            self.message = f"{self._why or 'The calibration ended.'} {KEEPS}"
+            self.message = f"{self._why or 'The calibration ended.'} {self._keeps()}"
             raise
         except OSError as e:
-            self.message = f"The brain cannot save the calibration: {e}. {KEEPS}"
+            self.message = f"The brain cannot save the calibration: {e}. {self._keeps()}"
         except Exception:
             log.exception("raspbot: the calibration")
-            self.message = f"The calibration failed. The brain's log says why. {KEEPS}"
+            self.message = f"The calibration failed. The brain's log says why. {self._keeps()}"
         finally:
             desk.calibration = self._kept
             if desk.reserved is self.owner:
@@ -248,6 +251,15 @@ class Calibrator:
                 desk.person_limit = limit
                 desk._change_speed(min(speed, desk.max_speed))
             log.info("raspbot: the calibration, %.0f s: %s", now() - started, self.message)
+
+    def _keep(self, cal: Calibration) -> None:
+        """Save it: the car uses a copy, so a later step cannot change it."""
+        cal.date = time.strftime("%Y-%m-%d %H:%M")
+        save(self.desk.bot.name, cal)
+        self._kept = copy.deepcopy(cal)
+
+    def _keeps(self) -> str:
+        return KEEPS if self._kept is self._old else KEEPS_NEW
 
     # ---- the measurement ----
 
@@ -292,11 +304,17 @@ class Calibrator:
             await self._straight_sideways(low_side)
         self._at("Drives")
         await self._levels(DRIVES, low)
+        self._at("The test")
+        await self._test(TURNS, 90.0, "Turn 90° {}", ("left", "right"))
+        await self._test(DRIVES, 50.0, "Drive 50 cm {}", ("forward", "back"))
         if not self.cal.no_side:
+            self.cal.no_side = "The calibration ended before it. The AI does not drive sideways."
+            self._keep(self.cal)
+            self.cal.no_side = ""
             self._at("Drives sideways")
             await self._side_levels(low_side)
-        self._at("The test")
-        await self._test()
+            if all(self.cal.levels.get(d) for d in SIDES):
+                await self._test(SIDES, 30.0, "Drive 30 cm sideways {}", ("left", "right"))
         return self.cal
 
     def _at(self, step: str) -> None:
@@ -732,30 +750,34 @@ class Calibrator:
             if good:
                 return
         if fronts:
-            self._trim(1, min(fronts, key=lambda t: abs(t[1]))[0])
+            turn, front = min((abs(t), used) for used, t in fronts)
+            if turn > SIDE_DEG_S:
+                self._trim(1, 0.0)
+                self._trim(2, 0.0)
+                self.cal.no_side = (
+                    f"The car turns by {turn:.0f}° a second during it. The AI does not drive "
+                    "sideways."
+                )
+                return
+            self._trim(1, front)
             self._trim(2, min(diagonals, key=lambda t: abs(t[1]))[0])
 
     # ---- the test ----
 
-    async def _test(self) -> None:
+    async def _test(
+        self, pair: tuple[str, str], target: float, name: str, words: tuple[str, str]
+    ) -> None:
         """What the AI's moves really give."""
-        tests = [
-            (TURNS, 90.0, "Turn 90° {}", ("left", "right")),
-            (DRIVES, 50.0, "Drive 50 cm {}", ("forward", "back")),
-        ]
-        if all(self.cal.levels.get(d) for d in SIDES):
-            tests.append((SIDES, 30.0, "Drive 30 cm sideways {}", ("left", "right")))
-        for pair, target, name, words in tests:
-            got: dict[str, list[float]] = {d: [] for d in pair}
-            for _ in range(TRIES):
-                for d in pair:
-                    move = await self._go(d, self.speeds[KIND[d]], target=target)
-                    if move.seen:
-                        got[d].append(move.amount)
-                await self._home()
-                if min(len(v) for v in got.values()) >= REPEATS:
-                    break
-            for d, word in zip(pair, words, strict=True):
-                if got[d]:
-                    ends = [round(min(got[d]), 1), round(max(got[d]), 1)]
-                    self.cal.tests[name.format(word)] = ends
+        got: dict[str, list[float]] = {d: [] for d in pair}
+        for _ in range(TRIES):
+            for d in pair:
+                move = await self._go(d, self.speeds[KIND[d]], target=target)
+                if move.seen:
+                    got[d].append(move.amount)
+            await self._home()
+            if min(len(v) for v in got.values()) >= REPEATS:
+                break
+        for d, word in zip(pair, words, strict=True):
+            if got[d]:
+                ends = [round(min(got[d]), 1), round(max(got[d]), 1)]
+                self.cal.tests[name.format(word)] = ends
