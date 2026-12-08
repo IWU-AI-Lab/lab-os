@@ -124,6 +124,8 @@ class RobotTools(PickTools):
         self.take_pictures: Callable[[list[str]], Awaitable[dict[str, bytes]]] = take_pictures
         # find_object's detector, loaded at its first use (tests replace it)
         self.detector: Callable[[], object] = shared_detector
+        # ends the programs that a page's STOP ends; gives the pages' warning (the brain sets it)
+        self.end_programs: Callable[[], str] = lambda: ""
 
     @property
     def name(self) -> str:
@@ -865,8 +867,13 @@ class RobotTools(PickTools):
         return await self._run(path, notes, pendulum=True)
 
     async def stop(self, arm: str | None = None) -> dict:
-        """Always allowed: freeze now, whoever has control."""
+        """Always allowed: freeze now, whoever has control. Also ends LeRobot Control and the
+        trained policy, as STOP on a page does (issue #651): "warning" says what that does."""
         self.loop.stop()
+        warning = self.end_programs()
+        return self._stop_result() | ({"warning": warning} if warning else {})
+
+    def _stop_result(self) -> dict:
         if self._disconnected():
             return {"result": "stopped", "problem": self._disconnected()}
         if self.loop.stop_failed:

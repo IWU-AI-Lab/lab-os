@@ -5,12 +5,12 @@ Fake folders and fake programs; no LeRobot, no real port, no arm moves."""
 
 import json
 import shutil
-import subprocess
 import sys
 
 import pytest
 from test_lerobot_teleop import wait_for, world
 
+from lab_os import ctrl_c
 from lab_os import lerobot_teleop as lt
 from lab_os import trained_policy as tp
 from lab_os.plugins.so101 import training as training_api
@@ -167,7 +167,7 @@ def fake_runner(tmp_path, mode):
     script = tmp_path / "fake_rollout.py"
     script.write_text(FAKE_ROLLOUT)
     return tp.Runner(
-        popen=lambda argv, **kw: subprocess.Popen([sys.executable, str(script), mode], **kw)
+        popen=lambda argv, **kw: ctrl_c.popen([sys.executable, str(script), mode], **kw)
     )
 
 

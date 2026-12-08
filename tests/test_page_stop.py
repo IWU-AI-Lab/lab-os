@@ -3,22 +3,25 @@ shows STOP warns before: the green arm goes limp. Fake LeRobot programs; no LeRo
 The pages in a real browser: `headless.py`."""
 
 import asyncio
-import subprocess
+import json
 import sys
 import threading
 import time
 
 import pytest
 from headless import launch
+from mcp import Client
 from test_hub_server import make_app
 from test_ros2_plugin import brain
 
+from lab_os import ctrl_c
 from lab_os import lerobot_teleop as lt
 from lab_os import trained_policy as tp
 from lab_os.devices import Registry
 from lab_os.green import Check
+from lab_os.hub.server import BRAIN
 from lab_os.plugins.so101 import training
-from lab_os.teleop.server import LOOP
+from lab_os.teleop.server import AI_STOP, LOOP
 
 WARNING = "STOP makes the green arm go limp: hold it."
 # lets go slowly at Ctrl+C, as LeRobot does; a second Ctrl+C meanwhile would show in its lines
@@ -51,7 +54,7 @@ def runners(monkeypatch, tmp_path):
     """Both of the brain's runners, with the fake program and checks that pass."""
 
     def popen(_argv, **kw):
-        return subprocess.Popen([sys.executable, "-c", FAKE], **kw)
+        return ctrl_c.popen([sys.executable, "-c", FAKE], **kw)
 
     def copy(_plan):
         tmp = tmp_path / "copy"
@@ -108,6 +111,54 @@ async def test_stop_on_a_page_ends_it(aiohttp_client, runners, api, name):
             await asyncio.sleep(0.02)
     await asyncio.sleep(0.1)
     assert (await activity(client)).count(said) == 1
+
+
+@pytest.mark.parametrize("who", ["Claude Code", "the assistant"])
+@pytest.mark.parametrize(
+    ("api", "name"),
+    [("lerobot-teleop", "LeRobot Control"), ("trained-policy", "the trained policy")],
+)
+async def test_the_stop_tool_of_an_ai_ends_it(aiohttp_client, runners, api, name, who):
+    """Issue #651: the same as STOP on a page, but no Resume is needed after an AI's own stop."""
+    app = make_app()
+    client = await aiohttp_client(app)
+    runner, tools = runners[api], app[BRAIN].chat.tools
+
+    async def stop() -> dict:
+        if who == "Claude Code":
+            async with Client(tools.server) as ai:
+                return json.loads((await ai.call_tool("stop", {})).content[0].text)
+        tools.full_access = lambda: True
+        await tools.openai_tools()
+        return json.loads(await tools.call("stop", "{}"))
+
+    assert "warning" not in await stop()  # nothing runs: as before
+    await start(client, api, runner)
+    answer = await stop()
+    assert answer["result"] == "stopped" and answer["warning"] == WARNING
+    said = f"STOP ended {name}. The green follower is limp."
+    assert await until(lambda: runner.said == said)
+    assert not runner.running() and app[LOOP].frozen and not app[AI_STOP].stopped
+    async with asyncio.timeout(8):
+        while said not in await activity(client):
+            await asyncio.sleep(0.02)
+
+
+async def test_the_pages_say_it_when_the_arm_may_still_hold(aiohttp_client, runners, monkeypatch):
+    """Issue #651: LeRobot did not end in its normal way."""
+    client = await aiohttp_client(make_app())
+    bad = FAKE.replace('print("disconnected: torque off", flush=True)', "raise SystemExit(1)")
+    monkeypatch.setattr(
+        tp.RUNNER, "popen", lambda _argv, **kw: ctrl_c.popen([sys.executable, "-c", bad], **kw)
+    )
+    await start(client, "trained-policy", tp.RUNNER)
+    training.page_stop(client.app, "pi7")
+    said = f"STOP on pi7 ended the trained policy. {lt.MAY_HOLD}"
+    assert await until(lambda: tp.RUNNER.said == said)
+    assert (await (await client.get("/api/trained-policy")).json())["said"] == said
+    async with asyncio.timeout(8):
+        while said not in await activity(client):
+            await asyncio.sleep(0.02)
 
 
 async def test_the_training_pages_stop_stays_as_it_was(aiohttp_client, runners):
