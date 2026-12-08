@@ -148,6 +148,7 @@ What the car does:
 - **"raspbot1 does not answer":** the Raspbot is off, not on the router's Wi-Fi, or the program does not run. Run `ssh raspbot1 systemctl --user status lab-os-raspbot`. The program's log: `ssh raspbot1 journalctl --user -u lab-os-raspbot -n 50`.
 - **"Deploy the Raspbot program again":** the program is from before the key, or it has another key (for example, another computer's brain deployed last). In the Programs panel, press **Deploy** beside **lab-os program**.
 - **"raspbot1 does not answer" on a brain from before the key** (before 2026-12-06): the program refuses that brain. Update lab-os on that computer, start the brain again, then deploy.
+- **"The distance sensor lost the wall" (the calibration):** the sensor gave no distance in 3 drives, or for 5 seconds. Put the car straight in front of a flat wall, then start again.
 - **"The camera cannot follow the car" (the calibration):** the picture is too dark, or the wall is empty. Switch on the light. Put things with patterns on the wall and around the car. If that does not help, the car turns too fast for the camera: set a lower **Max Speed** (35 % for raspbot1), then start again.
 - **No camera picture:** the Yahboom program may hold the camera. In the Programs panel, press **Start** beside **lab-os program**.
 - After a change to the program, deploy it again. Never edit the program on the Raspbot.

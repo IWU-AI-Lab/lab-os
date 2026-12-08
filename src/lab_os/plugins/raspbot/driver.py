@@ -284,6 +284,7 @@ DIRECTIONS = {
 TURN = 0.6  # keep the existing slower turn speed
 STOPPED_WHEELS = (0.0, 0.0, 0.0, 0.0)
 SIDE_CLEAR_MM = 150  # a drive sideways nearer to the front stop has no wheel factors
+NO_READING = "The ultrasonic sensor has no current distance."
 CALIBRATES = "The car calibrates itself now. STOP ends it."
 
 
@@ -448,7 +449,7 @@ class RaspbotDesk:
                 return "The ultrasonic sensor sees an obstacle ahead."
             if ai and distance is None:
                 await self._halt()
-                return "The ultrasonic sensor has no current distance."
+                return NO_READING
         if ai and self.driver is None:  # its move starts now; later only a person changes it
             self._start_ai_move(speed)
         if ai and self.speed == 0:

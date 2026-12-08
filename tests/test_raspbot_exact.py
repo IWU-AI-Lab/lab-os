@@ -14,7 +14,7 @@ from test_hub_server import make_app
 from lab_os import config
 from lab_os.hub.server import ROBOT_TOOLS
 from lab_os.plugins.raspbot import calibration, sight
-from lab_os.plugins.raspbot.calibrate import NO_SIGHT, correct, wheel_factors
+from lab_os.plugins.raspbot.calibrate import NO_DISTANCE, NO_SIGHT, correct, wheel_factors
 from lab_os.plugins.raspbot.calibration import KIND, Calibration, Level, Spread
 from lab_os.plugins.raspbot.driver import CALIBRATES, FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.page import CALIBRATOR
@@ -192,6 +192,41 @@ def test_a_calibration_that_cannot_start_well_says_why(monkeypatch):
             car.allowed = True
             await car.desk.press(object(), "back")
             assert car.calibrator.start(object()) == "Another page has control."
+
+    play(monkeypatch, scene)
+
+
+@pytest.mark.parametrize(("misses", "who"), [(1, "the car"), (1, "the brain"), (99, "the car")])
+def test_a_missing_distance_stops_the_drive_and_not_the_calibration(monkeypatch, misses, who):
+    """raspbot1, lab step RB.36: one missing reading ended a calibration after 6 minutes."""
+
+    async def scene():
+        async with Car() as car:
+            bot, drive, missed, gone = car.bot, car.bot.drive, [], []
+            real = RoomRaspbot.fresh_distance_mm.fget
+
+            def distance(self):
+                late = gone and asyncio.get_running_loop().time() < gone[0]
+                return None if late else real(self)
+
+            monkeypatch.setattr(RoomRaspbot, "fresh_distance_mm", property(distance))
+
+            async def miss(wheels, **how):
+                await drive(wheels, **how)
+                if bot._forward and bot._ai and not bot.drive_stop and len(missed) < misses:
+                    missed.append(1)
+                    if who == "the car":
+                        bot._end("sensor_unavailable")  # as its program does
+                    else:
+                        gone.append(asyncio.get_running_loop().time() + 0.4)
+
+            bot.drive = miss
+            said = await car.calibrate()
+            if misses == 1:
+                assert said == "The calibration is complete."
+            else:
+                assert NO_DISTANCE in said and len(missed) == 3
+            assert len(missed) == min(misses, 3) and not car.desk.moving
 
     play(monkeypatch, scene)
 
