@@ -176,13 +176,15 @@ class Runner(lt.Runner):
 
     title = TITLE
     starting = "Loading the model…"
-    stopped = "The trained policy stopped. The green follower is limp."
 
     def _reset(self) -> None:
         self.phase = "loading"
 
     def argv(self, plan: Plan, calibration_dir: Path) -> list[str]:
         return command(plan, calibration_dir)
+
+    def env(self) -> dict[str, str]:
+        return lt.child_env()  # the training env's program: not lab-os's own PATH
 
     def _on_line(self, line: str) -> None:
         if FIRST_ACTION in line:

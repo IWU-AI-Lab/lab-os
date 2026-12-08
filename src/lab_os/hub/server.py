@@ -194,6 +194,7 @@ from lab_os.teleop.server import (
     LOOP,
     MOTION_ALLOWED,
     create_app,
+    end_programs,
     is_local,
     only_listed_drive,
 )
@@ -959,6 +960,8 @@ def create_brain_app(
     calls = CallLog.for_this_run() if mcp_port else CallLog()
     app[TOOLS] = RobotTools(loop, venue, app[CONTROL], calls=calls)
     app[TOOLS_LEFT] = RobotTools(loop.left, venue, app[CONTROL], calls=calls) if loop.left else None
+    for tools in filter(None, (app[TOOLS], app[TOOLS_LEFT])):
+        tools.end_programs = lambda: end_programs(app)
     # one MCP server: offered to AI tools over HTTP (with mcp_port), and its read tools to the
     # hub's own chat (always, in-process; every tool with Full Access, quick job 80)
     project = ProjectTools(repo, venue)

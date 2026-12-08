@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from lab_os import ctrl_c
 from lab_os import lerobot_teleop as lt
 from lab_os.devices import Device, Registry
 from lab_os.plugins.so101 import training as training_api
@@ -123,7 +124,9 @@ def test_the_command_line(tmp_path):
     copy = lt.copy_calibration(plan)
     try:
         argv = lt.command(plan, copy)
-        assert argv[:5] == ["uv", "run", "--extra", "so101", "lerobot-teleoperate"]
+        # not through `uv run`: it gives LeRobot each Ctrl+C a second time (issue #651)
+        assert argv[0] == str(Path(sys.executable).parent / "lerobot-teleoperate")
+        assert lt.Runner().env()["PATH"].startswith(str(Path(sys.executable).parent))  # Rerun
         assert "--robot.type=so101_follower" in argv and "--teleop.type=so101_leader" in argv
         assert "--robot.id=sheep" in argv and "--teleop.id=shepherd" in argv
         assert f"--robot.port={plan.follower_port}" in argv  # by-id names only
@@ -172,6 +175,10 @@ else:
         while True:
             time.sleep(0.05)
     except KeyboardInterrupt:
+        if sys.argv[1] == "error":
+            raise ConnectionError("Failed to write 'Torque_Enable'")
+        if sys.argv[1] == "hangs":
+            time.sleep(30)
         print("disconnected: torque off", flush=True)
 """
 
@@ -183,7 +190,7 @@ def fake_runner(tmp_path, mode):
 
     def popen(argv, **kw):
         seen.update(kw)
-        return subprocess.Popen([sys.executable, str(script), mode], **kw)
+        return ctrl_c.popen([sys.executable, str(script), mode], **kw)
 
     return lt.Runner(popen=popen), seen
 
@@ -216,9 +223,59 @@ def test_stop_is_like_ctrl_c(tmp_path):
     started(tmp_path, runner)
     assert wait_for(lambda: "connecting" in runner.lines)
     said = runner.stop()
-    assert "limp" in said and not runner.running()
+    assert said == "LeRobot Control stopped. The green follower is limp." and not runner.running()
     assert wait_for(lambda: "disconnected: torque off" in runner.lines)  # it got SIGINT
     assert runner.stop() == "LeRobot Control isn't running."
+
+
+@pytest.mark.parametrize("mode", ["hangs", "error"])
+def test_limp_only_after_a_normal_end(tmp_path, mode):
+    """Issue #651: ended by force, or with an error while it let go: the motors can still be on."""
+    runner, _ = fake_runner(tmp_path, mode)
+    started(tmp_path, runner)
+    assert wait_for(lambda: "connecting" in runner.lines)
+    said = runner.stop(wait_s=0.5 if mode == "hangs" else 5.0, by="STOP on pi7")
+    assert said == f"STOP on pi7 ended LeRobot Control. {lt.MAY_HOLD}"
+    assert runner.said == said and "limp" not in said and not runner.running()
+
+
+# a brain that a script started with `&`: it ignores SIGINT (issue #651)
+IGNORES = ["sh", "-c", "trap '' INT; exec \"$@\"", "sh"]
+BRAIN = """
+import importlib, signal, sys, tempfile, time
+from pathlib import Path
+from lab_os import lerobot_teleop as lt
+module, script, when = sys.argv[1:]
+assert signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+lt.copy_calibration = lambda plan: Path(tempfile.mkdtemp())
+runner = importlib.import_module(module).Runner()
+runner.argv = lambda plan, tmp: [sys.executable, script, "run"]
+runner.start(lt.Plan())
+end = time.monotonic() + 10
+while when == "running" and "connecting" not in runner.lines and time.monotonic() < end:
+    time.sleep(0.02)
+runner.stop(wait_s=20)  # no SIGTERM in this test: only Ctrl+C can end it
+print(runner.proc.returncode, runner.said)
+"""
+
+
+@pytest.mark.parametrize("module", ["lab_os.lerobot_teleop", "lab_os.trained_policy"])
+@pytest.mark.parametrize("when", ["running", "at the start"])
+def test_ctrl_c_reaches_it_from_a_brain_that_ignores_it(tmp_path, module, when):
+    script = tmp_path / "fake_lerobot.py"
+    script.write_text(FAKE_LEROBOT)
+    argv = [*IGNORES, sys.executable, "-c", BRAIN, module, str(script), when]
+    out = subprocess.run(argv, capture_output=True, text=True, timeout=40)
+    code, _, said = out.stdout.strip().partition(" ")
+    if when == "running":
+        assert code == "0" and said.endswith(" stopped. The green follower is limp."), out
+    else:  # before LeRobot's own code runs: the Ctrl+C is not lost
+        assert code == "-2" and said.endswith(lt.MAY_HOLD), out
+
+
+def test_a_program_that_is_not_there_is_not_started():
+    with pytest.raises(FileNotFoundError, match="no-such-lerobot"):
+        ctrl_c.popen(["no-such-lerobot"])
 
 
 def test_the_brain_hears_when_the_program_ends(tmp_path):
@@ -254,7 +311,7 @@ def test_a_window_that_keeps_the_pipe_open_does_not_hide_the_end(tmp_path):
     _, plan = lt.check(**world(tmp_path))
     runner.start(plan)
     assert wait_for(lambda: runner.said, s=5.0)
-    assert runner.said == "LeRobot Control stopped. Error: gone"
+    assert runner.said == f"LeRobot Control stopped. {lt.MAY_HOLD} Error: gone"
     assert wait_for(lambda: runner.tmp is None, s=2.0)
     runner._signal(runner.proc, 15)  # the "window" too
 

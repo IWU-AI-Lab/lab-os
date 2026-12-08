@@ -12,7 +12,7 @@
    - Lane 3: #623 (an unconfirmed arm STOP), then #637 (two unreliable tests; #624, #625 and #626 wait for it), #624 (drive permission: a real arm plugged in later, May drive taken away, the venue's motion rule), #625 (STOP ends the whole "hand me the cube"), #626 (Full Access follows the asking screen; Deploy on the brain only; Forget needs May drive).
    - Lane 2: #627 (STOP ends LeRobot Control and the trained policy), #628 (A/X during an AI move; a new grip after lost tracking; waits for #623), #629 (the ROS 2 stop check; waits for #624), #630 (the Raspbot program accepts only the brain's key).
    - Lane 1: #631 (the Muted tooltip names the removed M).
-4. **STOP fixes, second group** (2026-12-06; from the lead's report, checked in the code). #647, #650, #652 and #653 are done. #648, #649 and #651 are open. They merge without the builder (the exception in `AGENTS.md`).
+4. **STOP fixes, second group** (2026-12-06; from the lead's report, checked in the code). #647, #650, #651, #652 and #653 are done. #648 and #649 are open. They merge without the builder (the exception in `AGENTS.md`).
    - Lane 2: #647 (STOP: every page that holds a drive button must let go; first), #648 (the arm holds while a Quest controller's position is an estimate), #649 (the cut-off STOP line in VR).
    - Lane 3: #650 (unreliable tests; first), #651 (STOP always ends LeRobot, with the true text), #652 (after STOP, Claude Code and Codex need Resume on AI Control).
    - Lane 1: #653 (May drive taken away ends the AI program that the screen started).

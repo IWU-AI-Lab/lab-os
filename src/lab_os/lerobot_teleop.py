@@ -2,7 +2,8 @@
 
 The Training page's second choice, beside LeLab: `lerobot-teleoperate` (the leader drives the
 follower) with `--display_data=true`, which streams the cameras and the joints to Rerun. Run through
-lab-os's own `so101` extra (`uv run --extra so101 …`), never the `lerobot` conda env.
+lab-os's own environment (its `so101` extra), never the `lerobot` conda env. Not through `uv run`:
+it gives LeRobot each Ctrl+C a second time, while LeRobot lets go of the motors (issue #651).
 
 The green rules (AGENTS.md → "Hard rules") and how this keeps them:
 - **Calibration read only:** the ids of the training files (`sheep`, `shepherd`), but LeRobot reads
@@ -18,6 +19,8 @@ The green rules (AGENTS.md → "Hard rules") and how this keeps them:
 
 Stop is like Ctrl+C: LeRobot lets go of the arms, so the follower goes limp. STOP on any page ends
 it the same way (issue #627: `lab_os.plugins.so101.training.page_stop`), and the pages warn before.
+The pages say "limp" only when LeRobot ended in its normal way, else that the arm may still hold or
+move (issue #651).
 lab-os's soft limits do not apply: it is LeRobot's tool, as LeLab is.
 LeRobot opens Rerun in its own window on this computer (`rr.spawn`), as in the builder's working
 command. Not in the page (Rerun's web viewer in a frame crashed the browser tab), and not a window
@@ -33,13 +36,14 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lab_os import REPO_ROOT
+from lab_os import REPO_ROOT, ctrl_c
 from lab_os.devices import Registry, camera_paths, load_registry, users_of
 from lab_os.green import GREEN, LELAB_PORT, Check, _answers, _serial
 
@@ -58,11 +62,18 @@ CALIBRATION_REFUSED = (
     "Stopped: LeRobot wanted to calibrate a green arm (the motors hold another calibration than "
     "the training file). Nothing was answered and nothing was written. Ask the builder."
 )
+# what the pages say about the arm after the end (issue #651)
+LIMP = "The green follower is limp."
+MAY_HOLD = "The green arm may still hold or move: hold it, and switch off its power."
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # a line for the brain's log: Rerun's " WARN " and " ERROR ", Python's "WARNING" (LeRobot's
 # logging) and warnings ("UserWarning: …"), and a panic (issue #452: only Rerun's form was logged)
 WARNS = re.compile(r"\bWARN(?:ING)?\b|\w+Warning:|\bERROR\b|panicked")
 NUMBERS = re.compile(r"\d+(?:\.\d+)?")  # a repeated warning differs only in its time and numbers
+
+
+# the programs of the environment that the brain itself runs in (the `so101` extra is in it)
+BIN = Path(sys.executable).parent
 
 
 def child_env() -> dict[str, str]:
@@ -207,7 +218,7 @@ def command(plan: Plan, calibration_dir: Path) -> list[str]:
         for name, path in plan.cameras.items()
     }
     argv = [
-        "uv", "run", "--extra", "so101", "lerobot-teleoperate",
+        str(BIN / "lerobot-teleoperate"),
         "--robot.type=so101_follower",
         f"--robot.port={plan.follower_port}",
         f"--robot.id={FOLLOWER_ID}",
@@ -243,9 +254,8 @@ class Runner:
 
     title = "LeRobot Control"
     starting = "Starting LeRobot Control: the follower follows the leader."
-    stopped = "LeRobot Control stopped. The green follower is limp."
 
-    def __init__(self, popen=subprocess.Popen):
+    def __init__(self, popen=ctrl_c.popen):
         self.popen = popen
         self.proc = None
         self.tmp: Path | None = None
@@ -265,7 +275,7 @@ class Runner:
         return self.proc is not None and self.proc.poll() is None
 
     def group(self) -> int | None:
-        """The process group of the running teleop (uv and LeRobot), else None."""
+        """The process group of the running teleop (LeRobot and what it started), else None."""
         return self.proc.pid if self.running() else None
 
     def state(self) -> dict:
@@ -290,13 +300,13 @@ class Runner:
             self.proc = self.popen(
                 argv,
                 cwd=REPO_ROOT,
-                env=child_env(),
+                env=self.env(),
                 stdin=subprocess.DEVNULL,  # its calibration question can never be answered
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
-                start_new_session=True,  # its own group: Stop reaches uv and LeRobot alike
+                start_new_session=True,  # its own group: Stop reaches all of it, not the brain
             )
             reader = threading.Thread(target=self._read, args=(self.proc,), daemon=True)
             reader.start()
@@ -305,6 +315,11 @@ class Runner:
 
     def argv(self, plan: Plan, calibration_dir: Path) -> list[str]:
         return command(plan, calibration_dir)
+
+    def env(self) -> dict[str, str]:
+        """LeRobot finds Rerun's program on the PATH, also when the brain did not start with uv."""
+        env = child_env()
+        return env | {"PATH": os.pathsep.join((str(BIN), env.get("PATH", os.defpath)))}
 
     def _reset(self) -> None:
         """A subclass's own state, cleared at each Start."""
@@ -352,8 +367,10 @@ class Runner:
 
     def _ended(self, code: int) -> str:
         """What the page says when LeRobot ended by itself."""
+        if not code:
+            return f"{self.title} stopped."
         last = next((x for x in reversed(self.lines) if "Error" in x), "")
-        return f"{self.title} stopped." + (f" {last}" if code and last else "")
+        return " ".join(x for x in (f"{self.title} stopped.", MAY_HOLD, last) if x)
 
     @staticmethod
     def _signal(proc, sig) -> None:
@@ -374,8 +391,8 @@ class Runner:
             return self._stop(wait_s, by)
 
     def ended_by(self, by: str) -> str:
-        """What the Training page and the activity list say after a page's STOP."""
-        return f"{by} ended {self.title.replace('The ', 'the ', 1)}. The green follower is limp."
+        """How the Training page's and the activity list's text after STOP begins (then the arm)."""
+        return f"{by} ended {self.title.replace('The ', 'the ', 1)}."
 
     def _stop(self, wait_s: float, by: str) -> str:
         proc = self.proc
@@ -383,17 +400,22 @@ class Runner:
             self._clean_up()
             return f"{self.title} isn't running."
         self.asked = True
+        limp = False
         self._signal(proc, signal.SIGINT)
         try:
-            proc.wait(timeout=wait_s)
+            # LeRobot ends with 0 only after it let go of the motors. An error on the way, or a
+            # Ctrl+C before its control loop, can leave them on.
+            limp = proc.wait(timeout=wait_s) == 0
         except subprocess.TimeoutExpired:
+            log.warning("%s: no end %g s after Ctrl+C: ended by force", self.title, wait_s)
             self._signal(proc, signal.SIGTERM)
             try:
                 proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 self._signal(proc, signal.SIGKILL)
         self._clean_up()
-        self.said = self.ended_by(by) if by else self.stopped
+        ended = self.ended_by(by) if by else f"{self.title} stopped."
+        self.said = f"{ended} {LIMP if limp else MAY_HOLD}"
         return self.said
 
 

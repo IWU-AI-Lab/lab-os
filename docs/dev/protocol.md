@@ -93,7 +93,7 @@ The XR session ended (user exited, headset removed, Esc in desktop control). Fro
 ### `stop`
 The STOP button, from any page (input or monitor). Freezes the arm (both arms with `--left-arm`) like A/X; it always sends the arm's stop command, also to a frozen arm (issue #623), so a second STOP tries again; the driver must release the clutch and press it again to continue. Control stays where it is.
 
-It also ends LeRobot Control and the trained policy, when one of them runs (issue #627): the green follower goes limp. So do `stop` on `/ws/raspbot` and `/ws/ros2`, and A/X in an `xr_input` from any page. `GET /api/stop-warning` → `{"warning": "STOP makes the green arm go limp: hold it."}` while one runs, else `{"warning": ""}`. Every page that shows STOP asks for it once a second (`/web/stop-warning.js`).
+It also ends LeRobot Control and the trained policy, when one of them runs (issue #627): the green follower goes limp. So do `stop` on `/ws/raspbot` and `/ws/ros2`, A/X in an `xr_input` from any page, and the AI tool `stop` (issue #651). The text after it says "limp" only when LeRobot ended with code 0, else "The green arm may still hold or move: hold it, and switch off its power." `GET /api/stop-warning` → `{"warning": "STOP makes the green arm go limp: hold it."}` while one runs, else `{"warning": ""}`. Every page that shows STOP asks for it once a second (`/web/stop-warning.js`).
 
 After each of these, the MCP tools that move a robot refuse every AI tool outside lab-os until `POST /api/ai-resume` (issue #652, below).
 ```json
@@ -174,7 +174,7 @@ Served by `lab-os serve` on `http://127.0.0.1:8081/mcp` (MCP over streamable HTT
 | `gripper` | `open_pct` (0 closed … 100 open), `arm?` | move |
 | `move_to` | `x_cm`, `y_cm`, `z_cm`, `tool_angle_deg?` (0 up, 90 forward, 180 down; default: keep), `arm?` | move |
 | `go_to_pose` | `name`, `arm?` | move |
-| `stop` | `arm?` | always allowed |
+| `stop` | `arm?` | always allowed. It also ends LeRobot Control and the trained policy; the answer then has `warning`: "STOP makes the green arm go limp: hold it." |
 
 **Project tools (read, step 6):**
 | Tool | Arguments | Returns |

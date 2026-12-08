@@ -325,7 +325,9 @@ def create_mcp_server(
 
     @server.tool(annotations=STOP)
     async def stop(arm: str | None = None) -> dict:
-        """Stop the arm now and hold it still. Always allowed, whoever has control."""
+        """Stop the arm now and hold it still. Always allowed, whoever has control. As STOP on a
+        page does, it also ends LeRobot Control and the trained policy when lab-os runs one: the
+        green arm then goes limp and can drop. "warning" says so: tell the user at once."""
         return await run("stop", arm=arm)
 
     @server.tool(annotations=READ)

@@ -290,10 +290,17 @@ async def _page_sender(app: web.Application, ws, queue: PageQueue) -> None:
 
 
 def stop_programs(app: web.Application, who: str = "") -> None:
-    """A page's STOP, whichever robot the page is for: each plug-in ends the programs it started
-    that drive its robots past the loop (LeRobot Control, the trained policy; issue #627). The AI
+    """A page's STOP, whichever robot the page is for: it ends the plug-ins' programs, and the AI
     tools outside lab-os move no robot until Resume on AI Control (issue #652)."""
     app[AI_STOP].press(who)
+    end_programs(app, who)
+
+
+def end_programs(app: web.Application, who: str = "") -> str:
+    """Each plug-in ends the programs it started that drive its robots past the loop (LeRobot
+    Control, the trained policy; issue #627). An AI's `stop` tool calls this too (issue #651).
+    Returns the warning that the pages show near STOP ("" when no such program ran)."""
+    warning = stop_warning(app)
     for p in app[ROBOT_PLUGINS]:
         if p.page_stop is None:
             continue
@@ -301,6 +308,7 @@ def stop_programs(app: web.Application, who: str = "") -> None:
             p.page_stop(app, who)
         except Exception:  # the others must still stop
             log.exception("%s: STOP failed", p.title)
+    return warning
 
 
 def stop_warning(app: web.Application) -> str:

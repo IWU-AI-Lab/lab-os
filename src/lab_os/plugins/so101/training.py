@@ -155,9 +155,9 @@ def stop_warning() -> str:
 
 
 def page_stop(app: web.Application, who: str = "") -> None:
-    """STOP on a page (`who`: its device's name): end LeRobot's program as the Training page's Stop
-    does. Only the program that lab-os started. Returns at once; its own thread waits for the end
-    (not the shared thread pool: STOP must not wait behind other work there)."""
+    """STOP on a page (`who`: its device's name), or an AI's `stop` tool: end LeRobot's program as
+    the Training page's Stop does. Only the program that lab-os started. Returns at once; its own
+    thread waits for the end (not the shared thread pool: STOP must not wait behind other work)."""
     by = f"STOP on {who}" if who else "STOP"
     for runner in (lerobot_teleop.RUNNER, trained_policy.RUNNER):
         runner.stops += 1
@@ -167,7 +167,7 @@ def page_stop(app: web.Application, who: str = "") -> None:
 
 def _end_by_stop(app: web.Application, runner: lerobot_teleop.Runner, by: str) -> None:
     said = runner.stop(by=by)
-    if said == runner.ended_by(by):  # else it had already ended
+    if said.startswith(runner.ended_by(by)):  # else it had already ended
         log.warning("%s", said)
         note(app, said, "stop")
 

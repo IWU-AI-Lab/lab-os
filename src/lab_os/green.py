@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lab_os import REPO_ROOT, term
+from lab_os import REPO_ROOT, ctrl_c, term
 from lab_os.devices import load_registry, users_of
 
 BY_ID = Path("/dev/serial/by-id")
@@ -311,6 +311,7 @@ def main(wait: bool = False) -> int:
             input("\nPress Enter to close.")
         return 0
     print(f"\nStarting LeLab ({LELAB_URL}; it opens in the browser). Ctrl+C here stops it.\n")
+    ctrl_c.accept()  # Stop sends it, also when this was started with `&` (issue #651)
     _note_started(os.getpid())  # exec keeps the pid: this process becomes LeLab
     os.execv(_lelab(), ["lelab"])
     return 0  # not reached

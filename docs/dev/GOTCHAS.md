@@ -6,6 +6,15 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — `uv run` gave LeRobot each Ctrl+C two times (issue #651)
+**What:** Stop sends SIGINT to the whole process group: `uv` and its child. With no terminal, `uv` (0.13.5) also sends each SIGINT that it gets to its child. So LeRobot Control got two. The second one can stop LeRobot while it lets go of the motors. A fake program behind the real `uv run` showed it: `KeyboardInterrupt` in its cleanup, code 130. The tests before did not use `uv`. Not seen on the real arm.
+**Fix:** lab-os starts `lerobot-teleoperate` from its own environment, without `uv run`. The trained policy never used `uv`.
+
+### 2026-12-08 — A brain started with `&` made LeRobot ignore Ctrl+C (issue #651)
+**What:** a script that starts a program with `&` makes it ignore SIGINT, and each program that it starts inherits this (see also 2026-12-06, issue #637, and 2026-11-09). So STOP waited 5 s, and then SIGTERM ended LeRobot before it let go of the motors. The pages still said "limp".
+**Fix:** start each program that gets a SIGINT with `lab_os.ctrl_c.popen`. A small Python step in the new process takes SIGINT back, then becomes the program. `preexec_fn` can hang in a program with threads. A SIGINT in the first moment waits: it is blocked until that step is ready. The pages say "limp" only after code 0.
+**Also:** STOP while the trained policy loads its model says "The green arm may still hold or move: hold it, and switch off its power." LeRobot looks at Ctrl+C only after the model is loaded, so lab-os ends it by force after 5 s.
+
 ### 2026-12-07 — The Raspbot: a stuck car said that it drove (issue #658)
 **What:** a drive compares the distance sensor's change with the way that the time gives. When the two are far apart, the sensor probably sees another thing now, so the brain uses the time. A car whose wheels turn on the spot has no change at all. The brain took that for another thing, and said "driven 60 cm, an estimate".
 **Fix:** when the camera's picture and the distance both did not change, the car did not move (`_Course._stood` in `plugins/raspbot/moves.py`): 0 cm, measured. An AI task counts these moves, and ends when the car is stuck (`trip.py`).
