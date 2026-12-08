@@ -258,7 +258,8 @@ def test_hold_stays_here_and_the_next_goal_starts_from_here():
     arm.hold()
     arm._tick(t)
     held = xarm.position_to_degrees("wrist_roll", moves(fake)[-1][1][2])
-    assert held < 100.0 * 0.02 * 19 - 5  # where the servo is, behind the goal
+    goal = 100.0 * 0.02 * 19
+    assert held == pytest.approx(goal, abs=5.0)  # not the aim lead_s ahead of the goal (30°)
     arm.move_joints({"wrist_roll": held + 1.0}, 1.0)
     arm._tick(t + 0.02)
     aimed = xarm.position_to_degrees("wrist_roll", moves(fake)[-1][1][2])
