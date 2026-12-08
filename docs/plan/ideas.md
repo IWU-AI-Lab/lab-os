@@ -44,6 +44,25 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 
 ---
 
+## Recent ideas (2026-12-08)
+
+### The Raspbot works alone (its intelligence on the car, with no brain and no cloud)
+- **What:** raspbot1 hears a command, sees, and drives with small models and plain code on its own Pi: "go to the chair", "find a cup", "follow me", "go to the door", wander. A large model stays optional, for open goals that need reasoning.
+- **Status (the builder, 2026-12-08):** only an idea for now. There is a slight chance that the lab buys a better robot later. Decide about that first.
+- **Parts that can probably run on the 4 GB Pi 5** (estimates, nothing is measured on the car):
+  - a nano-size object detector, with a fixed list of objects (about 5 to 15 pictures per second);
+  - a wake word, then Vosk or the smallest Whisper for short commands;
+  - plain code for fixed command forms, or a text model under 1B for freer sentences;
+  - the driving code that lab-os has on the brain (`raspbot_drive_to`, the calibration), moved to the car;
+  - AprilTags on the walls, so that the car knows where it is when it sees one;
+  - later, a small network that learns from the builder's driving (as in Donkeycar): the desktop trains it, the car runs it.
+- **First step:** measure a small detector and speech on the real Pi, after the card cleanup (#660).
+- **Hardware:** a headless system leaves more memory and processor time. The 8 GB Pi 5 has the same processor, so it is not faster. A Raspberry Pi AI HAT+ can make the detector faster (check the space and the battery). A Jetson Orin Nano can run a small vision language model, but its board needs 9 to 20 V and the car's battery is 7.4 V: it needs its own battery.
+- **If the lab buys a robot:** look for wheel encoders, a gyroscope, a lidar, a depth camera, ROS 2 support, and a computer such as a Jetson Orin. The Raspbot has no encoders, gyroscope or lidar, and this probably limits its navigation more than its computer does.
+- **Between the two:** a local vision language model on the lab desktop's GPU (no cloud, but the car needs the router's Wi-Fi). The `local` setup in `config/models.yaml` is the place for it.
+- **Watch out:** "Robots stay thin" (`AGENTS.md`) needs a decision before models run on the car. OmniVLA-edge is tested and not useful (`docs/dev/driving-model.md`).
+- **Related:** "AI Raspbot navigation and closed-loop visual servoing", "Hybrid 3D lab digital twin and live front-only 3D perception" (AprilTags) and "Jetson Orin Nanos as on-device policy nodes".
+
 ## Recent ideas (2026-12-02)
 
 ### The Quest as its own device in the Command Center (not needed; maybe later)
