@@ -188,7 +188,8 @@
   The Phone Remote (quick job 124; a new page in quick job 173; a new look like the ChatGPT app in issue #543). A
   phone that opens the hub gets this page, not the whole hub (`?hub=1` gives the hub). It is a microphone near the
   person. The top bar: STOP for the arms (/ws?role=monitor, like Monitor), the page's name, and the ⋮ menu (Full
-  screen, the wake word, Conversation mode, Recent Actions). The centre: the core, big, with the assistant's state
+  screen, the wake word, Conversation mode, Recent Actions, All Pages: issue #695, /pages, whose ← Phone Remote
+  comes back). The centre: the core, big, with the assistant's state
   in its look, and the last question and answer under it; a tap on the core opens the whole conversation (the same
   conversation as on the hub). The bottom: one text box with the mic button. Hold the mic and talk: the words go
   into the text box (dictation), to change and send. While an answer runs, the send button is a stop button. Name
@@ -252,6 +253,7 @@
   <button id="m-wake" type="button" role="menuitemcheckbox" aria-checked="false" hidden><svg class="ico"><use href="/web/design/icons.svg#i-wake"/></svg><span>Wake word<small id="wake-word"></small></span><i class="sw" aria-hidden="true"><span></span></i></button>
   <button id="m-conv" type="button" role="menuitemcheckbox" aria-checked="false" hidden title="It keeps listening and answering, with no wake word. Say &quot;that's all&quot; to end."><svg class="ico"><use href="/web/design/icons.svg#i-talk"/></svg><span>Conversation mode</span><i class="sw" aria-hidden="true"><span></span></i></button>
   <button id="m-acts" type="button" role="menuitem"><svg class="ico"><use href="/web/design/icons.svg#i-hist"/></svg><span>Recent Actions</span><i></i></button>
+  <button id="m-pages" type="button" role="menuitem" title="The other pages: Raspbot Control, Cameras and more"><svg class="ico"><use href="/web/design/icons.svg#i-apps"/></svg><span>All Pages</span><i></i></button>
 </div>
 
 <section id="win-conv" class="win" role="dialog" aria-modal="true" aria-labelledby="conv-title" hidden>

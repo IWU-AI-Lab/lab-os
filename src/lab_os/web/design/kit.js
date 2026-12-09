@@ -6,7 +6,8 @@
 //     sent to another screen from the hub (`?screen=…`) goes full screen by itself unless Window was
 //     chosen: on the brain's computer the brain does it, elsewhere it asks for one press (quick job 74).
 //     Where full screen isn't possible, the button says why (/web/fullscreen.js);
-//   - on its own screen: ← Hub at the left of the bar, the way back to the hub (quick job 153); a page
+//   - on its own screen: ← Hub at the left of the bar, the way back to the hub (quick job 153; on a phone:
+//     ← Phone Remote, issue #695); a page
 //     with <body data-hub-link="off"> has none (the Phone Remote, quick job 173: a phone has no hub);
 //   - the device's look (⚙ → Level of Detail) as a class on <html>: q-maximal | q-full | q-reduced |
 //     q-minimal. kit.css drops glow and motion in minimal (quick job 153: before, a page read only this
@@ -66,14 +67,18 @@ if (embedded && hubLook()) {
     .catch(() => {});
 }
 
+// a phone, by the same rule as the brain's (hub/server.py → _phone); the Phone Remote connects by itself
+const agent = navigator.userAgent;
+const onPhone = (agent.includes("iPhone") || (agent.includes("Android") && agent.includes("Mobile"))) && !agent.includes("OculusBrowser");
 // ← Hub: on a page opened by itself, the way back to the hub under this device's name (shown once
-// /api/hub answers: under lab-os-teleop alone there is no hub)
+// /api/hub answers: under lab-os-teleop alone there is no hub). On a phone the hub's address opens the
+// Phone Remote, so the link says so (issue #695: All Pages, from the Phone Remote's menu, comes back).
 const toHub = document.createElement("a");
 toHub.className = "btn small to-hub";
 toHub.hidden = true;
 toHub.href = deviceName() ? `/?device=${encodeURIComponent(deviceName())}` : "/";
-toHub.title = "Back to the hub";
-toHub.innerHTML = `<span aria-hidden="true">←</span>Hub`;
+toHub.title = onPhone ? "Back to the Phone Remote" : "Back to the hub";
+toHub.innerHTML = `<span aria-hidden="true">←</span>${onPhone ? "Phone Remote" : "Hub"}`;
 if (!embedded && document.body.dataset.hubLink !== "off") document.querySelector(".bar")?.prepend(toHub);
 
 // the warning under the bar's STOP (issue #627). It hangs over the page, so STOP never moves.
@@ -88,9 +93,6 @@ if (barStop) {
 
 // the bar: the place's name and the brain's clock (pages under lab-os-teleop have neither endpoint)
 const place = document.querySelector(".bar .place");
-// a phone, by the same rule as the brain's (hub/server.py → _phone); the Phone Remote connects by itself
-const agent = navigator.userAgent;
-const onPhone = (agent.includes("iPhone") || (agent.includes("Android") && agent.includes("Mobile"))) && !agent.includes("OculusBrowser");
 const clock = document.querySelector(".bar .clock");
 let offset = 0;
 if (!embedded) {

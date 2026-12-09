@@ -8,6 +8,9 @@
   `config/local/ai-pictures/` (not in git; the test mode has its own in `config/simulation/`), and
   then deletes it. A picture is two files: `<number>.jpeg`, and `<number>.json` for its label.
 - `list_pictures` and `get_pictures`: the model's tools for them, also for those of earlier tasks.
+- How many of its last pictures a model sees (issue #707): the setup's `last_pictures` in
+  models.yaml (a number from 0, or `all`), else the place's AI Task Pictures setting
+  (place.yaml → ai_tasks.pictures). The pictures of the newest step always go in once.
 """
 
 import base64
@@ -27,6 +30,7 @@ FOLDER = "ai-pictures"
 KEEP_S = 3600.0
 MAX_BYTES = 200_000_000  # all pictures together: the oldest goes when a new one comes
 GET_MAX = 8  # older pictures in one call
+CARRY = 4  # the last task's newest pictures that Continue gives (issue #694)
 LIST_MAX = 60  # pictures in one list
 LIST, GET = "list_pictures", "get_pictures"
 TOOLS = [
@@ -195,23 +199,61 @@ def _delete(path: Path) -> None:
         path.unlink()
 
 
-class TaskPictures:
-    """The pictures of one task. `show`: how many of the last ones each request has."""
+GONE = "(An older picture was here. list_pictures and get_pictures show it again.)"
 
-    def __init__(self, store: PictureStore, robot: str, goal: str, show: int):
+
+def how_many(last_pictures: str, setting: int) -> int | None:
+    """The last pictures that a model sees: a setup's `last_pictures` ("" = the place's
+    `setting`). None = all."""
+    if last_pictures == "all":
+        return None
+    return int(last_pictures) if last_pictures else setting
+
+
+def _tail(items: list, n: int | None) -> list:
+    """The last `n` items (None = all, 0 = none)."""
+    return list(items) if n is None else items[max(0, len(items) - n) :] if n else []
+
+
+def drop_older(messages: list[dict], keep: int | None, new: int) -> None:
+    """For a model that keeps its messages (`Setup.keeps`): every picture before its last `keep`
+    becomes a short text, in its place. The `new` pictures of the newest step stay. A change to an
+    earlier message ends the service's cache from there, and a model that thinks loses its earlier
+    thoughts, so each step then costs more."""
+    if keep is None:
+        return
+    seen = 0
+    for m in reversed(messages):
+        content = m.get("content")
+        if not isinstance(content, list):
+            continue
+        for i in reversed(range(len(content))):
+            if content[i].get("type") != "image_url":
+                continue
+            seen += 1
+            if seen > max(keep, new):
+                content[i] = {"type": "text", "text": GONE}
+
+
+class TaskPictures:
+    """The pictures of one task. `show`: how many of the last ones each request has (None = all;
+    the loop sets it for each AI, `how_many`)."""
+
+    def __init__(self, store: PictureStore, robot: str, goal: str, show: int | None):
         self.store, self.robot, self.goal, self.show = store, robot, goal, show
         self._last: list[dict] = []  # the model got them already: the newest `show`
         self._new: list[dict] = []  # from the newest step
         self._asked: dict[int, dict] = {}  # the older ones that the model asked for
         self._carried: list[dict] = []  # the last task's last pictures (Continue, issue #694)
+        self._recent: list[dict] = []  # this task's newest pictures, for a Continue after it
 
     def add(self, images: list[dict]) -> None:
         """The pictures that the newest step's tools gave."""
         self._new += [{"taken": shots.now()} | im for im in images]
 
     def last(self) -> list[dict]:
-        """The newest pictures of this task (up to `show`), for a task that continues it."""
-        return [dict(im) for im in (self._last + self._new)[-self.show :]]
+        """The newest pictures of this task (up to `CARRY`), for a task that continues it."""
+        return [dict(im) for im in (self._recent + self._new)[-CARRY:]]
 
     def carry(self, pictures: list[dict]) -> None:
         """The last task's last pictures: they go in the first request under their own title, and
@@ -224,9 +266,10 @@ class TaskPictures:
         keeps every picture in its own conversation)."""
         new = [im | {"number": self.store.add(im, self.robot, self.goal)} for im in self._new]
         carried, self._carried = self._carried, []
-        both = self._last + new
-        self._last = (carried + both)[-self.show :]
-        earlier = both[-self.show : len(both) - len(new)]
+        kept = _tail(self._last + new, self.show)
+        earlier = kept[: max(0, len(kept) - len(new))]
+        self._last = _tail(carried + self._last + new, self.show)
+        self._recent = (self._recent + new)[-CARRY:]
         sent = {im.get("number") for im in carried + earlier + new}
         asked = sorted((d for n, d in self._asked.items() if n not in sent), key=_age)
         self._new, self._asked = [], {}

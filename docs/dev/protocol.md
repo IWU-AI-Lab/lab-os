@@ -263,10 +263,10 @@ The robot tools' calls this brain run (the last 50 after `T`, epoch seconds), fo
 ```json
 {"calls": [{"time": "2026-11-10T12:44:04.120", "t": 1794336244.12, "tool": "move_to",
             "args": {"x_cm": 60, "y_cm": 0, "z_cm": 5}, "outcome": "clipped", "result": {"result": "arrived", "clipped": ["went 26% of the way: …"], "…": "…"}}],
- "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "control": "free", "may_forget": true,
+ "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "may_drive": false, "control": "free", "may_forget": true,
  "ai_stop": {"stopped": true, "at": 1794336250.3, "by": "pi7"}, "may_resume": true}
 ```
-`outcome`: `ok`, `clipped`, `short` (the move ended `stopped_short`), `refused` (then `result` is the sentence why), `stopped`, `error`, `next` (a pick's step, or a program that starts). `mcp`: null when the AI tools are off (`--mcp-port 0`, or their port was taken).
+`outcome`: `ok`, `clipped`, `short` (the move ended `stopped_short`), `refused` (then `result` is the sentence why), `stopped`, `error`, `next` (a pick's step, or a program that starts). `mcp`: null when the AI tools are off (`--mcp-port 0`, or their port was taken). `motion_allowed`: the venue permits motion; `may_drive`: the screen that asks may drive (issue #695: AI Control shows the two in two chips, **Venue** and **This screen**).
 
 Issue #566: a call that a program made has `"program": 3` (the program's number this run); the program's own entries are `"tool": "run_program"`, one at its start (`outcome` `next`, `args` with its `code` and `session`) and one at its end (`result`: `{"result", "error", "line", "seconds", "kept"}`). A move with pictures has `"pictures": {"before": {"so101-white-cam-stand": "0007-before-so101-white-cam-stand.jpg"}, "after": {…}}`. `programs`: the program sessions, `[{"session": "main", "variables": ["cube"], "pictures": 2, "runs": 3, "started", "used"}]`.
 

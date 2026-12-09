@@ -4,6 +4,7 @@ import { getLink } from "/static/link.js";
 import { drawRes } from "/web/screen.js";
 import { STOP_FAILED_PILL, cap, jointLabel } from "/web/words.js";
 import { numberBox } from "/web/number-box.js";
+import { movesStatus } from "/hub/moves-status.js";
 import { PLUGINS } from "/plugins.js";
 
 const $ = (s) => document.querySelector(s);
@@ -101,7 +102,9 @@ async function pollCalls() {
       setPill("#c-tools", ...(d.ai_stop.stopped ? ["Stopped", "bad"] : [`On, port ${new URL(d.mcp).port}`, "on"]));
       $("#add-cmd").textContent = `claude mcp add --transport http lab-os ${d.mcp}`;
     } else setPill("#c-tools", "Off", "off");
-    setPill("#c-motion", d.motion_allowed ? "Allowed here" : "Not allowed here", d.motion_allowed ? "on" : "warn");
+    const moves = movesStatus(d.motion_allowed, d.may_drive);  // issue #695: two facts, two chips
+    setPill("#c-motion", ...moves.venue);
+    setPill("#c-screen", ...moves.screen);
     const ctl = { ai: ["The AI, moving", "on"], teleop: ["Arm Control", "warn"], free: ["Free", "off"] }[d.control] || [cap(d.control), "off"];
     setPill("#c-control", ...ctl);
     document.body.classList.toggle("moving", d.control === "ai");

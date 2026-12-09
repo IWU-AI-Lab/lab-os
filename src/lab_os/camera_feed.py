@@ -21,7 +21,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 
-from lab_os import devices
+from lab_os import devices, jpeg_warnings
 from lab_os.term import ROUTINE
 
 log = logging.getLogger(__name__)
@@ -142,8 +142,9 @@ def _encode(frame, width_px: int) -> bytes:
 
 
 class _Feed:
-    def __init__(self, path: str, cap, encode: Callable, level: Callable = _level):
+    def __init__(self, path: str, cap, encode: Callable, level: Callable = _level, name: str = ""):
         self.path, self.cap, self.encode, self.level = path, cap, encode, level
+        self.name = name or path  # the name it opened under: the JPEG warnings name it
         self.frame = None
         self.settled = threading.Event()  # the exposure held still (or SETTLE_S went by)
         self.opened = time.monotonic()
@@ -179,7 +180,7 @@ class _Feed:
                 # 1280 × 960 picture costs the processor about twice as much as before.
                 if self.settled.is_set() and time.monotonic() - last < 1 / FPS:
                     continue
-                ok, frame = self.cap.retrieve()
+                ok, frame = self._retrieve()
                 if not ok:
                     continue
                 self.frame = frame
@@ -199,6 +200,13 @@ class _Feed:
             self.done = True
             self.cap.release()
             log.info("camera %s closed (nobody looks at it)", self.path, extra=ROUTINE)
+
+    def _retrieve(self):
+        """Unpack the grabbed picture. libjpeg's lines are counted for this camera, not printed
+        to the terminal (issue #695). The test mode's picture has none."""
+        if isinstance(self.cap, TestPicture):
+            return self.cap.retrieve()
+        return jpeg_warnings.retrieve(self.cap, self.name)
 
     def rate(self, window_s: float = 2.0) -> float:
         """Frames a second the camera gave over the last `window_s` (0 when none came)."""
@@ -282,7 +290,7 @@ class CameraFeeds:
         self.paths[name] = path
         feed = self.feeds.get(path)
         if feed is None or feed.done:  # not open under another name for the same socket
-            feed = _Feed(path, self.capture(path), self.encode, self.level)
+            feed = _Feed(path, self.capture(path), self.encode, self.level, name)
             self.feeds[path] = feed
             feed.thread.start()
             log.info("camera %s (%s) opened for %s", name, path, why)

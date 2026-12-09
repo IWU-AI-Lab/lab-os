@@ -6,7 +6,7 @@ Each step has a tag (for example **AR.2**). The text after **→** tells what to
 
 Run the commands in a terminal on the lab desktop, in `~/lab-os`. The hub is at `http://192.168.8.130:8080` on the router's Wi-Fi.
 
-**A page on your phone:** on a phone, the hub's address opens the Phone Remote, which has no list of pages. When a step says to open a page on the phone, type the page's address in the phone's browser:
+**A page on your phone:** on a phone, the hub's address opens the Phone Remote. When a step says to open a page on the phone, open the Phone Remote's ⋮ menu, tap **All Pages**, then tap the page. To go back, tap **← Phone Remote** on the page. You can also type the page's address in the phone's browser:
 - AI Control: `http://192.168.8.130:8080/ai`
 - SO-101 Monitor: `http://192.168.8.130:8080/monitor/so101`
 - Raspbot Control: `http://192.168.8.130:8080/raspbot`
@@ -241,6 +241,7 @@ Turn on raspbot1 on the router's Wi-Fi. You need a stand (or a box) that holds i
 - **RB.28** Issue #647. Put raspbot1 on the stand, with the lab-os program. Open **Raspbot** in the hub in VR. Open **Raspbot Control** on the desktop and on your phone. Hold the Up arrow key on the desktop and the left stick in VR. Press **STOP** on the phone. → do the wheels stay still until you let go of the stick? (yes / no)
 - **RB.44** Issue #661. The test needs 3 GB of free storage on raspbot1. It is not urgent, because the test on the desktop says not to use this model. Put raspbot1 on wall power, with internet. The car does not move. On the lab desktop, run `./scripts/driving_model/measure_on_pi.sh`. Wait until it says "Deleted the test folder". This can take 20 minutes. → copy the lines from "Temperature before" to the end.
 - **RB.50** Issue #708. Put raspbot1 on the stand. Turn **May drive** on for your phone. On the phone, open **Raspbot Control** and hold **Forward** for 10 s. → did the wheels turn all the time, with no menu? (yes / no) Lift your finger 10 times, also after a long hold. → did the wheels stop each time? (yes / no) Do the same on `pi-touch`, and with a Pan and Tilt arrow on both. → same answers? (yes / no: which screen)
+- **RB.51** Issue #695. Turn **May drive** on for your phone. On the phone, open the hub's address. Open the ⋮ menu. → does it show **All Pages**? (yes / no) Tap **All Pages**, then **Raspbot Control**. → does Raspbot Control open? (yes / no) Tap **← Phone Remote**. → does the Phone Remote open? (yes / no)
 
 ## SD. The screens and devices (120 min)
 Open the hub on each screen as `http://192.168.8.130:8080/?device=<its name>`. Each computer must be on the router: its Wi-Fi, or a cable to the big switch. The Command Center opens only on the lab desktop. Run `uv run lab-os serve --host 0.0.0.0`, unless a step starts lab-os with its icon.
