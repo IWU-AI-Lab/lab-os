@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — Claude Code as a program of lab-os: what its defaults do (issue #711)
+**What:** `claude -p` has defaults that do not fit a robot task. A call to an MCP server over HTTP ends after 60 s, and a call over 2 minutes goes to the background. It reads the user's settings, hooks and `CLAUDE.md`, and it connects to the account's other MCP servers. An API key in the environment is used before the plan's login. With "extra usage" on in the account, it continues after the plan's limit and costs money.
+**Fix:** `src/lab_os/ai/claude_code.py` sets each one: a `timeout` for the server, the options and the environment (a short list of variables, with no key). It ends the run at `isUsingOverage`. The first line of the output (`init`) lists the tools: with one that is not the robot's, lab-os does not use the program. `SIGINT` ends the turn with no new request to the model, and the last line then has `total_cost_usd`. Our prices gave the same value ($0.1305 and $0.0567).
+
 ### 2026-12-08 — A late brain ended the Raspbot's calibration (lab step RB.36)
 **What:** in step "Sideways", after 8 minutes, the calibration said "The drive input stopped." The brain did not send the next drive command in time, so the car stopped, as it must. Test runs of coding sessions (`pytest -n auto`) ran on the same computer that evening; that they made the brain late is probable, not proven.
 **Fix:** the calibration does such a move again, 3 times at most. Both sideways steps now come after the test, when the turns and drives are saved. While a robot drives, do not run the whole test suite on the brain's computer.
