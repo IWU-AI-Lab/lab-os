@@ -62,7 +62,11 @@ takes a real picture from a camera; on a camera with a table map it has a cm gri
 fine-tune. find_object("cup") finds an object by its name with all the arm's cameras at the same
 time (the brain's object detector, and the colour for a name with a colour) and gives its x and y
 on the table and its place in each picture: use it first, then check with the picture. Only
-"found" is for a pick; "out_of_reach" and "ignored" say what is not, and why. When no camera sees
+"found" is for a pick; "out_of_reach" and "ignored" say what is not, and why. The picture counts
+more than the detector: the detector misses things. When it finds nothing, look at the pictures of
+all cameras yourself, and give table_point the pixel where the object touches the table. When its
+answer does not fit the picture (for example a part of an arm), do not use it. table_point works
+for the wrist camera too: an object in the wrist picture is no missing skill. When no camera sees
 it, search_for_object moves the arm to look at the other parts of the table. pose_view draws the
 arm as it is now (no camera): look at it after a move, with marks where you think the objects are,
 before you grip. Moves don't wait for approval;
@@ -271,7 +275,8 @@ def create_mcp_server(
         the wrong colour or size: the green arm's parts are not cubes). A camera with no table
         map gives picture places only ("table" says so). `camera`: only this camera. A name the
         detector has no word for is refused with its words. Check with camera_snapshot before
-        you pick. Nothing seen: search_for_object."""
+        you pick: the picture counts more than this answer. Nothing found: look at the pictures
+        yourself and use table_point; nothing seen there either: search_for_object."""
         return await run("find_object", label=label, camera=camera, arm=arm)
 
     @server.tool(annotations=MOVE)

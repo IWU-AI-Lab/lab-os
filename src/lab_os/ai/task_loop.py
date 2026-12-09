@@ -40,6 +40,11 @@ an outside program, each picture stays where it came (`Setup.keeps`).
 
 Each task that ended is kept, to compare the models (`lab_os.ai.task_history`).
 
+Continue (issue #694): for 1 hour after a task on a robot ends, a person can send a reply to it
+(the Task panel's Continue). The reply is a new task with the same limits and permission rules; its
+model gets the last task's goal (with the replies before), its steps in short, how it ended, its
+last pictures, and the reply. After STOP, Continue is a new decision of a person, as Start is.
+
 Recovery and memory (issue #569): after each step the loop checks the result (the robot's own
 readings, and the model's camera check, `lab_os.ai.recovery`) and has the model try again in
 another way, a limited number of times. Each robot has its own memory (`lab_os.ai.robot_memory`):
@@ -95,6 +100,10 @@ GO_ON = "Go on with the tools, or call finish."
 AGAIN_S = 1.0  # before the one new try after a service's error
 STEP_CHARS = 500  # one step in the list that the next AI gets
 COST_DIFFERS = 0.05  # our API equivalent and the program's own total: more than this is logged
+# Continue (issue #694): a reply to the last task on a robot, for this long after its end
+CONTINUE_S = 3600.0
+CARRIED_STEPS, CARRIED_CHARS = 30, 200  # the last task's steps that a reply gets, and their length
+GOAL_CHARS = 2000  # the goal and the replies so far
 FINISH = "finish"
 FINISH_TOOL = {
     "type": "function",
@@ -138,6 +147,11 @@ short program (run_program), then check the result. Go on until the task is done
 - The task needs a skill this robot doesn't have: don't try. Call finish with "cannot", and name \
 the skill in missing_skill.
 - A result that says "stopped": call finish with "failed". Never move again after a stop.
+The pictures count more than the object detector (find_object): it misses things, and at times it \
+gives a thing the wrong name. When it finds nothing, look at the pictures of all cameras yourself. \
+When you see the object, use what you see (an arm: table_point with the pixel where the object \
+touches the table, also in the wrist camera's picture). When the detector's answer does not fit \
+the picture, do not use it. Call finish with "failed" or "cannot" only after you looked yourself.
 Each step costs money and time: this task ends after {minutes:g} minutes or ${dollars:.2f}. \
 {steps} Write one short line before each move.
 
@@ -184,6 +198,21 @@ This task already began, and you go on with it now: the AI before you cannot con
 is where the last step left it. Do not start again, and do not repeat a step that worked. The \
 steps so far, the oldest first:
 {steps}"""
+# What an AI gets for Continue (issue #694): the person's reply to the last task on the robot
+CONTINUED = """\
+The person replies to the last task on this robot, and you go on with that task now. The robot is \
+where the last task left it. Read the reply with the last task's goal: it can correct the last \
+task, add to it, or answer what it said.{stop}
+The last task: {goal}
+How it ended: {result}. {message}
+Its steps in short, the oldest first:{left_out}
+{steps}
+The person's reply: {reply}"""
+STOP_BEFORE = (
+    " A person pressed STOP in the last task. Continue is a new decision of a person: you may move "
+    "again."
+)
+REPLIED = "The person replied:"  # between the goal and each reply, for the next Continue
 
 # The same parts for a robot that roams (issue #658)
 ROAM_GOAL = """
@@ -238,6 +267,7 @@ class _Run:
     learned: dict = field(default_factory=lambda: {"program": ""})
     steps: list[str] = field(default_factory=list)  # in words, for an AI that takes over
     begun: bool = False  # the robot's `start_task` ran
+    before: dict | None = None  # Continue: the last task on the robot (`TaskLoop._last`)
 
     def __post_init__(self) -> None:
         self.roams = getattr(self.robot, "roams", False)
@@ -251,8 +281,11 @@ class _Run:
         self.tools = [*self.offered, *pictures.TOOLS, recovery.CHECK_TOOL, FINISH_TOOL]
 
     def goal(self) -> str:
-        """The first message: the goal, and the steps when another AI began."""
-        goal = f"The task: {self.text}"
+        """The first message: the goal (or the last task and the reply to it), and the steps when
+        another AI began."""
+        goal = (
+            f"The task: {self.text}" if self.before is None else _continued(self.before, self.text)
+        )
         return f"{goal}\n\n{GO_ON_WITH.format(steps=self.so_far())}" if self.steps else goal
 
     def so_far(self) -> str:
@@ -289,6 +322,7 @@ class TaskLoop:
         self._task: asyncio.Task | None = None
         self._http: aiohttp.ClientSession | None = None
         self.state: dict = {}  # the running or last task, for the page
+        self._last: dict[str, dict] = {}  # each robot's last task, for Continue (issue #694)
 
     # ---------- what the page shows ----------
 
@@ -335,6 +369,7 @@ class TaskLoop:
                 }
                 for r in self.robots()
             ],
+            "can_continue": [r.name for r in self.robots() if self._before(r.name)],
             "running": self.running,
             "task": dict(self.state),
         }
@@ -353,11 +388,14 @@ class TaskLoop:
         said: Awaitable[bool] | None = None,
         ended: Callable[[dict], object] | None = None,
         news: Callable[[str], object] | None = None,
+        continues: bool = False,
     ) -> dict:
         """Start a task in the background (from another screen: inside `asked_by`). Raises
         TaskRefused with the reason. `said`: nothing runs before it is True; False ends the task
         (the assistant says the goal first, issue #659). `ended(state)`: called once at the end,
-        not when the brain stops. `news(sentence)`: another AI took over, and why."""
+        not when the brain stops. `news(sentence)`: another AI took over, and why. `continues`
+        (Continue, issue #694): `text` is a reply to the last task on the robot, which ended less
+        than 1 hour ago; the limits are those of a new task."""
         settings = self.settings()
         if not settings["on"]:
             raise TaskRefused("AI tasks are off. Switch on Settings → Assistant → AI Tasks.")
@@ -375,6 +413,12 @@ class TaskLoop:
             raise TaskRefused(f"There is no robot called {robot_name!r} (robots: {names}).")
         if not robot.profile.skills:
             raise TaskRefused(f"{robot.name} ({robot.profile.title}) has no skills to do a task.")
+        before = self._before(robot.name) if continues else None
+        if continues and before is None:
+            raise TaskRefused(
+                f"No task on {robot.name} ended in the last hour, so there is nothing to continue. "
+                "Click Start for a new task."
+            )
         try:
             queue = task_queue(setup_name or settings["model"], self.setups(), self.order())
         except NoSetup as e:
@@ -397,13 +441,21 @@ class TaskLoop:
             "rounds": 0,
             "retries": 0,
             "step": "",  # what the AI said last, for "what is the robot doing?"
+            "continues": before["goal"] if before else "",  # Continue: the last task's goal
             "started": time.time(),
             "_t0": time.monotonic(),
         }
         self._task = asyncio.create_task(
-            self._run(text, queue, robot, settings, self.stops(), said, ended, news)
+            self._run(text, queue, robot, settings, self.stops(), said, ended, news, before)
         )
         return self.status()
+
+    def _before(self, robot: str) -> dict | None:
+        """The last task on this robot, when it ended less than 1 hour ago (Continue)."""
+        last = self._last.get(robot)
+        if self.running and self.state.get("robot") == robot:
+            return None  # it runs: nothing to reply to yet
+        return last if last and time.time() - last["ended"] < CONTINUE_S else None
 
     async def close(self) -> None:
         """The brain stops: end a running task, and close the connection."""
@@ -573,6 +625,7 @@ class TaskLoop:
         said: Awaitable[bool] | None,
         ended: Callable[[dict], object] | None,
         news: Callable[[str], object] | None,
+        before: dict | None = None,
     ) -> None:
         limit_s = settings["time_limit_min"] * 60
         roams = getattr(robot, "roams", False)
@@ -585,8 +638,12 @@ class TaskLoop:
             TaskPictures(self.store, robot.name, text, settings["pictures"]),
             recovery.Failures(in_a_row=roams),
             news,
+            before=before,
         )
         args = {"task": text, "model": queue[0].name, "robot": robot.name}
+        if before:
+            run.shown.carry(before["pictures"])
+            args["continues"] = before["goal"]  # "What the AI did" shows it (issue #694)
         self.calls.write("ai_task", args, "next", "")
         log.info("AI task started: %r on %s with %s", text, robot.name, queue[0].name)
         try:
@@ -606,6 +663,7 @@ class TaskLoop:
         finally:
             await self._end(robot, args, run.result, run.message, settings)
             self._learn(robot.name, text, run.result or "failed", run.message, run.learned)
+            self._keep_last(run)
         if ended is not None:
             ended(dict(self.state))
 
@@ -841,6 +899,22 @@ class TaskLoop:
         why = await self._wait(waiting, stops0, math.inf)
         return why or ("" if waiting.result() else NOT_SAID)
 
+    def _keep_last(self, run: _Run) -> None:
+        """Keep the task that ended, for a reply to it (Continue, issue #694): the goal with the
+        replies so far, its steps in short, how it ended, and its last pictures."""
+        goal = run.text
+        if run.before:
+            goal = f"{run.before['goal']} {REPLIED} {run.text}"[:GOAL_CHARS]
+        self._last[run.robot.name] = {
+            "goal": goal,
+            "steps": [" ".join(s.split())[:CARRIED_CHARS] for s in run.steps[-CARRIED_STEPS:]],
+            "left_out": max(0, len(run.steps) - CARRIED_STEPS),
+            "result": self.state["result"],
+            "message": self.state["message"],
+            "ended": time.time(),
+            "pictures": run.shown.last(),
+        }
+
     def _remembered(self, robot: str) -> str:
         """The robot's memory for the model; the task runs on without it if it can't be read."""
         try:
@@ -987,6 +1061,20 @@ def _list(reasons: list[str]) -> str:
 
 def _no_ai(reasons: list[str]) -> str:
     return f"No AI can do the task now: {_list(list(dict.fromkeys(reasons)))}."
+
+
+def _continued(before: dict, reply: str) -> str:
+    """The first message of Continue: the last task, how it ended, its steps, and the reply."""
+    left = before["left_out"]
+    return CONTINUED.format(
+        stop=STOP_BEFORE if before["result"] == "stopped" else "",
+        goal=before["goal"],
+        result=before["result"],
+        message=before["message"] or "",
+        left_out=f" ({left} earlier steps are left out)" if left else "",
+        steps="\n".join(f"- {s}" for s in before["steps"]) or "- No steps.",
+        reply=reply,
+    )
 
 
 def _assistant(reply: Reply) -> dict:

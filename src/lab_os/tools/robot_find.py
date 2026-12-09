@@ -247,7 +247,8 @@ class FindTools:
                 f"no camera saw the {label}: the wrist camera looked from {len(looks)} places and "
                 f"saw {part} % of the table that the arm reaches"
                 + (f" (the search ends after {SEARCH_S:g} s)" if timed else "")
-                + ". Ask the person where it is."
+                + f". {finder.LOOK_YOURSELF} If you do not see it either, ask the person where "
+                "it is."
             ),
         }
 

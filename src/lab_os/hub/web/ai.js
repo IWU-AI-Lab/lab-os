@@ -34,7 +34,7 @@ function setPill(id, text, cls) {
 let after = 0, count = 0, target = null;
 function args(a) {
   return Object.entries(a || {})
-    .filter(([k, v]) => v !== null && v !== undefined && !["arm", "code", "moves"].includes(k))
+    .filter(([k, v]) => v !== null && v !== undefined && !["arm", "code", "moves", "continues"].includes(k))
     .map(([k, v]) => (typeof v === "object" ? Object.entries(v).map(([j, d]) => `${jointLabel(j)} ${d}`).join(", ") : `${k.replace(/_cm$|_pct$/, "")} ${v}`))
     .join(", ");
 }
@@ -73,12 +73,15 @@ function addCall(c) {
   li.className = `call ${c.outcome}${inside ? " in-program" : ""}`;
   const time = new Date(c.t * 1000).toLocaleTimeString([], { hour12: false });
   const a = args(c.args), s = summary(c);
-  const tool = c.tool === "run_program" && c.program != null ? `Program ${c.program}` : TOOL[c.tool] || c.tool;
+  // a task that continues the last one on its robot (Continue, issue #694)
+  const goesOn = c.tool === "ai_task" && c.args?.continues;
+  const tool = c.tool === "run_program" && c.program != null ? `Program ${c.program}` : goesOn ? "Task, continued" : TOOL[c.tool] || c.tool;
   const outcome = c.outcome === "next" && ["run_program", "ai_task"].includes(c.tool) ? "Running" : cap(c.outcome);
+  const before = goesOn && c.outcome === "next" ? `<p>${esc(`Continues the last task: ${c.args.continues}`)}</p>` : "";
   li.innerHTML = `<span class="t">${time}</span><span class="tool">${esc(tool)}</span><span class="o">${esc(outcome)}</span>` +
     (inside ? `<span class="prog">In program ${esc(c.program)}</span>` : "") +
     (c.args?.code ? `<pre>${esc(c.args.code)}</pre>` : "") +
-    (a ? `<code>${esc(a)}</code>` : "") + (s ? `<p>${esc(s)}</p>` : "") + shots(c.pictures);
+    (a ? `<code>${esc(a)}</code>` : "") + before + (s ? `<p>${esc(s)}</p>` : "") + shots(c.pictures);
   $("#calls").prepend(li);
   while ($("#calls").children.length > 60) $("#calls").lastElementChild.remove();
 }
@@ -201,6 +204,9 @@ async function pollTask() {
   const state = d.running ? "running" : t.result;
   $("#task-state").textContent = state ? RESULT[state] || cap(state) : "";
   $("#task-start").disabled = d.running || !d.on || !d.may_start;
+  // Continue (issue #694): for 1 hour after the last task on the chosen robot ended
+  $("#task-continue").hidden = d.running || !(d.can_continue || []).includes($("#task-robot").value);
+  $("#task-continue").disabled = !d.on || !d.may_start;
   // a task ended here or on another page, or the page just opened
   const key = d.running ? finishedKey : `${t.started || 0} ${t.result || ""}`;
   if (key !== finishedKey) pollFinished(key);
@@ -287,10 +293,15 @@ $("#notes-list").addEventListener("click", async (ev) => {
   }
   pollNotes();
 });
-$("#task-form").addEventListener("submit", async (ev) => {
+$("#task-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
+  startTask(false);
+});
+$("#task-continue").addEventListener("click", () => startTask(true));
+// Start: a new task. Continue: the text is a reply to the last task on the robot (issue #694).
+async function startTask(reply) {
   taskNote = "";
-  const body = { task: $("#task-text").value, model: $("#task-model").value, robot: $("#task-robot").value };
+  const body = { task: $("#task-text").value, model: $("#task-model").value, robot: $("#task-robot").value, continue: reply };
   try {
     const r = await fetch("/api/ai-task/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json();
@@ -299,7 +310,7 @@ $("#task-form").addEventListener("submit", async (ev) => {
     taskNote = "The brain is not reachable.";
   }
   pollTask();
-});
+}
 
 /* ---------- the arm ---------- */
 let arm = null, shown = null;

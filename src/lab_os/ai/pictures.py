@@ -30,6 +30,7 @@ FOLDER = "ai-pictures"
 KEEP_S = 3600.0
 MAX_BYTES = 200_000_000  # all pictures together: the oldest goes when a new one comes
 GET_MAX = 8  # older pictures in one call
+CARRY = 4  # the last task's newest pictures that Continue gives (issue #694)
 LIST_MAX = 60  # pictures in one list
 LIST, GET = "list_pictures", "get_pictures"
 TOOLS = [
@@ -243,19 +244,33 @@ class TaskPictures:
         self._last: list[dict] = []  # the model got them already: the newest `show`
         self._new: list[dict] = []  # from the newest step
         self._asked: dict[int, dict] = {}  # the older ones that the model asked for
+        self._carried: list[dict] = []  # the last task's last pictures (Continue, issue #694)
+        self._recent: list[dict] = []  # this task's newest pictures, for a Continue after it
 
     def add(self, images: list[dict]) -> None:
         """The pictures that the newest step's tools gave."""
         self._new += [{"taken": shots.now()} | im for im in images]
+
+    def last(self) -> list[dict]:
+        """The newest pictures of this task (up to `CARRY`), for a task that continues it."""
+        return [dict(im) for im in (self._recent + self._new)[-CARRY:]]
+
+    def carry(self, pictures: list[dict]) -> None:
+        """The last task's last pictures: they go in the first request under their own title, and
+        then count as earlier pictures."""
+        self._carried = [dict(im) for im in pictures]
 
     def next_parts(self, earlier_too: bool = True) -> list[dict]:
         """The pictures for the next request, as message parts. The new ones and the ones that the
         model asked for all go in, once. `earlier_too` False: not the earlier ones (Claude Code
         keeps every picture in its own conversation)."""
         new = [im | {"number": self.store.add(im, self.robot, self.goal)} for im in self._new]
-        self._last = _tail(self._last + new, self.show)
-        earlier = self._last[: max(0, len(self._last) - len(new))]
-        sent = {im["number"] for im in earlier + new}
+        carried, self._carried = self._carried, []
+        kept = _tail(self._last + new, self.show)
+        earlier = kept[: max(0, len(kept) - len(new))]
+        self._last = _tail(carried + self._last + new, self.show)
+        self._recent = (self._recent + new)[-CARRY:]
+        sent = {im.get("number") for im in carried + earlier + new}
         asked = sorted((d for n, d in self._asked.items() if n not in sent), key=_age)
         self._new, self._asked = [], {}
         at, out = shots.now(), []
@@ -268,6 +283,7 @@ class TaskPictures:
                 out.append({"type": "image_url", "image_url": {"url": im["url"]}})
 
         put("The older pictures that you asked for:", asked, lambda d: self._older(d, at))
+        put("The last task's last pictures, the oldest first:", carried, lambda im: label(im, at))
         if earlier_too:
             put("Your earlier pictures, the oldest first:", earlier, lambda im: label(im, at))
         put(

@@ -43,6 +43,7 @@ class TaskHistory:
             "cost_usd": state["cost_usd"],
             "api_equivalent_usd": state["api_equivalent_usd"],
             "took_over": state["took_over"],
+            "continues": state.get("continues", ""),  # Continue: the last task's goal (#694)
         }
         try:
             path = self.path()

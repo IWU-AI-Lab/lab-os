@@ -99,8 +99,9 @@ def _may_start_task(request: web.Request) -> bool:
 
 
 async def api_ai_task_start(request: web.Request) -> web.Response:
-    """{"task", "model", "robot"}: the brain runs the AI's loop for this task (Start). It
-    ends if this screen loses May drive (issue #653)."""
+    """{"task", "model", "robot", "continue"}: the brain runs the AI's loop for this task (Start).
+    It ends if this screen loses May drive (issue #653). "continue" true (Continue, issue #694):
+    the task is a reply to the robot's last task; the same permission rules."""
     asker = asker_of(request)
     if not _may_start_task(request):
         return web.json_response(
@@ -114,7 +115,10 @@ async def api_ai_task_start(request: web.Request) -> web.Response:
     try:
         with asked_by(asker):
             status = request.app[AI_TASK].start(
-                str(body.get("task") or ""), body.get("model") or None, str(body.get("robot") or "")
+                str(body.get("task") or ""),
+                body.get("model") or None,
+                str(body.get("robot") or ""),
+                continues=body.get("continue") is True,
             )
     except TaskRefused as e:
         return web.json_response({"ok": False, "message": str(e)}, status=409)
