@@ -260,8 +260,9 @@ def test_the_order_starts_with_the_selected_one_and_has_each_service_once():
         return [s.name for s in task_queue(selected, setups, order)]
 
     assert names("arm") == ["arm", "claude-code", "backup", "local"]
-    assert names("claude-code") == ["claude-code", "arm", "backup", "local"]
-    assert names("backup") == ["backup", "arm", "claude-code", "local"]
+    assert names("sol") == ["sol", "claude-code", "backup", "local"]
+    assert names("claude-code") == ["claude-code", "sol", "backup", "local"]
+    assert names("backup") == ["backup", "sol", "claude-code", "local"]
     assert names("strong") == ["strong", "claude-code", "backup", "local"]  # OpenAI had its turn
     assert not setups["local"].pictures  # qwen3:4b cannot see: skipped
     with pytest.raises(NoSetup, match="only AI tasks"):

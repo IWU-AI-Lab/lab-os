@@ -5,6 +5,9 @@ name and key name. `pick()` follows `fallback` when a setup's key isn't in the e
 A setup with `program` (Claude Code, issue #711) has no address: an outside program on this computer
 does the AI tasks with its own login. Only AI tasks use it; the chat never does.
 
+A setup with `task_api: responses` (issue #707) is a model that thinks and uses tools in an AI task:
+the task asks it through OpenAI's Responses API (`lab_os.ai.responses`). The chat never does.
+
 AI tasks have an order of their own for when a service does not work: `task_order`.
 """
 
@@ -29,9 +32,10 @@ SETUP_FIELDS = {
     "fallback",
     "pictures",
     "tools",
+    "task_api",
 }
 # models.yaml's `task_order` when the file has none (a place's own file): names it lacks are skipped
-TASK_ORDER = ("arm", "claude-code", "backup", "local")
+TASK_ORDER = ("sol", "arm", "claude-code", "backup", "local")
 
 
 @dataclass(frozen=True)
@@ -47,10 +51,12 @@ class Setup:
     options: dict = field(default_factory=dict)  # added to every request
     fallback: str | None = None
     program: str = ""  # an outside program instead of an address (lab_os.ai.outside)
-    price_write_5m: float = 0.0  # ... per 1M input tokens written to a 5-minute cache (Claude)
+    # ... per 1M input tokens written to a cache (Claude: 5 minutes, OpenAI: 30 minutes)
+    price_write_5m: float = 0.0
     price_write_1h: float = 0.0  # ... to a 1-hour cache
     pictures: bool = True  # the model sees pictures (an AI task needs it)
     tools: bool = True  # the model calls tools (an AI task needs it)
+    responses: bool = False  # an AI task uses OpenAI's Responses API (`task_api: responses`)
 
     @property
     def title(self) -> str:
@@ -61,6 +67,12 @@ class Setup:
     def service(self) -> str:
         """Setups of one service get one turn together in an AI task."""
         return self.program or urlparse(self.base_url).netloc
+
+    @property
+    def keeps(self) -> bool:
+        """In an AI task, every message and picture stays in the conversation. A model that thinks
+        loses its thoughts, and the cache, when an earlier message changes."""
+        return bool(self.program) or self.responses
 
     @property
     def costs_money(self) -> bool:
@@ -132,10 +144,13 @@ def load_setups(path: Path | None = None) -> dict[str, Setup]:
             options=dict(spec.get("options") or {}),
             fallback=spec.get("fallback"),
             program=str(spec.get("program") or ""),
-            price_write_5m=float(price.get("cache_write_5m", price.get("input", 0))),
+            price_write_5m=float(
+                price.get("cache_write_5m", price.get("cache_write", price.get("input", 0)))
+            ),
             price_write_1h=float(price.get("cache_write_1h", price.get("input", 0))),
             pictures=spec.get("pictures") is not False,
             tools=spec.get("tools") is not False,
+            responses=spec.get("task_api") == "responses",
         )
     return setups
 

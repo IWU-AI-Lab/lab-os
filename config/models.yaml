@@ -29,16 +29,48 @@ setups:
     base_url: https://api.openai.com/v1
     model: gpt-6-luna
     key_env: OPENAI_API_KEY
-    price_per_mtok: {input: 0.10, cached_input: 0.01, output: 0.50}
+    price_per_mtok: {input: 0.10, cached_input: 0.01, cache_write: 0.125, output: 0.50}
     options:
       reasoning_effort: high
       max_completion_tokens: 4000
     fallback: backup           # no OpenAI key: the quick setup answers, and there's no tool
+    task_api: responses        # in an AI task (issue #707): see `sol`
+
+  sol:
+    # The first choice for AI tasks (issue #707). It thinks before each step. OpenAI refuses tools for
+    # a model that thinks in the chat's interface, so `task_api: responses`: an AI task uses OpenAI's
+    # Responses API for this setup. Each picture stays in the conversation, and OpenAI reads the
+    # repeated part from its cache (0.10 instead of 2.00); writing to the cache costs 2.50. It refuses
+    # the reasoning effort `none`. Over 272,000 tokens in one request, OpenAI's prices are higher.
+    # Prices checked 2026-12-08: https://developers.openai.com/api/docs/models/gpt-6.2-sol
+    where: OpenAI, Sol
+    base_url: https://api.openai.com/v1
+    model: gpt-6.2-sol
+    key_env: OPENAI_API_KEY
+    price_per_mtok: {input: 2.00, cached_input: 0.10, cache_write: 2.50, output: 10.00}
+    options:
+      reasoning_effort: medium
+      max_completion_tokens: 16000   # for one step, with its thoughts
+    task_api: responses
+
+  astra:
+    # OpenAI's strongest model, for AI tasks: about 4 times the cost of `sol`. A long task can reach
+    # the limit for one task (place.yaml → ai_tasks → cost_limit_usd).
+    # Prices checked 2026-12-08: https://developers.openai.com/api/docs/models/gpt-6.2-astra
+    where: OpenAI, Astra
+    base_url: https://api.openai.com/v1
+    model: gpt-6.2-astra
+    key_env: OPENAI_API_KEY
+    price_per_mtok: {input: 8.00, cached_input: 0.40, cache_write: 10.00, output: 40.00}
+    options:
+      reasoning_effort: medium
+      max_completion_tokens: 16000
+    task_api: responses
 
   arm:
     # AI Control's tasks (issue #567): the brain runs the AI's loop (look, move or write a
-    # program, look again) until the task is done. Any setup here works for a task: the Task
-    # panel chooses one. Each task has its own limits (place.yaml → ai_tasks).
+    # program, look again) until the task is done. The small, fast model; `sol` is the first
+    # choice. The Task panel lists each setup that sees pictures and uses tools. Each task has its own limits (place.yaml → ai_tasks).
     where: OpenAI
     base_url: https://api.openai.com/v1
     model: gpt-6-luna
@@ -101,7 +133,7 @@ setups:
 # AI tasks: who takes over when a service does not work (no key or login, its limit, or an error again
 # after one new try): OpenAI → Claude Code → Gemini → local. The selected setup is always first, then
 # all others from the top. Each service gets one turn in a task. The chat uses `fallback` instead.
-task_order: [arm, claude-code, backup, local]
+task_order: [sol, claude-code, backup, local]
 
 # Voice setups (focus step 7, docs/archive/guides-2026-11-25/voice.md): who hears (speech-to-text) and who speaks
 # (text-to-speech). A persona picks one by name (`voice: main`; `voice: none` = no voice).

@@ -1,5 +1,5 @@
 """AI Control's endpoints (/api/ai-calls, /api/ai-pictures, /api/ai-programs, /api/ai-resume,
-/api/ai-task, /api/ai-memory).
+/api/ai-task, /api/ai-task/finished, /api/ai-memory).
 """
 
 import json
@@ -120,6 +120,11 @@ async def api_ai_task_start(request: web.Request) -> web.Response:
     return web.json_response({"ok": True} | status, dumps=lambda o: json.dumps(o, default=str))
 
 
+async def api_ai_task_finished(request: web.Request) -> web.Response:
+    """AI Control's Finished Tasks list (issue #707): the newest first, to compare the models."""
+    return web.json_response({"tasks": request.app[AI_TASK].history.entries()})
+
+
 async def api_ai_memory(request: web.Request) -> web.Response:
     """AI Control's Memory list (issue #569): the chosen robot's notes and programs, newest
     first, and whether this page may delete one."""
@@ -161,5 +166,6 @@ def add_routes(app: web.Application) -> None:
     app.router.add_post("/api/ai-resume", api_ai_resume)
     app.router.add_get("/api/ai-task", api_ai_task)
     app.router.add_post("/api/ai-task/start", api_ai_task_start)
+    app.router.add_get("/api/ai-task/finished", api_ai_task_finished)
     app.router.add_get("/api/ai-memory", api_ai_memory)
     app.router.add_post("/api/ai-memory/delete", api_ai_memory_delete)
