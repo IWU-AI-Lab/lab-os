@@ -1009,7 +1009,11 @@ def create_brain_app(
     # the arm's: preview 4; the room's layout: quick job 71
     chat.actions = Actions(
         visitors,
-        ArmDesk(app[TOOLS], say=lambda text: app[BRAIN].voice.say_text(text)),
+        ArmDesk(
+            app[TOOLS],
+            say=lambda text: app[BRAIN].voice.say_text(text),
+            tell=lambda text, screen: app[BRAIN].voice.tell(text, screen),
+        ),
         RoomDesk(lambda: app[HUB_DEVICES]),
         ScreensDesk(lambda: app[HUB_DEVICES]),
     )

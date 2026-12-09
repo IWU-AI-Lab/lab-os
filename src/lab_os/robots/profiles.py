@@ -60,6 +60,18 @@ class Gripper:
 
 
 @dataclass(frozen=True)
+class Trim:
+    """The one small correction after a move that hangs low (issue #693; config/robots/so101.yaml
+    explains each number)."""
+
+    over_cm: float = 0.3
+    gain: float = 0.6
+    max_deg: float = 4.0
+    max_off_cm: float = 3.0
+    max_load_pct: float = 80.0
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str  # the file's name: so101, xarm, raspbot, fake, ...
     title: str
@@ -73,6 +85,7 @@ class Profile:
     short_cm: float = 0.5
     short_deg: float = 4.0
     gripper: Gripper | None = None
+    trim: Trim | None = None  # None: no correction after a move
     skills: tuple[str, ...] = ()
 
     def has(self, skill: str) -> bool:
@@ -134,6 +147,12 @@ def parse(name: str, raw: dict, source: str = "") -> Profile:
             if k in g:
                 g[k] = float(g[k])
         gripper = Gripper(**g)
+    trim = None
+    if raw.get("trim") is not None:
+        tknown = {f.name for f in fields(Trim)}
+        if set(raw["trim"]) - tknown:
+            raise ProfileError(f"{where}: unknown trim fields {sorted(set(raw['trim']) - tknown)}")
+        trim = Trim(**{k: float(v) for k, v in raw["trim"].items()})
     allow = raw.get("allowances") or {}
     profile = Profile(
         name=name,
@@ -148,6 +167,7 @@ def parse(name: str, raw: dict, source: str = "") -> Profile:
         short_cm=float(allow.get("short_cm", 0.5)),
         short_deg=float(allow.get("short_deg", 4.0)),
         gripper=gripper,
+        trim=trim,
         skills=tuple(raw.get("skills") or ()),
     )
     for skill in profile.skills:

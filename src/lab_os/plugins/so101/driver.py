@@ -308,6 +308,13 @@ class SO101Arm:
         if silent is not None:
             raise ConnectionError(f"the motors do not answer: {silent}") from silent
 
+    def hold_goal(self) -> None:
+        """Freeze at the last goal, with no write (issue #693): after an AI move arrived. `stop()`
+        sets the goal to where the motors are, so a joint that hangs low under its load would hang
+        lower still. With no new command, the motors hold their last goal."""
+        self._require_connected()
+        self.stopped = True
+
     def resume(self) -> None:
         self.stopped = False
         self._last_write_t = time.monotonic()

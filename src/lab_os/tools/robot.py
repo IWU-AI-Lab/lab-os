@@ -33,6 +33,12 @@ refuses; it never trusts the numbers it's given:
   the robot profile's `short_cm` / `short_deg` away = "stopped_short" with how far and which
   joints, never "arrived". `short_deg` allows for a joint's steady sag (so101-white: 2.3-3.5°,
   mostly the elbow), so a pose that looks right says "arrived" (quick job 77).
+- **the hanging arm** (issue #693): after a move the arm holds the move's target (the teleop
+  loop's `held_goal`), and the next move starts from it, not from the measured joints that hang
+  low. When the arm then stands more than the profile's `trim.over_cm` from where it was sent, one
+  small correction follows (`_trim`): each joint a part of its miss, at most `trim.max_deg`,
+  through the same soft limits, floor, speed, STOP and one controller. None when a joint's load
+  says that something is in the way.
 - **skills**: the robot profile (config/robots/, lab_os.robots.profiles, issue #565) says what the
   robot is: its kinematics, 3D model, gripper and pick numbers, allowances and skills. A move or
   draw tool the robot has no skill for is refused; arm_status lists the skills. Nothing here names
@@ -179,9 +185,13 @@ class RobotTools(PickTools, FindTools):
         return self.kin.fk(joints)[0][2] * 100
 
     def _joints_now(self) -> dict[str, float]:
-        """Where the joints are: in a preview, where the moves before it would end."""
+        """Where the joints are: in a preview, where the moves before it would end. While the arm
+        holds the last move's target, that target (issue #693): the measured joints hang low, and
+        a move planned from them never gives the lost height back."""
         sim = PREVIEW.get()
-        return dict(sim["joints"]) if sim is not None else self.arm.read_joints()
+        if sim is not None:
+            return dict(sim["joints"])
+        return self.arm.read_joints() | (self.loop.held_goal or {})
 
     def _measured(self) -> dict[str, float]:
         """Where the motors really are. Drivers report where they were told to be while driving
@@ -595,6 +605,25 @@ class RobotTools(PickTools, FindTools):
         if self.stopped():
             notes.append(f"nothing moved: {self._stopped_note()}")
             return {"result": "stopped", "clipped": notes} | self._where()
+        ended = await self._follow(path, notes, smooth, pendulum)
+        if ended is not None:
+            return ended
+        await asyncio.sleep(SETTLE_S)
+        joints = self._measured()
+        trimmed = await self._trim(path[-1], joints, aim)
+        if trimmed is not None and "result" in trimmed:  # STOP or the USB during the correction
+            return trimmed | {"clipped": notes + trimmed["clipped"]}
+        if trimmed is not None:
+            joints = trimmed.pop("joints")
+        where = self._where(joints)
+        off = self._off_target(path[-1], joints, where, aim)
+        result = "stopped_short" if off.pop("short") else "arrived"
+        return {"result": result, "clipped": notes} | (trimmed or {}) | off | where
+
+    async def _follow(
+        self, path: list[dict], notes: list[str], smooth: bool = False, pendulum: bool = False
+    ) -> dict | None:
+        """Run one Motion along `path`. None when it arrived, else the result (stopped, the USB)."""
         motion = Motion(
             path=path,
             deg_per_s=self.limits.deg_per_s,
@@ -633,12 +662,70 @@ class RobotTools(PickTools, FindTools):
                 "move again until the user says so."
             )
             return {"result": "stopped", "clipped": notes} | self._where()
+        return None
+
+    async def _trim(self, target: dict, joints: dict, aim: tuple | None) -> dict | None:
+        """One small correction when the arm stands still off target (issue #693; the profile's
+        `trim`): each joint of the move (not the gripper) gets `gain` times its miss more, at most
+        `max_deg`. None when there's nothing to correct, or a check says no. Else {"sag_trim": what
+        it did, "joints": where the arm is now}, or the result of a correction that STOP ended."""
+        t, kin = self.profile.trim, self.kin
+        moved = [j for j in target if j != "gripper" and j in joints]
+        # a driver that can't read the load can't tell that something is in the way: none
+        if t is None or not kin or not moved or not hasattr(self.arm, "read_health"):
+            return None
+        commanded = self._joints_now() | target  # where it was sent (the held target)
+        sent = tuple(v / 100 for v in aim[0]) if aim is not None else kin.fk(commanded)[0]
+        # only the move's own joints count: another joint's sag is not this move's to correct
+        hung = commanded | {j: joints[j] for j in moved}
+        off_cm = math.dist(sent, kin.fk(hung)[0]) * 100
+        if off_cm <= t.over_cm or off_cm > t.max_off_cm:
+            return None
+        why = self._no_trim(moved, t.max_load_pct)
+        if why is None:
+            fix = {
+                j: target[j] + max(-t.max_deg, min(t.max_deg, t.gain * (target[j] - joints[j])))
+                for j in moved
+            }
+            notes: list[str] = []
+            fix = self._clip_to_limits(commanded, fix, notes)
+            line = self._line(commanded, fix)
+            if any(self._lowest_z_cm(q) < self.limits.min_z_cm for q in line):
+                why = "it would go below the floor"
+        if why is not None:
+            log.info("%s: no correction of %.1f cm: %s", self.arm.name, off_cm, why)
+            return {"sag_trim": f"{off_cm:.1f} cm off; not corrected: {why}", "joints": joints}
+        ended = await self._follow([fix], notes)
+        if ended is not None:
+            return ended
         await asyncio.sleep(SETTLE_S)
-        joints = self._measured()
-        where = self._where(joints)
-        off = self._off_target(path[-1], joints, where, aim)
-        result = "stopped_short" if off.pop("short") else "arrived"
-        return {"result": result, "clipped": notes} | off | where
+        now = self._measured()
+        after = math.dist(sent, kin.fk(commanded | {j: now[j] for j in moved})[0]) * 100
+        log.info("%s: corrected the sag: %.1f cm → %.1f cm", self.arm.name, off_cm, after)
+        return {
+            "sag_trim": f"corrected once: {off_cm:.1f} cm off, then {after:.1f} cm",
+            "joints": now,
+        }
+
+    def _no_trim(self, moved: list[str], max_load_pct: float) -> str | None:
+        """Why no correction may run now, or None. A joint's load over `max_load_pct` says that
+        something is in the way."""
+        if self.stopped():
+            return "STOP was pressed"
+        try:
+            self._check_now()  # one controller at a time, the venue, the USB
+        except Refused as e:
+            return str(e)
+        try:
+            health = self.arm.read_health()
+        except Exception as e:  # a dropped packet: no load, no correction
+            return f"the load read failed ({e})"
+        load = {j: abs(health.get(j, {}).get("load_pct", 0.0)) for j in moved}
+        high = {j: v for j, v in load.items() if v > max_load_pct}
+        if high:
+            said = ", ".join(f"{j} {v:.0f} %" for j, v in high.items())
+            return f"the load is high ({said}): something may be in the way"
+        return None
 
     def _would_run(self, sim: dict, path: list[dict], notes: list[str], aim) -> dict:
         """A preview's move: the joints end at the path's end (as commanded, no sag)."""

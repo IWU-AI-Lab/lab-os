@@ -54,5 +54,7 @@ class Arm(Protocol):
 
     # Optional, for a driver that goes on toward its last target by itself (the xArm's worker):
     # `hold()` stays where the arm is now, and the next move_joints moves it again (issue #648).
+    # Optional, for a driver whose motors hold their last goal with no new command (the SO-101):
+    # `hold_goal()` is a freeze that keeps the last goal, after an AI move arrived (issue #693).
 
     def close(self) -> None: ...

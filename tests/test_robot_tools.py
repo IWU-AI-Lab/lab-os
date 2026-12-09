@@ -640,3 +640,196 @@ async def test_ready_to_home_stays_above_the_floor_all_the_way(table_z_cm):
         task.cancel()
     assert r["result"] == "arrived" and r["joints_deg"]["wrist_flex"] == 55.0
     assert min(seen) >= lab.floor_cm
+
+
+# ---------- the arm that hangs low (issue #693) ----------
+
+
+class HangingArm(FakeArm):
+    """Like a loaded SO-101: shoulder_lift hangs `sag` degrees below its goal, `per_cm` more for
+    each cm the gripper is out. `stop()` sets the goal to where the motors are (as the SO-101's
+    does), `hold_goal()` keeps the goal. `read_joints` is the goal while it drives, else the
+    measured joints. `load`: a joint's load in % (`read_health`), 20 % when not named."""
+
+    def __init__(self, sag: float, per_cm: float = 0.0, sign: float = 1.0):
+        super().__init__()
+        self.sag, self.per_cm, self.sign = sag, per_cm, sign
+        self.load: dict[str, float] = {}
+        self.stops = self.holds = 0
+        self.kin = kinematics_for("so101")
+
+    def read_measured(self) -> dict[str, float]:
+        reach = math.hypot(*self.kin.fk(self.joints)[0][:2]) * 100
+        hang = self.sign * (self.sag + self.per_cm * reach)
+        return self.joints | {"shoulder_lift": self.joints["shoulder_lift"] - hang}
+
+    def read_joints(self) -> dict[str, float]:
+        return self.read_measured() if self.stopped else super().read_joints()
+
+    def read_health(self) -> dict[str, dict[str, float]]:
+        return {j: {"temp_c": 30.0, "load_pct": self.load.get(j, 20.0)} for j in self.joint_names}
+
+    def stop(self) -> None:
+        self.stops += 1
+        self.joints = self.read_measured()
+        super().stop()
+
+    def hold_goal(self) -> None:
+        self.holds += 1
+        self.stopped = True
+
+
+def low_sign() -> float:
+    """The sign of a shoulder_lift sag that takes the gripper point down, from `ready`."""
+    kin, q = kinematics_for("so101"), dict(FakeArm().joints)
+    lower = q | {"shoulder_lift": q["shoulder_lift"] - 1}
+    return 1.0 if kin.fk(lower)[0][2] < kin.fk(q)[0][2] else -1.0
+
+
+async def hanging_rig(sag, per_cm=0.0, sign=None):
+    arm = HangingArm(sag, per_cm, low_sign() if sign is None else sign)
+    arm.connect()
+    loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
+    return RobotTools(loop, venue(), {"ws": None}), asyncio.create_task(loop.run())
+
+
+def watch_moves(tools) -> list[list[dict]]:
+    """The paths of the Motions that the tools start (the move, then the correction)."""
+    follow, paths = tools._follow, []
+
+    async def watched(path, notes, *args):
+        paths.append(path)
+        return await follow(path, notes, *args)
+
+    tools._follow = watched
+    return paths
+
+
+async def test_after_a_move_the_arm_holds_its_target_and_the_next_starts_there():
+    """The cause of the growing miss: the freeze after a move set the goal to where the motors
+    hung, and the next move started from there. Now the arm holds the target; STOP still stops."""
+    tools, task = await hanging_rig(1.0)
+    try:
+        await asyncio.sleep(0.05)  # the first tick: no input, so a freeze (a stop)
+        arm, stops = tools.arm, tools.arm.stops
+        r = await tools.call("move_joints", joints={"shoulder_pan": 10})
+        assert r["result"] == "arrived" and "sag_trim" not in r  # shoulder_pan doesn't hang
+        assert arm.holds == 1 and arm.stops == stops
+        assert tools.loop.held_goal["shoulder_pan"] == 10
+        assert tools._joints_now()["shoulder_lift"] == arm.joints["shoulder_lift"]  # the goal
+        assert tools._joints_now()["shoulder_lift"] != arm.read_measured()["shoulder_lift"]
+        await tools.call("stop")
+        assert tools.loop.held_goal is None and arm.stops == stops + 1
+        assert tools._joints_now() == arm.read_measured()  # after STOP: the measured joints
+    finally:
+        task.cancel()
+
+
+async def test_the_hanging_arm_is_corrected_and_its_misses_do_not_grow():
+    tools, task = await hanging_rig(0.5, per_cm=0.05)  # about 1.8° at 26 cm out
+    try:
+        start = tip(tools)
+        goal = {"x_cm": start["x"] + 2, "y_cm": 0.0, "z_cm": start["z"] - 2}
+        offs, trims = [], []
+        for _ in range(4):
+            sent = len(tools.arm.log)
+            r = await tools.call("move_to", **goal)
+            offs.append(r["off_by_cm"])
+            trims.append(r.get("sag_trim", ""))
+            assert len(tools.arm.log) > sent  # the moves arrive at the arm
+        assert trims[0].startswith("corrected once"), trims
+        before = float(trims[0].split(": ")[1].split(" cm")[0])
+        assert offs[0] < before  # the correction brought it nearer
+        assert all(o <= offs[0] + 0.05 for o in offs), offs  # no try is worse than the first
+    finally:
+        task.cancel()
+
+
+async def test_the_correction_is_limited_in_size():
+    tools, task = await hanging_rig(5.0)  # 60 % of 5° is 3°: more than a 2° step
+    tools.profile = replace(tools.profile, trim=replace(tools.profile.trim, max_deg=2.0))
+    paths = watch_moves(tools)
+    try:
+        start = tip(tools)
+        r = await tools.call("move_to", x_cm=start["x"] - 2, y_cm=0.0, z_cm=start["z"] + 1)
+    finally:
+        task.cancel()
+    assert r.get("sag_trim", "").startswith("corrected once"), r
+    target, fix = paths[0][-1], paths[1][-1]
+    assert set(fix) <= set(target) and "gripper" not in fix
+    assert abs(fix["shoulder_lift"] - target["shoulder_lift"]) == pytest.approx(2.0)
+    assert len(paths) == 2  # one correction, not more
+
+
+async def test_a_blocked_arm_gets_no_correction():
+    tools, task = await hanging_rig(2.0)
+    tools.arm.load = {"shoulder_lift": -95.0}  # pushing against something (signed)
+    paths = watch_moves(tools)
+    try:
+        start = tip(tools)
+        r = await tools.call("move_to", x_cm=start["x"] + 2, y_cm=0.0, z_cm=start["z"])
+    finally:
+        task.cancel()
+    assert len(paths) == 1  # no correction moved
+    assert "not corrected: the load is high (shoulder_lift 95 %)" in r["sag_trim"], r
+
+
+async def test_the_correction_never_goes_below_the_floor():
+    """An arm that ends a little high at the floor: the correction would take it lower."""
+    tools, task = await hanging_rig(2.0, sign=-low_sign())
+    paths = watch_moves(tools)
+    try:
+        start = tip(tools)
+        floor = tools.limits.min_z_cm
+        r = await tools.call("move_to", x_cm=start["x"], y_cm=0.0, z_cm=floor + 0.3)
+        goal = dict(tools.arm.joints)
+    finally:
+        task.cancel()
+    assert r["clipped"] == [], r  # one call to the floor
+    assert len(paths) == 1
+    assert "not corrected: it would go below the floor" in r.get("sag_trim", ""), r
+    assert tools._lowest_z_cm(goal) >= floor - 0.1
+
+
+async def test_stop_ends_the_correction():
+    tools, task = await hanging_rig(2.0)
+    follow, calls = tools._follow, []
+
+    async def stop_in_the_correction(path, notes, *args):
+        calls.append(path)
+        if len(calls) < 2:
+            return await follow(path, notes, *args)
+        move = asyncio.create_task(follow(path, notes, *args))
+        await asyncio.sleep(0.05)  # in the move's hold
+        tools.loop.stop()
+        return await move
+
+    tools._follow = stop_in_the_correction
+    try:
+        start = tip(tools)
+        r = await tools.call("move_to", x_cm=start["x"] + 2, y_cm=0.0, z_cm=start["z"])
+        sent = len(tools.arm.log)
+        await asyncio.sleep(0.1)
+    finally:
+        task.cancel()
+    assert len(calls) == 2 and r["result"] == "stopped"
+    assert "Don't move again" in r["clipped"][-1]
+    assert len(tools.arm.log) == sent and tools.loop.held_goal is None
+
+
+async def test_no_correction_while_teleop_takes_the_arm():
+    tools, task = await hanging_rig(2.0)
+    follow = tools._follow
+
+    async def teleop_after(path, notes, *args):
+        out = await follow(path, notes, *args)
+        tools.control["ws"] = object()  # an Arm Control page takes the arm between the two
+        return out
+
+    tools._follow = teleop_after
+    try:
+        start = tip(tools)
+        r = await tools.call("move_to", x_cm=start["x"] + 2, y_cm=0.0, z_cm=start["z"])
+    finally:
+        task.cancel()
+    assert "not corrected: a person has control" in r["sag_trim"]

@@ -13,6 +13,10 @@ decides when to use the tools; it never chooses the motion:
   (the wrist camera looks once more above it) and holds it out at the `handover` pose
   (config/handover.yaml).
 - `let_go_of_the_cube`: opens the gripper when the person says so.
+The assistant says only what is true (issue #693): at the start, that the arm begins to bring
+the cube. At the end, the brain shows and says the result on the screen that asked (`tell`): the
+cube is held out, or it did not work and why, in one sentence. "Let go" is offered only when the
+arm holds the cube.
 Every move is a robot tool call (lab_os.tools.robot): the same checks as an AI tool's (the soft
 limits, the per-call steps, the floor, the venue's speed, one controller at a time), on the AI
 Control page. STOP ends the whole request at any step, also while it waits for a picture: no
@@ -40,6 +44,8 @@ log = logging.getLogger(__name__)
 MOVE, HAND, LET_GO = "move_arm_to_pose", "hand_me_the_cube", "let_go_of_the_cube"
 FILE = "handover.yaml"
 STOPPED_SAY = "The request stopped. The arm does not move any more."
+HELD_OUT = "The cube is held out for you. Say 'let go' when you have it."
+NEARER_CM = 0.1  # a move_to again that brings the arm less than this nearer: no more tries
 
 
 class NoSetup(Exception):
@@ -106,9 +112,11 @@ def _cameras(names: list[str]) -> str:
 class ArmDesk:
     """The assistant's arm tools. `robot`: the brain's robot tools; `enabled()`: place.yaml's
     switch, read each turn; `setup()`: config/handover.yaml; `say(text)`: say a sentence aloud,
-    for a STOP that comes after the answer."""
+    for a STOP that comes after the answer; `tell(text, screen)`: show and say a sentence on the
+    screen that asked (the hand-over's result, issue #693)."""
 
     moves = frozenset((MOVE, HAND, LET_GO))  # not after a STOP in the same question
+    wants_screen = True  # Actions.call passes the screen that asked
 
     def __init__(
         self,
@@ -116,8 +124,11 @@ class ArmDesk:
         enabled: Callable[[], bool] = lambda: config.assistant_moves_arm(),
         setup: Callable[[], HandOver] = load,
         say: Callable[[str], Awaitable[object]] | None = None,
+        tell: Callable[[str, object], Awaitable[object]] | None = None,
     ):
         self.robot, self.enabled, self.setup, self.say = robot, enabled, setup, say
+        self.tell = tell
+        self.screen = None  # the screen that asked for the running request
         self.task: asyncio.Task | None = None
         self.doing = ""  # what the running move is doing, for "still busy"
         self.holding = False  # holding the cube out at the hand-over pose
@@ -152,7 +163,7 @@ class ArmDesk:
                 "minute). The cameras find the cube first (the arm may move to look); if they "
                 "can't, the result says why: "
                 "tell the person. Use it when someone asks you to hand them, give them or fetch "
-                "the cube. Then tell them to say when to let go.",
+                "the cube. The brain tells the person the result when the arm is done.",
             ),
             _tool(
                 LET_GO,
@@ -161,8 +172,11 @@ class ArmDesk:
             ),
         ]
 
-    async def call(self, name: str, local: bool, arguments: str = "{}") -> tuple[str, list[dict]]:
-        """Run one: (the result for the AI, events for the asking page)."""
+    async def call(
+        self, name: str, local: bool, arguments: str = "{}", screen: object = None
+    ) -> tuple[str, list[dict]]:
+        """Run one: (the result for the AI, events for the asking page). `screen`: the screen
+        that asked (lab_os.asker.AskingScreen), where the hand-over's result goes."""
         if not self.allowed(local) or name not in (MOVE, HAND, LET_GO):
             return f"Error: {name} isn't a tool you have here.", []
         if self.task and not self.task.done():
@@ -171,6 +185,7 @@ class ArmDesk:
             self.robot._check_can_move(None)
         except Refused as e:
             return f"Error: the arm can't move now: {e}. Say so kindly.", []
+        self.screen = screen
         with self.robot.request():  # one request, with the moves that run on in the background
             try:
                 return await self._do(name, arguments), []
@@ -193,24 +208,39 @@ class ArmDesk:
             return f"The arm is moving to {pose} now, slowly. Say so in a few words."
         return await self._hand_over()
 
-    def _start(self, doing: str, coro) -> None:
+    def _start(self, doing: str, coro, report: bool = False) -> None:
+        """Run `coro` in the background. `report`: at the end, tell the screen that asked how it
+        ended (the hand-over: `coro` returns the sentence)."""
         self.doing = doing
+        screen = self.screen
 
         async def run():
+            said = None
             try:
-                await coro
+                said = await coro
             except Refused as e:
                 self.last = f"refused: {e}"
+                said = f"I could not bring the cube: the arm refused a move ({e})."
                 log.info("assistant arm: %s refused: %s", doing, e)
             except Exception as e:  # the arm stopped answering: logged, the chat goes on
                 self.last = f"failed: {e}"
+                said = f"I could not bring the cube: the arm stopped answering ({e})."
                 log.warning("assistant arm: %s failed: %r", doing, e)
             if self.robot.stopped():
                 log.info("assistant arm: STOP ended the request (%s)", doing)
-                if self.say:  # the answer is over, so this is said on its own
-                    await self.say(STOPPED_SAY)
+                await self._end(STOPPED_SAY, screen)
+            elif report and said:
+                log.info("assistant arm: %s ended: %s", doing, said)
+                await self._end(said, screen)
 
         self.task = asyncio.get_running_loop().create_task(run())
+
+    async def _end(self, text: str, screen: object) -> None:
+        """Show and say a sentence after the answer: on the screen that asked, else aloud."""
+        if self.tell and screen is not None:
+            await self.tell(text, screen)
+        elif self.say:
+            await self.say(text)
 
     async def _hand_over(self) -> str:
         try:
@@ -232,11 +262,12 @@ class ArmDesk:
             return f"Error: the arm looked for the cube and stopped: {self.last}."
         x, y, how = found
         self.holding = False
-        self._start("bringing the cube", self._fetch(x, y, s))
+        self._start("bringing the cube", self._fetch(x, y, s), report=True)
         return (
-            f"Found the cube with {how}, about {math.hypot(x, y):.0f} cm from the arm. The arm is "
-            "picking it up now, then holds it out (about half a minute). Tell the person to say "
-            "when to let go."
+            f"Found the cube with {how}, about {math.hypot(x, y):.0f} cm from the arm. The arm "
+            "begins to bring it now. Say only that, in a few words. Do not say that the arm holds "
+            "the cube, and do not ask the person to say let go: the brain tells them the result "
+            "when the arm is done (about half a minute)."
         )
 
     async def _find(self, s: HandOver) -> tuple[float, float, str] | None:
@@ -279,24 +310,30 @@ class ArmDesk:
             raise out_of_reach(x, y)
         return x, y, _cameras(place["cameras"])
 
-    async def _fetch(self, x: float, y: float, s: HandOver) -> None:
+    async def _fetch(self, x: float, y: float, s: HandOver) -> str:
+        """Pick the cube and hold it out. The sentence for the person: how it ended."""
+        fail = "I could not bring the cube: "
         if not await self._to_pose("ready"):
-            return
+            return f"{fail}the arm did not get to its ready pose ({self.last})."
         plan = self.robot.pick_plan(x, y, s.height_cm)
         if plan is None:
             self.last = f"the cube at ({x:g}, {y:g}) cm is out of reach from ready"
-            return
+            return f"{fail}it is out of the arm's reach."
         angle, above, _ = plan
         if not await self._go(*above, angle):
-            return
+            return f"{fail}the arm {self.last}."
         r = await self.robot.call("pick_at", x_cm=x, y_cm=y, height_cm=s.height_cm, label=s.object)
         if r.get("result") != "holding":
             self.last = f"the pick ended: {r.get('result')} ({r.get('message', '')})"
-            return
+            return f"{fail}{_pick_failed(r)}"
+        self.holding = True  # the arm holds the cube: "let go" opens the gripper
         if not await self._to_pose(s.pose):
-            return
-        self.holding = True
+            return (
+                f"The arm holds the cube, but it did not get to the hand-over pose ({self.last}). "
+                "Say 'let go' to open the gripper."
+            )
         self.last = "holding the cube out"
+        return HELD_OUT
 
     async def _let_go(self) -> str:
         if not self.holding:
@@ -326,17 +363,45 @@ class ArmDesk:
         return False
 
     async def _go(self, x: float, y: float, z: float, angle: float, why: str = "") -> bool:
-        """move_to again until it's there (at most max_move_cm a call)."""
+        """move_to again until it's there (at most max_move_cm a call). A try that brings it no
+        nearer is not repeated (issue #693): the arm hangs a little low, and the same move ends
+        the same. Then a miss within the pick's limit (`pick_off_cm`) goes on, a bigger one ends.
+        """
+        where = why or "above the cube"
+        best = math.inf
         for _ in range(8):
             r = await self.robot.call("move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
             if r.get("result") in ENDED:
                 self.last = f"{r['result']} on the way {why or 'to the cube'}"
                 return False
             p = r["gripper_point_cm"]
-            if math.dist((p["x"], p["y"], p["z"]), (x, y, z)) < 0.6:
+            off = math.dist((p["x"], p["y"], p["z"]), (x, y, z))
+            if off < 0.6:
                 return True
-        self.last = f"didn't get {why or 'above the cube'}"
+            if off > best - NEARER_CM:  # no nearer than the try before
+                if off <= self.robot.grip.pick_off_cm:
+                    log.info("assistant arm: %.1f cm off %s, near enough to pick", off, where)
+                    return True
+                self.last = f"stopped {off:.1f} cm from the place {where}, too far to pick"
+                return False
+            best = off
+        self.last = f"didn't get {where}"
         return False
+
+
+def _pick_failed(r: dict) -> str:
+    """Why pick_at did not end holding the cube, in plain words."""
+    result = r.get("result")
+    if result == "missed":
+        return "the gripper closed on nothing."
+    if result == "disconnected":
+        return "the arm was disconnected during the pick."
+    if result == "stopped":
+        return "the pick was stopped."
+    off = (r.get("steps") or [{}])[-1].get("off_by_cm")
+    if off is not None:
+        return f"the arm stopped {off:.1f} cm from where the pick needs it, so it did not go on."
+    return f"the pick ended ({r.get('message') or result})."
 
 
 class Actions:
@@ -351,8 +416,13 @@ class Actions:
     def tools(self, local: bool) -> list[dict]:
         return [t for d in self.desks for t in d.tools(local)]
 
-    async def call(self, name: str, local: bool, arguments: str = "{}") -> tuple[str, list[dict]]:
+    async def call(
+        self, name: str, local: bool, arguments: str = "{}", screen: object = None
+    ) -> tuple[str, list[dict]]:
+        """Run the tool `name`. `screen`: the screen that asked, for a desk that wants it."""
         for d in self.desks:
             if name in {t["function"]["name"] for t in d.tools(local)}:
+                if getattr(d, "wants_screen", False):
+                    return await d.call(name, local, arguments, screen=screen)
                 return await d.call(name, local, arguments)
         return f"Error: {name} isn't a tool you have here.", []

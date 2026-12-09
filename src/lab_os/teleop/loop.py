@@ -28,6 +28,13 @@ STOP not confirmed (issue #623): when the arm's stop command fails, nothing driv
 `frozen`), but it may still move. `stop_failed` says so in `status`, and no `arm_stop` goes out.
 STOP (a page's button, A/X) always sends the stop command, also to an arm that is frozen already.
 
+The hold after an AI move (issue #693): when a move arrives, the arm holds the move's last
+target (`hold_goal()`, for a driver that has it: the SO-101), not where the motors are. An SO-101's
+`stop()` sets the goal to where the motors are: a loaded joint that hangs a little low then hangs
+lower below that new goal, and the next move started from there, so the arm lost height with each
+move. `held_goal` is that target: the AI tools start their next move from it. Every other freeze
+(STOP, the USB, another controller, a lend) is a stop as before and forgets it.
+
 Shutting down (quick job 44): `shut_down()` freezes both arms and, from then on, nothing moves
 until the program ends: no AI move starts, teleop and jogging input is ignored, and the USB is not
 checked again (a reconnect would switch the torque on). `lab-os serve`'s cleanup then lets go.
@@ -193,6 +200,9 @@ class TeleopLoop:
     _stop_failed: bool = False  # the last stop command raised (read `stop_failed`)
     _stop_held: bool = False  # A or X was down in the last tick: a new press is a new STOP
     _late_logged: float = -1e9  # when "the arm loop was late" was last logged
+    # The last AI move's target while the arm still holds it (issue #693, see above), or None
+    held_goal: dict[str, float] | None = None
+    _arrived: dict[str, float] | None = None  # an AI move just arrived here: the next freeze holds
 
     def _emit(self, msg: dict) -> None:
         self.command_seq += 1
@@ -215,7 +225,7 @@ class TeleopLoop:
             raise RuntimeError(f"{self.arm.name} is disconnected")
         if self.motion is not None:
             raise RuntimeError("another move is running")
-        motion.start_from(self.arm.read_joints())
+        motion.start_from(self.arm.read_joints() | (self.held_goal or {}))
         self.motion = motion
 
     @property
@@ -242,6 +252,19 @@ class TeleopLoop:
             log.info("%s: the stop command worked now", self.arm.name)
         return True
 
+    def _hold_goal(self, goal: dict[str, float]) -> bool:
+        """Hold the last AI move's target (a driver with `hold_goal`). False: do a stop instead."""
+        hold = getattr(self.arm, "hold_goal", None)
+        if hold is None:
+            return False
+        try:
+            hold()
+        except Exception as e:  # the stop command says what is wrong
+            log.warning("%s: holding the move's target failed (%s); stopping", self.arm.name, e)
+            return False
+        self.held_goal = dict(goal)
+        return True
+
     def _resume(self) -> None:
         """Input or an AI move drives the arm again."""
         if self.frozen:
@@ -250,14 +273,23 @@ class TeleopLoop:
             self._emit({"type": "arm_resume"})
 
     def _freeze(self, why: str = "stopped", again: bool = False) -> None:
-        """`again`: send the stop command also when the arm is frozen already (STOP, A/X)."""
+        """`again`: send the stop command also when the arm is frozen already (STOP, A/X). Right
+        after an AI move arrived, the arm holds the move's target instead (see the docstring)."""
+        goal = self._arrived if not again and self.motion is None and why == "stopped" else None
+        self._arrived = None
+        if again or why != "stopped":  # STOP, the USB, a lend, the shutdown: forget the target
+            self.held_goal = None
         if self.motion is not None:
             self.motion.finish(why)
             self.motion = None
         if again or not self.frozen:
             first, self.frozen = not self.frozen, True
             # disconnected: nothing can be sent (the pages say "disconnected")
-            stopped = self._send_stop() if self.arm_connected else first
+            if goal is not None and self.arm_connected and self._hold_goal(goal):
+                stopped = True
+            else:
+                self.held_goal = None
+                stopped = self._send_stop() if self.arm_connected else first
             if stopped:
                 self._emit({"type": "arm_stop"})
         self.mapper.reset(require_release=True)
@@ -453,6 +485,7 @@ class TeleopLoop:
             return
         self.arm_connected = True
         self.arm_problem = None
+        self.held_goal = None  # connect() holds where the motors are
         self.frozen = True  # held where it is; input starts it again (after a release)
         self._stop_failed = False  # connect() holds the arm where it is
         self.mapper.reset(require_release=True)
@@ -469,7 +502,7 @@ class TeleopLoop:
         self._freeze("stopped")
         self.arm, self.mapper, self.health_log = other.arm, other.mapper, other.health_log
         self.arm_connected, self.arm_problem, self.health = True, None, None
-        self.health_ok = None
+        self.health_ok, self.held_goal = None, None
         self.frozen, self._stop_failed = True, False
         self.input_kind = None
         self._last_joints = {}
@@ -520,7 +553,8 @@ class TeleopLoop:
                 m._held_s += dt
                 return
             m.finish("arrived")
-            self.motion = None  # the next tick has no input: freeze = hold here
+            self.motion = None  # the next tick has no input: freeze = hold the target (#693)
+            self._arrived = dict(m._commanded)
 
     @staticmethod
     def _swing(m: Motion, top: float, dt: float) -> None:
@@ -610,6 +644,7 @@ class TeleopLoop:
                 # where the motors are, so its gripper would let go of what it squeezes
                 getattr(self.arm, "hold", lambda: None)()
             return
+        self.held_goal = self._arrived = None  # teleop drives: the AI move's target is gone
         self._resume()
         relative = self.relative_cap()
         if self.mapper.absolute and self.mapper.engaged and kind == "pose":

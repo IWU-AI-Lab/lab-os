@@ -577,6 +577,184 @@ async def test_actions_join_the_desks():
     assert [t["function"]["name"] for t in a.tools(True)] == ["wave"]
     assert (await a.call("wave", True, "{}"))[0] == "ran wave {}"
     assert (await a.call("nope", True))[0].startswith("Error")
+    # the screen that asked goes only to a desk that wants it (the arm's)
+    seen = []
+
+    class Wants(Other):
+        wants_screen = True
+
+        async def call(self, name, local, arguments="{}", screen=None):
+            seen.append(screen)
+            return "ok", []
+
+    await Actions(Wants()).call("wave", True, "{}", screen="the hub")
+    assert seen == ["the hub"]
+
+
+# ---------- the hand-over says only what is true (issue #693) ----------
+
+SCREEN = "the screen that asked"
+
+
+def told(desk) -> list:
+    """What the brain shows and says on the screen that asked, after the answer."""
+    out = []
+
+    async def tell(text, screen):
+        out.append((text, screen))
+
+    desk.tell = tell
+    return out
+
+
+def answer(desk, monkeypatch, **results):
+    """The robot tools answer `results[tool]` (a dict, or a function of the arguments)."""
+    real = desk.robot.call
+
+    async def call(tool, **args):
+        if tool in results:
+            r = results[tool]
+            return r(args) if callable(r) else r
+        return await real(tool, **args)
+
+    monkeypatch.setattr(desk.robot, "call", call)
+
+
+async def hand_over(desk) -> str:
+    result, _ = await desk.call(HAND, True, screen=SCREEN)
+    assert "begins to bring it" in result
+    await settle(desk)
+    return result
+
+
+async def test_the_hand_over_says_the_cube_is_held_out_only_at_the_end(desk):
+    said = told(desk)
+    result, _ = await desk.call(HAND, True, screen=SCREEN)
+    assert "begins to bring it" in result and "Do not say that the arm holds" in result
+    assert said == []  # nothing is held out yet
+    await settle(desk)
+    assert said == [(arm_desk.HELD_OUT, SCREEN)] and desk.holding
+
+
+async def test_the_hand_over_says_why_when_the_ready_pose_fails(desk, monkeypatch):
+    said = told(desk)
+    answer(desk, monkeypatch, go_to_pose={"result": "disconnected"})
+    await hand_over(desk)
+    assert said == [
+        (
+            "I could not bring the cube: the arm did not get to its ready pose "
+            "(disconnected on the way to ready).",
+            SCREEN,
+        )
+    ]
+    assert not desk.holding
+
+
+async def test_the_hand_over_says_why_when_the_arm_stays_too_far_above_it(desk, monkeypatch):
+    said = told(desk)
+
+    def low(args):  # hangs 2 cm low, each time
+        p = {"x": args["x_cm"], "y": args["y_cm"], "z": args["z_cm"] - 2.0}
+        return {"result": "stopped_short", "gripper_point_cm": p}
+
+    answer(desk, monkeypatch, move_to=low)
+    await hand_over(desk)
+    assert said == [
+        (
+            "I could not bring the cube: the arm stopped 2.0 cm from the place above the "
+            "cube, too far to pick.",
+            SCREEN,
+        )
+    ]
+    assert not any(e["tool"] == "pick_at" for e in desk.robot.calls.entries)
+
+
+async def test_the_hand_over_says_why_when_the_pick_misses(desk, monkeypatch):
+    said = told(desk)
+    answer(desk, monkeypatch, pick_at={"result": "missed", "message": "closed on nothing"})
+    await hand_over(desk)
+    assert said == [("I could not bring the cube: the gripper closed on nothing.", SCREEN)]
+    assert not desk.holding
+    early, _ = await desk.call(LET_GO, True)
+    assert "isn't holding" in early
+
+
+async def test_the_hand_over_says_why_when_a_pick_step_ends_too_far_off(desk, monkeypatch):
+    said = told(desk)
+    off = {"result": "stopped_short", "steps": [{"step": "2/5", "off_by_cm": 1.7}]}
+    answer(desk, monkeypatch, pick_at=off)
+    await hand_over(desk)
+    assert said == [
+        (
+            "I could not bring the cube: the arm stopped 1.7 cm from where the pick needs it, "
+            "so it did not go on.",
+            SCREEN,
+        )
+    ]
+
+
+async def test_the_hand_over_offers_let_go_when_it_holds_the_cube_short_of_the_pose(
+    desk, monkeypatch
+):
+    said = told(desk)
+    real = desk.robot.call
+
+    async def call(tool, **args):
+        if tool == "go_to_pose" and args.get("name") == SETUP.pose:
+            return {"result": "disconnected"}
+        return await real(tool, **args)
+
+    monkeypatch.setattr(desk.robot, "call", call)
+    await hand_over(desk)
+    ((text, screen),) = said
+    assert text.startswith("The arm holds the cube, but it did not get to the hand-over pose")
+    assert "Say 'let go'" in text and desk.holding
+
+
+async def test_the_hand_over_says_when_a_move_is_refused(desk, monkeypatch):
+    said = told(desk)
+
+    async def refuse(tool, **args):
+        if tool == "pick_at":
+            raise robot_tools.Refused("can't reach it")
+        return await real(tool, **args)
+
+    real = desk.robot.call
+    monkeypatch.setattr(desk.robot, "call", refuse)
+    await hand_over(desk)
+    assert said == [
+        ("I could not bring the cube: the arm refused a move (can't reach it).", SCREEN)
+    ]
+
+
+async def test_the_hand_over_says_when_stop_ended_it(desk):
+    said = told(desk)
+    result, _ = await desk.call(HAND, True, screen=SCREEN)
+    desk.robot.loop.stop()
+    await settle(desk)
+    assert said == [(arm_desk.STOPPED_SAY, SCREEN)] and not desk.holding
+
+
+async def test_a_move_that_brings_it_no_nearer_is_not_repeated(desk, monkeypatch):
+    tries, offs = [], []
+
+    def hanging(args):
+        tries.append(args)
+        p = {"x": args["x_cm"], "y": args["y_cm"], "z": args["z_cm"] - offs[len(tries) - 1]}
+        return {"result": "stopped_short", "gripper_point_cm": p}
+
+    answer(desk, monkeypatch, move_to=hanging)
+    offs[:] = [1.1, 1.1, 1.2, 1.3, 1.5]  # the lab, 2026-12-08: each try worse or equal
+    assert await desk._go(20, 0, 10, 180)  # 1.1 cm: near enough for the pick
+    assert len(tries) == 2
+    tries.clear()
+    offs[:] = [2.4, 2.0, 1.96]  # nearer, then nearer by too little: ends
+    assert not await desk._go(20, 0, 10, 180)
+    assert len(tries) == 3 and "2.0 cm" in desk.last
+    tries.clear()
+    offs[:] = [3.0, 1.0, 0.4]  # nearer each time: it goes on until it's there
+    assert await desk._go(20, 0, 10, 180)
+    assert len(tries) == 3
 
 
 # ---------- through the hub's chat, with a stand-in for the AI ----------

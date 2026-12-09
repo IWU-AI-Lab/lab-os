@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — The arm hung lower with each try of the same move (issue #693)
+**What:** in lab step AI.23, "Hand me the cube" sent the same `move_to` above the cube 8 times. The misses were 1.1, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8 and 1.8 cm: each try was worse or equal. Later, the same target gave 8.1, 7.7 and 6.9 cm high for 9 cm, and a move up of 1.3 cm went down.
+**Why:** two things together. (1) After each AI move the teleop loop freezes the arm, and the SO-101's `stop()` sets the goal to where the motors are. A loaded joint that hangs 1° low under its goal then hangs 1° low under the new, lower goal. (2) The next move started from the measured joints (`_joints_now`), which already hung low. So the lost height was never given back, and each freeze took a little more. GOTCHAS 2026-12-08 (issue #648) saw the same for a short hold.
+**Fix:** after an AI move arrives, the loop freezes with `hold_goal()` (no write: the motors keep the move's target), and the next move starts from that target (`TeleopLoop.held_goal`). STOP, the USB, a lend, teleop and a reconnect still stop as before and forget the target. Then one small correction (`RobotTools._trim`, the profile's `trim`) gives back a part of the rest of the miss. The hand-over no longer repeats a move that comes no nearer. Not tested on the real arm yet: lab step AI.38. The load limit (80 %) is a guess.
+
 ### 2026-12-08 — A model that thinks cannot use tools in the chat interface, and it forgets when a message changes (issue #707)
 **What:** the setup `strong` ended each AI task at once. OpenAI's answer (HTTP 400): "Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions." The page said "Try again in a moment", which was wrong. GPT-6.2 Sol and Astra refuse the effort `none`, so they can never use tools there.
 **Fix:** `task_api: responses` in `config/models.yaml`: an AI task uses OpenAI's Responses API (`src/lab_os/ai/responses.py`).

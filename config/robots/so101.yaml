@@ -19,6 +19,18 @@ allowances:
   # 2.3-3.5° (elbow_flex, once shoulder_lift; GOTCHAS 2026-11-12): within this, a pose has
   # arrived (quick job 77; 2.0 before, so nearly every move warned).
   short_deg: 4.0
+# The one small correction after an AI move (issue #693; docs/plan/ideas.md, "SO-101 AI/VLA control
+# robustness", stage 2). The loaded joints hang low: the lab saw 0.1-1.4 cm, 2.1-2.8 cm with the
+# cube. When the arm stands still more than over_cm from where it was sent, each joint gets gain
+# times its miss more, at most max_deg. No correction when the miss is over max_off_cm, or when a
+# joint's load is over max_load_pct (something is in the way), or for a driver that can't read the
+# load. The correction keeps the soft limits, the floor, the speed, STOP and one controller.
+trim:
+  over_cm: 0.3
+  gain: 0.6
+  max_deg: 4.0
+  max_off_cm: 3.0
+  max_load_pct: 80
 gripper:
   # The direction the moving jaw opens, in the gripper's own frame (the wrist_roll joint's frame
   # of the URDF; from the jaws' meshes). The gripper point is on the fixed jaw, so pick_at puts it
