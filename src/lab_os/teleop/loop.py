@@ -555,6 +555,10 @@ class TeleopLoop:
             m.finish("arrived")
             self.motion = None  # the next tick has no input: freeze = hold the target (#693)
             self._arrived = dict(m._commanded)
+            # the next move starts from the target also before that tick: a late tick (a busy
+            # computer) must not let it start from the joints that hang low. A freeze that stops
+            # instead forgets it.
+            self.held_goal = dict(m._commanded)
 
     @staticmethod
     def _swing(m: Motion, top: float, dt: float) -> None:

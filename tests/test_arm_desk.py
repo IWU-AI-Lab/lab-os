@@ -104,6 +104,13 @@ def test_off_unless_place_yaml_says_so(tmp_path, monkeypatch):
 
 
 STAND, WRIST = "fake-arm-cam-stand", "fake-arm-cam-wrist"
+
+
+def idle(desk) -> bool:
+    """No move runs: no task, or only the search that ended (issue #692 keeps it as the task)."""
+    return desk.task is None or desk.task.done()
+
+
 WRIST_F = 500  # the fake wrist camera's focal length (px): ~65° wide at 640 px
 # Where the wrist camera is on the gripper: so101-white's, as measured on 2026-12-08 (issue #691)
 WRIST_CAMERA = arm_camera.ArmCamera(
@@ -299,7 +306,7 @@ async def test_out_of_reach_moves_nothing(desk):
     desk.robot.detector = BlueCubes  # the detector itself sees the cube there
     desk.shot["jpeg"] = picture((44, 25, BLUE, 2.5))
     result, _ = await desk.call(HAND, True)
-    assert "can't pick it up" in result and desk.task is None
+    assert "can't pick it up" in result and idle(desk)
     moves = [e for e in desk.robot.calls.entries if e["tool"] != "find_object"]
     assert moves == []
 
@@ -488,7 +495,7 @@ async def test_stop_during_the_picture_wait_then_nothing_moves(desk, slow_camera
     result, _ = await asyncio.wait_for(ask, 5)
     assert "STOP was pressed" in result and "request stopped" in result
     await asyncio.sleep(0.2)
-    assert sent == [] and steps(desk) == ["find_object"] and desk.task is None
+    assert sent == [] and steps(desk) == ["find_object"] and idle(desk)
     # a new request works again
     result, _ = await desk.call(HAND, True)
     assert "Found the cube" in result

@@ -1,8 +1,10 @@
 """Issue #707, follow-up: how many of its last pictures a model sees in an AI task, from 0 to all
 (models.yaml → a setup's `last_pictures`, else place.yaml → ai_tasks.pictures). No internet."""
 
+import io
 from dataclasses import replace
 
+from PIL import Image
 from test_ai_pictures import clock, url  # noqa: F401
 from test_ai_task import ended, setup_for, started, task_app  # noqa: F401
 from test_thinking_task import DONE, thinking
@@ -10,6 +12,27 @@ from test_thinking_task import DONE, thinking
 from lab_os.ai.models import load_setups
 from lab_os.ai.pictures import GONE, PictureStore, TaskPictures, drop_older, how_many
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
+from lab_os.plugins.raspbot.page import CAMERA
+
+
+class CameraBot(FakeRaspbot):
+    host = "fake-camera"
+
+
+def car_app(setup, **settings):
+    """The fake Raspbot with a camera: each picture is another JPEG."""
+    bot = CameraBot(distance_mm=1000, camera_port=8766)
+    app, task = task_app(setup, raspbot=RaspbotDesk(bot), **settings)
+    count = [0]
+
+    async def frames(_url):
+        count[0] += 1
+        image = io.BytesIO()
+        Image.new("RGB", (16, 12), (count[0] * 40 % 256, 0, 0)).save(image, format="JPEG")
+        yield image.getvalue()
+
+    app[CAMERA].frames = frames
+    return app, task, bot
 
 
 def images(parts: list[dict]) -> list[str]:
@@ -79,8 +102,7 @@ async def test_a_model_that_thinks_with_a_number(aiohttp_server, started):  # no
     script = [{"tool": "raspbot_camera", "args": {}}] * 3 + [DONE]
     server = await aiohttp_server(thinking(script, seen))
     setup = replace(setup_for(server), responses=True, last_pictures="1")
-    bot = FakeRaspbot(distance_mm=1000)
-    app, task = task_app(setup, raspbot=RaspbotDesk(bot))
+    app, task, bot = car_app(setup)
     await started(app)
     task.start("Look three times", "arm", bot.name)
     assert (await ended(task))["result"] == "done"
@@ -97,8 +119,7 @@ async def test_the_place_setting_counts_for_a_setup_with_no_number(aiohttp_serve
     seen = []
     script = [{"tool": "raspbot_camera", "args": {}}] * 3 + [DONE]
     server = await aiohttp_server(scripted(script, seen))
-    bot = FakeRaspbot(distance_mm=1000)
-    app, task = task_app(setup_for(server), raspbot=RaspbotDesk(bot), pictures=1)
+    app, task, bot = car_app(setup_for(server), pictures=1)
     await started(app)
     task.start("Look three times", "arm", bot.name)
     assert (await ended(task))["result"] == "done"

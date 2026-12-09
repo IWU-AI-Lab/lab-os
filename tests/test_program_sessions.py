@@ -7,7 +7,7 @@ import base64
 import json
 
 import pytest
-from test_arm_desk import SETUP, desk  # noqa: F401 (desk: a fixture)
+from test_arm_desk import STAND, desk  # noqa: F401 (desk: a fixture)
 from test_find_object import use_fakes
 from test_hub_server import make_app
 from test_robot_tools import rig  # noqa: F401 (rig: a fixture)
@@ -80,7 +80,7 @@ async def test_a_program_takes_pictures_and_crops_them(desk):
     server = server_for(desk)
     r = await server.call_tool(
         "run_program",
-        {"code": f"p = snapshot('{SETUP.camera}')\nc = crop(p, 100, 50, 200, 120)\nresult = c"},
+        {"code": f"p = snapshot('{STAND}')\nc = crop(p, 100, 50, 200, 120)\nresult = c"},
     )
     out = json.loads(r.content[0].text)
     assert out["result"] == "done", out
