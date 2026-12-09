@@ -6,6 +6,16 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — A model that thinks cannot use tools in the chat interface, and it forgets when a message changes (issue #707)
+**What:** the setup `strong` ended each AI task at once. OpenAI's answer (HTTP 400): "Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions." The page said "Try again in a moment", which was wrong. GPT-6.2 Sol and Astra refuse the effort `none`, so they can never use tools there.
+**Fix:** `task_api: responses` in `config/models.yaml`: an AI task uses OpenAI's Responses API (`src/lab_os/ai/responses.py`).
+**Keep in mind:** the model's thoughts come back encrypted, and go with the next request. From GPT-6.2 on, the API drops them, with no error, when a message before them changed. The cache ends there too. So the loop only adds messages for these models. The pictures, the time and the path go in the last tool answer and stay there. The list of tools also stays the same: at the end, `tool_choice` permits only `finish`. Almost all repeated tokens then came from the cache (for example 8,730 of 10,299).
+
+### 2026-12-08 — AI Control's STOP does not stop a Raspbot move that runs (found in issue #707, not fixed)
+**What:** on the simulated Raspbot, an AI task turned the car. STOP in AI Control's Task panel was pressed. The wheels turned for 4.6 s more, until the move ended by itself. The AI task then ended as Stopped. It is the same with each model.
+**Cause:** AI Control sends the arms' `stop`. The task loop sees it, but it waits for the tool that runs, and it calls the car's `stop` only at the end. The Raspbot's own move looks only at the Raspbot's STOP count.
+**Until it is fixed:** to stop the Raspbot at once, press STOP on the Raspbot Control page or on Raspbot Monitor.
+
 ### 2026-12-08 — The AI stood in front of the chair and did not know it (issue #706)
 **What:** the task "Drive to the chair" ended as Failed, a foot from the chair. The detector (YOLOE) found no chair, the front sensor measured 80 cm, and the model believed both.
 **The detector:** in the saved pictures, the chair's score was 0.5 to 0.8 from far away and 0.11 to 0.2 directly in front (the limit is 0.3). The camera then sees the chair from below, and the chair is 0.58 of the picture wide. A lower limit was not tried: it can also give more wrong objects.

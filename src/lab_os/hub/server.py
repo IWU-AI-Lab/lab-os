@@ -38,6 +38,7 @@ GET /api/ai-task         AI Control's Task panel (issue #567): on or off, the li
                          and robots to choose from, the task now or the last one
 POST /api/ai-task/start  {"task", "model", "robot"}: the brain runs the AI's loop for the task
                          (this computer and drive_from only); STOP on any page ends it
+GET /api/ai-task/finished  its Finished Tasks list: each task's model, result, time and cost (#707)
 GET /api/ai-memory?robot=N  AI Control's Memory list (issue #569): the robot's notes and programs
 POST /api/ai-memory/delete  {"robot", "id"}: delete one (this computer and drive_from only)
 GET /api/settings        the settings (src/lab_os/settings.py) and their values

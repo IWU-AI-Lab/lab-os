@@ -3,9 +3,10 @@ the cup") → the model looks (camera pictures), calls a robot tool or writes a 
 result, and goes on until it calls `finish`, a limit ends it, or STOP.
 
 Swappable parts, so nothing here names a robot or a model:
-- **The model:** a setup in models.yaml by its name: any OpenAI-style service (`lab_os.ai.client`),
-  or an outside program with its own loop (Claude Code, issue #711: `lab_os.ai.outside`). The
-  program gets the same instructions and the same tools, and each of its calls comes to this loop.
+- **The model:** a setup in models.yaml by its name: any OpenAI-style service (`lab_os.ai.client`; a
+  model that thinks: `lab_os.ai.responses`, issue #707), or an outside program with its own loop
+  (Claude Code, issue #711: `lab_os.ai.outside`). The program gets the same instructions and the
+  same tools, and each of its calls comes to this loop.
 - **The robot:** any robot object with `name`, `profile` (config/robots/), `ai_tools()` (the MCP
   tools that drive or read it) and `robot_arg` (the tools' argument that names it, or None). The
   loop offers only those tools, plus `run_program` and `finish`, and tells the model the robot's
@@ -34,7 +35,10 @@ taken away from the screen that started it (lab_os.asker, issue #653); no other 
 
 The pictures (issue #674, `lab_os.ai.pictures`): the model calls the camera when it wants one. Each
 request ends with its last few pictures, with how old they are. The brain keeps older ones for 1
-hour, and the model can ask for them (list_pictures, get_pictures).
+hour, and the model can ask for them (list_pictures, get_pictures). For a model that thinks, and for
+an outside program, each picture stays where it came (`Setup.keeps`).
+
+Each task that ended is kept, to compare the models (`lab_os.ai.task_history`).
 
 Recovery and memory (issue #569): after each step the loop checks the result (the robot's own
 readings, and the model's camera check, `lab_os.ai.recovery`) and has the model try again in
@@ -56,13 +60,14 @@ from dataclasses import dataclass, field
 import aiohttp
 
 from lab_os import config
-from lab_os.ai import outside, pictures, recovery
+from lab_os.ai import outside, pictures, recovery, responses
 from lab_os.ai.claude_code import ClaudeCode
 from lab_os.ai.client import AiError, Reply, ToolCall, Usage, estimate, reach, stream_chat
 from lab_os.ai.models import NoSetup, Setup, load_setups, load_task_order, task_queue
 from lab_os.ai.pictures import PictureStore, TaskPictures
 from lab_os.ai.robot_memory import RobotMemory
 from lab_os.ai.spend import SpendLog
+from lab_os.ai.task_history import TaskHistory
 from lab_os.ai.tools import ChatTools
 from lab_os.asker import DRIVE_TAKEN, drive_taken
 from lab_os.tools.calllog import CallLog
@@ -172,7 +177,7 @@ PICTURES_LAST = (
     "At the end of the messages, you see your last pictures (up to {show}; after a step with more, "
     "all of that step)."
 )
-PICTURES_IN_ANSWER = "A picture comes in the answer of the tool that took it."  # an outside program
+PICTURES_IN_ANSWER = "A picture comes in the answer of the tool that took it."  # `Setup.keeps`
 # What an AI gets that goes on with a task that already began (issue #711)
 GO_ON_WITH = """\
 This task already began, and you go on with it now: the AI before you cannot continue. The robot \
@@ -269,6 +274,7 @@ class TaskLoop:
         store: PictureStore | None = None,
         order: Callable[[], list[str]] = load_task_order,
         programs: dict[str, outside.Program] | None = None,
+        history: TaskHistory | None = None,
     ):
         """`tools`: the brain's MCP tools (only the robot's are offered). `robots()`: every robot
         a task may drive. `stops()`: a count that grows with each STOP on any page. `order()`: the
@@ -279,6 +285,7 @@ class TaskLoop:
         self.sessions = sessions if sessions is not None else ProgramSessions()
         self.memory = memory if memory is not None else RobotMemory()
         self.store = store if store is not None else PictureStore()
+        self.history = history if history is not None else TaskHistory()
         self._task: asyncio.Task | None = None
         self._http: aiohttp.ClientSession | None = None
         self.state: dict = {}  # the running or last task, for the page
@@ -290,14 +297,15 @@ class TaskLoop:
         return self._task is not None and not self._task.done()
 
     def status(self) -> dict:
-        """On or off, the limits, the setups and robots to choose from, and the task now (or the
-        last one)."""
+        """On or off, the limits, the setups (only those that can do a task: pictures and tools)
+        and robots to choose from, and the task now (or the last one)."""
         settings = self.settings()
         try:
             setups = self.setups()
         except Exception as e:  # a half-edited models.yaml: the page says so
             log.warning("AI task: models.yaml: %s", e)
             setups = {}
+        setups = {name: s for name, s in setups.items() if s.pictures and s.tools}
         for s in setups.values():
             if s.program in self.programs:
                 self.programs[s.program].refresh()
@@ -531,7 +539,7 @@ class TaskLoop:
 
     def _system(self, run: _Run, setup: Setup) -> str:
         robot, roams, settings = run.robot, run.roams, run.settings
-        where = PICTURES_IN_ANSWER if setup.program else PICTURES_LAST
+        where = PICTURES_IN_ANSWER if setup.keeps else PICTURES_LAST
         return SYSTEM.format(
             name=robot.name,
             title=robot.profile.title,
@@ -621,12 +629,20 @@ class TaskLoop:
                 note = ""
                 if run.roams and self.state["rounds"] > 1:
                     note = self._note(run.robot, run.last)
-                request = [*sent, *_now(note, run.shown.next_parts())]
+                if setup.keeps:
+                    _add_now(sent, note, run.shown.next_parts(False))
+                    request = [*sent]
+                else:
+                    request = [*sent, *_now(note, run.shown.next_parts())]
             reply = Reply()
-            offer = [FINISH_TOOL] if ending else run.tools
-            ask = asyncio.create_task(self._ask(setup, request, reply, offer))
+            if setup.responses:
+                asking = self._ask_thinking(setup, request, reply, run.tools, ending)
+            else:
+                asking = self._ask(setup, request, reply, [FINISH_TOOL] if ending else run.tools)
+            ask = asyncio.create_task(asking)
             why = await self._wait(ask, run.stops0, run.deadline if ending else run.last)
-            self._count(setup, request, reply)
+            if why or not getattr(ask.exception(), "refused", False):
+                self._count(setup, request, reply)
             if why == "time limit" and time.monotonic() < run.deadline:
                 request = []
                 continue  # a slow answer: the model still gets its chance to end the task
@@ -651,10 +667,8 @@ class TaskLoop:
                 if nudges > NUDGES:
                     run.result, run.message = "failed", "The AI stopped calling tools."
                     return
-                sent += [
-                    {"role": "assistant", "content": reply.text or ""},
-                    {"role": "user", "content": GO_ON},
-                ]
+                said = {"role": "assistant", "content": reply.text or ""} | _items(reply)
+                sent += [said, {"role": "user", "content": GO_ON}]
                 continue
             sent.append(_assistant(reply))
             for call in reply.tool_calls:
@@ -850,6 +864,12 @@ class TaskLoop:
         async for _piece in stream_chat(self._http_(), setup, sent, reply, tools, QUIET_S):
             pass
 
+    async def _ask_thinking(
+        self, setup: Setup, sent: list[dict], reply: Reply, tools: list[dict], ending: bool
+    ) -> None:
+        only = FINISH if ending else ""
+        await responses.ask(self._http_(), setup, sent, reply, tools, QUIET_S, only)
+
     async def _wait(self, ask: asyncio.Task, stops0: int, deadline: float) -> str | None:
         """Wait for the model's answer; cut it off at STOP or the time limit (why, or None)."""
         while not ask.done():
@@ -880,7 +900,8 @@ class TaskLoop:
                 usage = Usage(estimate(sent, "").tokens_in, 0, 0, True)  # cut off: input billed
             else:
                 usage = estimate(sent, reply.text)
-        cost = setup.cost(usage.tokens_in, usage.tokens_out, usage.tokens_cached)
+        u = usage
+        cost = setup.cost(u.tokens_in, u.tokens_out, u.tokens_cached, u.written_5m, u.written_1h)
         self.spend.write(setup.name, setup.model, usage, cost, kind="task")
         self.state["cost_usd"] = round(self.state["cost_usd"] + cost, 6)
 
@@ -917,10 +938,15 @@ class TaskLoop:
         elif result == "time limit":
             message = f"The task reached its time limit ({settings['time_limit_min']:g} min)."
         elif result == "cost limit":
-            message = f"The task reached its cost limit (${settings['cost_limit_usd']:.2f})."
+            message = (
+                f"The cost limit for one task (${settings['cost_limit_usd']:.2f}) ended the task. "
+                "Change it in Settings → Assistant → AI Task Cost Limit."
+            )
         self.sessions.end(SESSION)
         seconds = round(time.monotonic() - self.state["_t0"], 1)
         self.state |= {"result": result, "message": message, "seconds": seconds}
+        if self.state["rounds"]:  # an AI worked on it
+            self.history.add(self.state)
         brief = {
             "result": result,
             "message": message,
@@ -969,7 +995,12 @@ def _assistant(reply: Reply) -> dict:
             | ({"extra_content": c.extra} if c.extra else {})
             for c in reply.tool_calls
         ],
-    }
+    } | _items(reply)
+
+
+def _items(reply: Reply) -> dict:
+    """The answer of a model that thinks, with its thoughts, to send back as it came."""
+    return {"items": reply.items} if reply.items else {}
 
 
 def _object(arguments: str) -> dict:
@@ -1041,3 +1072,14 @@ def _now(note: str, shown: list[dict]) -> list[dict]:
     in the messages: each picture costs tokens, and the times and the note change."""
     parts = [*([{"type": "text", "text": note}] if note else []), *shown]
     return [{"role": "user", "content": parts}] if parts else []
+
+
+def _add_now(sent: list[dict], note: str, shown: list[dict]) -> None:
+    """The same for a model that keeps its messages (`Setup.keeps`): they go in the last tool answer
+    (a message after it would start a new turn), or in a message of their own."""
+    for message in _now(note, shown):
+        if sent[-1]["role"] == "tool":
+            answer = {"type": "text", "text": sent[-1]["content"]}
+            sent[-1]["content"] = [answer, *message["content"]]
+        else:
+            sent.append(message)

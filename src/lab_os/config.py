@@ -351,7 +351,7 @@ def assistant_full_access() -> bool:
 
 AI_TASKS_DEFAULTS = {
     "on": False,
-    "model": "arm",
+    "model": "sol",
     "time_limit_min": 5.0,
     "cost_limit_usd": 1.0,
     "pictures": 3,

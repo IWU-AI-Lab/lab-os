@@ -1,11 +1,14 @@
 """Talk to an AI service through the OpenAI-style chat interface (POST {base_url}/chat/completions,
 streamed as server-sent events). The same code serves OpenAI, Gemini's OpenAI-compatible address
-and local servers (Ollama, llama.cpp). Plain aiohttp: no vendor library.
+and local servers (Ollama, llama.cpp). Plain aiohttp: no vendor library. A model that thinks and
+uses tools in an AI task needs OpenAI's newer interface: `lab_os.ai.responses`.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
@@ -22,6 +25,8 @@ QUIET_TIMEOUT_S = 30.0  # no data for this long while answering = the service is
 class AiError(RuntimeError):
     """The AI service didn't answer. The message is a full sentence for the screen."""
 
+    refused = False  # the service answered with an HTTP error: it billed nothing
+
 
 @dataclass
 class Usage:
@@ -29,7 +34,7 @@ class Usage:
     tokens_out: int = 0
     tokens_cached: int = 0
     estimated: bool = False  # the service didn't report usage: counted ~4 characters per token
-    written_5m: int = 0  # part of tokens_in: written to a 5-minute cache (Claude)
+    written_5m: int = 0  # part of tokens_in: written to a cache (Claude: 5 minutes, OpenAI: 30)
     written_1h: int = 0  # ... to a 1-hour cache
 
     def __add__(self, other: "Usage") -> "Usage":
@@ -59,6 +64,7 @@ class Reply:
     tool_calls: list[ToolCall] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     finish_reason: str | None = None
+    items: list[dict] = field(default_factory=list)  # what to send back (lab_os.ai.responses)
 
 
 def _headers(setup: Setup) -> dict:
@@ -68,10 +74,37 @@ def _headers(setup: Setup) -> dict:
     return headers
 
 
+REASON_CHARS = 300
+NO_CREDIT = "insufficient_quota"  # OpenAI's code for an account with no credit left
+
+
+def _error_in(body: str) -> dict:
+    """The `error` of a service's answer ({} when it has none). Gemini puts it in a list."""
+    try:
+        data = json.loads(body)
+        data = data[0] if isinstance(data, list) else data
+        error = data.get("error")
+    except (ValueError, IndexError, AttributeError):
+        return {}
+    return error if isinstance(error, dict) else {"message": error} if error else {}
+
+
+def first_sentence(text) -> str:
+    """The first sentence of a service's own message, with no full stop."""
+    text = " ".join(str(text or "").split())
+    return re.split(r"[.!?]\s", text)[0].rstrip(".")[:REASON_CHARS]
+
+
 def _http_error(setup: Setup, status: int, body: str) -> AiError:
-    who = setup.where or setup.name
-    if status in (401, 403):
+    """The real reason. "Try again" is only for an error that can go away by itself."""
+    who = setup.title
+    error = _error_in(body)
+    if status == 401 or (status == 403 and not error):
         return AiError(f"{who} refused the API key ({setup.key_env}), so chat is paused.")
+    if status == 429 and NO_CREDIT in (error.get("code"), error.get("type")):
+        return AiError(f"The account at {who} is out of credit.")
+    if status == 429 and error.get("code") == "rate_limit_exceeded":
+        return AiError(f"{who} gets too many requests from us now. Try again in a moment.")
     if status == 429:
         return AiError(f"{who} says we're sending too much or the account is out of credit.")
     if status in (500, 502, 503, 504):
@@ -81,7 +114,10 @@ def _http_error(setup: Setup, status: int, body: str) -> AiError:
     if status == 404:
         return AiError(f"{who} doesn't know the model {setup.model!r} (models.yaml).")
     log.warning("%s: HTTP %s: %s", setup.name, status, body[:500])
-    return AiError(f"{who} answered with an error (HTTP {status}). Try again in a moment.")
+    again = " Try again in a moment." if status >= 500 or status in (408, 409, 425) else ""
+    if reason := first_sentence(error.get("message")):
+        return AiError(f"{who} refused the request: {reason}.{again}")
+    return AiError(f"{who} refused the request (HTTP {status}) and gave no reason.{again}")
 
 
 PICTURE_TOKENS = 450  # about one camera picture, when a service gives no usage
@@ -99,6 +135,42 @@ def estimate(messages: list[dict], text: str) -> Usage:
     return Usage(tokens_in=tokens + 1, tokens_out=len(text) // 4 + 1, estimated=True)
 
 
+async def stream_events(
+    session: aiohttp.ClientSession, setup: Setup, path: str, body: dict, quiet_s: float
+) -> AsyncIterator[dict]:
+    """POST `body` and yield each streamed event. Raises AiError with a sentence for the screen when
+    the service doesn't answer. Use it inside `contextlib.aclosing`: it holds the connection."""
+    # `quiet_s`: a model that thinks before it writes is quiet for longer (quick job 69)
+    timeout = aiohttp.ClientTimeout(sock_connect=CONNECT_TIMEOUT_S, sock_read=quiet_s)
+    who = setup.title
+    try:
+        async with session.post(
+            f"{setup.base_url}/{path}", json=body, headers=_headers(setup), timeout=timeout
+        ) as resp:
+            if resp.status != 200:
+                error = _http_error(setup, resp.status, await resp.text())
+                error.refused = True
+                raise error
+            async for raw in resp.content:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                yield json.loads(data)
+    except TimeoutError:
+        raise AiError(
+            f"{who} didn't answer in time, so I stopped. Try again in a moment."
+        ) from None
+    except aiohttp.ClientError as e:
+        log.warning("%s: %s", setup.name, e)
+        where = "the local AI server isn't running" if setup.local else "is there internet?"
+        raise AiError(f"I can't reach {who} ({where}).") from None
+    except (json.JSONDecodeError, asyncio.IncompleteReadError):
+        raise AiError(f"{who} sent something I couldn't read. Try again.") from None
+
+
 async def stream_chat(
     session: aiohttp.ClientSession,
     setup: Setup,
@@ -114,63 +186,33 @@ async def stream_chat(
     if tools:
         body["tools"] = tools
     calls: dict[int, ToolCall] = {}
-    # `quiet_s`: a model that thinks before it writes is quiet for longer (quick job 69)
-    timeout = aiohttp.ClientTimeout(sock_connect=CONNECT_TIMEOUT_S, sock_read=quiet_s)
-    who = setup.where or setup.name
-    try:
-        async with session.post(
-            f"{setup.base_url}/chat/completions",
-            json=body,
-            headers=_headers(setup),
-            timeout=timeout,
-        ) as resp:
-            if resp.status != 200:
-                raise _http_error(setup, resp.status, await resp.text())
-            async for raw in resp.content:
-                line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                chunk = json.loads(data)
-                if chunk.get("error"):
-                    raise AiError(f"{who} stopped with an error: {chunk['error'].get('message')}")
-                if chunk.get("usage"):
-                    u = chunk["usage"]
-                    cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
-                    reply.usage = Usage(
-                        u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0, cached
-                    )
-                for choice in chunk.get("choices") or []:
-                    delta = choice.get("delta") or {}
-                    if delta.get("content"):
-                        reply.text += delta["content"]
-                        yield delta["content"]
-                    for tc in delta.get("tool_calls") or []:
-                        i = tc.get("index", len(calls))
-                        fn = tc.get("function") or {}
-                        call = calls.setdefault(
-                            i, ToolCall(id=tc.get("id") or f"call_{i}", name="")
-                        )
-                        call.name += fn.get("name") or ""
-                        call.arguments += fn.get("arguments") or ""
-                        if tc.get("extra_content"):
-                            call.extra = tc["extra_content"]
-                    if choice.get("finish_reason"):
-                        reply.finish_reason = choice["finish_reason"]
-    except AiError:
-        raise
-    except TimeoutError:
-        raise AiError(
-            f"{who} didn't answer in time, so I stopped. Try again in a moment."
-        ) from None
-    except aiohttp.ClientError as e:
-        log.warning("%s: %s", setup.name, e)
-        where = "the local AI server isn't running" if setup.local else "is there internet?"
-        raise AiError(f"I can't reach {who} ({where}).") from None
-    except (json.JSONDecodeError, asyncio.IncompleteReadError):
-        raise AiError(f"{who} sent something I couldn't read. Try again.") from None
+    events = stream_events(session, setup, "chat/completions", body, quiet_s)
+    async with contextlib.aclosing(events):
+        async for chunk in events:
+            if chunk.get("error"):
+                who = setup.title
+                raise AiError(f"{who} stopped with an error: {chunk['error'].get('message')}")
+            if chunk.get("usage"):
+                u = chunk["usage"]
+                cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+                reply.usage = Usage(
+                    u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0, cached
+                )
+            for choice in chunk.get("choices") or []:
+                delta = choice.get("delta") or {}
+                if delta.get("content"):
+                    reply.text += delta["content"]
+                    yield delta["content"]
+                for tc in delta.get("tool_calls") or []:
+                    i = tc.get("index", len(calls))
+                    fn = tc.get("function") or {}
+                    call = calls.setdefault(i, ToolCall(id=tc.get("id") or f"call_{i}", name=""))
+                    call.name += fn.get("name") or ""
+                    call.arguments += fn.get("arguments") or ""
+                    if tc.get("extra_content"):
+                        call.extra = tc["extra_content"]
+                if choice.get("finish_reason"):
+                    reply.finish_reason = choice["finish_reason"]
     reply.tool_calls = [calls[i] for i in sorted(calls)]
     if not reply.usage.tokens_in and not reply.usage.tokens_out:
         reply.usage = estimate(messages, reply.text)
