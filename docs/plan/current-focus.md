@@ -26,7 +26,7 @@
    - Lane 2 (the Raspbot), in this order: #705 (drive straight at every speed; exact turns), #706 (the AI knows when it is at the chair).
    - Lane 3, in this order: #711 (Claude Code does AI tasks, from every input of lab-os), #707 (Sol 6.2 and Astra 6.2 for AI tasks, and a comparison), #708 (hold a drive button on the phone), #695 (All Pages in the Phone Remote's menu, AI Control's Moves status, the repeated JPEG lines).
    - **If the time is short, these count most:** #692, #693, #705, #706 and #711. #692 needs #691.
-   - After Thursday: #696 ("May drive" becomes "Drive Permission"; label `backlog` until then).
+   - After Thursday: #728 and #729 (from the lead's report of 2026-12-09), #696 ("May drive" becomes "Drive Permission"; label `backlog` until then).
    - The stand camera stays where it is: its stand is attached to the base under the arm. Decide again after #692.
    - **In the lab:** `docs/guides/lab-checklist.md` → "First: full runs by the AI".
 7. **The voice's models** (#675, label `backlog`): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Not this week (the builder); move it to lane 3 after the lab week.
@@ -66,4 +66,4 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - The demo room (2026-12-03): a USB microphone on `win-76359` (the Windows desktop with the card reader), only so that its hub can use the wake word. The greeting then ends with "say hey Jarvis"; with no microphone, the greeting has no hint. Its microphone is not for questions: the phone asks (`docs/dev/GOTCHAS.md`, 2026-12-03, the demo's sound). Replace it with a greeting hint that follows the lab's way in, not the starting screen's microphone. Stays (issue #590): the new hint is a new feature, and this job adds none.
 
 ## Later
-Milestone 1, "Connected lab": roll call, robots reporting in (arms on other computers, since the brain desktop's USB is full), the Devices panel, `xarm1` as another robot through the core (`docs/plan/ideas.md` → "On hold" → "Core plumbing"). Isaac Teleop as an input to the brain. AI-assisted development (`docs/plan/log.md` → "AI-assisted development"). Maybe a minimal Python type checker (pyright), new code only at first. Other paused work: `docs/plan/ideas.md` → "On hold".
+Milestone 1, "Connected lab": roll call, robots reporting in (arms on other computers, since the brain desktop's USB is full), the Devices panel, `xarm1` as another robot through the core (`docs/plan/ideas.md` → "On hold" → "Core plumbing"). The winter break: one safety design for STOP, the speed limits and the permissions (`docs/plan/ideas.md`). Isaac Teleop as an input to the brain. AI-assisted development (`docs/plan/log.md` → "AI-assisted development"). Maybe a minimal Python type checker (pyright), new code only at first. Other paused work: `docs/plan/ideas.md` → "On hold".
