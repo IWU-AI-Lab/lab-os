@@ -24,8 +24,8 @@
 6. **Full runs by the AI on Thursday 2026-12-10, the last lab day of the semester** (from the lab results of 2026-12-08). All lanes follow the test rule in `AGENTS.md` (write tests, do not run them).
    - Lane 1 (the arm), in this order: #691 (correct the lens; the wrist camera gives places on the table), #692 (`find_object` with both cameras, and by colour), #693 (correct the hanging arm; the hand-over says the true result), #694 (AI tasks trust the picture; **Continue** replies to the last task), #709 (`place_at`).
    - Lane 2 (the Raspbot), in this order: #705 (drive straight at every speed; exact turns), #706 (the AI knows when it is at the chair).
-   - Lane 3, in this order: #707 (a stronger model for AI tasks), #708 (hold a drive button on the phone), #695 (All Pages in the Phone Remote's menu, AI Control's Moves status, the repeated JPEG lines).
-   - **If the time is short, these count most:** #692, #693, #705, #706 and #707. #692 needs #691.
+   - Lane 3, in this order: #711 (Claude Code does AI tasks, from every input of lab-os), #707 (Sol 6.2 and Astra 6.2 for AI tasks, and a comparison), #708 (hold a drive button on the phone), #695 (All Pages in the Phone Remote's menu, AI Control's Moves status, the repeated JPEG lines).
+   - **If the time is short, these count most:** #692, #693, #705, #706 and #711. #692 needs #691.
    - After Thursday: #696 ("May drive" becomes "Drive Permission"; label `backlog` until then).
    - The stand camera stays where it is: its stand is attached to the base under the arm. Decide again after #692.
    - **In the lab:** `docs/guides/lab-checklist.md` → "First: full runs by the AI".
@@ -45,7 +45,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 5. **Safety and permission fixes** (done 2026-12-06). #623 to #631, #637.
 6. **The Raspbot drives by itself** (done 2026-12-08). #665, #657 to #661, #674.
 7. **STOP fixes, second group** (done 2026-12-08). #647 to #653.
-8. **Full runs by the AI on the arm and the Raspbot.** #691 to #695, #697, #705 to #709.
+8. **Full runs by the AI on the arm and the Raspbot.** #691 to #695, #697, #705 to #709, #711.
 9. **The next plan.** From the builder's ideas.
 
 ## Waiting on others
