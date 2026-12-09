@@ -8,6 +8,9 @@
   `config/local/ai-pictures/` (not in git; the test mode has its own in `config/simulation/`), and
   then deletes it. A picture is two files: `<number>.jpeg`, and `<number>.json` for its label.
 - `list_pictures` and `get_pictures`: the model's tools for them, also for those of earlier tasks.
+- How many of its last pictures a model sees (issue #707): the setup's `last_pictures` in
+  models.yaml (a number from 0, or `all`), else the place's AI Task Pictures setting
+  (place.yaml → ai_tasks.pictures). The pictures of the newest step always go in once.
 """
 
 import base64
@@ -195,10 +198,47 @@ def _delete(path: Path) -> None:
         path.unlink()
 
 
-class TaskPictures:
-    """The pictures of one task. `show`: how many of the last ones each request has."""
+GONE = "(An older picture was here. list_pictures and get_pictures show it again.)"
 
-    def __init__(self, store: PictureStore, robot: str, goal: str, show: int):
+
+def how_many(last_pictures: str, setting: int) -> int | None:
+    """The last pictures that a model sees: a setup's `last_pictures` ("" = the place's
+    `setting`). None = all."""
+    if last_pictures == "all":
+        return None
+    return int(last_pictures) if last_pictures else setting
+
+
+def _tail(items: list, n: int | None) -> list:
+    """The last `n` items (None = all, 0 = none)."""
+    return list(items) if n is None else items[max(0, len(items) - n) :] if n else []
+
+
+def drop_older(messages: list[dict], keep: int | None, new: int) -> None:
+    """For a model that keeps its messages (`Setup.keeps`): every picture before its last `keep`
+    becomes a short text, in its place. The `new` pictures of the newest step stay. A change to an
+    earlier message ends the service's cache from there, and a model that thinks loses its earlier
+    thoughts, so each step then costs more."""
+    if keep is None:
+        return
+    seen = 0
+    for m in reversed(messages):
+        content = m.get("content")
+        if not isinstance(content, list):
+            continue
+        for i in reversed(range(len(content))):
+            if content[i].get("type") != "image_url":
+                continue
+            seen += 1
+            if seen > max(keep, new):
+                content[i] = {"type": "text", "text": GONE}
+
+
+class TaskPictures:
+    """The pictures of one task. `show`: how many of the last ones each request has (None = all;
+    the loop sets it for each AI, `how_many`)."""
+
+    def __init__(self, store: PictureStore, robot: str, goal: str, show: int | None):
         self.store, self.robot, self.goal, self.show = store, robot, goal, show
         self._last: list[dict] = []  # the model got them already: the newest `show`
         self._new: list[dict] = []  # from the newest step
@@ -213,9 +253,8 @@ class TaskPictures:
         model asked for all go in, once. `earlier_too` False: not the earlier ones (Claude Code
         keeps every picture in its own conversation)."""
         new = [im | {"number": self.store.add(im, self.robot, self.goal)} for im in self._new]
-        both = self._last + new
-        self._last = both[-self.show :]
-        earlier = both[-self.show : len(both) - len(new)]
+        self._last = _tail(self._last + new, self.show)
+        earlier = self._last[: max(0, len(self._last) - len(new))]
         sent = {im["number"] for im in earlier + new}
         asked = sorted((d for n, d in self._asked.items() if n not in sent), key=_age)
         self._new, self._asked = [], {}

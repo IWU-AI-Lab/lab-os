@@ -540,6 +540,9 @@ class TaskLoop:
     def _system(self, run: _Run, setup: Setup) -> str:
         robot, roams, settings = run.robot, run.roams, run.settings
         where = PICTURES_IN_ANSWER if setup.keeps else PICTURES_LAST
+        show = pictures.how_many(setup.last_pictures, settings["pictures"])
+        if setup.keeps and show is not None and not setup.program:
+            where += f" Only your last {show} stay; an older one becomes a short text."
         return SYSTEM.format(
             name=robot.name,
             title=robot.profile.title,
@@ -552,7 +555,8 @@ class TaskLoop:
             steps=ROAM_STEPS if roams else STEPS,
             check=(ROAM_CHECK if roams else CHECK).format(retries=recovery.RETRIES),
             pictures=PICTURES.format(
-                where=where.format(show=settings["pictures"]), get_max=pictures.GET_MAX
+                where=where.format(show="all" if show is None else show),
+                get_max=pictures.GET_MAX,
             ),
             memory=self._remembered(robot.name),
         )
@@ -611,6 +615,7 @@ class TaskLoop:
             {"role": "system", "content": self._system(run, setup)},
             {"role": "user", "content": run.goal()},
         ]
+        show = run.shown.show = pictures.how_many(setup.last_pictures, run.settings["pictures"])
         nudges, ending, tried = 0, False, False
         request: list[dict] = []  # kept for the one new try after an error
         while not run.result:
@@ -630,7 +635,10 @@ class TaskLoop:
                 if run.roams and self.state["rounds"] > 1:
                     note = self._note(run.robot, run.last)
                 if setup.keeps:
-                    _add_now(sent, note, run.shown.next_parts(False))
+                    shown = run.shown.next_parts(False)
+                    _add_now(sent, note, shown)
+                    new = sum(p["type"] == "image_url" for p in shown)
+                    pictures.drop_older(sent, show, new)
                     request = [*sent]
                 else:
                     request = [*sent, *_now(note, run.shown.next_parts())]
