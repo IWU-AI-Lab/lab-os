@@ -521,6 +521,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **Plugs into:** Conversation manager (one component owns interrupt / queue / turn-taking).
 
 ### Coding agent ("ask for a feature, it gets built")
+- **2026-12-08:** robot tasks with Claude Code became #711. Still an idea here: the same way for coding requests ("send to harness"), and Codex beside Claude Code.
 - **Direction decided 2026-10-30** (`docs/plan/log.md` → "AI-assisted development"): an agent that works like Claude Code, paid by the lab's API account (no personal subscription); ask "add the touchscreen page from docs/plan/ideas.md" and it builds it **on its own branch** (`agent/<task>`) → tests → PR → the builder approves. Never modifies the running system. Same path for system updates. The read-only first half (project helper) is in the current focus.
 - **Candidates (2026-10-30: keys are OpenAI's; Anthropic out of credits):** OpenAI's Codex (open-source coding agent, OpenAI API key; to verify), or the Claude Agent SDK (Claude Code's engine with an API key) if Anthropic credits are refilled. Reference: https://github.com/ehteshambuildagents/jarvis (runs it headless; tools default-deny); it reuses a personal subscription login, which we won't do.
 - **Open questions:** cost per task vs. the budget (coding tasks cost far more than chat); which tools it gets (default-deny); how it reports progress in the hub.
