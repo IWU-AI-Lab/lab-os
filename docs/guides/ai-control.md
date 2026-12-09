@@ -87,6 +87,7 @@ An AI task then goes on with the next AI: OpenAI (`sol`) → Claude Code → Gem
 | `move_to` | move | The gripper point in a **straight line** to (x, y, z), with an optional tool angle. It says "can't reach" instead of a guess |
 | `go_to_pose` | move | A named pose |
 | `pick_at` | move | A full pick in one call ("Picking up") |
+| `place_at` | move | Puts the held object down in one call, on the table or on a thing there ("Putting down") |
 | `search_for_object` | move | Finds an object. When no camera sees it, the arm turns and looks at the table with the wrist camera ("Finding an object by its name") |
 | `run_program` | move | One short Python program that calls the robot functions ("One program") |
 | `stop` | always | Stop now and hold, for any controller. It also ends LeRobot Control and the trained policy: the green arm then goes limp, and the answer says so |
@@ -196,7 +197,7 @@ To try it without a camera, add `--image picture.jpg`.
 
 ## One program
 With `run_program`, the AI writes one short Python program, and the brain runs it at once, with no model call between the steps. The MCP server tells the AI to prefer one program over many single moves.
-- **Functions:** the tools of the connected robots' skills, for example `arm_status`, `list_poses`, `find_object`, `find_cube` (the surest blue cube, or `None`), `search_for_object` (it moves the arm to look), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`; the Raspbot's `turn(direction, degrees)`, `drive(direction, cm=20)`, `look`, `approach` and `find_object` (give `robot=`). Also `snapshot(camera)`, `crop(…)`, `math`, `statistics`, `print` and the plain builtins. The answer lists them under `functions`.
+- **Functions:** the tools of the connected robots' skills, for example `arm_status`, `list_poses`, `find_object`, `find_cube` (the surest blue cube, or `None`), `search_for_object` (it moves the arm to look), `table_point`, `move_to`, `pick_at`, `place_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`; the Raspbot's `turn(direction, degrees)`, `drive(direction, cm=20)`, `look`, `approach` and `find_object` (give `robot=`). Also `snapshot(camera)`, `crop(…)`, `math`, `statistics`, `print` and the plain builtins. The answer lists them under `functions`.
 - **Memory:** the variables, functions and pictures stay for the next program in the same `session` (default `main`). The session ends with `end_session: true`, with **Forget** on AI Control (only on a screen that may drive), or when the brain stops.
 - **Limits:** no imports, no files, no network, no names that start with `_` (RestrictedPython). The time limit is 120 s by default, 300 s at most. One program runs at a time in a session.
 - **Safety:** every call has the same checks as a single tool call. STOP on any page, also a Raspbot or ROS 2 page, ends the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it.
@@ -212,6 +213,19 @@ With `run_program`, the AI writes one short Python program, and the brain runs i
 
 Before anything moves, it checks the reach, that the point above is within 10 cm of the gripper, and the usual limits. AI Control shows each step just before it moves. The result is `holding` or `missed`. The pick ends early on STOP, or when a step stops more than 1.5 cm wrong.
 
+## Putting down
+`place_at(x_cm, y_cm, below_cm=0, turn_deg=0, height_cm=None)` puts the held object down with its middle at (x, y), in one call (issue #709). It is the partner of `pick_at`: the normal way is `pick_at`, then `place_at`. `below_cm` is the height of the thing below the place: 0 for the table, 3.2 for the top of a Duplo brick. The steps:
+1. Turn the wrist by as much as the base turned since the pick, so that the object keeps its direction on the table. `turn_deg` turns it more, for example to match the thing below. When the turn is more than 30°, this step has more than one move.
+2. Go 6 cm above the place, at the tool angle of the pick. Where that is too high to reach, the arm goes lower, to 2 cm at least. The gripper point goes 2 cm beside the object's middle, as in `pick_at`.
+3. Go straight down, until the object's bottom is on the thing below.
+4. Open the gripper 15 % more than it holds the object (`place_open_pct` in `config/robots/so101.yaml`).
+5. Go straight up.
+
+It needs something in the gripper. It uses the height and the tool angle that `pick_at` took. Give `height_cm` only when `pick_at` did not take the object. Before anything moves, it checks the reach, that the point above is within 10 cm of the gripper, and the usual limits. AI Control shows each step just before it moves. The result is one of these:
+- `placed`: `placed_cm` is the object's middle (from the joints), and `off_by_place_cm` is its distance from (x, y). When the wrist cannot turn far enough, `turned_deg` and the `message` say how far the object is turned.
+- `not_placed`: a step stopped more than 1.5 cm wrong. The arm stays there and does not open the gripper: the object is still in it.
+- `stopped` or `disconnected`, with the step.
+
 ## Seeing the pose
 `pose_view` draws the arm's 3D model in the pose that its motors report. On the left is the side view in the arm's own plane. On the right is the top view, as seen from behind the arm. It shows a **red dot** at the gripper point, a **magenta ×** at the last `move_to` target, and the AI's own **blue marks** (`marks`, at most 10, for example `{"x_cm": 15, "y_cm": 5, "z_cm": 1.5, "label": "cube", "size_cm": 3}`). It knows only what the joints say. To see it yourself, open http://localhost:8080/api/pose-view.png. Only arms with a 3D model (the SO-101s) have it.
 
@@ -221,7 +235,7 @@ After each move, the brain holds the target for 0.5 s, then reads where the moto
 **The arm that hangs low (issue #693):** an SO-101 holds the target of its last move. The next move starts from that target, not from where the motors hang. When the arm stands more than 0.3 cm from where it was sent, the brain sends one small correction: each joint of the move gets 60 % of its miss more, at most 4°. The correction keeps the soft limits, the floor, the speed, STOP and one controller at a time. There is no correction when the miss is more than 3 cm, when a joint's load is more than 80 % (something may be in the way), or when it would go below the floor. The answer's `sag_trim` says what happened. The numbers are in `config/robots/so101.yaml` → `trim`.
 
 ## Checking a move first
-`preview_move(moves)` checks a move, or a path of up to 20 moves, with the same checks as the move tools. Nothing moves. For example: `[{"tool": "move_to", "x_cm": 22, "y_cm": 0, "z_cm": 9, "tool_angle_deg": 180}, {"tool": "pick_at", "x_cm": 22, "y_cm": 0}]`. The answer gives each move's result (`would_arrive`, `would_pick`, or `refused` and why), what would be clipped, where the arm would end, its lowest point and its largest joint change. It stops at the first refusal. `can_move_now` says if the arm can move now.
+`preview_move(moves)` checks a move, or a path of up to 20 moves, with the same checks as the move tools. Nothing moves. For example: `[{"tool": "move_to", "x_cm": 22, "y_cm": 0, "z_cm": 9, "tool_angle_deg": 180}, {"tool": "pick_at", "x_cm": 22, "y_cm": 0}, {"tool": "place_at", "x_cm": 22, "y_cm": 8}]`. The answer gives each move's result (`would_arrive`, `would_pick`, `would_place`, or `refused` and why), what would be clipped, where the arm would end, its lowest point and its largest joint change. It stops at the first refusal. `can_move_now` says if the arm can move now.
 
 ## The log
 The brain writes every call (time, tool, arguments, result and data) to `logs/ai-tools/<date>_<time>.jsonl`, one file for each run of the brain (not in git). Each move also takes a picture from each of the robot's cameras before and after the move. The pictures are in `logs/ai-tools/<date>_<time>/`; the move's answer and AI Control show them. A camera that is busy or does not answer in 4 s is left out.
@@ -268,4 +282,4 @@ For each task:
 - **The Raspbot's goals:** a goal can have an end ("Drive to the red chair") or be open ("Wander around the room for 3 minutes", "Look for a cup"). The model reads this from your words. An open goal ends as Done when its time is over, and the message says what the car did and saw. If **AI Task Time Limit** comes first, the car stands still for the last 30 s (less for a short limit), and the model ends the task. An obstacle is not a failed step: the car turns and goes on. Only failed steps in a row count. A car that is stuck ends the task as Failed. How to start: [Give the Raspbot a goal](raspbot.md#give-the-raspbot-a-goal).
 - **Memory:** each robot has its own notes and programs that worked, in `config/local/arm-memory/<robot>/` (not in git). The model reads the newest notes at the start of a task, and the brain keeps a note or a program at the end. A note is a fact about the robot that helps later, also in another room. The model gets the instruction to write no note about one room, a person or a guess why a try failed, and the brain writes no note by itself. The Task panel lists the notes, each with **Delete**.
 
-The code: `src/lab_os/tools/robot.py` (the tools), `tools/robot_rules.py` (their limits and numbers), `tools/robot_pick.py` (`pick_at`), `tools/robot_pictures.py` (the pictures), `tools/mcp_server.py` (MCP), `tools/program.py`, `tools/table_map.py`, `tools/lens.py` and `tools/arm_camera.py` (the measured cameras), `tools/arm_camera_setup.py` (`lab-os arm-cameras`), `tools/calllog.py`, `ai/task_loop.py`, `ai/recovery.py`, `ai/pictures.py` (a task's pictures), `ai/robot_memory.py`.
+The code: `src/lab_os/tools/robot.py` (the tools), `tools/robot_rules.py` (their limits and numbers), `tools/robot_pick.py` (`pick_at`, `place_at`), `tools/robot_pictures.py` (the pictures), `tools/mcp_server.py` (MCP), `tools/program.py`, `tools/table_map.py`, `tools/lens.py` and `tools/arm_camera.py` (the measured cameras), `tools/arm_camera_setup.py` (`lab-os arm-cameras`), `tools/calllog.py`, `ai/task_loop.py`, `ai/recovery.py`, `ai/pictures.py` (a task's pictures), `ai/robot_memory.py`.

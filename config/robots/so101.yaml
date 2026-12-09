@@ -50,4 +50,7 @@ gripper:
   # Tool angles, steepest first (quick job 117): 120° at most, so the gripper's body stays 5 cm
   # above the jaw tips, clear of the object's top.
   pick_angles_deg: [180, 170, 160, 150, 140, 130, 120]
-skills: [move_joints, gripper, go_to_pose, move_to, pick_at, pose_view]
+  # place_at opens the gripper this much more than it holds the object (issue #709): enough to let
+  # go, not so far that the moving jaw pushes a thing beside it.
+  place_open_pct: 15
+skills: [move_joints, gripper, go_to_pose, move_to, pick_at, place_at, pose_view]

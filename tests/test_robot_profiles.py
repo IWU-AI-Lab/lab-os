@@ -90,7 +90,7 @@ async def test_arm_status_lists_the_robot_and_its_skills():
     finally:
         task.cancel()
     assert s["robot"] == "so101" and s["robot_title"] == "SO-101 arm"
-    assert {"move_to", "pick_at", "pose_view"} <= set(s["skills"])
+    assert {"move_to", "pick_at", "place_at", "pose_view"} <= set(s["skills"])
     assert s["reach_cm"] == [4, 38]
     assert s["cameras"] == []  # devices.yaml has no fake-arm-cam-*
     assert s["model"] == "so101" and "joints_deg" in s  # the old answer is still all there
@@ -111,6 +111,7 @@ async def test_a_robot_without_a_skill_refuses_it_and_moves_nothing():
         for tool, args in (
             ("move_to", {"x_cm": 20, "y_cm": 0, "z_cm": 5}),
             ("pick_at", {"x_cm": 20, "y_cm": 0}),
+            ("place_at", {"x_cm": 20, "y_cm": 0}),
             ("pose_view", {}),
         ):
             with pytest.raises(Refused, match=f"no {tool} skill"):

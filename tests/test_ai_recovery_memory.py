@@ -77,6 +77,8 @@ def test_the_robots_readings_show_a_failed_step():
     p = recovery.problem_in
     missed = json.dumps({"result": "missed", "message": "closed on nothing (the gripper ...)"})
     assert "closed on nothing" in p("pick_at", missed, LOOK)
+    not_placed = json.dumps({"result": "not_placed", "message": "step 2 ended 3.1 cm off, ..."})
+    assert p("place_at", not_placed, LOOK).startswith("step 2 ended")  # issue #709
     assert p("move_to", json.dumps({"result": "arrived"}), LOOK) is None
     short = json.dumps({"result": "arrived", "short": True, "message": "the gripper stopped"})
     assert p("gripper", short, LOOK) == "the gripper stopped"

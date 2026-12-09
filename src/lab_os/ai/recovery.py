@@ -39,6 +39,7 @@ CHECK_TOOL = {
 # A move's result that means the step failed → the sentence when the answer has no message
 FAILED = {
     "missed": "the gripper closed on nothing: the grip missed",
+    "not_placed": "the arm did not reach the place, so the object is still in the gripper",
     "stopped_short": "the move stopped short of its target",
     "obstacle": "something was in the way",
     "refused": "the move was refused",

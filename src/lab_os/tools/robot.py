@@ -17,6 +17,8 @@ refuses; it never trusts the numbers it's given:
   the same moves, the gripper pointing down or tilted up to 60° where that reaches (quick job
   117); it checks every point first and says each step on the AI Control page before it moves
   (decision 2026-11-16, docs/dev/existing-work-teleop-ai.md).
+- **place_at** (issue #709): the partner of pick_at (above, straight down, open as far as needed,
+  straight up), with the object turned back to its direction on the table at the pick.
 - **stop**: always allowed. STOP on any page also ends a move ("stopped"), and the whole request
   that the move is part of (`request`, issue #625): after a STOP between two moves, for example
   while a picture is taken, no later move of the request starts. The same when May drive is taken
@@ -44,8 +46,9 @@ refuses; it never trusts the numbers it's given:
   draw tool the robot has no skill for is refused; arm_status lists the skills. Nothing here names
   one robot.
 
-The parts (issue #590): the numbers, the refusal and the limits are in robot_rules, pick_at in
-robot_pick, the pictures in robot_pictures, find_object and search_for_object in robot_find.
+The parts (issue #590): the numbers, the refusal and the limits are in robot_rules, pick_at and
+place_at in robot_pick, the pictures in robot_pictures, find_object and search_for_object in
+robot_find.
 
 Positions: cm from the arm's base (origin on the table under the base's turning axis), x forward
 (where the arm faces at shoulder_pan 0), y to the arm's left, z up from the table: an arm standing
@@ -159,6 +162,8 @@ class RobotTools(PickTools, FindTools):
         self.poses = poses.get(self.arm.model, {})
         self.gestures = gestures.get(self.arm.model, {})
         self.last_target: tuple[tuple[float, float, float], float] | None = None  # move_to's
+        # what pick_at holds, for place_at (issue #709): None after the gripper opens
+        self.held: dict | None = None
         # the wrist camera's newest picture: its table map, or None (the arm moved meanwhile)
         self.wrist_maps: dict[str, table_map.TableMap | None] = {}
 
@@ -835,6 +840,9 @@ class RobotTools(PickTools, FindTools):
         if pct != open_pct:
             notes.append(f"open_pct {open_pct:g} → {pct:g} (0–100)")
         lo, hi = self._gripper_range()
+        opens = self.held is not None and PREVIEW.get() is None
+        if opens and pct > self._gripper_pct(self._measured()["gripper"]):  # it lets go
+            self.held = None
         return await self._run([{"gripper": lo + (hi - lo) * pct / 100}], notes)
 
     async def go_to_pose(self, name: str, arm: str | None = None, one_move: bool = False) -> dict:

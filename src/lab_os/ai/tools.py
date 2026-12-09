@@ -24,6 +24,7 @@ NEVER = {
     "move_to",
     "go_to_pose",
     "pick_at",
+    "place_at",
     "search_for_object",
     "stop",
     "wave",
