@@ -71,6 +71,8 @@
   "Forget" ends a program session (/api/ai-programs/end).
   The Task panel (issue #567): a task, a model and a robot; Start has the brain run the AI's loop
   itself (/api/ai-task/start), and its steps show in "What the AI did". STOP ends it.
+  Continue (issue #694), beside Start for 1 hour after the last task on the chosen robot ended:
+  the text goes to the AI as a reply to that task ("continue": true).
   After a person's STOP, the "AI tools stopped" card shows until Resume (issue #652): Claude Code and
   the other AI tools move no robot before that (/api/ai-resume; it moves nothing).
   Max Speed (issue #665): the chosen robot's speed limit, when it has one (the Raspbot).
@@ -126,6 +128,7 @@
           </div>
           <div class="task-row">
             <button id="task-start" class="btn primary" type="submit" title="The brain runs the AI's loop until the task is done, a limit is reached, or STOP">Start</button>
+            <button id="task-continue" class="btn" type="button" hidden title="Send the text as a reply to the last task on this robot. The AI gets that task's goal, steps, result and last pictures.">Continue</button>
             <button id="task-stop" class="stop" type="button" title="Stop every robot at once (ends the task; works from every page)">STOP</button>
           </div>
         </form>

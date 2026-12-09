@@ -545,6 +545,20 @@ def find(
     return out
 
 
+# The picture counts more than the detector (issue #694: an AI task believed "no blue cube" while
+# the cube was clearly in the picture, and picked a part of a green arm that the detector called a
+# cube)
+LOOK_YOURSELF = (
+    "The detector and the colour miss things. Look at each camera's picture yourself "
+    "(camera_snapshot, also the wrist camera). If you see it, call table_point with the pixel "
+    "where it touches the table. Give up only after you looked."
+)
+CHECK_IT = (
+    "Check it in the picture: when the place does not fit what you see (for example a part of an "
+    "arm), do not use it, and use table_point with what you see."
+)
+
+
 def _at(f: dict) -> str:
     where = " and ".join(f["cameras"])
     p = f.get("table_cm")
@@ -560,13 +574,13 @@ def _say(label: str, cameras: list[str], found: list[dict], far: list[dict]) -> 
             if len({c for f in placed for c in f["cameras"]}) > 1:
                 said += ", also between the cameras"
             said += ": look at the pictures before you choose one"
-        return said + "."
+        return f"{said}. {CHECK_IT}"
     if far:
         return (
             f"The arm can't reach the {label}: {'; '.join(_at(f) for f in far)}. Ask the person to "
             "put it nearer."
         )
-    return f"no {label} in the picture of {' or '.join(cameras)}"
+    return f"no {label} in the picture of {' or '.join(cameras)}. {LOOK_YOURSELF}"
 
 
 def _how(f: dict) -> str:

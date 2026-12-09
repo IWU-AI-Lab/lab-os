@@ -203,20 +203,31 @@ class TaskPictures:
         self._last: list[dict] = []  # the model got them already: the newest `show`
         self._new: list[dict] = []  # from the newest step
         self._asked: dict[int, dict] = {}  # the older ones that the model asked for
+        self._carried: list[dict] = []  # the last task's last pictures (Continue, issue #694)
 
     def add(self, images: list[dict]) -> None:
         """The pictures that the newest step's tools gave."""
         self._new += [{"taken": shots.now()} | im for im in images]
+
+    def last(self) -> list[dict]:
+        """The newest pictures of this task (up to `show`), for a task that continues it."""
+        return [dict(im) for im in (self._last + self._new)[-self.show :]]
+
+    def carry(self, pictures: list[dict]) -> None:
+        """The last task's last pictures: they go in the first request under their own title, and
+        then count as earlier pictures."""
+        self._carried = [dict(im) for im in pictures]
 
     def next_parts(self, earlier_too: bool = True) -> list[dict]:
         """The pictures for the next request, as message parts. The new ones and the ones that the
         model asked for all go in, once. `earlier_too` False: not the earlier ones (Claude Code
         keeps every picture in its own conversation)."""
         new = [im | {"number": self.store.add(im, self.robot, self.goal)} for im in self._new]
+        carried, self._carried = self._carried, []
         both = self._last + new
-        self._last = both[-self.show :]
+        self._last = (carried + both)[-self.show :]
         earlier = both[-self.show : len(both) - len(new)]
-        sent = {im["number"] for im in earlier + new}
+        sent = {im.get("number") for im in carried + earlier + new}
         asked = sorted((d for n, d in self._asked.items() if n not in sent), key=_age)
         self._new, self._asked = [], {}
         at, out = shots.now(), []
@@ -229,6 +240,7 @@ class TaskPictures:
                 out.append({"type": "image_url", "image_url": {"url": im["url"]}})
 
         put("The older pictures that you asked for:", asked, lambda d: self._older(d, at))
+        put("The last task's last pictures, the oldest first:", carried, lambda im: label(im, at))
         if earlier_too:
             put("Your earlier pictures, the oldest first:", earlier, lambda im: label(im, at))
         put(
