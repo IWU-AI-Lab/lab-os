@@ -101,7 +101,7 @@ def _table_map(args) -> None:
             "needs OpenCV: run it with uv run --extra so101 lab-os table-map …"
         ) from None
     from lab_os import devices
-    from lab_os.tools import table_map
+    from lab_os.tools import arm_camera, arm_camera_setup, table_map
     from lab_os.tools.robot import Refused
     from lab_os.tools.robot_pictures import grab_frame
 
@@ -119,16 +119,28 @@ def _table_map(args) -> None:
             frame = grab_frame(devices.camera_device(args.camera))
         except (KeyError, LookupError, devices.InUse, devices.PortNotAllowed, Refused) as e:
             raise SystemExit(f"{args.camera}: {e}") from None
+    measured = arm_camera.load(args.camera)  # its lens (lab-os arm-cameras, issue #691)
+    if measured is not None and measured.mount == arm_camera.WRIST:
+        raise SystemExit(f"{args.camera} moves with the arm: use lab-os arm-cameras {measured.arm}")
     try:
+        # the fit of the sheet alone also says how many corners it saw and how flat it is
         m = table_map.calibrate(frame, args.camera, origin, args.square_mm)
+        if measured is not None:
+            again = arm_camera_setup.locate_again(measured, frame, origin, args.square_mm)
     except table_map.BoardNotFound as e:
         raise SystemExit(f"No table map: {e}") from None
-    path = table_map.save(m)
+    if measured is None:
+        path = table_map.save(m)
+    else:
+        path, corners = arm_camera.save(again), m.corners
+        m = again.map()
+        m.corners = corners
     _, jpeg = cv2.imencode(".jpg", frame)
     preview = config.logs_dir() / "table-maps" / f"{args.camera}.jpg"
     preview.parent.mkdir(parents=True, exist_ok=True)
-    preview.write_bytes(table_map.draw_grid(jpeg.tobytes(), m))
-    print(f"Saw {m.corners} of 24 corners; the fit's worst corner is {m.worst_mm} mm off.")
+    preview.write_bytes(table_map.draw_grid(m.corrected(jpeg.tobytes()), m))
+    which = "worst corner is" if m.lens is None else "corners are on average"
+    print(f"Saw {m.corners} of 24 corners; the fit's {which} {m.worst_mm} mm off.")
     if not table_map.fit_ok(m):
         print("That's more than 5 mm: is the sheet flat? Check it, then run this again.")
     print(f"Saved {path}.\nLook at {preview}: the red dot should sit at the middle of the arm's")
@@ -254,6 +266,16 @@ def main(argv: list[str] | None = None) -> None:
     tm.add_argument("--square-mm", type=float, default=35.0, help="one printed square (35)")
     tm.add_argument("--image", help="calibrate from this picture instead of the camera")
     tm.add_argument("--config", help="the place's config folder (docs/dev/places.md)")
+    ac = sub.add_parser(
+        "arm-cameras",
+        help="measure the lens and the place of an arm's stand and wrist cameras with the printed "
+        "sheet, guided; you move the arm by hand, its motors are off (docs/guides/ai-control.md → "
+        "Table map)",
+    )
+    ac.add_argument("arm", help="e.g. so101-white (names in devices.yaml)")
+    ac.add_argument("--pictures", metavar="FOLDER", help="calculate from pictures taken before")
+    ac.add_argument("--square-mm", type=float, default=35.0, help="one printed square (35)")
+    ac.add_argument("--config", help="the place's config folder (docs/dev/places.md)")
     qv = sub.add_parser(
         "quest-view",
         help="what the Quest sees, on this computer (scrcpy): --install downloads it into "
@@ -333,6 +355,11 @@ def main(argv: list[str] | None = None) -> None:
 
         use_config(args)
         raise SystemExit(measure_arm.run(args.arm))
+    if args.command == "arm-cameras":
+        from lab_os.tools import arm_camera_setup
+
+        use_config(args)
+        raise SystemExit(arm_camera_setup.run(args.arm, args.pictures, args.square_mm))
     if args.command == "usb":
         from lab_os import usb_map
 

@@ -6,6 +6,18 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — A sheet held by hand bends, and OpenCV put the lens's centre 140 pixels off (issue #691)
+**What:** OpenCV's calibration of the stand camera gave the centre (720, 346) in a 1280 × 960 picture, with 0.68 px error. The wrist camera, the same model, gave (645, 488). The lens was not the cause. The sheet lay on a notebook and was held by hand, so it bent by 1 to 3 mm. OpenCV assumes a flat sheet, and put the bend into the lens.
+**Fix:** `lab_os.tools.lens.fit` also measures the bend in each picture. The error is then 0.38 px (0.91 px before, over all pictures), the centre is (699, 478), and the two cameras have nearly the same lens. The normal and the fisheye model fit equally well. The normal model folds at the picture's corners, so the fisheye one is used.
+
+### 2026-12-08 — `/api/arm` gives the angles that the motors were told, not the ones they have (issue #691)
+**What:** while the brain drives an SO-101, `read_joints` (so also `/api/arm`) gives the last command. The elbow was up to 3° away from it, and the arm was often still on its way. Only after STOP (`held: true`) are they the motors' readings. In the wrist pictures of that day, the places from the told angles were 15 mm off, and from the measured ones 5 mm.
+**Fix:** `lab-os arm-cameras` uses only the pictures with `held: true`. `camera_snapshot` reads the motors (`_measured`) for the wrist camera.
+
+### 2026-12-08 — The white arm's gripper is turned about 4° to the side (issue #691)
+**What:** the wrist camera's turn did not fit the model: 10 mm error on the table, the most with the wrist near 0° to 50°. An axis of `wrist_roll` that is tilted by 4.4° sideways and 1.7° forward fits it to 5 mm. The cause is not known (the print, the play or the assembly). The gripper point fits the model to 3 mm, when the sheet's place is free. So the arm is exact enough, but a camera on it sees the turn.
+**Fix:** `roll_tilt_deg` and `arm_frame` in the wrist camera's file: the camera's places are in the frame in which `move_to` brings the gripper there. The arm's own movement did not change. The old table map (2026-11-24) gave places about 1.5 cm nearer and 1 cm further right than this in front of the arm.
+
 ### 2026-12-08 — Claude Code as a program of lab-os: what its defaults do (issue #711)
 **What:** `claude -p` has defaults that do not fit a robot task. A call to an MCP server over HTTP ends after 60 s, and a call over 2 minutes goes to the background. It reads the user's settings, hooks and `CLAUDE.md`, and it connects to the account's other MCP servers. An API key in the environment is used before the plan's login. With "extra usage" on in the account, it continues after the plan's limit and costs money.
 **Fix:** `src/lab_os/ai/claude_code.py` sets each one: a `timeout` for the server, the options and the environment (a short list of variables, with no key). It ends the run at `isUsingOverage`. The first line of the output (`init`) lists the tools: with one that is not the robot's, lab-os does not use the program. `SIGINT` ends the turn with no new request to the model, and the last line then has `total_cost_usd`. Our prices gave the same value ($0.1305 and $0.0567).
