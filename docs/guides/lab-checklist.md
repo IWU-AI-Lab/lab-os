@@ -2,7 +2,7 @@
 
 This is the one list of the lab checks that are not done yet. A step leaves the list when its result is in `docs/plan/log.md` or `docs/dev/GOTCHAS.md`. The older lists are in `docs/archive/lab-checklist-demo-run-2026-12-04.md` and `docs/archive/lab-checklist-after-demo-2026-12-04.md` (issue #592).
 
-Each step has a tag (for example **AR.2**). The text after **→** tells what to report. Report as `AR.2: yes`. Report each problem in one line, after "Also,". Do the part "First: AI control" first, then the groups in any order. In a group, do the steps in order.
+Each step has a tag (for example **AR.2**). The text after **→** tells what to report. Report as `AR.2: yes`. Report each problem in one line, after "Also,". Do the part "First: full runs by the AI" first, then the groups in any order. In a group, do the steps in order.
 
 Run the commands in a terminal on the lab desktop, in `~/lab-os`. The hub is at `http://192.168.8.130:8080` on the router's Wi-Fi.
 
@@ -39,7 +39,7 @@ With no tape measure, use these:
 - your phone, flat on the table (about 1 cm thick).
 
 ## How to write a step (for the sessions that add steps)
-- Add every new lab step to this list, at the end of the group of its device or area. Give it the next number of that group. Some steps of AI and RB are in the part "First: AI control": count those numbers too.
+- Add every new lab step to this list, at the end of the group of its device or area. Give it the next number of that group. Some steps of AI and RB are in the part "First: full runs by the AI": count those numbers too.
 - Start the step with its issue or quick job number.
 - Ask at most 3 questions in one step. Split a longer step into two steps.
 - Put a step after the steps that it needs.
@@ -52,64 +52,52 @@ With no tape measure, use these:
   - Ask for what a person can tell: heard or not, a normal or a raised voice, near or far. Do not ask for counts that are not exact, such as steps walked.
 
 ## Start: update (10 min)
-Connect the lab desktop to the router's Wi-Fi, `GL-B7-5G`. The desktop can select `IWU-AI-LAB` by itself after a start. On that network, the phone and raspbot1 do not find the brain. Run `hostname -I`. The output must show `192.168.8.130`. Connect your phone to the router's Wi-Fi too.
+Turn on the router first (everything except the desktop is off between lab days). Connect the lab desktop to the router's Wi-Fi, `GL-B7-5G`. The desktop can select `IWU-AI-LAB` by itself after a start. On that network, the phone and raspbot1 do not find the brain. Run `hostname -I`. The output must show `192.168.8.130`. Connect your phone to the router's Wi-Fi too.
 
 Do this before each lab day:
 ```bash
 cd ~/lab-os
 git switch main && git pull
 uv sync --extra so101
-uv run pytest -q -n auto
 ```
 
 ---
 
-## First: AI control of the arm and the Raspbot (about 3 hours)
-Do this part first (the builder, 2026-12-07). The steps come from the groups AI and RB and keep their tags. Do them in the order shown here.
+## First: full runs by the AI (Thursday 2026-12-10, the last lab day of the semester)
+Do this part first. The goal is full, successful runs of the AI on the arm and on the Raspbot. **Film each run.** The steps keep their tags. The results of 2026-12-08 are in `docs/plan/log.md`.
 
 **STOP and Claude Code:** after you press STOP, Claude Code cannot move a robot. Press **Resume** on AI Control before the next step in which Claude Code moves a robot (`docs/guides/ai-control.md` → "After STOP: Resume").
 
-### 1. The arm
-Plug in `so101-white` and its two cameras. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3`. On your phone, open `http://192.168.8.130:8080/monitor/so101` for its STOP. Keep a hand on it. You need the blue cube and the stand camera's table map. For the Claude Code steps, connect Claude Code to the brain (`docs/guides/ai-control.md`).
-- **AI.2** Quick job 117. Switch on **The Assistant May Move the Arm**. Ask "move the arm to the hand-over pose". → is the gripper held out toward you, at a height you can reach easily? (yes / too low / too high / not toward me)
-- **AI.4** Quick job 118. Put the cube about 20 cm in front of the arm. Ask for the cube. While the arm moves, press STOP on the phone. → did the arm stop at once? (yes / no) Say "(wake word), move the arm to home". → did it go home? (yes / no)
-- **AI.23** Issue #625. Close **Cameras** on every screen, so that the stand camera takes a few seconds for its picture. Make sure that **The Assistant May Move the Arm** is on. Put the cube about 20 cm in front of the arm. Type "hand me the cube" in the hub. Press STOP on the phone before the arm moves. → did the arm stay still for the next 30 s? (yes / no) → did the assistant answer that the request stopped? (yes / no: what it said) Ask for the cube again. → did the arm bring it? (yes / no)
-- **AI.8** Quick job 116. Open **Cameras** on the desktop. In Claude Code, ask: "Take a camera_snapshot of so101-white-cam-stand, then of so101-white-cam-wrist." → did both pictures come? (yes / no: copy the message) → did the Cameras page keep its pictures? (yes / no)
-- **AI.9** Issue #566. Put the cube 20 cm in front of the arm. Open AI Control. If it shows **AI tools stopped**, press **Resume**. In Claude Code, ask: "Find the cube with one run_program call, and keep where it is. Do not move the arm." Then ask: "Now pick it up with a second run_program call, with what the first one found." → did the second program use what the first one found? (yes / no) → does AI Control show each program with its calls below it? (yes / no)
+**When a step fails two times, go on with the next one.** Write the time. Do not start a coding session's tests while a robot moves.
+
+### 1. Start
+1. Turn on the router. Connect the desktop and your phone to its Wi-Fi ("Start: update" above).
+2. Charge raspbot1's battery while you do the arm. It was empty after about 1 hour on 2026-12-08.
+3. Plug in `so101-white`. Switch on the lights.
+4. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3`. On your phone, open `http://192.168.8.130:8080/monitor/so101` for the arm's STOP.
+5. Switch on ⚙ → Assistant → **AI Tasks**.
+
+### 2. The arm
+Put nothing under the cube (no printed sheet). Keep a hand at STOP. The run that worked on 2026-12-08, in Claude Code: "Use the lab-os tools. Pick up the blue cube and put it down 10 cm to the left. Check each step with a picture." Then: "Put the cube on the Duplo."
 - **AI.10** Issue #568. Nothing moves in this step. Put a cube, a cup and a pen on the table in front of the arm. Lay the pen from left to right. In Claude Code, ask: "Use find_object to find the cube, the cup and the pen. Then show me the stand camera's picture with the grid." Compare each `table_cm` with the grid. → did it find each one within about 1 cm? (yes / no: which ones)
 - **AI.11** Issue #567. Open ⚙ → Assistant and switch on **AI Tasks**. On AI Control, in the Task panel, type "Pick up the cube and put it down 10 cm to the left". Select the robot `so101-white` and click **Start**. → did it do the task? (yes / no / partly) → what did it cost (the Task panel's number)?
 - **AI.12** Issue #569. On AI Control, delete every note in the Task panel's memory list for `so101-white`. Do the task of AI.11 three times. Put the cube back after each run, and write the step number at the end. → did the later runs take fewer steps? (yes / no)
-- **AI.25** Issue #653. Plug in `so101-white`. Switch on ⚙ → Assistant → **AI Tasks**. On the phone, open `http://192.168.8.130:8080/ai` (AI Control). In the Command Center, turn **May drive** on for the phone. On the phone, start the task "Turn the arm slowly to the left and to the right, 10 times". While the arm moves, turn **May drive** off for the phone. → did the arm hold still at once, and stay still for the next 30 s? (yes / no) → does the Task panel on the phone say that May drive was taken away? (yes / no: what it says) Start the same task on the brain's computer. Turn **May drive** on and off for the phone. → did the arm continue? (yes / no) Press **STOP**. Switch off **AI Tasks**.
-- **AI.26** Issue #652. Clear the space around `so101-white`. Open **AI Control** on the desktop. If it shows **AI tools stopped**, press **Resume**. In Claude Code, ask: "Use the lab-os tools. Turn the arm's base 10 degrees to the left, then 10 degrees to the right, 10 times. Use one move_joints call for each turn." Press STOP on the phone between two moves. → did the arm stay still for the next 30 s, and did Claude Code tell you to press Resume? (yes / no: what it said) Press **Resume**, and do not type in Claude Code. → did the arm stay still? (yes / no) Tell Claude Code: "I pressed Resume. Continue." → did the arm move? (yes / no)
-- **AI.27** Issue #652. Do AI.26 first. In the Command Center, turn **May drive** off for the phone. Press STOP on the phone. On the phone, open `http://192.168.8.130:8080/ai` (AI Control). → does it show **AI tools stopped**, with a **Resume** button that you cannot press? (yes / no) Press **Resume** on the desktop. → does **AI tools stopped** go away on both screens? (yes / no) If you have the Quest, open **Arm Control** in VR and press **A**. → does AI Control on the desktop show **AI tools stopped** again? (yes / no) Press **Resume**.
+- **AI.23** Issue #625. Close **Cameras** on every screen, so that the stand camera takes a few seconds for its picture. Make sure that **The Assistant May Move the Arm** is on. Put the cube about 20 cm in front of the arm. Type "hand me the cube" in the hub. Press STOP on the phone before the arm moves. → did the arm stay still for the next 30 s? (yes / no) → did the assistant answer that the request stopped? (yes / no: what it said) Ask for the cube again. → did the arm bring it? (yes / no)
 
-### 2. The Raspbot: make it ready
-Turn on raspbot1 on the router's Wi-Fi. The brain can stay on from the arm's steps. If it is off, run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3`. You need a stand (or a box) that holds the wheels off the table. Keep **STOP** in reach. RB.23 deploys the lab-os program.
-- **RB.23** Issue #630. Do this step before the other RB steps, and before you press **Deploy**. Put raspbot1 on the stand. Start the brain and open **All Pages** → **Raspbot**. → does the page say "Deploy the Raspbot program again."? (yes / no: what it says) Press **Deploy** beside **lab-os program** and wait 10 s. → does the page show **Connected** and the camera's picture, and do the wheels turn when you hold **Forward**? (yes / no) On your phone, on the router's Wi-Fi, open `http://192.168.8.175:8766/camera.mjpg`. → does the phone show an error and no picture? (yes / no)
-- **RB.1** Quick job 142. Put raspbot1 on the stand. Hold **Sideways right**. → do the front left and rear right wheels turn forward and the other wheels turn back? (yes / no) Hold **Forward right**. → do only the front left and rear right wheels turn forward? (yes / no) Put a box within 20 cm of the front sensor. → do the wheels stop for **Forward right** and still turn for **Sideways right**? (yes / no)
-- **RB.3** Issues #532 and #534. Hold **Sideways left** for 5 s, then let go. Do the same with **Back** and **Forward**. → did all four wheels stop at the same time each time? (yes / no: which wheel kept turning, after which button)
-- **RB.6** Quick job 144. Centre the camera. → do the model camera and the real camera point forward? (yes / no) Turn the camera left and up. → do the two cameras turn in the same directions? (yes / no)
-- **RB.8** Issues #451 and #504. If `config/labels.yaml` changed after the last build, run `uv run lab-os labels build`, then start the brain again (on 2026-12-08, the lab desktop's build is current). Put a few things in front of raspbot1. Press **Labels off**. → is there a label on most objects, with no label over another? (yes / no) → are the names correct? (yes / no: which name is wrong)
-
-### 3. The Raspbot: speed and calibration
-Charge raspbot1's battery first. From RB.33 on, the car drives on the floor. Use the battery there, not the wall power. Do not go on to the next step if the car does not stop when it must.
-- **RB.32** Issue #665. If AI Control shows **AI tools stopped**, press **Resume**. Put raspbot1 on the stand, with the lab-os program and more than 1 m free in front of its sensor. Open **Raspbot Control** on the desktop and on your phone (with **May drive** on). Set **Max Speed** to 50 %. Ask Claude Code: "Use raspbot_approach at 50 %." → do both Speed sliders go to 50 %? (yes / no) During the move, lower **Speed** to 15 % on the phone. → do the wheels turn slower at once? (yes / no) Lower **Speed** to 0 %. → do the wheels stop, and does the AI say why? (yes / no: what it says)
-- **RB.33** Issue #665. Do RB.32 first. Put raspbot1 on the floor, 1.5 m in front of a large box. Keep **STOP** in reach. Set **Max Speed** and **Speed** to 50 %. Hold **Forward** until the car stops. → does the car stop before it touches the box? (yes / no) → how far from the box is the car's front? (in inches; the limit is 8 in)
-- **RB.34** Issue #665. Do RB.33 first, and only if the car stopped before the box. Put raspbot1 back, 1.5 m in front of the box. Keep **STOP** in reach. Ask Claude Code: "Use raspbot_approach at 50 %." → does the car stop before it touches the box? (yes / no) → how far from the box is the car's front? (in inches; the limit is 8 in)
-- **RB.35** Issue #657. Do this before the calibration. Use raspbot1's battery: unplug the wall power. Put raspbot1 on the floor, with 1 m free around it. Keep **STOP** in reach. Set **Max Speed** to 50 %. Ask Claude Code: "Use raspbot_turn: left, 360 degrees, 50 %." Press **STOP** about 2 s after the car starts. → did the car stop at once? (yes / no) Press **Resume** on AI Control. Ask for the same turn again, and do not press **STOP**. → did the car stop by itself after 5 s or less? (yes / no) → did the car turn at all? (yes / no)
-- **RB.36** Issue #657. Do RB.35 first, and only if STOP worked. Charge the battery. On the desktop, open **Raspbot Control** and do what the Calibration panel says. Set **Max Speed** to 35 %. Press **Start** and stay near the car (10 to 25 minutes). → did it say "The calibration is complete."? (yes / no: copy the message and the step) → copy the result's lines. → did the car touch something, or leave its 1 m? (yes / no)
-- **RB.37** Issue #657. Do RB.36 first. Put a sheet of paper under the car, with its edge along the car's side. Ask Claude Code 5 times: "Use raspbot_turn: right, 90 degrees." Then 5 times to the left. → how many of the 10 turns were a right angle, to the eye? (0 to 10) → write what the tool said for each turn (`turned_deg` and `how`).
-- **RB.38** Issue #657. Do RB.36 first. On the floor, make two marks 50 cm apart (19 3/4 in). Put the car's front at the first mark, with 1.5 m free in front of it. Ask Claude Code: "Use raspbot_drive: forward, 50 cm", then "back, 50 cm", 5 times each. → how far from the mark did the car's front stop? (in inches, before or after the mark, for each drive) → write what the tool said for each drive (`driven_cm`, `drift` and `how`). → did the car drive straight? (yes / left / right)
-
-### 4. The Raspbot: goals, typed and spoken
-- **RB.39** Issue #658. Do RB.36 first. Put raspbot1 on the floor, with a chair 2 m in front of it and a clear floor between them. Stay near the car, with **STOP** in reach. Switch on **AI Tasks**. In AI Control's Task panel, select raspbot1 and type "Drive to the chair". Click **Start**. Do this 5 times, each time from another place that sees the chair. → how many times did it stop in front of the chair? (0 to 5) → did the car touch something? (no / yes: what) → was the result in the Task panel true each time? (yes / no: what it said)
-- **RB.40** Issue #658. Do RB.39 first. Pick up the cables, and close the way to stairs. Stay near the car. Type "Wander around the room for 3 minutes" and click **Start**. → did the task end as Done after about 3 minutes? (yes / no: the result and the message) → did the car go to different places? (yes / it stayed in one place) → did the message say what it really did and saw? (yes / no)
+### 3. The Raspbot
+Use the battery, not the wall power. The calibration of 2026-12-08 is saved: drives are exact to about 1 in, turns miss by up to 20°. If the car still drifts, do the short calibration of issue #705 first.
+- **RB.39** Issue #658. Put raspbot1 on the floor, with a chair 2 m in front of it and a clear floor between them. Stay near the car, with **STOP** in reach. Switch on **AI Tasks**. In AI Control's Task panel, select raspbot1 and type "Drive to the chair". Click **Start**. Do this 5 times, each time from another place that sees the chair. → how many times did it stop in front of the chair? (0 to 5) → did the car touch something? (no / yes: what) → was the result in the Task panel true each time? (yes / no: what it said)
 - **RB.41** Issue #658. Do RB.39 first. Put a cup on the floor, where the car does not see it at the start. Stay near the car. Type "Look for a cup" and click **Start**. Do this 3 times, each time with the cup at another place. → how many times did it find the cup? (0 to 3) → did it say that it found the cup when it did not? (no / yes)
+- **RB.40** Issue #658. Do RB.39 first. Pick up the cables, and close the way to stairs. Stay near the car. Type "Wander around the room for 3 minutes" and click **Start**. → did the task end as Done after about 3 minutes? (yes / no: the result and the message) → did the car go to different places? (yes / it stayed in one place) → did the message say what it really did and saw? (yes / no)
 - **RB.42** Issue #658. Type "Wander around the room for 3 minutes" and click **Start**. While the car drives, press **STOP**. → did the car stop at once, and does the Task panel say Stopped? (yes / no) Type "Drive to the chair" and click **Start**. While the car drives, press **STOP** again. → did the car stop at once and stay still? (yes / no) Switch off **AI Tasks**.
-- **RB.29** Issue #659. Make sure that ⚙ → Assistant → **AI Tasks** is off. Put raspbot1 on the floor. Say "(wake word), drive the Raspbot to the door". → did the assistant say that AI Tasks is off, with no movement? (yes / no: what it said)
+- **RB.37** Issue #657. Put a sheet of paper under the car, with its edge along the car's side. Ask Claude Code 5 times: "Use raspbot_turn: right, 90 degrees." Then 5 times to the left. → how many of the 10 turns were a right angle, to the eye? (0 to 10) → write what the tool said for each turn (`turned_deg` and `how`).
+- **RB.38** Issue #657. On the floor, make two marks 50 cm apart (19 3/4 in). Put the car's front at the first mark, with 1.5 m free in front of it. Ask Claude Code: "Use raspbot_drive: forward, 50 cm", then "back, 50 cm", 5 times each. → how far from the mark did the car's front stop? (in inches, before or after the mark, for each drive) → write what the tool said for each drive (`driven_cm`, `drift` and `how`). → did the car drive straight? (yes / left / right)
+- **RB.43** Issue #674. Put a cup on the floor, 1 m in front of raspbot1, with 1 m free around the car. Stay near the car, with **STOP** in reach. Switch on **AI Tasks**. In AI Control's Task panel, select raspbot1, type "Take a picture, then turn around by 180 degrees" and click **Start**. When it is done, type "Go back to the cup that you saw before" and click **Start**. → did "What the AI did" show **Looked at older pictures**? (yes / no) → did the car go to the cup? (yes / no: what it did) Switch off **AI Tasks**.
+
+### 4. Spoken goals
 - **RB.30** Issue #659. Switch on **AI Tasks**. Put a chair 2 m in front of raspbot1, with a clear floor between them. Keep one hand at **STOP**. Say "(wake word), drive the Raspbot to the chair". → did the assistant say the robot and the goal before the wheels turned? (yes / no) → did it say the result at the end, on the same screen? (yes / no: what it said) → was the result true? (yes / no)
 - **RB.31** Issue #659. Clear the floor around raspbot1. Say "(wake word), make the Raspbot look around the room". While it moves, ask "(wake word), what is the Raspbot doing?" → did the answer fit what it did? (yes / no) Press **STOP**. → did the car stop at once, and did the assistant say that STOP ended the task? (yes / no) Switch off **AI Tasks**.
-- **RB.43** Issue #674. Do RB.36 first. Put a cup on the floor, 1 m in front of raspbot1, with 1 m free around the car. Stay near the car, with **STOP** in reach. Switch on **AI Tasks**. In AI Control's Task panel, select raspbot1, type "Take a picture, then turn around by 180 degrees" and click **Start**. When it is done, type "Go back to the cup that you saw before" and click **Start**. → did "What the AI did" show **Looked at older pictures**? (yes / no) → did the car go to the cup? (yes / no: what it did) Switch off **AI Tasks**.
+- **RB.29** Issue #659. Make sure that ⚙ → Assistant → **AI Tasks** is off. Put raspbot1 on the floor. Say "(wake word), drive the Raspbot to the door". → did the assistant say that AI Tasks is off, with no movement? (yes / no: what it said)
 
 ---
 
@@ -141,7 +129,7 @@ Plug in `so101-white` (its USB cable and its power supply) and its two cameras, 
 - **AR.24** Issue #651. Put the leader and the follower in the same pose. On **Training**, press **Start LeRobot Control** and wait until the follower follows. Hold the follower. Tell Claude Code: "Use the lab-os stop tool." → did the follower go limp? (yes / no) → did Claude Code say that the green arm goes limp? (yes / no) Then shut lab-os down with ⏻ on the hub: Ctrl+C does not stop this brain.
 
 ## AI. The AI moves the arm: the other steps (60 min)
-Do the part "First: AI control" first. Switch on **The Assistant May Move the Arm** again after AI.1.
+Do the part "First: full runs by the AI" first. Switch on **The Assistant May Move the Arm** again after AI.1.
 
 **STOP and Claude Code:** after you press STOP, Claude Code cannot move a robot. Press **Resume** on AI Control before the next step in which Claude Code moves a robot (`docs/guides/ai-control.md` → "After STOP: Resume").
 
@@ -208,7 +196,7 @@ Plug in `so101-white` and `so101-green` (each its USB cable and its power supply
 - **VR.41** Issue #649. Do AR.18 until the page says "STOP not confirmed: press STOP again". Before you connect the power again, open the hub in VR, then **SO-101 Monitor**. → can you read the whole red line "STOP not confirmed: press STOP again" under the arm? (yes / no: what is missing) Open **AI Control**. → can you read the whole line there too? (yes / no)
 
 ## RB. The Raspbot: the other steps (60 min)
-Turn on raspbot1 on the router's Wi-Fi. You need a stand (or a box) that holds its wheels off the table. Do RB.23 first (in the part "First: AI control"): it checks the page before the first Deploy with the key. On the brain's computer, open **All Pages** → **Raspbot**. In the Programs panel, press **Deploy** beside **lab-os program** (the command is `uv run lab-os raspbot deploy`). Run `uv run lab-os serve`. Keep **STOP** in reach.
+Turn on raspbot1 on the router's Wi-Fi. You need a stand (or a box) that holds its wheels off the table. On the brain's computer, open **All Pages** → **Raspbot**. In the Programs panel, press **Deploy** beside **lab-os program** (the command is `uv run lab-os raspbot deploy`). Run `uv run lab-os serve`. Keep **STOP** in reach.
 - **RB.2** Issue #448. Open **Raspbot** in the hub on `pi-touch`. → is **STOP** in the top strip, beside **Open on…**, with the status row in view? (yes / no) Hold a Drive arrow and lift your finger 10 times, also with a long press. → do the wheels stop each time? (yes / no) Let the car stand. → does **Distance** stay a number, not **Unavailable**? (yes / no)
 - **RB.4** Issue #460. Set **Max Speed** to 100 %, then **Speed** to 100 %. Hold **Forward** for 3 s. → do the small 3D wheels start and stop with the real wheels? (yes / no) → do they turn at the same speed? (yes / 3D faster / 3D slower) Hold **Sideways right**. → does each 3D wheel turn the same way as its real wheel? (yes / no) Set **Max Speed** back to 50 %.
 - **RB.5** Issue #545. Turn the camera left and up with the Pan and Tilt arrows. Press the centre button between the arrows. → does the camera look straight ahead? (yes / no)
