@@ -1,0 +1,19 @@
+# The colours that `find_object` looks for (docs/guides/ai-control.md → "Finding an object by its
+# name"), and "hand me the cube" with it. A name in config/labels.yaml that starts with a colour here
+# ("blue cube") is also looked for by that colour, when the object detector does not find it.
+# Hue in degrees: 0 red, 60 yellow, 120 green, 240 blue. [345, 15] goes over 0.
+version: 1
+
+colours:
+  blue: {hue_deg: [195, 255]}
+  red: {hue_deg: [345, 15]}
+  green: {hue_deg: [85, 175]}
+  yellow: {hue_deg: [40, 70]}
+
+min_saturation: 0.35  # 0-1: grey and white are below this
+min_value: 0.2        # 0-1: black and dark shadows are below this
+min_area_px: 150      # a smaller patch (in a 640-wide picture) is not an object
+
+# The lab's cubes: how long their sides are. A patch that is clearly smaller, longer or thinner on
+# the table is not a cube (a pen, a robot's part).
+cube_cm: 2.5          # the blue cube (GOTCHAS 2026-11-12)

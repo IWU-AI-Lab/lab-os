@@ -475,7 +475,15 @@ READ_TOOLS = {
     "find_object",
     "preview_move",
 }
-MOVE_TOOLS = {"move_joints", "gripper", "move_to", "go_to_pose", "pick_at", "run_program"}
+MOVE_TOOLS = {
+    "move_joints",
+    "gripper",
+    "move_to",
+    "go_to_pose",
+    "pick_at",
+    "run_program",
+    "search_for_object",  # it moves the arm to look (issue #692)
+}
 
 
 async def test_mcp_lists_the_tools_with_their_tiers(rig):

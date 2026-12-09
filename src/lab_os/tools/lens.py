@@ -93,6 +93,14 @@ class Lens:
         f, cx, cy = self.view
         return self.rays(px) * f + (cx, cy)
 
+    def sees(self, px: np.ndarray) -> np.ndarray:
+        """Which pixels of the corrected picture the camera saw (not its black border)."""
+        f, cx, cy = self.view
+        rays = (np.asarray(px, dtype=float) - (cx, cy)) / f
+        at = self.pixels(rays)
+        inside = (at >= 0).all(-1) & (at <= (self.width_px, self.height_px)).all(-1)
+        return inside & (np.linalg.norm(rays, axis=-1) <= _far(self) * 1.01)
+
     def fits(self, width: int, height: int) -> bool:
         """A picture of this size has the shape that the lens was measured with."""
         return abs(height / width - self.height_px / self.width_px) <= 0.02
@@ -159,6 +167,12 @@ def _view(lens: Lens) -> tuple[float, float, float]:
 
 
 @functools.lru_cache(maxsize=8)
+def _far(lens: Lens) -> float:
+    """The picture's corners: further out, the formula can come back into the picture."""
+    return float(np.linalg.norm(lens.rays(_edge(lens.width_px, lens.height_px)), axis=1).max())
+
+
+@functools.lru_cache(maxsize=8)
 def _maps(lens: Lens, w: int, h: int) -> tuple[np.ndarray, np.ndarray]:
     """For each pixel of a corrected picture w × h: where it is in the camera's picture."""
     k = w / lens.width_px
@@ -166,9 +180,7 @@ def _maps(lens: Lens, w: int, h: int) -> tuple[np.ndarray, np.ndarray]:
     u, v = np.meshgrid(np.arange(w) / k, np.arange(h) / k)
     rays = np.stack([(u - cx) / f, (v - cy) / f], -1)
     px = lens.pixels(rays) * k
-    # further out than the picture's corners, the formula can come back into the picture
-    far = np.linalg.norm(lens.rays(_edge(lens.width_px, lens.height_px)), axis=1).max()
-    px[np.linalg.norm(rays, axis=-1) > far * 1.01] = -10
+    px[np.linalg.norm(rays, axis=-1) > _far(lens) * 1.01] = -10
     return px[..., 0].astype(np.float32), px[..., 1].astype(np.float32)
 
 

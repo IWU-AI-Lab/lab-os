@@ -92,7 +92,7 @@ class ArmCamera:
             worst_mm=self.error_mm,
             when=self.when,
             lens=self.lens,
-            camera_cm=tuple(float(v) for v in place) if self.mount == WRIST else None,
+            **{"camera_cm" if self.mount == WRIST else "stand_cm": tuple(map(float, place))},
         )
 
 

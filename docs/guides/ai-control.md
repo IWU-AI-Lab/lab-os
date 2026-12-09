@@ -80,13 +80,14 @@ An AI task then goes on with the next AI: OpenAI → Claude Code → Gemini → 
 | `pose_view` | read | A **picture** of the arm's 3D model in its pose now, with optional `marks` ("Seeing the pose") |
 | `camera_snapshot` | read | One real picture from a camera, with the table's **cm grid** when the camera has a table map. `board: true` adds the tic-tac-toe board |
 | `table_point` | read | One pixel of such a picture → x and y on the table, in cm. For the wrist camera: a pixel of its newest picture |
-| `find_object` | read | Finds an object by its name in a camera's picture ("Finding an object by its name") |
+| `find_object` | read | Finds an object by its name with all the arm's cameras at the same time. Nothing moves ("Finding an object by its name") |
 | `preview_move` | read | Checks a move or a path of moves, and moves nothing ("Checking a move first") |
 | `move_joints` | move | Some joints to angles, or by amounts (`relative: true`) |
 | `gripper` | move | 0 = closed, 100 = fully open |
 | `move_to` | move | The gripper point in a **straight line** to (x, y, z), with an optional tool angle. It says "can't reach" instead of a guess |
 | `go_to_pose` | move | A named pose |
 | `pick_at` | move | A full pick in one call ("Picking up") |
+| `search_for_object` | move | Finds an object. When no camera sees it, the arm turns and looks at the table with the wrist camera ("Finding an object by its name") |
 | `run_program` | move | One short Python program that calls the robot functions ("One program") |
 | `stop` | always | Stop now and hold, for any controller. It also ends LeRobot Control and the trained policy: the green arm then goes limp, and the answer says so |
 
@@ -178,22 +179,26 @@ Do this one time, and again when the stand camera or the arm moves. If the camer
 To try it without a camera, add `--image picture.jpg`.
 
 ## Finding an object by its name
-`find_object(label)` runs the brain's object detector (YOLOE, the same model as the Raspbot's labels) on a camera's picture. It knows the words in `config/labels.yaml` (for example "cup", "pen", "blue cube"; "cube" finds each coloured cube). A name with no word there is refused, with the list of words. To add a word, put it in `config/labels.yaml`, run `uv run lab-os labels build`, and start the brain again.
-- An arm uses its first camera with a table map. Give `camera` for another one.
-- Each match gives its `score`, its place in the picture and, on a camera with a table map, `table_cm` (its middle on the table, as `move_to` and `pick_at` take it). The middle is half the object's width behind the box's lower edge: correct for a cube, a cup and a pen that lies across the picture. In the wrist camera's picture, it is the middle of the box, half the object's size above the table.
+`find_object(label)` runs the brain's object detector (YOLOE, the same model as the Raspbot's labels) on the pictures of all the arm's cameras, taken at the same time. Nothing moves. It knows the words in `config/labels.yaml` (for example "cup", "pen", "blue cube"; "cube" finds each coloured cube). A name with no word there is refused, with the list of words. To add a word, put it in `config/labels.yaml`, run `uv run lab-os labels build`, and start the brain again.
+- **Two cameras:** when both cameras see the object at about the same place (2.5 cm), the answer has one match with both camera names (`cameras`). When the places are different, the answer has two matches, and its `message` says so. Give `camera` to look with one camera only.
+- **The colour:** in a picture where the detector finds nothing, a name with a colour ("blue cube") is also looked for by its colour. The colours and the cubes' size are in `config/colours.yaml`. A patch with a size that does not fit a cube is not a cube (a pen, a part of a robot). The colour also checks the detector: on 2026-12-08 it called the blue cube "green cube". `how` says how each match was found: `detector` or `colour`. Without the detector's model, only the colour finds things.
+- **Only `found` is for a pick:** each match gives `table_cm` (its middle on the table, as `move_to` and `pick_at` take it), its place in the picture, and the other camera's under `also`. A match that the arm cannot reach is in `out_of_reach`. A match on the arm itself, cut off by the edge of the picture, or with the wrong colour or size is in `ignored`, with the reason.
+- **The place:** for a box of the detector, the middle is half the object's width behind the box's lower edge: correct for a cube, a cup and a pen that lies across the picture. In the wrist camera's picture, it is the middle of the box, half the object's size above the table. For a cube with a colour patch, the patch gives the middle (about 0.5 cm exact on the pictures of 2026-12-08).
+
+`search_for_object(label)` first does the same as `find_object`. Only when no camera sees the object, the arm turns and looks at the other parts of the table with the wrist camera, about 15 cm above the table. It does not fold away first. It stops as soon as a camera sees the object, after 75 s, or when it has seen the table that the arm reaches. Each move is a `move_joints` call with its checks: STOP, the soft limits, the floor, one controller at a time. The answer says `found`, `out_of_reach`, `not_found` (with `seen_pct`) or `stopped`. It needs the wrist camera measured with `lab-os arm-cameras`. "Hand me the cube" uses the same two steps.
 
 ## One program
 With `run_program`, the AI writes one short Python program, and the brain runs it at once, with no model call between the steps. The MCP server tells the AI to prefer one program over many single moves.
-- **Functions:** the tools of the connected robots' skills, for example `arm_status`, `list_poses`, `find_object`, `find_cube` (the surest blue cube, or `None`), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`; the Raspbot's `turn(direction, degrees)`, `drive(direction, cm=20)`, `look`, `approach` and `find_object` (give `robot=`). Also `snapshot(camera)`, `crop(…)`, `math`, `statistics`, `print` and the plain builtins. The answer lists them under `functions`.
+- **Functions:** the tools of the connected robots' skills, for example `arm_status`, `list_poses`, `find_object`, `find_cube` (the surest blue cube, or `None`), `search_for_object` (it moves the arm to look), `table_point`, `move_to`, `pick_at`, `gripper`, `go_to_pose`, `move_joints`, `preview_move`, `wait`; the Raspbot's `turn(direction, degrees)`, `drive(direction, cm=20)`, `look`, `approach` and `find_object` (give `robot=`). Also `snapshot(camera)`, `crop(…)`, `math`, `statistics`, `print` and the plain builtins. The answer lists them under `functions`.
 - **Memory:** the variables, functions and pictures stay for the next program in the same `session` (default `main`). The session ends with `end_session: true`, with **Forget** on AI Control (only on a screen that may drive), or when the brain stops.
 - **Limits:** no imports, no files, no network, no names that start with `_` (RestrictedPython). The time limit is 120 s by default, 300 s at most. One program runs at a time in a session.
 - **Safety:** every call has the same checks as a single tool call. STOP on any page, also a Raspbot or ROS 2 page, ends the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it.
 - AI Control shows the program ("Program 3") with its code, and each of its calls below it.
 
 ## Picking up
-`pick_at(x_cm, y_cm, height_cm=2.5, open_pct=100)` picks up the object at (x, y) in one call, in five steps, each through the same safety path:
+`pick_at(x_cm, y_cm, height_cm=2.5, open_pct=100, label=None)` picks up the object at (x, y) in one call, in five steps, each through the same safety path:
 1. Open the gripper.
-2. Go 6 cm above the object, pointing straight down. Where straight down cannot reach, the gripper tilts by up to 60° (`tool_angle_deg` in the result). The gripper point is on the fixed jaw, so it goes 2 cm beside the object.
+2. Go 6 cm above the object, pointing straight down. Where straight down cannot reach, the gripper tilts by up to 60° (`tool_angle_deg` in the result). The gripper point is on the fixed jaw, so it goes 2 cm beside the object. There, the wrist camera looks for the object (`label`, or the name that `find_object` gave for that place). When it sees the object up to 3 cm from (x, y), the arm goes above the place that it sees (`last_look` in the result).
 3. Go straight down, 4 cm below the object's top, never below the floor.
 4. Close.
 5. Lift back up.

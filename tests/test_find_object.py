@@ -1,7 +1,8 @@
 # ruff: noqa: F811 (`desk` is a fixture from test_arm_desk, used as an argument)
 """Issue #568: find_object finds any object by its name (the object detector on a camera's
 picture, then the camera's table map). A fake detector finds coloured patches, so no model is
-needed. On the fake arm and the fake Raspbot; no hardware."""
+needed. On the fake arm and the fake Raspbot; no hardware. Issue #692: all the arm's cameras at
+the same time, and the colour as the second way."""
 
 import io
 import json
@@ -9,15 +10,15 @@ import json
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image, ImageDraw
-from test_arm_desk import SETUP, desk  # noqa: F401 (desk: a fixture)
+from test_arm_desk import STAND, desk  # noqa: F401 (desk: a fixture)
 from test_hub_server import make_app
 from test_table_map import _plain_map
 
-from lab_os.hub import arm_desk
 from lab_os.hub.server import BRAIN, ROBOT_TOOLS
 from lab_os.object_labels import NO_MODEL
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.page import CAMERA
+from lab_os.tools import colour_search
 from lab_os.tools import find_object as finder
 from lab_os.tools.mcp_server import create_mcp_server
 from lab_os.tools.robot import Refused
@@ -30,32 +31,37 @@ COLOURS = {"blue cube": (195, 255), "cup": (345, 15), "pen": (100, 150)}
 
 class ColourDetector:
     """A stand-in for the YOLOE detector: the largest patch of each word's colour is that thing
-    (a box as fractions of the picture, as `Detector.detect` gives)."""
+    (a box as fractions of the picture, as `Detector.detect` gives). `rename`: a word that it
+    gives another word, as YOLOE called the blue cube "green cube" (issue #692)."""
 
     names = NAMES
 
-    def __init__(self):
+    def __init__(self, rename: dict | None = None):
         self.pictures = 0
+        self.rename = rename or {}
 
     def detect(self, jpeg: bytes) -> list[dict]:
         self.pictures += 1
+        hsv = colour_search.read_hsv(jpeg)
+        h, w = hsv.shape[:2]
         out = []
         for name, hue in COLOURS.items():
-            found = arm_desk._cube_patch(jpeg, arm_desk.HandOver(**{**_setup(), "hue_deg": hue}))
-            if found is None:
+            found = colour_search.patches(hsv, colour_search.Colour(name, hue), 150)
+            if not found:
                 continue
-            patch, w, h = found
-            s = arm_desk.SCALE
-            rows, cols = [r for r, _ in patch], [c for _, c in patch]
-            x1, y1 = min(cols) * s, min(rows) * s
-            x2, y2 = (max(cols) + 1) * s, (max(rows) + 1) * s
-            box = {"x": x1 / w, "y": y1 / h, "w": (x2 - x1) / w, "h": (y2 - y1) / h}
-            out.append({"name": name, "score": 0.9, "box": box})
+            b = found[0].box
+            box = {"x": b["x"] / w, "y": b["y"] / h, "w": b["w"] / w, "h": b["h"] / h}
+            out.append({"name": self.rename.get(name, name), "score": 0.9, "box": box})
         return out
 
 
-def _setup() -> dict:
-    return {f: getattr(SETUP, f) for f in SETUP.__dataclass_fields__}
+class NoMatches:
+    """A detector that finds nothing: only the colour search finds things."""
+
+    names = NAMES
+
+    def detect(self, jpeg: bytes) -> list[dict]:
+        return []
 
 
 def table_picture(*things) -> bytes:
@@ -131,7 +137,7 @@ def use_fakes(desk, detector=None):
     """The desk's stand camera as the arm's camera, and the fake detector."""
     det = detector or ColourDetector()
     desk.robot.detector = lambda: det
-    desk.robot.cameras = lambda: [SETUP.camera]
+    desk.robot.cameras = lambda: [STAND]
     return det
 
 
@@ -147,7 +153,7 @@ async def test_find_object_on_the_arm_finds_each_by_its_name(desk):
     server = create_mcp_server(desk.robot)
     for (x, y, *_), label in ((CUBE, "cube"), (CUP, "cup"), (PEN, "pen")):
         r = await call(server, "find_object", {"label": label})
-        assert r["camera"] == SETUP.camera and r["count"] == 1, r
+        assert r["camera"] == STAND and r["count"] == 1, r
         assert r["found"][0]["table_cm"] == pytest.approx({"x": x, "y": y}, abs=1.0)
     entries = [e for e in desk.robot.calls.entries if e["tool"] == "find_object"]
     assert len(entries) == 3 and entries[0]["outcome"] == "ok"  # on AI Control
@@ -186,6 +192,11 @@ async def test_find_cube_in_a_program_calls_find_object(desk):
     desk.shot["jpeg"] = table_picture(CUP)  # no cube: None, as before
     r = await server.call_tool("run_program", {"code": "result = find_cube()"})
     assert json.loads(r.content[0].text)["value"] is None
+    desk.shot["jpeg"] = table_picture(CUBE)  # a camera sees it: the search moves nothing
+    code = "r = search_for_object('blue cube')\nresult = [r['result'], r['looks']]"
+    r = await server.call_tool("run_program", {"code": code})
+    assert json.loads(r.content[0].text)["value"] == ["found", 0]
+    assert not any(e["tool"] == "move_joints" for e in desk.robot.calls.entries)
 
 
 # ---------- the Raspbot ----------
@@ -213,3 +224,120 @@ async def test_the_raspbot_finds_an_object_in_its_own_picture():
         "run_program", {"code": f"result = find_object('cup', robot={car.name!r})['count']"}
     )
     assert json.loads(r.content[0].text)["value"] == 1
+
+
+# ---------- all the arm's cameras, and the colour (issue #692) ----------
+
+COLOURS_YAML = colour_search.load()
+SIDE_CAM, TOP_CAM = "arm-cam-stand", "arm-cam-wrist"
+
+
+def views(*pictures) -> list[finder.View]:
+    """Two cameras with `_plain_map`'s view (each its own picture)."""
+    names = (SIDE_CAM, TOP_CAM)
+    return [finder.View(n, jpeg, _plain_map(n)) for n, jpeg in zip(names, pictures, strict=False)]
+
+
+def find(detector, pictures, label="blue cube", reach=None) -> dict:
+    return finder.find(detector, views(*pictures), label, COLOURS_YAML, reach)
+
+
+def test_a_cube_that_both_cameras_see_is_one_match_with_both_names():
+    r = find(ColourDetector(), [table_picture(CUBE), table_picture(CUBE)])
+    assert r["count"] == 1 and r["found"][0]["cameras"] == [SIDE_CAM, TOP_CAM], r
+    assert r["found"][0]["table_cm"] == pytest.approx({"x": 20, "y": 5}, abs=0.6)
+    assert r["found"][0]["also"][0]["camera"] == TOP_CAM and "different" not in r["message"]
+
+
+def test_a_cube_hidden_from_one_camera_is_that_cameras():
+    r = find(ColourDetector(), [table_picture(CUP), table_picture(CUBE)])
+    assert r["count"] == 1 and r["found"][0]["cameras"] == [TOP_CAM], r
+
+
+def test_two_places_are_two_matches_and_the_answer_says_so():
+    other = (26, -8, BLUE, 2.5, 2.5)
+    r = find(ColourDetector(), [table_picture(CUBE), table_picture(other)])
+    assert r["count"] == 2 and {f["cameras"][0] for f in r["found"]} == {SIDE_CAM, TOP_CAM}
+    assert "different places, also between the cameras" in r["message"], r["message"]
+
+
+def test_a_cube_found_only_by_its_colour():
+    r = find(NoMatches(), [table_picture(CUBE, CUP)])
+    assert r["count"] == 1 and r["found"][0]["how"] == "colour", r
+    assert r["found"][0]["table_cm"] == pytest.approx({"x": 20, "y": 5}, abs=0.6)
+    assert "found by its colour" in r["message"]
+    r = find(NoMatches(), [table_picture(CUBE)], label="cube")  # each cube's colour
+    assert r["count"] == 1 and r["found"][0]["name"] == "blue cube", r
+    r = find(ColourDetector(), [table_picture(CUBE, CUP)])
+    assert r["found"][0]["how"] == "detector"  # the detector first
+
+
+def test_a_blue_pen_is_not_a_blue_cube():
+    pen = (24, 0, BLUE, 14, 1)
+    r = find(NoMatches(), [table_picture(pen)])
+    assert r["count"] == 0, r
+    assert "does not fit a cube" in r["ignored"][0]["why"] or "too large" in r["ignored"][0]["why"]
+    r = find(NoMatches(), [table_picture(pen, CUBE)])  # beside the cube: only the cube
+    assert r["count"] == 1 and r["found"][0]["table_cm"]["y"] == pytest.approx(5, abs=0.6)
+
+
+def test_a_green_robot_part_is_not_a_green_cube():
+    """The green arm beside the white one: a large green part, and a piece of it at the picture's
+    edge (issue #692: the detector called it "green cube", and an AI task tried to pick it)."""
+    part = (12, -10, GREEN, 6, 3)  # too large
+    piece = (8, -31.5, GREEN, 2.5, 2.5)  # at the picture's edge (y -31.5 cm: 635 px)
+    r = find(NoMatches(), [table_picture(part, piece)], label="cube")
+    assert r["count"] == 0 and "out_of_reach" not in r, r
+    why = {f["why"] for f in r["ignored"]}
+    assert any("too large" in w for w in why) and any("outside the picture" in w for w in why)
+
+
+def test_the_detectors_wrong_colour_is_corrected():
+    """YOLOE called the blue cube "green cube" at 0.93 (2026-12-08): its box's colour counts."""
+    r = find(ColourDetector(rename={"blue cube": "green cube"}), [table_picture(CUBE)])
+    assert r["count"] == 1 and r["found"][0]["name"] == "blue cube", r
+    assert (
+        find(
+            ColourDetector(rename={"blue cube": "green cube"}),
+            [table_picture(CUBE)],
+            label="green cube",
+        )["count"]
+        == 0
+    )
+
+
+def test_what_the_arm_cant_reach_or_lies_on_the_arm_is_not_found():
+    far = (40, 20, BLUE, 2.5, 2.5)
+    reach = finder.Reach((4.0, 38.0), (-110.0, 110.0))
+    r = find(ColourDetector(), [table_picture(far)], reach=reach)
+    assert r["count"] == 0 and r["out_of_reach"][0]["table_cm"]["x"] == pytest.approx(40, abs=1)
+    assert "can't reach" in r["message"]
+    # the stand camera 60 cm above the base, the arm's links along y = 0 from the base to 25 cm out
+    m = _plain_map(SIDE_CAM)
+    m.stand_cm = (0.0, 0.0, 60.0)
+    links = [(0.0, 0.0, 5.0), (12.0, 0.0, 15.0), (25.0, 0.0, 8.0)]
+    on_arm = (14, 0.5, BLUE, 2.5, 2.5)
+    v = finder.View(SIDE_CAM, table_picture(on_arm), m)
+    r = finder.find(
+        NoMatches(), [v], "blue cube", COLOURS_YAML, finder.Reach((4, 38), (-110, 110), links)
+    )
+    assert r["count"] == 0 and r["ignored"][0]["why"] == "it is on the robot arm", r
+
+
+async def test_find_object_looks_with_every_camera_and_moves_nothing(desk):
+    from test_arm_desk import WRIST, look_pose
+
+    det = use_fakes(desk)
+    desk.robot.cameras = lambda: [STAND, WRIST]
+    desk.robot.arm.joints = desk.robot.arm.read_joints() | look_pose(desk)
+    before = desk.robot.arm.read_joints()
+    desk.shot["jpeg"] = table_picture(CUP)  # the stand camera sees no cube
+    desk.shot["wrist"] = (24.0, 4.0)
+    r = await desk.robot.call("find_object", label="blue cube")
+    assert r["cameras"] == [STAND, WRIST] and "camera" not in r and det.pictures == 2
+    assert r["count"] == 1 and r["found"][0]["cameras"] == [WRIST], r
+    assert r["found"][0]["table_cm"] == pytest.approx({"x": 24, "y": 4}, abs=1.0)
+    assert desk.robot.arm.read_joints() == before  # nothing moved
+    assert "search_for_object" in desk.robot.ai_tools()  # the tool that moves to look
+    one = await desk.robot.call("find_object", label="blue cube", camera=STAND)
+    assert one["camera"] == STAND and one["count"] == 0
