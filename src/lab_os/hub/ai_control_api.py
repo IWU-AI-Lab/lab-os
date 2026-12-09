@@ -31,6 +31,7 @@ async def api_ai_calls(request: web.Request) -> web.Response:
             "calls": calls[-50:],
             "mcp": mcp.url if mcp and not mcp.failed else None,
             "motion_allowed": app[BRAIN].venue.motion_allowed,
+            "may_drive": screen_may_drive(request),  # this screen (issue #695)
             "control": tools.who_has_control(),
             "programs": app[PROGRAMS].summary(),
             "may_forget": _may_start_task(request),

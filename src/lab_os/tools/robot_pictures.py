@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 
+from lab_os import jpeg_warnings
 from lab_os.tools.robot_rules import PICTURE_WAIT_S, PICTURE_WIDTH_PX, Refused
 
 log = logging.getLogger(__name__)
@@ -88,7 +89,9 @@ def grab_frame(path: str):
         # These cameras start black, then auto-exposure overshoots to white: keep reading until
         # the brightness has held still for a few frames (at most ~6 s).
         while time.monotonic() - start < 6:
-            ok, got = cap.read()
+            ok = cap.grab()
+            if ok:  # libjpeg's lines counted, not printed (issue #695)
+                ok, got = jpeg_warnings.retrieve(cap, path)
             if not ok:
                 continue
             frame = got

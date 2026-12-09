@@ -415,7 +415,7 @@ $("#mic").addEventListener("pointerdown", micStart);
 for (const t of ["pointerup", "pointercancel"]) $("#mic").addEventListener(t, micEnd);
 $("#mic").addEventListener("contextmenu", (e) => e.preventDefault());
 
-/* ---------- the ⋮ menu: Full screen, the wake word, Conversation mode, Recent Actions ---------- */
+/* ---------- the ⋮ menu: Full screen, the wake word, Conversation mode, Recent Actions, All Pages ---------- */
 const menu = $("#menu"), more = $("#more");
 function openMenu(on) {
   menu.hidden = $("#menu-veil").hidden = !on;
@@ -452,6 +452,8 @@ function showConverse(ev) {
   if (ev.why && !/button/.test(ev.why)) showError(`The conversation ended: ${ev.why}.`);
 }
 $("#m-acts").addEventListener("click", () => { openMenu(false); openWin("acts"); });
+// the other pages (issue #695): a phone that opens the hub's address gets this page, so the menu has the way there
+$("#m-pages").addEventListener("click", () => { openMenu(false); location.href = "/pages"; });
 
 /* ---------- the windows: the conversation (tap the core) and Recent Actions ---------- */
 let openId = "";

@@ -171,3 +171,13 @@ async def test_forget_needs_may_drive(aiohttp_client, another_screen):
     app[srv.DRIVE_FROM].add(HERE)
     assert (await (await client.get("/api/ai-calls")).json())["may_forget"] is True
     assert (await (await forget()).json())["ok"] and not app[SESSIONS].summary()
+
+
+async def test_ai_control_says_if_this_screen_may_drive(aiohttp_client, another_screen):
+    """Issue #695: /api/ai-calls says the venue's permission and this screen's apart."""
+    app = make_app()
+    client = await aiohttp_client(app)
+    d = await (await client.get("/api/ai-calls")).json()
+    assert d["may_drive"] is False and "motion_allowed" in d
+    app[srv.DRIVE_FROM].add(HERE)
+    assert (await (await client.get("/api/ai-calls")).json())["may_drive"] is True
