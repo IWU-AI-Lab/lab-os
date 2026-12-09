@@ -441,42 +441,35 @@ HOLD_PAD = SRC / "web" / "hold-pad.js"
 HOLD_PAD_SCRIPT = """
 const { bindPad } = await import(process.argv[1]);
 class Node extends EventTarget {
-  constructor(dir) { super(); this.dataset = { dir }; this.disabled = false;
-    this.classList = { add() {}, remove() {} }; }
+  constructor(dir) { super(); this.dataset = { dir }; this.disabled = false; this.styles = {};
+    this.classList = { add() {}, remove() {} };
+    this.style = { setProperty: (name, value) => { this.styles[name] = value; } }; }
   setPointerCapture() {}
 }
 const ev = (type, props = {}) => Object.assign(new Event(type, { cancelable: true }), props);
 const results = {};
-for (const how of JSON.parse(process.argv[2])) {
+// each case: [name, "page" or "button", the event's type (or null), its fields]; finger = pointer 7
+for (const [name, where, type, props] of JSON.parse(process.argv[2])) {
   const button = new Node("forward"), win = new EventTarget();
   const pad = { querySelectorAll: () => [button] };
   let presses = 0, releases = 0;
   const p = bindPad(pad, () => presses++, () => releases++, win);
   button.dispatchEvent(ev("pointerdown", { button: 0, pointerId: 7 }));
-  const target = how.startsWith("page-") ? win : button;
-  const type = how.replace("page-", "");
-  target.dispatchEvent(ev(type, { pointerId: 99 }));
+  let menu = true;
+  if (type) {
+    const e = ev(type, props);
+    (where === "page" ? win : button).dispatchEvent(e);
+    menu = !e.defaultPrevented;
+  }
   await new Promise((r) => setTimeout(r, 250));
-  results[how] = { presses, releases };
+  results[name] = { presses, releases, menu, callout: button.styles["-webkit-touch-callout"] };
 }
 console.log(JSON.stringify(results));
-process.exit(0);  // the held button's timer still runs
+process.exit(0);  // a held button's timer still runs
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node isn't installed")
-def test_a_drive_button_lets_go_on_every_release():
-    """Issue #448: on the Pi touchscreen a drive button stayed pressed after the finger lifted. A
-    pointerup with another pointer id, a touchend, a long press and more on the page let go."""
-    hows = [
-        "page-pointerup",
-        "page-pointercancel",
-        "page-touchend",
-        "page-touchcancel",
-        "page-contextmenu",
-        "contextmenu",
-        "none",  # no release: the button keeps driving
-    ]
+def _hold_pad(cases: list) -> dict:
     out = subprocess.run(
         [
             shutil.which("node"),
@@ -484,17 +477,55 @@ def test_a_drive_button_lets_go_on_every_release():
             "-e",
             HOLD_PAD_SCRIPT,
             HOLD_PAD.as_uri(),
-            json.dumps(hows),
+            json.dumps(cases),
         ],
         capture_output=True,
         text=True,
         check=True,
     )
-    results = json.loads(out.stdout)
-    held = results.pop("none")
-    assert held["presses"] >= 2 and held["releases"] == 0
+    return json.loads(out.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node isn't installed")
+def test_a_drive_button_lets_go_on_every_release():
+    """Issue #448: on the Pi touchscreen a drive button stayed pressed after the finger lifted. A
+    pointerup with another pointer id, a touchend and more on the page let go."""
+    other = {"pointerId": 99}
+    results = _hold_pad(
+        [
+            ["page-pointerup", "page", "pointerup", other],
+            ["page-pointercancel", "page", "pointercancel", other],
+            ["page-touchend", "page", "touchend", other],
+            ["page-touchcancel", "page", "touchcancel", other],
+            ["pointerup", "button", "pointerup", {"pointerId": 7}],
+            ["pointercancel", "button", "pointercancel", {"pointerId": 7}],
+            ["lostpointercapture", "button", "lostpointercapture", {"pointerId": 7}],
+            # the held mouse moves with no button down: its pointerup got lost
+            ["page-pointermove-up", "page", "pointermove", {"pointerId": 7, "buttons": 0}],
+        ]
+    )
     for how, seen in results.items():
-        assert seen == {"presses": 1, "releases": 1}, how  # no repeat after the release
+        assert (seen["presses"], seen["releases"]) == (1, 1), how  # no repeat after the release
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node isn't installed")
+def test_a_drive_button_stays_held_on_a_long_press():
+    """Issue #708: an Android phone sends contextmenu after about one second while the finger is
+    still down. The button stays held (issue #448 let it go there), and no menu opens."""
+    results = _hold_pad(
+        [
+            ["none", "page", None, {}],  # no release: the button keeps driving
+            ["page-contextmenu", "page", "contextmenu", {"pointerId": 7}],
+            ["contextmenu", "button", "contextmenu", {"pointerId": 7}],
+            # the finger moves while it holds the button; another pointer moves with no button down
+            ["page-pointermove-down", "page", "pointermove", {"pointerId": 7, "buttons": 1}],
+            ["page-pointermove-other", "page", "pointermove", {"pointerId": 99, "buttons": 0}],
+        ]
+    )
+    for how, seen in results.items():
+        assert seen["presses"] >= 2 and seen["releases"] == 0, how
+        assert seen["callout"] == "none", how  # a long press shows no callout and selects no text
+    assert not results["page-contextmenu"]["menu"] and not results["contextmenu"]["menu"]
 
 
 async def test_the_camera_picture_is_relayed(aiohttp_client, tmp_path):
