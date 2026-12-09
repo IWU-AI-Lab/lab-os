@@ -715,6 +715,11 @@ async def test_after_a_move_the_arm_holds_its_target_and_the_next_starts_there()
         arm, stops = tools.arm, tools.arm.stops
         r = await tools.call("move_joints", joints={"shoulder_pan": 10})
         assert r["result"] == "arrived" and "sag_trim" not in r  # shoulder_pan doesn't hang
+        assert tools.loop.held_goal["shoulder_pan"] == 10  # at once, before the freeze's tick
+        for _ in range(200):  # the next tick freezes: a busy computer ticks late
+            if tools.loop.frozen:
+                break
+            await asyncio.sleep(0.01)
         assert arm.holds == 1 and arm.stops == stops
         assert tools.loop.held_goal["shoulder_pan"] == 10
         assert tools._joints_now()["shoulder_lift"] == arm.joints["shoulder_lift"]  # the goal

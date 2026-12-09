@@ -135,7 +135,7 @@ async def test_the_api_equivalent_is_apart_from_the_money(brain):
 
 
 async def test_another_key_and_an_unknown_tool_are_refused(brain):
-    b = await brain([call("read_doc", name="AGENTS"), "hang"])
+    b = await brain([{"tool": "read_doc", "args": {"name": "AGENTS"}}, "hang"])
     b.task.start("Look", "code", b.arm)
     await until(lambda: b.runs() and b.runs()[0]["answers"])
     run = b.runs()[0]
