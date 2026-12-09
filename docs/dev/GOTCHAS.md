@@ -6,6 +6,13 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — The AI stood in front of the chair and did not know it (issue #706)
+**What:** the task "Drive to the chair" ended as Failed, a foot from the chair. The detector (YOLOE) found no chair, the front sensor measured 80 cm, and the model believed both.
+**The detector:** in the saved pictures, the chair's score was 0.5 to 0.8 from far away and 0.11 to 0.2 directly in front (the limit is 0.3). The camera then sees the chair from below, and the chair is 0.58 of the picture wide. A lower limit is no answer: wrong objects have the same scores.
+**The sensor:** an office chair has one thin foot. The sensor looks past it and measures the thing behind it.
+**The model:** "the picture counts more than the detector" in the instructions was not sufficient. `gpt-6-luna` saw the chair "large and straight ahead", read "Front distance: 80 cm" under the picture, and drove on. Three things together helped: the line under the picture says that the sensor misses thin legs, the instructions have an example with numbers, and the note after each step says when the car is there. Then it was right 5 of 5 times. Without the sentence "a chair that you see whole is still far away", it once said "done" far from the chair.
+**The notes:** asked for a note at the end, a model writes one each time, also "none". Both notes of that day were about the room or one failure. The instruction now says that most tasks need no note.
+
 ### 2026-12-08 — raspbot1 went left at a low speed and right at a high one (issue #705)
 **What:** the calibration found one factor for each wheel at 22 % (1.199 left, 0.858 right), and the brain used it at every speed. At 10 to 15 %, the car still went left. By hand at up to 50 %, it went right.
 **Cause:** the left motors need about the same extra power at each speed, not a percentage more. The numbers fit this, but only 22 % was measured. There, the car turned by -7.5, -4.9 and -1.4° a second with a difference of 0, 0.027 and 0.063 between the left and the right power. This is a straight line, and it meets 0 at 0.077. The factors gave a difference of 0.03 at 10 % (too little) and 0.14 at 50 % (too much). Also, the fastest wheel was made 1 again after the factors, so the car never got the full correction.

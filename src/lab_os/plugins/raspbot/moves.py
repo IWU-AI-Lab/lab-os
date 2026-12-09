@@ -13,7 +13,10 @@ really came. One move lasts MOVE_MAX_S at most.
 
 `Mover.turn` is a turn that ends near its goal (issue #705): when the car stands still and the
 camera says that a part is missing, the car turns the rest. All its parts together last MOVE_MAX_S
-at most. `steer.Steering` holds the direction of a drive."""
+at most. `steer.Steering` holds the direction of a drive.
+
+Before an object, the AI's drive forward becomes slower (issue #706, `slow_near`): the car rolls on
+after the front stop, and a fast car came as near as 5 cm. The front stop itself is the same."""
 
 import asyncio
 import contextlib
@@ -53,6 +56,8 @@ TURN_PART = 0.6  # the last part gave less than was asked: ask for more, by this
 STOOD_CM, STOOD_MM, STOOD_PART = 8.0, 15, 0.005  # nothing changed: the car stood still
 SHORT_S = 0.1  # a move that ends this soon after the start's delay never has its full speed
 SHORTEST_S = 0.06
+SLOW_FROM_MM, SLOW_MM = 1000, 400  # from here on slower, and from here on at the slow speed
+SLOW_SPEED = 0.2  # the slow speed of a car with no calibration
 
 
 def now() -> float:
@@ -217,11 +222,13 @@ class Mover:
         owner=None,
         enough: Callable[[], bool] = lambda: False,
         guide=None,
+        slow_near: bool = False,
     ) -> Move:
         """One move in a direction of `driver.DIRECTIONS`, until `target` (degrees or cm), for
         `seconds`, or until `enough()`, `limit_s` or the front stop. `hold`: keep the direction
         with the camera. `guide`: an object to drive to (`follow.Follower`): it steers, and the
-        move ends ("lost") when the camera does not see it any more. Never raises for a refusal:
+        move ends ("lost") when the camera does not see it any more. `slow_near`: a drive forward
+        becomes slower before an object. Never raises for a refusal:
         `Move.result` says it."""
         owner = owner or object()
         move = Move(direction)
@@ -239,7 +246,7 @@ class Mover:
             while eye.open and not eye.pictures and now() < until and not self.why_not(stops):
                 await eye.next(0.2)
             before = None if kind == "turn" else await ranger.still()
-            course = _Course(self.desk, move, ranger, before, guide)
+            course = _Course(self.desk, move, ranger, before, guide, slow_near)
             try:
                 await self._drive(
                     course, stops, owner, target, seconds, speed, limit_s, hold, enough
@@ -319,6 +326,7 @@ class Mover:
                 move.result = "lost"
                 return
             at = now()
+            course.slow_down()
             if move.started is not None:
                 if not desk.moving:
                     move.result, move.message = "stopped", INPUT_STOPPED
@@ -334,7 +342,9 @@ class Mover:
             new = course.steer(at) if hold else 0.0
             if at - pressed >= desk.TICK_S or abs(new - steer) > 0.01:
                 steer = new
-                message = await desk.press(owner, move.direction, ai=True, speed=speed, steer=steer)
+                message = await desk.press(
+                    owner, move.direction, ai=True, speed=speed, steer=steer, most=course.most
+                )
                 if message:
                     move.result, move.message = "refused", message
                     return
@@ -369,9 +379,16 @@ class _Course:
     distance."""
 
     def __init__(
-        self, desk: RaspbotDesk, move: Move, ranger: _Ranger, before: float | None, guide=None
+        self,
+        desk: RaspbotDesk,
+        move: Move,
+        ranger: _Ranger,
+        before: float | None,
+        guide=None,
+        slow_near: bool = False,
     ) -> None:
-        self.guide = guide
+        self.guide, self.slow_near = guide, slow_near
+        self.most = 1.0  # not faster than this now
         self.desk, self.move, self.ranger, self.before = desk, move, ranger, before
         self.cal, self.kind = desk.calibration, KIND[move.direction]
         self.sign = -1 if move.direction in ("left", "back", "strafe-left") else 1
@@ -388,9 +405,26 @@ class _Course:
             return self.sign * sample[2] * self.before / 10
         return None
 
+    @property
+    def speed(self) -> float:
+        """How fast the car drives now: the Speed slider, or slower before an object."""
+        return min(self.desk.speed, self.most)
+
+    def slow_down(self) -> None:
+        """Before an object, the car becomes slower: by the front distance, and at once when the
+        camera sees the object large (the sensor looks between a chair's legs)."""
+        mm = self.desk.bot.fresh_distance_mm
+        if not self.slow_near or self.move.direction != "forward" or mm is None:
+            return
+        slow = self.cal.reliable("forward") or SLOW_SPEED
+        part = (mm - SLOW_MM) / (SLOW_FROM_MM - SLOW_MM)
+        if self.guide is not None and self.guide.large:
+            part = 0.0
+        self.most = slow + (1 - slow) * max(0.0, min(part, 1.0))
+
     def look(self, at: float) -> None:
         """Go on by the times, and take the new pictures and readings."""
-        numbers = self.cal.at(self.move.direction, self.desk.speed)
+        numbers = self.cal.at(self.move.direction, self.speed)
         last = self.at[-1] if self.at else self.move.started
         rolling = max(0.0, at - max(last, self.move.started + numbers.start_s))
         self.at.append(at)
@@ -437,7 +471,7 @@ class _Course:
     def far_enough(self, at: float, target: float | None) -> bool:
         if target is None:
             return False
-        numbers = self.cal.at(self.move.direction, self.desk.speed)
+        numbers = self.cal.at(self.move.direction, self.speed)
         if (short := self._short(at, numbers)) is not None:
             return at - self.move.started >= SHORTEST_S and short >= target
         return self.now(at) + numbers.roll >= target
@@ -458,7 +492,7 @@ class _Course:
         else:
             when, turn = turns[-1]
             rate = self.steering.rate(at, when, -turn, drift)
-        low, high = self.desk.steer_room(self.move.direction)
+        low, high = self.desk.steer_room(self.move.direction, self.speed)
         return max(low, min(rate / self._response(), high))
 
     def pressed(self, at: float, steer: float) -> None:
@@ -478,7 +512,7 @@ class _Course:
         self.read()
         self.at.append(move.ended)
         self.way.append(self.way[-1] if self.way else 0.0)
-        numbers = cal.at(move.direction, move.speed)
+        numbers = cal.at(move.direction, min(move.speed, self.most))
         short = self._short(move.ended, numbers)
         move.amount = self.now(move.ended) + numbers.roll if short is None else max(0.0, short)
         shown = [s for s in move.track.samples if s[0] >= move.ended + cal.delay_s.mean]

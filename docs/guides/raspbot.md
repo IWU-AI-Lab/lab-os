@@ -21,6 +21,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - **One driver at a time:** a page or an AI tool keeps control until it releases it. Another page shows "Another page" under Control.
 - **Front obstacle:** the program stops every move with a forward component when the ultrasonic sensor reads 20 cm or less. The sensor sees only the front. Check the clearance before you move sideways or back, or turn.
 - **Speed:** the program never drives faster than 120 of the board's 255 (100 % on the slider). All pages and the AI share one speed, and **Max Speed** limits it. A page that only watches cannot change the speed or **Max Speed**.
+- **Before an object, an AI move forward becomes slower:** from 1 m in front, down to the lowest speed that moves the car each time, at 40 cm. The **Speed** slider does not move. The stop at 20 cm is the same.
 - **An AI move** lasts 5 seconds at most (an approach: 10 seconds). Then the car stops, and the AI says how far it came.
 - **The calibration** has the same rules. It moves the car by itself, so stay near it and keep **STOP** in reach.
 - **Who may drive:** a page on the brain's computer. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`), or the Command Center allows it. The page says which address to add. When you turn **May drive** off in the Command Center, the open page becomes view-only at once, and the car stops if that page drives it. STOP still works.
@@ -149,7 +150,7 @@ Examples:
 - An open goal: "Wander around the room for 3 minutes." "Look for a cup." "Find out where you can go."
 
 What the car does:
-- It drives to an object that the object detector knows (the words in `config/labels.yaml`). The camera steers the car. If the object gets far from the middle of the picture, the car stops, turns to it and goes on. The car stops 20 cm in front of the object, or when the camera does not see the object for 0.5 s.
+- It drives to an object that the object detector knows (the words in `config/labels.yaml`). The camera steers the car. If the object gets far from the middle of the picture, the car stops, turns to it and goes on. The car stops 20 cm in front of the object, or when the detector does not see the object for 0.5 s. This occurs very near to a chair. The AI then looks at a new picture itself. It is at the chair when the chair is large and straight ahead.
 - It looks around with the camera. To see behind it, the car turns around.
 - It remembers where it was in this task. This path is an estimate, and it gets less exact with each move.
 - It turns away from an obstacle and goes on. If it cannot move, or cannot get away from its place, the task ends as Failed and says why.

@@ -9,6 +9,7 @@ from test_ai_task import call, ended, scripted, setup_for, task_app
 from lab_os import config
 from lab_os.ai import recovery
 from lab_os.ai.robot_memory import MAX_ENTRIES, RobotMemory
+from lab_os.ai.task_loop import _lesson
 from lab_os.hub.server import AI_TASK, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 
@@ -118,11 +119,16 @@ async def test_the_loop_tries_again_a_few_times_then_stops_and_says_why(aiohttp_
     assert "Try again in another way (try 1 of" in said[-1]
     offered = {t["function"]["name"] for t in seen[0]["tools"]}
     assert {"check_step", "finish"} <= offered
-    # AI Control shows each check; the robot's memory keeps why it gave up
+    # AI Control shows each check; a failed try is no fact about the robot (issue #706)
     checks = [e for e in app[TOOLS].calls.entries if e["tool"] == "ai_check"]
     assert len(checks) == recovery.RETRIES + 1 and checks[0]["outcome"] == "error"
-    notes = task.memory.entries(arm)
-    assert len(notes) == 1 and "tried again" in notes[0]["text"]
+    assert task.memory.entries(arm) == []
+
+
+def test_a_model_that_writes_none_gives_no_note():
+    for text in ("none", "None.", "", "n/a"):
+        assert _lesson(json.dumps({"note": text}))["note"] == ""
+    assert _lesson('{"note": "It turns too far."}')["note"] == "It turns too far."
 
 
 async def test_a_refused_move_counts_as_a_failed_step(aiohttp_server, started):

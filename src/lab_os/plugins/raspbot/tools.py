@@ -11,6 +11,11 @@ For a task with a goal (issue #658): raspbot_drive_to drives to an object by its
 raspbot_look_around gives pictures of every side, the pictures have a scale in degrees (`marks`),
 and `Trip` keeps the task's estimated path and says when the car is stuck.
 
+The picture counts more than the detector (issue #706): the detector does not know a chair from very
+near and from below. So an answer says what the detector did, not what is there, and
+raspbot_drive_to gives a new picture when the detector does not see the object. An object that was
+large and near the middle before the detector lost it is "near": probably directly in front.
+
 `RaspbotTools` is the car as a program's robot too (issue #566): `call("drive", ...)` does what
 raspbot_drive does, with the same checks and the same log entry, so `run_program` drives it. A
 drive takes a camera picture before and after (in the AI tool log).
@@ -19,8 +24,10 @@ The AI chooses its speed, up to Max Speed and a person's Speed slider (issue #66
 changes Max Speed: only a person does, on a page."""
 
 import asyncio
+import contextlib
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import Context, Image, MCPServer
@@ -33,6 +40,7 @@ from lab_os.plugins.raspbot.calibration import KIND, SIDES, TURNS
 from lab_os.plugins.raspbot.driver import RaspbotDesk, percent
 from lab_os.plugins.raspbot.follow import LOST_S, Follower
 from lab_os.plugins.raspbot.moves import APPROACH_MAX_S, LEAST_S, MOVE_MAX_S, Move, Mover
+from lab_os.plugins.raspbot.moves import now as clock
 from lab_os.plugins.raspbot.trip import Trip, side, wrap
 from lab_os.robots.profiles import profile_for
 from lab_os.tools import find_object as finder
@@ -61,10 +69,19 @@ TURN_FIRST_DEG = 10.0  # drive_to: an object further to the side needs a turn on
 AFTER_TURN_DEG = 25.0  # after that turn, the object is not further than this from the front
 AWAY_DEG = 15.0  # the same during the drive: the car stops, and turns to the object
 MOST_TURNS = 3  # in one drive_to
+# drive_to: an object that was large a short time ago is still near, when the car is at the same
+# place and looks about at it
+NEAR_S, NEAR_CM, NEAR_DEG = 120.0, 30.0, 30.0
+SHOW = ("near", "lost", "not_seen", "obstacle")  # drive_to's results that bring a new picture
 MISSED_DEG = 8.0  # a turn that misses its goal by more says so
 LOOK_STEP_DEG = 60.0  # look_around: from one picture to the next, if the camera sees this much
 TURN_PART_DEG, TURN_PARTS = 90.0, 4  # look_around's turn to the back: one move is not enough
 PICTURE_WAIT_S = 3.0  # a drive's before and after picture: left out after this long
+THERE = (  # goes to an AI task's model after each step
+    "If the goal is to drive to a thing: when it fills about half of the width of your newest "
+    "picture and is ahead, you are there, also with a front distance of 80 cm. Then finish, and do "
+    "not move. A chair that you see whole, from its top to its wheels, is still far away: go on."
+)
 TIME_OVER = (
     f"One move lasts {MOVE_MAX_S:g} s at most, and the car is not there yet. Call it again to go "
     "on."
@@ -99,6 +116,17 @@ class NoSkill(Refused):
     """A tool the car has no skill for (its profile)."""
 
 
+@dataclass(frozen=True)
+class Seen:
+    """Where drive_to last saw an object that was large in the picture, on the task's path."""
+
+    label: str
+    deg: float
+    x: float
+    y: float
+    at: float
+
+
 async def _no_camera() -> AsyncIterator[bytes]:
     raise LookupError("no camera")
     yield b""
@@ -119,6 +147,7 @@ class RaspbotTools:
         self.mover = Mover(desk, stream, may_move)
         self.profile = profile_for(getattr(desk.bot, "model", "raspbot"))
         self.trip = Trip()  # the task's path
+        self.seen: Seen | None = None
         self.detector: Callable[[], object] = shared_detector  # find_object's (tests replace it)
 
     @property
@@ -131,18 +160,19 @@ class RaspbotTools:
         """An AI task starts on the car."""
         self.desk.start_ai_task()
         self.trip = Trip()
+        self.seen = None
 
     # An AI task may wander (issue #658): these results are news for the model, not failed steps.
     # The task ends when `stuck()` says why.
     roams = True
-    not_failures = frozenset(("obstacle", "time_limit", "lost", "not_seen"))
+    not_failures = frozenset(("obstacle", "time_limit", "near", "lost", "not_seen"))
 
     def stuck(self) -> str:
         return self.trip.stuck()
 
     def task_note(self) -> str:
         """What the task's model gets after each step."""
-        return self.trip.words()
+        return f"{self.trip.words()} {THERE}"
 
     robot_arg = None  # its MCP tools take no robot name: there is one car (issue #567)
     # The tools for looking: a recovery does not check them (#569)
@@ -198,8 +228,10 @@ class RaspbotTools:
         if said:
             return self._answer(Move(direction, "refused", said), target)
         how = {"target": target, "speed": speed, "limit_s": limit_s}
-        go = self.mover.turn if KIND[direction] == "turn" else self.mover.run
-        move = await go(direction, stops, **how)
+        if KIND[direction] == "turn":
+            move = await self.mover.turn(direction, stops, **how)
+        else:
+            move = await self.mover.run(direction, stops, slow_near=True, **how)
         self.trip.add(move, target)
         out = self._answer(move, target)
         return self._with_speed_note(out, move, speed, limit_before)
@@ -378,6 +410,10 @@ class RaspbotTools:
             raise Refused(str(e)) from e
         taken = now()
         self.calls.write("raspbot_camera", {}, "ok", {"bytes": len(jpeg)})
+        return await self._shot(jpeg, looks, taken)
+
+    async def _shot(self, jpeg: bytes, looks: tuple[float, float], taken: float) -> dict:
+        """A picture for the AI, with what its label needs."""
         return {
             "camera": self.name,
             "direction": marks.looks_words(looks),
@@ -462,6 +498,12 @@ class RaspbotTools:
             detector = await self.mover.compute(self.detector)
             out = await self._matches(detector, jpeg, label)
             self._directions(out, looks)
+            if not out["found"]:
+                out["message"] = (
+                    f"The detector found no {label}. It can still be there: the detector "
+                    "misses things, most of all a thing that is very near. Look at a new picture "
+                    "yourself (raspbot_camera) before you say that it is not there."
+                )
         except (LookupError, FileNotFoundError, finder.NotFound, Refused) as e:
             self.calls.write("raspbot_find_object", args, "refused", str(e))
             raise Refused(str(e)) from e
@@ -583,7 +625,32 @@ class RaspbotTools:
         async def go(_stops: int) -> dict:  # a STOP while the detector loads counts too
             return await self._drive_to(label, detector, stops, speed)
 
-        return await self._logged("raspbot_drive_to", args, go)
+        out = await self._logged("raspbot_drive_to", args, go)
+        if out["result"] in SHOW:
+            with contextlib.suppress(LookupError, TimeoutError, OSError):
+                looks = self.desk.looks
+                jpeg = await asyncio.wait_for(self.snapshot(), PICTURE_WAIT_S)
+                out |= await self._shot(jpeg, looks, now())
+        return out
+
+    def _remember(self, label: str, follower: Follower) -> None:
+        """Keep where the object was, if it was large. For the next drive_to, also after a turn."""
+        if follower.large:
+            trip = self.trip
+            self.seen = Seen(label, trip.turn + follower.deg, trip.x, trip.y, clock())
+        elif follower.seen_at > -math.inf:
+            self.seen = None  # it is far away now
+
+    def _still_near(self, label: str) -> bool:
+        """The last drive_to saw this object large, and the car still stands in front of it."""
+        seen, trip = self.seen, self.trip
+        return (
+            seen is not None
+            and seen.label == label
+            and clock() - seen.at <= NEAR_S
+            and math.dist((seen.x, seen.y), (trip.x, trip.y)) <= NEAR_CM
+            and abs(wrap(seen.deg - trip.turn)) <= NEAR_DEG
+        )
 
     async def _drive_to(self, label: str, detector, stops: int, speed: float | None) -> dict:
         desk, mover, limit_before = self.desk, self.mover, self.desk.person_limit
@@ -599,6 +666,18 @@ class RaspbotTools:
         if message := await mover.look(object(), 0, 0):
             return ended("refused", message)
         speed = desk.next_ai_speed() if speed is None else speed
+        near = (
+            f"The detector does not find the {label} now. Before, the {label} was large in the "
+            "picture, so it is probably directly in front of the car, too near for the detector. "
+            f"Look at the new picture yourself. If you see the {label} large and straight ahead, "
+            "the car is there, also when the front distance is long (the sensor looks between thin "
+            "legs). If not, turn by the scale under the picture, and drive a short way."
+        )
+        look_yourself = (
+            f"The {label} can still be there: look at the new picture yourself. If you see it, "
+            "turn by the scale under the picture (raspbot_turn) and drive a short way "
+            "(raspbot_drive)."
+        )
         turned = driven = 0.0
         left, turns = MOVE_MAX_S, 0  # the time for all its moves together, and the turns so far
 
@@ -607,6 +686,7 @@ class RaspbotTools:
                 return ended(*why)
             if follower.problem:
                 return ended("refused", follower.problem)
+            self._remember(label, follower)
             return so_far(result, message)
 
         def so_far(result: str, message: str) -> dict:
@@ -624,13 +704,16 @@ class RaspbotTools:
 
         async with Follower(mover.stream, look, desk.calibration) as follower:
             if not await follower.find(go_on=go_on):
+                if self._still_near(label):
+                    return unseen("near", near)
                 return unseen(
                     "not_seen",
-                    f"The camera sees no {label} in front of the car. Look around, turn to it, and "
-                    "try again.",
+                    f"The detector found no {label} in front of the car, so the car did not move. "
+                    f"{look_yourself} If you do not see it, look around.",
                 )
             while True:
                 if left < LEAST_S:
+                    self._remember(label, follower)
                     out = so_far("time_limit", TIME_OVER)
                     return out | {"object_from_front": side(follower.deg)}
                 if abs(deg := follower.deg) > TURN_FIRST_DEG and turns < MOST_TURNS:
@@ -652,11 +735,19 @@ class RaspbotTools:
                         )
                         return so_far(turn.result, message)
                     if not await follower.find(AFTER_TURN_DEG, go_on):
-                        message = f"The camera does not see the {label} after the turn."
-                        return unseen("lost", message)
+                        if follower.large:  # the car turned to it
+                            return unseen("near", near)
+                        message = f"The detector does not see the {label} after the turn."
+                        return unseen("lost", f"{message} {look_yourself}")
                     continue
                 move = await mover.run(
-                    "forward", stops, speed=speed, limit_s=left, guide=follower, enough=away
+                    "forward",
+                    stops,
+                    speed=speed,
+                    limit_s=left,
+                    guide=follower,
+                    enough=away,
+                    slow_near=True,
                 )
                 left -= move.drove_s
                 driven += move.amount
@@ -665,10 +756,14 @@ class RaspbotTools:
                     break
                 self.trip.add(move)  # the object is far from the middle: turn to it, and go on
                 if not await follower.find(AFTER_TURN_DEG, go_on, about=follower.deg):
-                    return unseen("lost", f"The camera does not see the {label} any more.")
+                    message = f"The detector does not see the {label} any more."
+                    return unseen("lost", f"{message} {look_yourself}")
         at_end = move.ended - follower.seen_at <= LOST_S
         arrived = move.result == "obstacle" and at_end and follower.ahead
-        self.trip.add(move, arrived=arrived)
+        middle = follower.ahead or abs(follower.deg) <= AWAY_DEG
+        is_near = move.result == "lost" and not follower.problem and follower.large and middle
+        self.trip.add(move, arrived=arrived or is_near)
+        self._remember(label, follower)
         out = self._answer(move, None)
         out.pop("drift", None)
         out["turned"] = side(turned)
@@ -683,14 +778,16 @@ class RaspbotTools:
             )
         elif move.result == "obstacle":
             out["message"] = (
-                f"Something is in front of the car, and the {label} is not straight ahead. Drive "
-                "around it."
+                f"Something is in front of the car, and the detector does not see the {label} "
+                f"straight ahead. Look at the new picture yourself. If it is the {label}, the car "
+                "is there. Is it another thing? Drive around it."
             )
+        elif is_near:
+            out["result"], out["message"] = "near", near
         elif move.result == "lost":
             out["message"] = (
-                f"The camera did not see the {label} any more, so the car stopped. Look again. A "
-                "thing that is very near is hard to see: if it is straight ahead in the picture, "
-                "raspbot_approach goes the rest."
+                f"The detector did not see the {label} any more, so the car stopped. "
+                f"{look_yourself}"
             )
         elif move.result == "time_limit":
             out["message"] = TIME_OVER
@@ -741,8 +838,9 @@ def add_raspbot_tools(
     @server.tool(annotations=READ)
     async def raspbot_camera() -> Image:
         """See one JPEG picture from the Raspbot's camera. Keep the robot still while looking.
-        Under the picture is a scale: the degrees to the left and right of the car's front (turn by
-        them with raspbot_turn), and the front distance."""
+        Under the picture is a scale: the degrees to the left and right of the car's front, and the
+        front distance. To go to a thing that you see, read the degrees under its middle, and turn
+        by them with raspbot_turn. What you see counts more than the object detector."""
         r = await run("camera")
         return Shot(r["image_jpeg"], r["camera"], r["direction"], r["taken"])
 
@@ -752,7 +850,9 @@ def add_raspbot_tools(
         the brain's object detector. Returns each match, the surest first, with its place in the
         picture ("picture_px", the box's middle, and "box_px") and its direction from the car's
         front ("from_front", for example "12° left": turn by that with raspbot_turn). This camera
-        has no table map. A name the detector has no word for is refused with its words."""
+        has no table map. A name the detector has no word for is refused with its words.
+        The detector makes mistakes. No match means that the detector did not find it, not that it
+        is not there: a thing that is very near is hard for it. Look at a picture yourself."""
         return await run("find_object", label=label)
 
     @server.tool(annotations=MOVE)
@@ -786,7 +886,9 @@ def add_raspbot_tools(
         happened), "missing_deg" (only when it missed by more than 8°; negative: it went too far),
         "how" ("measured", or "estimate" with why) and the front distance. The car has no distance
         sensor at its sides or its back: a person checks the clearance. speed_pct: as for
-        raspbot_drive."""
+        raspbot_drive.
+        To turn to a thing in a picture: read the degrees under its middle on the scale. For
+        example, its middle is above "10° right": direction "right", degrees 10."""
         mark_ai_tool(ctx)
         return await run("turn", direction=direction, degrees=degrees, speed_pct=speed_pct)
 
@@ -800,7 +902,8 @@ def add_raspbot_tools(
         """Drive straight by centimetres, then stop: forward or back, and sideways when
         raspbot_status lists it in "drive_directions". The brain holds the direction with the
         camera. One move lasts 5 s at most, then it ends and says how far it came. Forward also
-        ends at 20 cm in front of an object ("obstacle"), and needs a current distance.
+        ends at 20 cm in front of an object ("obstacle"), and needs a current distance. From 1 m
+        before an object, the brain drives slower by itself.
         Returns "driven_cm" (what really happened), "drift" (the turn that nobody asked for), "how"
         ("measured", or "estimate" with why) and the front distance. Check the camera and the
         distance first. The car has no distance sensor at its sides or its back: a person checks
@@ -813,7 +916,7 @@ def add_raspbot_tools(
         return await run("drive", direction=direction, cm=cm, speed_pct=speed_pct)
 
     @server.tool(annotations=MOVE)
-    async def raspbot_drive_to(ctx: Context, label: str, speed_pct: SpeedPct | None = None) -> dict:
+    async def raspbot_drive_to(ctx: Context, label: str, speed_pct: SpeedPct | None = None) -> list:
         """Drive to an object by its name ("chair", "backpack"; the names of raspbot_find_object, so
         "chair" and not "red chair": with more than one chair, turn to the red one first).
         The brain finds it in the camera's picture, turns to it, and steers so that it stays in the
@@ -821,11 +924,21 @@ def add_raspbot_tools(
         object must be in the picture with the camera straight ahead: turn to it first.
         With more than one, it takes the one that is nearest to the car's front.
         "arrived": the object is in front of the car, at the front sensor's 20 cm. "time_limit": the
-        5 s of one move are over: call it again to go on. "lost": the camera did not see the object
-        for 0.5 s. "not_seen": it was not in the picture, and the car did not move. "obstacle":
-        another thing is in the way: drive around it. speed_pct: as for raspbot_drive."""
+        5 s of one move are over: call it again to go on. "near": the object was large in the
+        picture, and then the detector lost it. It is probably directly in front of the car (the
+        sensor looks between a chair's legs). "lost": the detector did not see the object for 0.5 s.
+        "not_seen": the detector did not find it, and the car did not move. "obstacle": something is
+        in front of the car, and the detector does not see the object there.
+        With these four you get a new picture. It counts more than the detector: when you see the
+        object large and straight ahead, at about 30 to 60 cm, the car is there. When you see it
+        further away, turn to it by the scale under the picture, and use raspbot_drive.
+        speed_pct: as for raspbot_drive."""
         mark_ai_tool(ctx)
-        return await run("drive_to", label=label, speed_pct=speed_pct)
+        out = await run("drive_to", label=label, speed_pct=speed_pct)
+        if "image_jpeg" not in out:
+            return [out]
+        about = {k: out.pop(k) for k in ("camera", "direction", "taken")}
+        return [out, Shot(out.pop("image_jpeg"), **about)]
 
     @server.tool(annotations=MOVE)
     async def raspbot_approach(ctx: Context, speed_pct: SpeedPct | None = None) -> dict:
@@ -833,7 +946,7 @@ def add_raspbot_tools(
         distance, use raspbot_drive; for an object that the detector knows, raspbot_drive_to).
         Stop at the front sensor's 20 cm threshold, on loss of the reading, or after at most 10
         seconds. Inspect the camera first. An obstacle result means the sensor saw an object, which
-        may be a different one.
+        may be a different one. From 1 m before it, the car drives slower.
         speed_pct: as for raspbot_drive."""
         mark_ai_tool(ctx)
         return await run("approach", speed_pct=speed_pct)
