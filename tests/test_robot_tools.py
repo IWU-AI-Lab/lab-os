@@ -713,17 +713,20 @@ async def test_after_a_move_the_arm_holds_its_target_and_the_next_starts_there()
     try:
         await asyncio.sleep(0.05)  # the first tick: no input, so a freeze (a stop)
         arm, stops = tools.arm, tools.arm.stops
-        r = await tools.call("move_joints", joints={"shoulder_pan": 10})
-        assert r["result"] == "arrived" and "sag_trim" not in r  # shoulder_pan doesn't hang
-        assert tools.loop.held_goal["shoulder_pan"] == 10  # at once, before the freeze's tick
+        # the joint that hangs moves; no correction here (the next tests have it)
+        tools.profile = replace(tools.profile, trim=None)
+        goal = arm.joints["shoulder_lift"] + 3
+        r = await tools.call("move_joints", joints={"shoulder_lift": goal})
+        assert r["result"] in ("arrived", "stopped_short") and "sag_trim" not in r
+        assert tools.loop.held_goal["shoulder_lift"] == goal  # at once, before the freeze's tick
         for _ in range(200):  # the next tick freezes: a busy computer ticks late
             if tools.loop.frozen:
                 break
             await asyncio.sleep(0.01)
         assert arm.holds == 1 and arm.stops == stops
-        assert tools.loop.held_goal["shoulder_pan"] == 10
-        assert tools._joints_now()["shoulder_lift"] == arm.joints["shoulder_lift"]  # the goal
-        assert tools._joints_now()["shoulder_lift"] != arm.read_measured()["shoulder_lift"]
+        assert arm.joints["shoulder_lift"] == goal  # the motors hold the goal, not where they hang
+        assert tools._joints_now()["shoulder_lift"] == goal  # the next move starts from it
+        assert arm.read_measured()["shoulder_lift"] != goal
         await tools.call("stop")
         assert tools.loop.held_goal is None and arm.stops == stops + 1
         assert tools._joints_now() == arm.read_measured()  # after STOP: the measured joints
