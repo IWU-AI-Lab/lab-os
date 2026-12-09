@@ -6,6 +6,7 @@ import asyncio
 import io
 import math
 
+import numpy as np
 import pytest
 from PIL import Image
 from raspbot_room import Car, play
@@ -14,10 +15,19 @@ from test_hub_server import make_app
 from lab_os import config
 from lab_os.hub.server import ROBOT_TOOLS
 from lab_os.plugins.raspbot import calibrate, calibration, sight
-from lab_os.plugins.raspbot.calibrate import NO_DISTANCE, NO_SIGHT, correct, wheel_factors
-from lab_os.plugins.raspbot.calibration import KIND, Calibration, Level, Spread
+from lab_os.plugins.raspbot.calibrate import NO_DISTANCE, NO_SIGHT, Calibrator, correct
+from lab_os.plugins.raspbot.calibration import (
+    KIND,
+    Calibration,
+    Level,
+    Spread,
+    Straight,
+    wheel_factors,
+)
 from lab_os.plugins.raspbot.driver import CALIBRATES, FakeRaspbot, RaspbotDesk
+from lab_os.plugins.raspbot.moves import Move
 from lab_os.plugins.raspbot.page import CALIBRATOR
+from lab_os.plugins.raspbot.steer import BACK_S, SURE_S, Steering
 from lab_os.plugins.raspbot.tools import RaspbotTools, Refused
 from lab_os.plugins.raspbot.world import RoomRaspbot
 from lab_os.teleop import server as teleop
@@ -39,7 +49,10 @@ def known() -> Calibration:
         turn_factor=0.97,
         delay_s=Spread(0.24),
         lowest=dict.fromkeys(KIND, 0.2),
-        wheels=(0.965, 0.995, 1.038, 1.005),
+        wheels=(0.985, 1.016, 1.016, 0.985),
+        straight=[Straight(0.2, -0.008), Straight(0.5, -0.02)],  # its left wheels are stronger
+        straight_date="2026-12-08 10:00",
+        drive_turn=160.0,
         levels=levels,
     )
 
@@ -133,14 +146,21 @@ def test_the_calibration_finds_the_cars_numbers(monkeypatch):
             # the room's own numbers
             assert cal.focal == pytest.approx(room.focal, abs=0.02) and cal.width_deg.count >= 5
             assert cal.delay_s.mean == pytest.approx(room.camera_s, abs=0.06)
-            strength = [f * g for f, g in zip(cal.wheels, room.gains, strict=True)]
-            assert max(strength) / min(strength) < 1.04  # it was 1.08 before
+            left, right = sum(room.gains[:2]) / 2, sum(room.gains[2:]) / 2  # 0.985 and 0.945
+            assert [s.speed for s in cal.straight][-1] == 0.5 and len(cal.straight) == 3
+            for s in cal.straight:  # the right wheels have the full speed, the left ones less
+                real = s.speed * right / left - s.speed
+                assert s.gap == pytest.approx(real, abs=0.012) and abs(s.rest) < 6
+            assert cal.straight_date
+            # sideways: the front left and rear right wheels against the others
+            (fl, rl, fr, rr), (a, b, c, d) = cal.wheels, room.gains
+            assert abs(fl * a - rl * b - fr * c + rr * d) < 0.06
             for direction, kind in KIND.items():
                 assert len(cal.levels[direction]) == 3 and cal.top(direction) == 0.5
                 for level in cal.levels[direction]:
                     assert level.rate.count >= 5 and level.roll.count >= 5
-                    # a turn uses 0.6 of the speed; else the strongest factor is the full speed
-                    part = 0.6 if kind == "turn" else 1 / max(cal.wheels)
+                    # a turn uses 0.6 of the speed; sideways, the strongest factor is the full speed
+                    part = {"turn": 0.6, "drive": 0.98, "side": 1 / max(cal.wheels)}[kind]
                     power = level.speed * part * 0.965 - room.dead
                     real = power * room.cm_s
                     if kind == "turn":
@@ -154,7 +174,10 @@ def test_the_calibration_finds_the_cars_numbers(monkeypatch):
             # plain words, for the panel
             words = "\n".join(cal.words())
             assert "Turn 90° left: " in words and "Drive 50 cm back: " in words
-            assert "Lowest speed: a turn" in words and "Sideways: the AI can use it" in words
+            assert (
+                "Lowest speed for the AI: a turn" in words
+                and "Sideways: the AI can use it" in words
+            )
             for name, (low, high) in cal.tests.items():
                 target = 90 if "90" in name else 50 if "50" in name else 30
                 assert target * 0.9 <= low <= high <= target * 1.1, name
@@ -378,6 +401,137 @@ def test_the_factors_never_make_a_wheel_faster_than_max_speed():
     asyncio.run(drive())
 
 
+RASPBOT1 = {  # raspbot1's calibration of 2026-12-08 18:24, from before issue #705
+    "date": "2026-12-08 18:24",
+    "focal": 1.0384,
+    "width_deg": None,
+    "circle_deg": None,
+    "turn_factor": 1.0483,
+    "delay_s": {"mean": 0.4737, "spread": 0.0338, "count": 5},
+    "lowest": {"right": 0.1, "left": 0.1, "back": 0.1, "forward": 0.1},
+    "wheels": [1.199, 1.199, 0.858, 0.858],
+    "levels": {
+        direction: [
+            {
+                "speed": speed,
+                "rate": {"mean": mean, "spread": spread, "count": 5},
+                "start_s": {"mean": 0.2, "spread": 0.02, "count": 5},
+                "roll": {"mean": 3.0, "spread": 0.5, "count": 5},
+            }
+            for speed, mean, spread in zip((0.1, 0.22, 0.35), means, spreads, strict=True)
+        ]
+        for direction, means, spreads in (
+            ("left", (76.3, 116.3, 147.0), (15.9, 4.4, 1.4)),
+            ("right", (57.1, 111.8, 141.1), (12.7, 1.7, 1.7)),
+            ("forward", (21.8, 30.4, 37.5), (10.4, 0.4, 1.1)),
+            ("back", (21.5, 28.9, 37.6), (4.9, 5.4, 1.1)),
+        )
+    },
+    "no_side": "The car turns by 9° a second during it.",
+    "tests": {},
+    "notes": [],
+}
+
+
+async def wheels_of(desk: RaspbotDesk, direction: str, speed: float, **how) -> tuple[float, float]:
+    """The power of the left and the right wheels."""
+    page = object()
+    desk.speed = speed
+    assert await desk.press(page, direction, **how) == ""
+    fl, rl, fr, rr = desk.bot.last[1:]
+    await desk.release(page)
+    assert fl == rl and fr == rr
+    return fl, fr
+
+
+async def test_an_older_calibration_drives_straighter_at_each_speed():
+    """Issue #705: raspbot1's left motors need the same extra power at each speed."""
+    desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
+    desk.calibration = cal = calibration.parse(RASPBOT1)
+    assert cal.straight == [Straight(0.22, pytest.approx(0.075, abs=0.001))]
+    assert cal.wheels == (1, 1, 1, 1) and "an estimate from one speed" in "\n".join(cal.words())
+    for speed in (0.2, 0.35, 0.5):
+        # the car turned to the left: the right wheels get less power, and no wheel gets more
+        left, right = await wheels_of(desk, "forward", speed)
+        assert left == speed and right == pytest.approx(speed - 0.075, abs=0.002)
+        left, right = await wheels_of(desk, "back", speed)
+        assert left == -speed and right == pytest.approx(-speed + 0.075, abs=0.002)
+        left, right = await wheels_of(desk, "right", speed)
+        assert left == -right == pytest.approx(0.6 * speed, abs=0.001)
+    left, right = await wheels_of(desk, "forward", 0.1)  # the right wheels must still turn
+    assert (left, right) == (0.1, 0.05)
+    calibration.save("raspbot1", cal)
+    assert calibration.load("raspbot1") == cal
+
+
+async def test_to_steer_one_side_gets_less_power():
+    desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
+    for gap in (0.0, 0.05, -0.05):
+        desk.calibration = Calibration(date="x", straight=[Straight(0.4, gap)])
+        for direction, sign in (("forward", 1), ("back", -1)):
+            even = await wheels_of(desk, direction, 0.4)
+            for steer in (0.1, -0.1):  # right is positive: the left wheels go on more
+                left, right = await wheels_of(desk, direction, 0.4, steer=steer)
+                assert (left - right) - (even[0] - even[1]) == pytest.approx(steer, abs=0.002)
+                assert max(abs(left), abs(right)) == 0.4 and left * sign > 0 and right * sign > 0
+            low, high = desk.steer_room(direction)
+            assert low < -0.2 and high > 0.2
+            for steer in (low, high):
+                left, right = await wheels_of(desk, direction, 0.4, steer=steer)
+                assert min(abs(left), abs(right)) == pytest.approx(0.1, abs=0.002)
+
+
+async def test_a_sharp_curve_back_never_looks_like_a_drive_forward():
+    desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
+    desk.calibration = calibration.parse(RASPBOT1)
+    for turn in (-1.0, -0.5, 0.5, 1.0):
+        for forward in (-0.05, -0.2, -1.0):
+            page = object()
+            await desk.press(page, "stick", (forward, turn))
+            assert sum(desk.bot.last[1:]) < 0
+            await desk.release(page)
+
+
+def test_the_gap_between_and_past_the_measured_speeds():
+    cal = Calibration(straight=[Straight(0.2, 0.06), Straight(0.4, 0.1)])
+    assert cal.gap(0.3) == pytest.approx(0.08)
+    assert cal.gap(0.2) == pytest.approx(0.06) and cal.gap(0.9) == pytest.approx(0.1)
+    assert cal.gap(0.1) == pytest.approx(0.05) and cal.gap(0) == 0  # at most half of the power
+    assert Calibration().gap(0.5) == 0
+
+
+def test_the_next_gap_has_the_right_sign():
+    """The numbers of raspbot1's three tries on 2026-12-08, at 22 %."""
+    left = Calibrator._next_gap(0.22, [(0.0, -7.5)], 236.0)  # it turns to the left
+    assert 0 < left < 0.05  # the left wheels get more than the right ones
+    assert Calibrator._next_gap(0.22, [(0.0, 7.5)], 236.0) == -left
+    tries = [(0.0, -7.5), (0.0273, -4.9), (0.0626, -1.4)]
+    assert Calibrator._next_gap(0.22, tries, 236.0) == pytest.approx(0.077, abs=0.003)
+
+
+def test_the_ai_does_not_use_a_speed_that_is_not_reliable(monkeypatch):
+    cal = calibration.parse(RASPBOT1)
+    for direction in ("left", "right", "forward", "back"):
+        assert cal.lowest[direction] == 0.1 and cal.reliable(direction) == 0.22
+    assert known().reliable("left") == 0.2 and Calibration().reliable("left") == 0
+
+    async def scene():
+        async with Car() as car:
+            car.desk.calibration = cal
+            tools = tools_for(car)
+            assert set((await tools.call("status"))["lowest_speed_pct"].values()) == {22}
+            for tool, args in (
+                ("turn", {"direction": "left", "degrees": 20}),
+                ("drive", {"direction": "forward", "cm": 10}),
+                ("approach", {}),
+            ):
+                out = await tools.call(tool, speed_pct=10, **args)
+                assert out["result"] == "refused" and "speed_pct 22 or more" in out["message"]
+            assert not car.bot.sent
+
+    play(monkeypatch, scene)
+
+
 def test_the_factors_do_not_make_a_turn_look_like_a_drive_forward(monkeypatch):
     """The program on the car stops each drive with a forward part at 20 cm. Near an object, the
     car must still turn away and go sideways, also with a calibration."""
@@ -443,12 +597,157 @@ def test_the_camera_holds_the_direction_without_a_calibration(monkeypatch):
             car.room.x = car.room.y = car.room.turn = 0.0
             await asyncio.sleep(1)
             held = await car.mover.run("forward", 0, target=60, speed=0.4)
-            assert turned > 12 and 0 < car.room.turn < turned / 2
-            assert (
-                free.turned_deg == pytest.approx(turned, rel=0.3) and held.turned_deg < turned / 2
-            )
+            assert turned > 12 and abs(car.room.turn) < turned / 2
+            assert free.turned_deg == pytest.approx(turned, rel=0.3)
+            assert abs(held.turned_deg) < turned / 2
             out = await tools_for(car).call("turn", direction="left", degrees=30)
             assert out["how"].startswith("estimate: the car has no calibration")
+
+    play(monkeypatch, scene)
+
+
+def weak_left(car: Car) -> None:
+    """As raspbot1: the left wheels need more power before they turn, the same at each speed."""
+    car.room.gains, car.room.noise = np.ones(4), 0.0
+    car.room.dead = np.array([0.10, 0.10, 0.04, 0.04])
+
+
+def test_straight_only_measures_the_gap_and_keeps_the_other_numbers(monkeypatch):
+    async def scene():
+        async with Car() as car:
+            weak_left(car)
+            desk, clock = car.desk, asyncio.get_running_loop().time
+            assert car.calibrator.start(object(), True) == calibrate.NO_CALIBRATION
+            desk.calibration = old = known()
+            started = clock()
+            assert car.calibrator.start(object(), True) == ""
+            assert car.calibrator.status()["parts"] == 3
+            while car.calibrator.running:
+                await asyncio.sleep(0.5)
+            assert car.calibrator.message == "Straight only is complete."
+            assert clock() - started < 500
+            cal = desk.calibration
+            assert [s.speed for s in cal.straight] == [0.2, 0.35, 0.5]
+            for s in cal.straight:
+                assert s.gap == pytest.approx(0.06, abs=0.02), s
+            assert (cal.date, cal.levels, cal.lowest) == (old.date, old.levels, old.lowest)
+            assert cal.straight_date and calibration.load(car.bot.name) == cal
+            sent = [max(abs(w) for w in c[1:]) for c in car.bot.sent if c[0] == "drive"]
+            assert max(sent) <= desk.max_speed
+            # STOP keeps the numbers
+            assert car.calibrator.start(object(), True) == ""
+            await until(lambda: desk.moving, 60)
+            await desk.stop("a page")
+            await until(lambda: not car.calibrator.running, 10)
+            assert "STOP ended the calibration" in car.calibrator.message
+            assert desk.calibration is cal
+
+    play(monkeypatch, scene)
+
+
+def test_the_camera_takes_the_drift_away_during_a_drive(monkeypatch):
+    """Without the right gap, the car still ends in its direction, forward and back."""
+
+    async def scene():
+        async with Car() as car:
+            weak_left(car)
+            car.desk.calibration = cal = known()
+            for gap in (0.02, 0.1):  # too small, and too large
+                cal.straight = [Straight(0.3, gap)]
+                for direction in ("forward", "back"):
+                    car.room.x = car.room.y = car.room.turn = 0.0
+                    await asyncio.sleep(1)
+                    await car.mover.run(direction, 0, seconds=3, speed=0.3, hold=False)
+                    free = car.room.turn
+                    car.room.x = car.room.y = car.room.turn = 0.0
+                    await asyncio.sleep(1)
+                    await car.mover.run(direction, 0, seconds=3, speed=0.3)
+                    assert abs(free) > 8 and abs(car.room.turn) < abs(free) / 2
+
+    play(monkeypatch, scene)
+
+
+def test_the_steering_knows_what_it_asked_for():
+    steer = Steering(0.2)
+    assert steer.rate(1.0, 0.5, 9.0, 0.0) == pytest.approx(9 / BACK_S)  # right is positive
+    steer.ask(1.0, 10.0)
+    steer.ask(1.5, 0.0)
+    assert steer.turned(0, 9) == pytest.approx(5) and steer.turned(1.2, 1.4) == pytest.approx(2)
+    # the picture of 1.2 s does not show the turn yet: 5 of the 9 degrees are on their way
+    assert steer.rate(1.6, 1.2, 9.0, 0.0) == pytest.approx(4 / BACK_S)
+    # at 2.2 s the car had to be 5 degrees to the right, and it is 5 degrees to the left
+    drift = steer.drift(2.2, -5.0)
+    assert drift == pytest.approx(-10 / (1.0 + SURE_S))
+    assert steer.rate(2.2, 2.2, 5.0, drift) > 5 / BACK_S  # it steers to the right, against it
+    assert steer.drift(1.1, 3.0) == 0  # before the car moved
+
+
+@pytest.mark.parametrize("weak", [0.6, 1.0, 1.3])
+def test_a_turn_ends_near_its_goal_also_with_a_weak_battery(monkeypatch, weak):
+    async def scene():
+        async with Car(seed=4) as car:
+            car.desk.calibration = known()
+            car.room.cm_s *= weak
+            tools, clock = tools_for(car), asyncio.get_running_loop().time
+            for direction, sign in (("right", 1), ("left", -1)):
+                for degrees in (25, 45, 60):
+                    before, driven = car.room.turn, 0.0
+                    task = asyncio.create_task(
+                        tools.call("turn", direction=direction, degrees=degrees, speed_pct=40)
+                    )
+                    while not task.done():
+                        at = clock()
+                        await asyncio.sleep(0.01)
+                        driven += clock() - at if car.desk.moving else 0.0
+                    out = task.result()
+                    assert (car.room.turn - before) * sign == pytest.approx(degrees, abs=8)
+                    assert out["result"] == "done" and "missing_deg" not in out
+                    assert driven <= 5.3  # all its parts together
+
+    play(monkeypatch, scene)
+
+
+def test_a_turn_that_misses_its_goal_says_how_much(monkeypatch):
+    async def scene():
+        async with Car() as car:
+            car.desk.calibration = known()
+            tools, asked = tools_for(car), []
+
+            async def run(direction, _stops, *, target, limit_s, **_how):
+                asked.append((direction, target, limit_s))
+                part = parts.pop(0)
+                return Move(direction, amount=part, seen=True, started=1.0, ended=1.5, drove_s=0.5)
+
+            tools.mover.run = run
+            parts = [15.0, 11.0, 7.0, 2.0]  # of 45
+            out = await tools.call("turn", direction="left", degrees=45)
+            assert out["turned_deg"] == 35 and out["missing_deg"] == 10
+            assert "10° of the 45° are missing" in out["message"]
+            assert [a[2] for a in asked] == [5.0, 4.5, 4.0, 3.5]  # the time that is left
+            assert all(a[0] == "left" for a in asked)
+            asked.clear()
+            parts = [60.0, 14.0]  # too far, and back
+            out = await tools.call("turn", direction="left", degrees=45)
+            assert [a[0] for a in asked] == ["left", "right"] and asked[1][1] == pytest.approx(15)
+            assert out["turned_deg"] == 46 and out["message"] == ""
+
+    play(monkeypatch, scene)
+
+
+def test_stop_ends_a_turn_between_its_parts(monkeypatch):
+    async def scene():
+        async with Car() as car:
+            car.desk.calibration = known()
+            car.room.cm_s *= 0.5  # the first part is too short
+            turn = asyncio.create_task(
+                tools_for(car).call("turn", direction="left", degrees=45, speed_pct=40)
+            )
+            await until(lambda: car.desk.moving)
+            await until(lambda: not car.desk.moving)
+            await car.desk.stop("a page")
+            sent = [c for c in car.bot.sent if c[0] == "drive"]
+            assert (await turn)["result"] == "stopped"
+            assert [c for c in car.bot.sent if c[0] == "drive"] == sent
 
     play(monkeypatch, scene)
 
@@ -656,6 +955,7 @@ async def test_the_calibration_panel(aiohttp_client):
     app = make_app(robots={"raspbot": desk})
     client = await aiohttp_client(app)
     html = await (await client.get("/raspbot")).text()
+    assert 'id="calibrate-straight"' in html and 'only: "straight"' in html
     assert 'id="calibrate"' in html and "1.5 m in front of a flat wall" in html
     assert "The car moves by itself" in html
     picture = await client.get("/api/raspbot/camera.mjpg")  # the fake Raspbot's room
@@ -671,6 +971,11 @@ async def test_the_calibration_panel(aiohttp_client):
 
     async with client.ws_connect("/ws/raspbot") as page, client.ws_connect("/ws/raspbot") as other:
         assert (await status(page, lambda c: True))["date"] == ""
+        await page.send_json({"type": "calibrate", "only": "straight"})
+        async with asyncio.timeout(5):
+            while (m := await page.receive_json())["type"] != "calibration":
+                pass
+        assert m["message"] == calibrate.NO_CALIBRATION
         await page.send_json({"type": "calibrate"})
         c = await status(other, lambda c: c["running"])
         assert c["step"] == "The camera" and c["part"] == 1

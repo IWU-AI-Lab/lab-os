@@ -197,6 +197,50 @@ def test_one_drive_to_an_object_lasts_5_s_at_most(monkeypatch, tmp_path):
     play(monkeypatch, scene)
 
 
+def test_the_car_brings_the_object_to_the_middle(monkeypatch, tmp_path):
+    """Issue #705: raspbot1 ended with the chair 22° to the right."""
+
+    async def scene():
+        async with Car(wall_cm=300, things=(Thing(25, 230, rgb=RED),)) as car:
+            brain = Brain(car, monkeypatch, tmp_path)
+            car.room.gains = np.array([0.9, 0.9, 1.0, 1.0])  # it drifts to the left
+            out = await brain.tools.call("drive_to", label="chair", speed_pct=40)
+            assert out["result"] in ("time_limit", "arrived")
+            room = car.room
+            to_chair = math.degrees(math.atan2(25 - room.x, 230 - room.y))
+            assert abs(to_chair - room.turn) < 10
+
+    play(monkeypatch, scene)
+
+
+def test_the_car_stops_and_turns_when_the_object_is_far_from_the_middle(monkeypatch, tmp_path):
+    async def scene():
+        async with Car(wall_cm=300, things=(Thing(0, 250, rgb=RED),)) as car:
+            brain = Brain(car, monkeypatch, tmp_path)
+            mover, run, did = brain.tools.mover, brain.tools.mover.run, []
+
+            async def watch(direction, *args, **how):
+                move = await run(direction, *args, **how)
+                did.append((direction, move.result, move.drove_s))
+                return move
+
+            mover.run = watch
+            task = asyncio.create_task(brain.tools.call("drive_to", label="chair"))
+            await until(lambda: car.desk.moving == "forward")
+            await asyncio.sleep(0.8)
+            for _ in range(3):  # somebody pushes it: the chair is now to the right
+                car.room.step()
+                car.room.turn -= 8
+                await asyncio.sleep(0.15)
+            out = await task
+            assert [d[:2] for d in did[:2]] == [("forward", "done"), ("right", "done")]
+            assert did[-1][0] == "forward" and out["result"] == "time_limit"
+            assert sum(d[2] for d in did) <= 5.3  # all its moves together
+            assert abs(car.room.turn) < 10 and out["driven_cm"] > 20
+
+    play(monkeypatch, scene)
+
+
 def test_the_car_stops_when_the_camera_loses_the_object(monkeypatch, tmp_path):
     async def scene():
         async with Car(wall_cm=300, things=(Thing(0, 250, rgb=RED),)) as car:

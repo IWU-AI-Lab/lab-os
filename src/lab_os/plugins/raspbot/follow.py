@@ -46,11 +46,16 @@ class Follower:
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
 
-    async def find(self, near: float = math.inf, go_on: Callable[[], bool] = lambda: True) -> bool:
-        """The car stands still: look for the object nearest to the car's front, at most `near`
-        degrees from it, while `go_on()`. False: no picture has it."""
+    async def find(
+        self,
+        near: float = math.inf,
+        go_on: Callable[[], bool] = lambda: True,
+        about: float = 0.0,
+    ) -> bool:
+        """The car stands still: look for the object nearest to the direction `about` (0: the car's
+        front), at most `near` degrees from it, while `go_on()`. False: no picture has it."""
         self._from = now() + self.cal.delay_s.mean + 0.1  # a picture from before is old
-        self.deg, self.seen_at, self._near = 0.0, -math.inf, near
+        self.deg, self.seen_at, self._near = about, -math.inf, near
         until = self._from + FIRST_SIGHT_S
         while self.lost and now() < until and not self._task.done() and go_on():
             self._news.clear()
