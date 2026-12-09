@@ -184,6 +184,20 @@ SECTIONS: list[Section] = [
                 applies="next",
             ),
             Field(
+                "place",
+                "claude_code_usd_month",
+                "Monthly Claude Code Limit",
+                "number",
+                "An API equivalent, not money: what Claude Code's AI tasks would cost with the "
+                "Claude API. At this limit, the next AI takes over.",
+                min=0,
+                max=1000,
+                step=1,
+                unit="$",
+                default=50,
+                applies="next",
+            ),
+            Field(
                 "venue",
                 "wake_word",
                 "Wake Word in This Venue",
@@ -245,7 +259,8 @@ SECTIONS: list[Section] = [
                 "ai_tasks.cost_limit_usd",
                 "AI Task Cost Limit",
                 "number",
-                "One task stops when it has cost this much. It counts in the monthly AI spend.",
+                "One task stops when it has cost this much. For Claude Code, the API equivalent "
+                "counts.",
                 min=0.05,
                 max=20,
                 step=0.05,

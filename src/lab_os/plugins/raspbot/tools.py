@@ -32,7 +32,7 @@ from lab_os.plugins.raspbot import marks, sight
 from lab_os.plugins.raspbot.calibration import KIND, SIDES, TURNS
 from lab_os.plugins.raspbot.driver import RaspbotDesk, percent
 from lab_os.plugins.raspbot.follow import LOST_S, Follower
-from lab_os.plugins.raspbot.moves import APPROACH_MAX_S, MOVE_MAX_S, Move, Mover
+from lab_os.plugins.raspbot.moves import APPROACH_MAX_S, LEAST_S, MOVE_MAX_S, Move, Mover
 from lab_os.plugins.raspbot.trip import Trip, side, wrap
 from lab_os.robots.profiles import profile_for
 from lab_os.tools import find_object as finder
@@ -59,9 +59,16 @@ LOOKS = {"left": (1, 0), "right": (-1, 0), "up": (0, 1), "down": (0, -1), "ahead
 SAY = {v: k for k, v in DRIVE_DIRECTIONS.items()} | {"left": "left", "right": "right"}
 TURN_FIRST_DEG = 10.0  # drive_to: an object further to the side needs a turn on the spot first
 AFTER_TURN_DEG = 25.0  # after that turn, the object is not further than this from the front
+AWAY_DEG = 15.0  # the same during the drive: the car stops, and turns to the object
+MOST_TURNS = 3  # in one drive_to
+MISSED_DEG = 8.0  # a turn that misses its goal by more says so
 LOOK_STEP_DEG = 60.0  # look_around: from one picture to the next, if the camera sees this much
 TURN_PART_DEG, TURN_PARTS = 90.0, 4  # look_around's turn to the back: one move is not enough
 PICTURE_WAIT_S = 3.0  # a drive's before and after picture: left out after this long
+TIME_OVER = (
+    f"One move lasts {MOVE_MAX_S:g} s at most, and the car is not there yet. Call it again to go "
+    "on."
+)
 TOOLS = (
     "status",
     "camera",
@@ -149,6 +156,10 @@ class RaspbotTools:
         )
     )
 
+    def look_now(self) -> list[tuple[str, dict]]:
+        """The tool call for a new picture, for an AI that takes over a task (issue #711)."""
+        return [("raspbot_camera", {})] if self.profile.has("camera") else []
+
     def ai_tools(self) -> list[str]:
         """The MCP tools for this car: its status, and one for each of its skills (its
         profile). An AI task offers only these (stop is the person's: STOP)."""
@@ -187,11 +198,12 @@ class RaspbotTools:
         desk = self.desk
         speed = None if speed_pct is None else speed_pct / 100
         limit_before = desk.person_limit
-        if target is not None:
-            said, speed = self._speed_for(direction, speed)
-            if said:
-                return self._answer(Move(direction, "refused", said), target)
-        move = await self.mover.run(direction, stops, target=target, speed=speed, limit_s=limit_s)
+        said, speed = self._speed_for(direction, speed)
+        if said:
+            return self._answer(Move(direction, "refused", said), target)
+        how = {"target": target, "speed": speed, "limit_s": limit_s}
+        go = self.mover.turn if KIND[direction] == "turn" else self.mover.run
+        move = await go(direction, stops, **how)
         self.trip.add(move, target)
         out = self._answer(move, target)
         return self._with_speed_note(out, move, speed, limit_before)
@@ -205,8 +217,8 @@ class RaspbotTools:
         return out
 
     def _speed_for(self, direction: str, speed: float | None) -> tuple[str, float | None]:
-        """Why the car would not move ("" when it does), and the speed that moves it."""
-        low = self.desk.calibration.lowest.get(direction, 0)
+        """Why the car would not move ("" when it does), and the speed that moves it each time."""
+        low = self.desk.calibration.reliable(direction)
         if not low:
             return "", speed
         if said := self._too_slow(direction, low, speed):
@@ -214,8 +226,8 @@ class RaspbotTools:
         return "", low if speed is None and self.desk.next_ai_speed() < low else speed
 
     def _too_slow(self, direction: str, low: float, speed: float | None) -> str:
-        """Why the car would not move at this speed, or ""."""
-        what = f"The car goes {SAY[direction]} only from {percent(low)} %"
+        """Why the car would not move each time at this speed, or ""."""
+        what = f"The car goes {SAY[direction]} each time only from {percent(low)} %"
         if self.desk.ai_limit < low:
             return (
                 f"{what}, and your limit is {percent(self.desk.ai_limit)} %. Ask the person to "
@@ -257,6 +269,15 @@ class RaspbotTools:
             out["message"] = "The car hardly moved. Is it stuck, or is the speed too low?"
         elif move.result == "time_limit" and target is not None:
             out["message"] = f"One move lasts {MOVE_MAX_S:g} s at most: it ended before the target."
+        if turn and target is not None and abs(missing := round(target - amount, 1)) > MISSED_DEG:
+            out["missing_deg"] = missing
+            if move.result in ("done", "time_limit"):
+                said = (
+                    f"{missing:g}° of the {target:g}° are missing."
+                    if missing > 0
+                    else f"The car turned {-missing:g}° too far."
+                )
+                out["message"] = f"{said} {out['message']}".strip()
         return out
 
     def _speed_note(self, asked: float | None, person_moved: bool) -> str:
@@ -332,8 +353,8 @@ class RaspbotTools:
             "calibration": cal.date or "none: the numbers of the moves are estimates",
             "drive_directions": ["forward", "back", *(sides if cal.sideways else ())],
             "lowest_speed_pct": {
-                f"turn {d}" if d in TURNS else SAY[d]: percent(v)
-                for d, v in cal.lowest.items()
+                f"turn {d}" if d in TURNS else SAY[d]: percent(cal.reliable(d))
+                for d in cal.lowest
                 if d not in SIDES or cal.sideways
             },
         }
@@ -582,14 +603,22 @@ class RaspbotTools:
         if message := await mover.look(object(), 0, 0):
             return ended("refused", message)
         speed = desk.next_ai_speed() if speed is None else speed
-        turned = used = 0.0
+        turned = driven = 0.0
+        left, turns = MOVE_MAX_S, 0  # the time for all its moves together, and the turns so far
 
         def unseen(result: str, message: str) -> dict:
             if why := mover.why_not(stops):
                 return ended(*why)
             if follower.problem:
                 return ended("refused", follower.problem)
-            return ended(result, message) | {"turned": side(turned)}
+            return so_far(result, message)
+
+        def so_far(result: str, message: str) -> dict:
+            out = ended(result, message) | {"turned": side(turned)}
+            return out | ({"driven_cm": round(driven, 1)} if driven else {})
+
+        def away() -> bool:
+            return turns < MOST_TURNS and abs(follower.deg) > AWAY_DEG
 
         def go_on() -> bool:
             return mover.why_not(stops) is None
@@ -604,29 +633,51 @@ class RaspbotTools:
                     f"The camera sees no {label} in front of the car. Look around, turn to it, and "
                     "try again.",
                 )
-            if abs(deg := follower.deg) > TURN_FIRST_DEG:
-                way = "right" if deg > 0 else "left"
-                low = desk.calibration.lowest.get(way, 0)
-                if low and (said := self._too_slow(way, low, None)):
-                    return ended("refused", said)
-                follower.pause()
-                turn = await mover.run(way, stops, target=abs(deg), speed=max(speed, low))
-                self.trip.add(turn, abs(deg))
-                turned = math.copysign(turn.amount, deg)
-                if turn.result != "done":
-                    message = turn.message or f"The car did not turn to the {label}. Call it again."
-                    return ended(turn.result, message) | {"turned": side(turned)}
-                used = turn.ended - turn.started
-                if not await follower.find(AFTER_TURN_DEG, go_on):
-                    return unseen("lost", f"The camera does not see the {label} after the turn.")
-            left = MOVE_MAX_S - used
-            move = await mover.run("forward", stops, speed=speed, limit_s=left, guide=follower)
+            while True:
+                if left < LEAST_S:
+                    out = so_far("time_limit", TIME_OVER)
+                    return out | {"object_from_front": side(follower.deg)}
+                if abs(deg := follower.deg) > TURN_FIRST_DEG and turns < MOST_TURNS:
+                    way = "right" if deg > 0 else "left"
+                    low = desk.calibration.reliable(way)
+                    if low and (said := self._too_slow(way, low, None)):
+                        return so_far("refused", said)
+                    follower.pause()
+                    turn = await mover.turn(
+                        way, stops, target=abs(deg), speed=max(speed, low), limit_s=left
+                    )
+                    turns += 1
+                    self.trip.add(turn, abs(deg))
+                    turned += turn.amount if deg > 0 else -turn.amount
+                    left -= turn.drove_s
+                    if turn.result != "done":
+                        message = (
+                            turn.message or f"The car did not turn to the {label}. Call it again."
+                        )
+                        return so_far(turn.result, message)
+                    if not await follower.find(AFTER_TURN_DEG, go_on):
+                        message = f"The camera does not see the {label} after the turn."
+                        return unseen("lost", message)
+                    continue
+                move = await mover.run(
+                    "forward", stops, speed=speed, limit_s=left, guide=follower, enough=away
+                )
+                left -= move.drove_s
+                driven += move.amount
+                turned += move.turned_deg or 0.0
+                if move.result != "done":
+                    break
+                self.trip.add(move)  # the object is far from the middle: turn to it, and go on
+                if not await follower.find(AFTER_TURN_DEG, go_on, about=follower.deg):
+                    return unseen("lost", f"The camera does not see the {label} any more.")
         at_end = move.ended - follower.seen_at <= LOST_S
         arrived = move.result == "obstacle" and at_end and follower.ahead
         self.trip.add(move, arrived=arrived)
         out = self._answer(move, None)
         out.pop("drift", None)
-        out["turned"] = side(turned + (move.turned_deg or 0.0))
+        out["turned"] = side(turned)
+        if "driven_cm" in out or driven:
+            out["driven_cm"] = round(driven, 1)
         out["object_from_front"] = side(follower.deg)
         if arrived:
             out["result"] = "arrived"
@@ -646,10 +697,7 @@ class RaspbotTools:
                 "raspbot_approach goes the rest."
             )
         elif move.result == "time_limit":
-            out["message"] = (
-                f"One move lasts {MOVE_MAX_S:g} s at most, and the car is not there yet. Call it "
-                "again to go on."
-            )
+            out["message"] = TIME_OVER
         return self._with_speed_note(out, move, speed, limit_before)
 
     async def stop(self) -> dict:
@@ -689,9 +737,9 @@ def add_raspbot_tools(
         Also the speed (speed_pct), Max Speed (max_speed_pct: your limit, only a person changes
         it), and whether a person set your limit with the Speed slider (person_set_limit,
         person_limit_pct). "calibration" is the date when the car measured itself, "none" without
-        one. "lowest_speed_pct": a slower move does not move the car. "drive_directions": what
-        raspbot_drive can do now. "camera_direction" and "camera_up_deg": where the camera looks
-        from the car's front."""
+        one. "lowest_speed_pct": a slower move is refused, because the car does not move each time.
+        "drive_directions": what raspbot_drive can do now. "camera_direction" and "camera_up_deg":
+        where the camera looks from the car's front."""
         return await run("status")
 
     @server.tool(annotations=READ)
@@ -737,10 +785,12 @@ def add_raspbot_tools(
         ctx: Context, direction: TurnDirection, degrees: Degrees, speed_pct: SpeedPct | None = None
     ) -> dict:
         """Turn the car on the spot to the left or right by degrees, then stop. The brain follows
-        the turn in the camera pictures. One turn lasts 5 s at most, then it ends and says how far
-        it came. Returns "turned_deg" (what really happened), "how" ("measured", or "estimate" with
-        why) and the front distance. The car has no distance sensor at its sides or its back: a
-        person checks the clearance. speed_pct: as for raspbot_drive."""
+        the turn in the camera pictures, and turns the rest when the car stopped too early. One turn
+        lasts 5 s at most, then it ends and says how far it came. Returns "turned_deg" (what really
+        happened), "missing_deg" (only when it missed by more than 8°; negative: it went too far),
+        "how" ("measured", or "estimate" with why) and the front distance. The car has no distance
+        sensor at its sides or its back: a person checks the clearance. speed_pct: as for
+        raspbot_drive."""
         mark_ai_tool(ctx)
         return await run("turn", direction=direction, degrees=degrees, speed_pct=speed_pct)
 
@@ -771,7 +821,8 @@ def add_raspbot_tools(
         """Drive to an object by its name ("chair", "backpack"; the names of raspbot_find_object, so
         "chair" and not "red chair": with more than one chair, turn to the red one first).
         The brain finds it in the camera's picture, turns to it, and steers so that it stays in the
-        middle. The object must be in the picture with the camera straight ahead: turn to it first.
+        middle. If it gets far from the middle, the car stops, turns to it and goes on. The
+        object must be in the picture with the camera straight ahead: turn to it first.
         With more than one, it takes the one that is nearest to the car's front.
         "arrived": the object is in front of the car, at the front sensor's 20 cm. "time_limit": the
         5 s of one move are over: call it again to go on. "lost": the camera did not see the object

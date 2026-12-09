@@ -15,7 +15,7 @@ const TOOL = {
   move_to: "Move to", go_to_pose: "Go to pose", stop: "Stop", pick_at: "Pick",
   camera_snapshot: "Took a picture", table_point: "Pixel → table", pose_view: "Drew the pose",
   run_program: "Program", preview_move: "Checked a move",
-  ai_task: "Task", ai_says: "The AI said", // the brain's own loop (issue #567)
+  ai_task: "Task", ai_says: "The AI said", ai_takeover: "Another AI", // the brain's own loop (issue #567)
   ai_check: "Checked the step", ai_memory: "Kept in memory", // its recovery and memory (issue #569)
   list_pictures: "Listed older pictures", get_pictures: "Looked at older pictures", // issue #674
   ...Object.assign({}, ...PLUGINS.map((p) => p.tool_titles)), // each robot plug-in's (the Raspbot's; issue #477)
@@ -171,16 +171,20 @@ async function pollTask() {
   } catch {
     return;
   }
-  fill($("#task-model"), d.setups.map((s) => ({ value: s.name, label: s.usable ? `${s.name} (${s.where || s.model})` : `${s.name} (no key)` })), d.model);
+  fill($("#task-model"), d.setups.map((s) => ({ value: s.name, label: s.usable ? `${s.name} (${s.where || s.model})` : `${s.name} (not ready)` })), d.model);
   fill($("#task-robot"), d.robots.map((r) => ({ value: r.name, label: r.name })), d.robots[0]?.name);
   const t = d.task || {};
-  const cost = typeof t.cost_usd === "number" ? `$${t.cost_usd.toFixed(4)}` : "";
+  // Claude Code's API equivalent is not money, so the two are never added (issue #711)
+  const real = (t.cost_usd || 0).toFixed(4), like = (t.api_equivalent_usd || 0).toFixed(2);
+  const cost = (so) => (t.api_equivalent_usd ? [...(t.cost_usd ? [`Cost${so}: $${real}`] : []), `API equivalent${so}: $${like}`].join(". ") : `Cost${so}: $${real}`);
+  const other = t.took_over ? ` ${t.took_over}` : "";
+  const chosen = d.setups.find((s) => s.name === $("#task-model").value);
   let line;
   if (d.running) {
     const tries = t.retries ? ` Tried again ${t.retries} ${t.retries === 1 ? "time" : "times"}.` : "";
-    line = `${t.text} Step ${t.rounds}, ${Math.round(t.seconds || 0)} s.${tries} Cost so far: ${cost}.`;
+    line = `${t.text} Step ${t.rounds}, ${Math.round(t.seconds || 0)} s.${tries}${other} ${cost(" so far")}.`;
   } else if (t.result) {
-    line = `${t.message ? `${t.message} ` : ""}Cost: ${cost} in ${Math.round(t.seconds || 0)} s (${t.robot}, ${t.setup}).`;
+    line = `${t.message || ""}${other} ${cost("")} in ${Math.round(t.seconds || 0)} s (${t.robot}, ${t.setup}).`.trim();
   } else if (!d.on) {
     line = "AI tasks are off. Switch on Settings → Assistant → AI Tasks.";
   } else if (!d.may_start) {
@@ -188,6 +192,7 @@ async function pollTask() {
   } else {
     line = `Each task stops after ${d.time_limit_min} min or $${d.cost_limit_usd.toFixed(2)}.`;
   }
+  if (!d.running && chosen?.why) line = `${chosen.why} Another AI takes over, if one is ready. ${line}`;
   $("#task-line").textContent = taskNote || line;
   const state = d.running ? "running" : t.result;
   $("#task-state").textContent = state ? RESULT[state] || cap(state) : "";

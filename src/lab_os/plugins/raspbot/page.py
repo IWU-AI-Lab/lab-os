@@ -27,7 +27,8 @@ status says which program runs now ("programs"). Only a page on the brain's own 
 this (issue #626; the status's "may_program"), also with the fake Raspbot.
 
 The Calibration panel (issue #657): {"type": "calibrate"} starts the car's own measurement
-(`calibrate.Calibrator`), only from a page that may drive. The status's "calibration" says how far
+(`calibrate.Calibrator`), only from a page that may drive; with "only": "straight", the short one
+that measures only the straight drive (issue #705). The status's "calibration" says how far
 it is and what it found. STOP ends it, and so does the page when it closes or may not drive.
 
 Who may drive: the same rule as the arm. A page on this computer, or from an address in
@@ -403,7 +404,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                 elif kind == "set_max_speed" and drives():  # the Max Speed box (issue #665)
                     desk.set_max_speed(raw["max_speed"])
                 elif kind == "calibrate" and drives():  # the Calibration panel (issue #657)
-                    if why := calibrator.start(ws):
+                    if why := calibrator.start(ws, raw.get("only") == "straight"):
                         await ws.send_json({"type": "calibration", "message": why})
                 elif kind == "release":  # also from a page that just became view-only
                     await desk.release(ws)

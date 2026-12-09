@@ -47,6 +47,29 @@ After you press STOP (on any page, on the Phone Remote, or A/X on the Quest), Cl
 - The hub's assistant, the Task panel and driving by hand do not need a **Resume**.
 - After a restart of the brain, the AI tools can move a robot again.
 
+## Claude Code does an AI task
+Claude Code can also do a task from lab-os itself (issue #711), without its own window: from AI Control's Task panel, the hub's text line, the voice and the Phone Remote.
+1. Switch on ⚙ → Assistant → **AI Tasks**.
+2. On AI Control, in the Task panel, select the model `claude-code` and the robot.
+3. Type the task. Click **Start**. Your **Start** is the permission: this task does not need a **Resume**.
+
+With the assistant, say the AI's name in the goal: "(wake word), with Claude Code, drive the Raspbot to the chair." To use it for each goal, set `ai_tasks:` → `model: claude-code` in `config/local/place.yaml`.
+
+- **The program:** lab-os finds Claude Code on the PATH, in `~/.local/bin`, or in the VS Code extension. It starts the program for one task and ends it with the task. STOP ends it at once.
+- **Its tools:** only the tools of the selected robot. It has no terminal, no files, no web, no other MCP servers, and it does not read `CLAUDE.md`.
+- **The login:** lab-os uses the Claude login of the person who is logged in on the brain's computer. It does not read the login. With no login, the Task panel shows "Claude Code is not logged in on the brain's computer."
+- **Before a handover:** this uses a personal login. Before other people use lab-os, change it to an API key (the setup `claude`), or ask the university for a plan. Anthropic does not permit developers to offer their Claude login to other people in a product.
+- **The cost:** the plan costs nothing for each call. The Task panel and AI Spend show the **API equivalent**: what the same tokens cost with the Claude API. It is never in the real total. ⚙ → Assistant → **Monthly Claude Code Limit** (50 dollars at first) and **AI Task Cost Limit** count it. The plan's own usage limit ends it too.
+- **The model:** `config/models.yaml` → `claude-code` → `model`. When you change the model, change its prices too.
+
+### When an AI service does not work
+An AI task then goes on with the next AI: OpenAI → Claude Code → Gemini → local (`task_order` in `config/models.yaml`). The model that you select is always first. Then lab-os tries all others from the top. Each service gets one turn in a task.
+- **The next one takes over** when a service has no key or login, when its limit is reached, or when it gives an error again after one new try.
+- **It gets** the goal, the steps so far and a new picture.
+- **The Task panel and the assistant say** which AI took over, and why.
+- **Nothing takes over** after STOP, at the task's own limits, or when the AI says that the robot task failed.
+- A model that cannot see pictures or use tools is skipped. The local model `qwen3:4b` cannot see pictures.
+
 ## The tools
 **Positions** are in cm from the arm's base: x forward (where the arm points with `shoulder_pan` at 0), y to the arm's left, z up from the table. An arm on a plate has its table height in `config/devices.yaml` (`table_z_cm`; `so101-white`: −1.6). **Tool angle** is the gripper's tilt: 0 = up, 90 = forward, 180 = straight down. Joints use the shared names, in degrees.
 

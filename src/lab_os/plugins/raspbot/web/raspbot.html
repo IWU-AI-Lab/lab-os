@@ -261,7 +261,7 @@
     </div></section>
     <section class="card programs calibration" aria-labelledby="calibration-title"><div class="in">
       <h2 id="calibration-title">Calibration</h2>
-      <p>The car measures how it turns and drives. The AI then turns by degrees and drives by centimetres. <strong>The car moves by itself</strong> for 10 to 25 minutes, at up to Max Speed. Before you start:</p>
+      <p>The car measures how it turns and drives. The AI then turns by degrees and drives by centimetres. <strong>The car moves by itself</strong> for 10 to 25 minutes, at up to Max Speed. <strong>Straight only</strong> takes 3 to 5 minutes: it measures how the car drives straight, and keeps all other numbers. Before you start:</p>
       <ul>
         <li>Charge the battery, and unplug the wall power.</li>
         <li>Put the car on the floor, about 1.5 m in front of a flat wall that has things on it. Point it straight at the wall.</li>
@@ -271,6 +271,7 @@
       <div class="program-rows">
         <div class="program-row">
           <button id="calibrate" class="btn" type="button" title="Start the calibration: the car moves by itself" disabled>Start</button>
+          <button id="calibrate-straight" class="btn" type="button" title="Measure only how the car drives straight: the car moves by itself" disabled>Straight only</button>
           <span id="calibration-state" class="pill off">Unavailable</span>
         </div>
       </div>
@@ -424,9 +425,11 @@
   // the Calibration panel (issue #657): the page that starts it must stay open
   let calibrationSaid = "";
   $("#calibrate").onclick = () => { calibrationSaid = ""; send({ type: "calibrate" }); };
+  $("#calibrate-straight").onclick = () => { calibrationSaid = ""; send({ type: "calibrate", only: "straight" }); };
   function showCalibration(s) {
     const c = s?.calibration;
     $("#calibrate").disabled = !c || c.running || !s.connected || !s.may_drive || !s.camera;
+    $("#calibrate-straight").disabled = $("#calibrate").disabled || !c.date; // it needs the other numbers
     const pill = $("#calibration-state");
     pill.textContent = !c ? "Unavailable" : c.running ? `${c.part} of ${c.parts}: ${c.step}`
       : c.date ? `Measured ${c.date}` : "Not calibrated";

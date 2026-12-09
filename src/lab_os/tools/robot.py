@@ -247,6 +247,11 @@ class RobotTools(PickTools):
         ]
         return read + [s for s in ARM_SKILLS if self.profile.has(s)]
 
+    def look_now(self) -> list[tuple[str, dict]]:
+        """The tool calls for a new picture from each camera: for an AI that takes over a task
+        (issue #711)."""
+        return [("camera_snapshot", {"camera": c}) for c in self.cameras()]
+
     @property
     def grip(self) -> Gripper:
         """The gripper's numbers from the profile (the defaults for a robot without one)."""

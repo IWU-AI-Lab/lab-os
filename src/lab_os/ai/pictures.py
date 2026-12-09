@@ -208,9 +208,10 @@ class TaskPictures:
         """The pictures that the newest step's tools gave."""
         self._new += [{"taken": shots.now()} | im for im in images]
 
-    def next_parts(self) -> list[dict]:
+    def next_parts(self, earlier_too: bool = True) -> list[dict]:
         """The pictures for the next request, as message parts. The new ones and the ones that the
-        model asked for all go in, once."""
+        model asked for all go in, once. `earlier_too` False: not the earlier ones (Claude Code
+        keeps every picture in its own conversation)."""
         new = [im | {"number": self.store.add(im, self.robot, self.goal)} for im in self._new]
         both = self._last + new
         self._last = both[-self.show :]
@@ -228,7 +229,8 @@ class TaskPictures:
                 out.append({"type": "image_url", "image_url": {"url": im["url"]}})
 
         put("The older pictures that you asked for:", asked, lambda d: self._older(d, at))
-        put("Your earlier pictures, the oldest first:", earlier, lambda im: label(im, at))
+        if earlier_too:
+            put("Your earlier pictures, the oldest first:", earlier, lambda im: label(im, at))
         put(
             "The new pictures, from the last step's tool calls:",
             new,
