@@ -64,7 +64,21 @@ uv sync --extra so101
 ---
 
 ## First: full runs by the AI (Thursday 2026-12-10, the last lab day of the semester)
-Do this part first. The goal is full, successful runs of the AI on the arm and on the Raspbot. **Film each run.** The steps keep their tags. The results of 2026-12-08 are in `docs/plan/log.md`.
+Do this part first, and in it the short path first. The goal is full, successful runs of the AI on the arm and on the Raspbot. **Film each run.** The steps keep their tags. The results of 2026-12-08 are in `docs/plan/log.md`.
+
+### The short path (about 2 hours): do this first
+The goal is a few new tasks that the AI has never done, on the arm and on the Raspbot. Use the model `claude-code` for each run: it gave the best results on 2026-12-08. **Film each run.** Report one line for each run: the tag, the task, worked / partly / failed, and the time. The results tell which of the other steps can go.
+- **SP.1** Turn on the router. Connect the desktop and your phone to `GL-B7-5G` ("Start: update" above). Put raspbot1 on its charger. Plug in `so101-white` and switch on the lights. Run `uv run --extra so101 lab-os serve --host 0.0.0.0 --speed 0.3`. On your phone, open `http://192.168.8.130:8080/monitor/so101` for STOP. In ⚙ → Assistant, switch on **AI Tasks** and set the limit for one task to $3. → did the brain start with the arm? (yes / no: the message)
+- **SP.2** The arm, the warm-up. Keep a hand at STOP. Put the cube about 20 cm in front of the arm, with nothing under it. In Claude Code, ask: "Use the lab-os tools. Pick up the blue cube and put it down 10 cm to the left. Check each step with a picture." → did it do the task? (yes / no / partly)
+- **SP.3** The arm, new tasks. Keep a hand at STOP. Put the cube, a cup and a pen on the table. Ask Claude Code for 2 or 3 tasks that it has never done, one at a time. For example: "Put the blue cube next to the cup.", "Put the cube on the object that is farthest from you.", "Find the pen and move it so that it points at the cup." → for each task: did it do it? (yes / no / partly: what it did)
+- **SP.4** The arm, from lab-os. Use the best task of SP.3. On AI Control, in the Task panel, select the model `claude-code` and the robot `so101-white`. Type the task and click **Start**. → did it do the task? (yes / no / partly) → what is the API equivalent in the Task panel?
+- **SP.5** The Raspbot drives straight. Use the battery, not the wall power. Put a tape line of 5 ft on the floor, with 3 ft free after its end. On the Raspbot Control page, set **Max Speed** to 50 % and **Speed** to 35 %. Hold **Forward** to the end of the line. → how many inches to the left or right of the line was the car's middle? If it is more than 6 in, do RB.46, then this step again.
+- **SP.6** The Raspbot, a known task. Put a chair 2 m in front of raspbot1, with a clear floor between them. Stay near the car, with **STOP** in reach. In the Task panel, select the model `claude-code` and raspbot1. Type "Drive to the chair" and click **Start**. → did it stop in front of the chair? (yes / no) → was the result in the Task panel true? (yes / no: what it said)
+- **SP.7** The Raspbot, new goals. Stay near the car, with **STOP** in reach. Give 2 goals that it has never done, one at a time. For example: "Look for a cup and stop in front of it.", "Find the door and drive to it." → for each goal: did it do it? (yes / no / partly: what it did) → did the car touch something? (no / yes: what)
+- **SP.8** Only if time is left. Put the chair as in SP.6. Say "(wake word), drive the Raspbot to the chair". → did the car drive to the chair? (yes / no) → did the assistant say the true result? (yes / no: what it said)
+
+### The other steps
+Do these only after the short path, if time is left.
 
 **STOP and Claude Code:** after you press STOP, Claude Code in its own window cannot move a robot. Press **Resume** on AI Control before the next step in which it moves a robot. A task from the Task panel or the assistant does not need **Resume** (`docs/guides/ai-control.md` → "After STOP: Resume").
 

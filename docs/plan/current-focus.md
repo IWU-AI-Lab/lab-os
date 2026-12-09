@@ -28,7 +28,7 @@
    - **If the time is short, these count most:** #692, #693, #705, #706 and #711. #692 needs #691.
    - After Thursday: #728 and #729 (from the lead's report of 2026-12-09), #696 ("May drive" becomes "Drive Permission"; label `backlog` until then).
    - The stand camera stays where it is: its stand is attached to the base under the arm. Decide again after #692.
-   - **In the lab:** `docs/guides/lab-checklist.md` → "First: full runs by the AI".
+   - **In the lab:** `docs/guides/lab-checklist.md` → "First: full runs by the AI" → "The short path" (SP.1 to SP.8; the builder, 2026-12-09: a few new tasks that the AI has never done, not every step). After Thursday, the planning session uses the results to remove the steps that the short path already showed.
 7. **The voice's models** (#675, label `backlog`): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Not this week (the builder); move it to lane 3 after the lab week.
 8. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
 
