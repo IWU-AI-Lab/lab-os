@@ -1220,6 +1220,7 @@ Then unplug and re-plug the xArm's USB.
 ### 2026-12-02 — A hold button on the Pi touchscreen missed its release
 **What:** On `pi-touch`, a Raspbot drive button stayed pressed after the finger lifted (practice run, 2026-12-01). The page repeats the drive command every 100 ms, so the brain's freeze never started. The button listened only to its own `pointerup`, `pointercancel` and `lostpointercapture`. A touchscreen that loses those events (a long press opens a menu, or the touch driver ends the touch elsewhere) left the button held.
 **Fix:** `web/hold-pad.js` also lets go on `pointerup`, `pointercancel`, `touchend`, `touchcancel` and `contextmenu` anywhere on the page, with any pointer id (issue #448). Lab step R.21 checks it on the Pi.
+**Later:** the long press (`contextmenu`) no longer lets go, because a phone sends it while the finger is still down ("A phone sends a long press while the finger is down", 2026-12-08, issue #708).
 
 ### 2026-12-02 — A stray `>>>>` line in the hub's CSS
 **What:** A line with only `>>>>` was left in `hub/web/design.html`, in the upright-phone rule. The browser joined it with the next selector, so it dropped the `#dock-say` rule on a narrow phone. No test looked for leftover merge markers in the page.
@@ -1344,3 +1345,7 @@ The VR Raspbot window moved only when you held the grip. On the Quest, a tracked
 ### 2026-12-05 — The VR Raspbot window took its parent's turn from `rotation.y` (issue #611)
 **What:** the Raspbot window places itself in front of your head. It took its parent's turn from `parent.rotation.y`. That is right only while the parent sits straight in the room. Issue #611 puts the hub and the module windows in a new group (the hub's place) inside the stage, so the turn in the room is the stage's turn plus the place's turn. With a moved hub the window would open turned away from you.
 **Fix:** `placeAt` reads the parent's turn in the room (`getWorldQuaternion`, then the Y angle). Code that turns a window toward you must use the world turn, not one parent's `rotation`.
+
+### 2026-12-08 — A phone sends a long press while the finger is down (issue #708)
+**What:** On an Android phone, a held Raspbot drive button let go after about 1 s (lab, RB.1). Chrome on Android sends `contextmenu` for a long press while the finger is still on the screen. `web/hold-pad.js` let go on `contextmenu` (issue #448), so the car stopped. The menu was not the cause of #448's stuck button: an open menu ends the touch, so the button's `pointerup` got lost. A page that stops the menu (`preventDefault`) keeps the touch, and its `pointerup` comes.
+**Fix:** `contextmenu` only stops the menu while a button is held. A lifted finger still lets go by `pointerup`, `pointercancel` and `lostpointercapture` on the button, and by `pointerup`, `pointercancel`, `touchend` and `touchcancel` anywhere on the page. The held mouse or pen that moves with no button down (`buttons === 0`) also lets go. The buttons get `-webkit-touch-callout: none` and `user-select: none`, so a long press shows no callout and selects no text. Do not let go on `contextmenu` again.
