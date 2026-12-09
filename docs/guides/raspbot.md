@@ -80,8 +80,19 @@ The car has no gyroscope and no wheel counters. In the calibration, it measures 
 - If you set **Max Speed** above the measured speeds later, the AI's numbers at those speeds are estimates. Calibrate again.
 - If the camera cannot measure the drives sideways well enough, or the car turns too much during them, the panel says so, and the AI does not drive sideways.
 - The drives sideways come last. The car saves the turns and the drives before them. If the calibration ends during the drives sideways, the car keeps the new numbers for turns and drives.
-- The calibration also finds a factor for each wheel, so that the car drives straight. The pages and the Quest use it too.
+- The calibration also finds how much more power the left wheels need than the right ones, at 3 speeds. The pages, the Quest and the AI use it to drive straight.
 - Calibrate again after a change of the floor, the wheels or the camera. Without a calibration, the car drives as before, and the AI says "estimate" with each number.
+- "Lowest speed for the AI" is the lowest speed at which the car moves the same way each time. The AI does not drive slower.
+
+### If the car does not drive straight
+**Straight only** is a short calibration. It measures how the car drives straight at 3 speeds up to **Max Speed**, and keeps all other numbers. It takes 3 to 5 minutes. The car needs a full calibration first.
+
+**The car moves by itself.**
+1. Do steps 1 to 4 of [Calibrate the car](#calibrate-the-car).
+2. Set **Max Speed** to the fastest speed that you want to drive at. 50 % is possible here.
+3. In the Calibration panel, press **Straight only**. Keep the page open and stay near the car.
+
+The panel then shows how much the car still turned at each speed. **STOP** ends it, and the car keeps its earlier numbers. All the rules of the full calibration are valid here too.
 
 ## Take a picture or record
 Use these buttons on the Raspbot Control page or in the headset:
@@ -117,7 +128,7 @@ The camera's mount has two servos: servo 1 turns left and right (0° to 180°, c
 4. Put an object straight ahead, in the camera view and in the ultrasonic sensor's path.
 5. Ask the AI to look through the Raspbot camera and approach the object. It stops at the 20 cm sensor threshold or after 10 seconds.
 
-For single moves, tell the AI to turn by degrees, to drive forward or back by centimetres, or to look left, right, up or down with the camera. The brain follows the move with the camera and the distance sensor. The AI says how far the car really came, and if this number is measured or an estimate ([Calibrate the car](#calibrate-the-car)). Each move lasts 5 seconds at most. Check the space behind and beside the Raspbot before it goes back or turns. The AI never drives forward without a distance reading. The hub's assistant can drive from the brain's computer when **Full Access** is on.
+For single moves, tell the AI to turn by degrees, to drive forward or back by centimetres, or to look left, right, up or down with the camera. The brain follows the move with the camera and the distance sensor. The AI says how far the car really came, and if this number is measured or an estimate ([Calibrate the car](#calibrate-the-car)). Each move lasts 5 seconds at most. If a turn stops too early, the car turns the rest. If it still misses by more than 8°, the AI gets the missing degrees. Check the space behind and beside the Raspbot before it goes back or turns. The AI never drives forward without a distance reading. The hub's assistant can drive from the brain's computer when **Full Access** is on.
 
 **The AI's speed:**
 - The AI starts at 25 % (or at **Max Speed**, if that is lower). It can choose its speed up to **Max Speed**. The **Speed** slider on each open page moves with it.
@@ -138,7 +149,7 @@ Examples:
 - An open goal: "Wander around the room for 3 minutes." "Look for a cup." "Find out where you can go."
 
 What the car does:
-- It drives to an object that the object detector knows (the words in `config/labels.yaml`). The camera steers the car. The car stops 20 cm in front of the object, or when the camera does not see the object for 0.5 s.
+- It drives to an object that the object detector knows (the words in `config/labels.yaml`). The camera steers the car. If the object gets far from the middle of the picture, the car stops, turns to it and goes on. The car stops 20 cm in front of the object, or when the camera does not see the object for 0.5 s.
 - It looks around with the camera. To see behind it, the car turns around.
 - It remembers where it was in this task. This path is an estimate, and it gets less exact with each move.
 - It turns away from an obstacle and goes on. If it cannot move, or cannot get away from its place, the task ends as Failed and says why.

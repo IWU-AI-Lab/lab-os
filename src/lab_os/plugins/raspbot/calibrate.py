@@ -5,11 +5,15 @@ times each:
 1. the camera: turned by known angles (its angle of view), and how late its picture is;
 2. the lowest speed that moves the car in each direction;
 3. turns at several speeds, and full turns: the first picture must come back after 360°;
-4. how much the car turns and slides during a drive, for the wheels' factors;
+4. how much the car turns during a drive at 3 speeds, for the gap between the left and the right
+   wheels (`calibration.Straight`);
 5. drives at several speeds (the front distance sensor), and drives sideways (the camera);
 6. a test: turns of 90° and drives of 50 cm, as the AI does them.
 The turns and drives are kept before the drives sideways, which come last: the car has no sensor at
 its sides. A car that turns too much sideways does not do them.
+
+"Straight only" (issue #705) does only number 4, at the same speeds, in 3 to 5 minutes. It keeps all
+other numbers.
 
 Every move goes through `Mover`, so the safety rules are the same as for the AI: STOP, the freeze,
 Max Speed, the Speed slider, the front stop, May drive and the venue's rule. While it runs, nobody
@@ -32,13 +36,16 @@ from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot import sight
 from lab_os.plugins.raspbot.calibration import (
     DRIVES,
+    GAP_PART,
     KIND,
     SIDES,
     TURNS,
     Calibration,
     Level,
     Spread,
+    Straight,
     save,
+    wheel_factors,
 )
 from lab_os.plugins.raspbot.driver import INPUT_STOPPED, NO_READING, TURN, RaspbotDesk, percent
 from lab_os.plugins.raspbot.moves import Move, Mover, now
@@ -52,6 +59,9 @@ NEAR_MM = 500  # a drive to the wall ends here
 BEHIND_MM = 60  # a drive back ends this far behind the start
 TRY_BEHIND_MM = 250  # and this far while it looks for the lowest speed
 STRAIGHT_DEG_S = 2.0  # a car that turns less during a drive is straight
+STRAIGHT_FROM = 0.2  # the slowest speed for a straight drive, if the car moves at it
+STRAIGHT_TRIES, ONLY_TRIES = 3, 2  # corrections at one speed: the full calibration, Straight only
+ONLY_REPEATS = 3  # drives there and back for each one in Straight only
 STRAIGHT_PART = 0.1  # and one that goes less forward during a drive sideways
 TRIM_MAX = 0.1  # the first correction of the wheels
 MIN_CORNERS = 60  # in the first picture
@@ -78,6 +88,12 @@ STEPS = (
     "Sideways",
     "Drives sideways",
 )
+STRAIGHT_STEPS = (
+    "Straight at a low speed",
+    "Straight at a middle speed",
+    "Straight at Max Speed",
+)
+NO_CALIBRATION = "Straight only needs a full calibration first. Press Start."
 NO_SIGHT = (
     "The camera cannot follow the car. Switch on the light, and put the car in front of a wall "
     "that has things on it. If that does not help, set a lower Max Speed, then start again."
@@ -137,18 +153,6 @@ def correct(tries: list[tuple[float, float]], response: float) -> float:
     return used + max(-TRIM_MAX, min(step, TRIM_MAX))
 
 
-def wheel_factors(left: float, front: float, diagonal: float) -> tuple[float, ...]:
-    """The factor for each wheel, from how much stronger the left wheels, the front wheels, and the
-    front left and rear right wheels are (0.05: 5 % over the mean)."""
-    strong = (
-        left + front + diagonal,
-        left - front - diagonal,
-        -left + front - diagonal,
-        -left - front + diagonal,
-    )
-    return tuple(round(min(1.3, max(0.7, 1 / (1 + s))), 3) for s in strong)
-
-
 class Calibrator:
     """Runs one calibration at a time, for the page that started it."""
 
@@ -162,7 +166,7 @@ class Calibrator:
         self.mover = Mover(desk, stream, may_move)
         self.page = None  # the page that started it
         self.message = ""
-        self.step = 0
+        self.step, self.steps = 0, STEPS
         self._task: asyncio.Task | None = None
         self._why = ""  # why the page ended it
         self._kept = self._old = desk.calibration  # what the car keeps if this does not end well
@@ -180,9 +184,9 @@ class Calibrator:
         above = cal.measured and desk.max_speed > top + 0.005
         return {
             "running": self.running,
-            "step": STEPS[self.step] if self.running else "",
+            "step": self.steps[self.step] if self.running else "",
             "part": self.step + 1 if self.running else 0,
-            "parts": len(STEPS),
+            "parts": len(self.steps),
             "message": self.message,
             "date": cal.date,
             "lines": cal.words(),
@@ -194,8 +198,8 @@ class Calibrator:
             ),
         }
 
-    def start(self, page) -> str:
-        """Start, for a page that may drive. Returns "" or why not."""
+    def start(self, page, straight: bool = False) -> str:
+        """Start, for a page that may drive. `straight`: Straight only. Returns "" or why not."""
         desk = self.desk
         if self.running:
             return "The calibration runs already."
@@ -209,12 +213,15 @@ class Calibrator:
             return "The calibration needs the Raspbot's camera."
         if not desk.bot.mecanum or desk.bot.obstacle_stop_mm is None:
             return "Deploy the current Raspbot program before the calibration."
+        if straight and not desk.calibration.measured:
+            return NO_CALIBRATION
         self.page, self.message, self.step, self._why = page, "", 0, ""
+        self.steps = STRAIGHT_STEPS if straight else STEPS
         self._kept = self._old = desk.calibration
         self.owner = desk.reserved = object()
         self.stops = desk.stops
-        self._task = asyncio.create_task(self._run())
-        log.info("raspbot: the calibration starts")
+        self._task = asyncio.create_task(self._run(straight))
+        log.info("raspbot: the calibration starts%s", " (Straight only)" if straight else "")
         return ""
 
     async def end(self, page=None, why: str = "") -> None:
@@ -226,16 +233,19 @@ class Calibrator:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
 
-    async def _run(self) -> None:
+    async def _run(self, straight: bool) -> None:
         desk = self.desk
         AI_TOOL.set("calibration")  # its speed is not the speed of the assistant
         speed, limit = desk.speed, desk.person_limit
         started = now()
         desk.start_ai_task()  # up to Max Speed, until a person lowers the slider
         try:
-            cal = await self._measure()
-            self._keep(cal)
-            self.message = "The calibration is complete."
+            if straight:
+                self._save(await self._measure_straight())
+                self.message = "Straight only is complete."
+            else:
+                self._keep(await self._measure())
+                self.message = "The calibration is complete."
         except Ended as e:
             self.message = f"{e} {self._keeps()}"
         except asyncio.CancelledError:
@@ -259,6 +269,9 @@ class Calibrator:
     def _keep(self, cal: Calibration) -> None:
         """Save it: the car uses a copy, so a later step cannot change it."""
         cal.date = time.strftime("%Y-%m-%d %H:%M")
+        self._save(cal)
+
+    def _save(self, cal: Calibration) -> None:
         save(self.desk.bot.name, cal)
         self._kept = copy.deepcopy(cal)
 
@@ -270,20 +283,11 @@ class Calibrator:
     async def _measure(self) -> Calibration:
         desk = self.desk
         self.cal = desk.calibration = Calibration()  # the moves use what is measured so far
-        self.heading = 0.0  # how far the car is turned from the start
         self.speeds: dict[str, float] = {}  # for the moves between the measurements
-        self.top = desk.max_speed
         self.trim = [0.0, 0.0, 0.0]  # how much stronger wheels are (wheel_factors)
-        self.home_mm = await self._distance()
-        if self.home_mm is None or not WALL_MM[0] <= self.home_mm <= WALL_MM[1]:
-            seen = "no wall" if self.home_mm is None else f"something at {self.home_mm / 10:.0f} cm"
-            raise Ended(
-                f"The distance sensor sees {seen}. Put the car about 1.5 m in front of a flat wall."
-            )
+        await self._wall()
         await self._camera()
-        self.home = await self._still()
-        if len(self.home.xy) < MIN_CORNERS:
-            raise Ended(NO_SIGHT)
+        await self._first_picture()
 
         self._at("The lowest speed for a turn")
         low = await self._lowest(TURNS)
@@ -299,7 +303,7 @@ class Calibrator:
         if len(low) < 2:
             raise Ended(self._too_slow("drive forward and back"))
         self._at("Straight or not")
-        await self._straight(low)
+        await self._straight()
         self._at("Drives")
         await self._levels(DRIVES, low)
         self._at("The test")
@@ -321,8 +325,38 @@ class Calibrator:
                 await self._test(SIDES, 30.0, "Drive 30 cm sideways {}", ("left", "right"))
         return self.cal
 
+    async def _measure_straight(self) -> Calibration:
+        """Straight only: the car's numbers, with new ones for a straight drive."""
+        self.cal = self.desk.calibration = cal = copy.deepcopy(self._old)
+        self.speeds = {KIND[d]: max(cal.reliable(d), cal.reliable(b)) for d, b in (TURNS, DRIVES)}
+        await self._wall()
+        if max(self.speeds.values()) > self.top:
+            needs = percent(max(self.speeds.values()))
+            raise Ended(f"Straight only needs a Max Speed of {needs} % or more.")
+        if message := await self.mover.look(self.owner, 0, 0):
+            raise Ended(message)
+        await self._first_picture()
+        await self._straight(only=True)
+        return cal
+
+    async def _wall(self) -> None:
+        """The start: the wall is at the right distance."""
+        self.heading = 0.0  # how far the car is turned from the start
+        self.top = self.desk.max_speed
+        self.home_mm = await self._distance()
+        if self.home_mm is None or not WALL_MM[0] <= self.home_mm <= WALL_MM[1]:
+            seen = "no wall" if self.home_mm is None else f"something at {self.home_mm / 10:.0f} cm"
+            raise Ended(
+                f"The distance sensor sees {seen}. Put the car about 1.5 m in front of a flat wall."
+            )
+
+    async def _first_picture(self) -> None:
+        self.home = await self._still()
+        if len(self.home.xy) < MIN_CORNERS:
+            raise Ended(NO_SIGHT)
+
     def _at(self, step: str) -> None:
-        self.step = STEPS.index(step)
+        self.step = self.steps.index(step)
         log.info("raspbot: the calibration: %s", step)
 
     def _too_slow(self, what: str) -> str:
@@ -350,15 +384,16 @@ class Calibrator:
         if self.desk.person_limit is not None:
             raise Ended("A person moved the Speed slider during the calibration. Start it again.")
 
-    async def _go(self, direction: str, speed: float, **how) -> Move:
-        """One move. It ends the calibration when the car could not do it. The car stops a drive
-        forward when its sensor misses a reading, and each move when the next command is late: the
-        move then starts again."""
+    async def _go(self, direction: str, speed: float, *, exact: bool = False, **how) -> Move:
+        """One move (`exact`: a turn as the AI does it). It ends the calibration when the car could
+        not do it. The car stops a drive forward when its sensor misses a reading, and each move
+        when the next command is late: the move then starts again."""
         for _ in range(MOVE_TRIES):
             self._check()
             if direction == "forward":
                 await self._sensor_back()
-            move = await self.mover.run(
+            go = self.mover.turn if exact else self.mover.run
+            move = await go(
                 direction, self.stops, speed=min(speed, self.top), owner=self.owner, **how
             )
             self._check()
@@ -553,12 +588,17 @@ class Calibrator:
             await self._go(direction, self.speeds["drive"], target=abs(away))
 
     async def _pairs(
-        self, pair: tuple[str, str], speed: float, good: Callable[[Move], bool], hold: bool = False
+        self,
+        pair: tuple[str, str],
+        speed: float,
+        good: Callable[[Move], bool],
+        hold: bool = False,
+        repeats: int = REPEATS,
     ) -> dict[str, list[Move]]:
-        """There and back, until each direction has REPEATS good moves (or TRIES are over)."""
+        """There and back, until each direction has `repeats` good moves (or the tries are over)."""
         kind = KIND[pair[0]]
         moves: dict[str, list[Move]] = {d: [] for d in pair}
-        for _ in range(TRIES):
+        for _ in range(repeats + TRIES - REPEATS):
             for d in pair:
                 rate = max(8.0, self.cal.at(d, speed).rate)
                 if kind == "drive":
@@ -572,7 +612,7 @@ class Calibrator:
                     moves[d].append(move)
             if kind != "turn":
                 await self._home()
-            if min(len(m) for m in moves.values()) >= REPEATS:
+            if min(len(m) for m in moves.values()) >= repeats:
                 break
         return moves
 
@@ -696,32 +736,89 @@ class Calibrator:
         self.trim[part] = value
         self.cal.wheels = wheel_factors(*self.trim)
 
-    async def _straight(self, low: dict[str, float]) -> None:
-        """The left wheels against the right ones: the car must not turn during a drive."""
-        speed = self._levels_of(low)[-2:][0]
-        response = self._strength()[0] * speed
+    def _straight_speeds(self) -> list[float]:
+        """The same speeds in the full calibration and in Straight only: 3, up to Max Speed."""
+        first = max(STRAIGHT_FROM, *(self.cal.lowest[d] for d in DRIVES))
+        if self.top - first < 0.05:
+            return [self.top]
+        return [first, round((first + self.top) / 2, 2), self.top]
+
+    async def _straight(self, only: bool = False) -> None:
+        """The left wheels against the right ones, at each speed: the car must not turn during a
+        drive. `only`: each speed starts with the gap that the car has now. Else it starts with the
+        one of the speed before it."""
+        speeds = self._straight_speeds()
+        starts = {s: self.cal.gap(s) for s in speeds}
+        response = self.cal.drive_turn if only else self._strength()[0] / 2
+        found: list[Straight] = []
+        responses: list[float] = []
+        for n, speed in enumerate(speeds):
+            if only:
+                self._at(STRAIGHT_STEPS[n - len(speeds)])
+            gap = starts[speed] if only or not found else found[-1].gap
+            tries = await self._straight_at(speed, gap, response, only)
+            if not tries:
+                if only:
+                    raise Ended(NO_SIGHT)
+                self.cal.notes.append(
+                    f"The camera could not see if the car drives straight at {percent(speed)} %"
+                )
+                continue
+            responses += [
+                (b[1] - a[1]) / (b[0] - a[0])
+                for a, b in zip(tries, tries[1:], strict=False)
+                if abs(b[0] - a[0]) >= 0.015
+            ]
+            rest = tries[-1][1]
+            tries.sort(key=lambda t: -abs(t[1]))  # the last correction starts from the best one
+            found.append(Straight(speed, self._next_gap(speed, tries, response), round(rest, 2)))
+        self.cal.straight = found
+        if found:
+            self.cal.straight_date = time.strftime("%Y-%m-%d %H:%M")
+        if responses := [r for r in responses if 40 <= r <= 400]:
+            self.cal.drive_turn = round(median(responses), 1)
+
+    async def _straight_at(
+        self, speed: float, gap: float, response: float, only: bool
+    ) -> list[tuple[float, float]]:
+        """Test drives at one speed. Returns each gap, and how fast the car turned with it: degrees
+        for each second, as in a drive forward (right is positive)."""
         tries: list[tuple[float, float]] = []
-        for _ in range(3):
-            moves = await self._pairs(
-                DRIVES, speed, lambda m: steady(m, m.turns) is not None and numbers(m) is not None
-            )
-            if min(len(m) for m in moves.values()) < REPEATS:
-                if not tries:
-                    self.cal.notes.append("The camera could not see if the car drives straight")
+
+        def good(m: Move) -> bool:
+            return steady(m, m.turns) is not None and (only or numbers(m) is not None)
+
+        repeats = ONLY_REPEATS if only else REPEATS
+        earlier = {d: list(self.cal.levels.get(d, [])) for d in DRIVES}
+        for _ in range(ONLY_TRIES if only else STRAIGHT_TRIES):
+            gap = max(-GAP_PART * speed, min(gap, GAP_PART * speed))
+            self.cal.straight = [Straight(speed, gap)]
+            moves = await self._pairs(DRIVES, speed, good, repeats=repeats)
+            if min(len(m) for m in moves.values()) < repeats:
                 break
-            self.cal.levels |= {d: [level_of(speed, moves[d])] for d in DRIVES}  # for now
+            if not only:  # for now: the next drives need it
+                self.cal.levels |= {d: [*earlier[d], level_of(speed, moves[d])] for d in DRIVES}
+            # with weak left wheels, the car turns to the left forward, and to the right back
             turns = [steady(m, m.turns)[0] for m in moves["forward"]]
             turns += [-steady(m, m.turns)[0] for m in moves["back"]]
-            tries.append((self.trim[0], fmean(turns)))
-            log.info("raspbot: the calibration: left wheels %.3f: %.1f degrees/s", *tries[-1])
-            good = abs(tries[-1][1]) <= STRAIGHT_DEG_S
-            if good and len(tries) > 1:
+            tries.append((gap, fmean(turns)))
+            log.info(
+                "raspbot: the calibration: straight at %g %%, gap %.3f: %.1f degrees/s",
+                percent(speed),
+                *tries[-1],
+            )
+            if abs(tries[-1][1]) <= STRAIGHT_DEG_S:
                 break
-            self._trim(0, correct(tries, response))
-            if good:
-                return  # a small correction: the times say it well enough
-        if tries:
-            self._trim(0, min(tries, key=lambda t: abs(t[1]))[0])
+            gap = self._next_gap(speed, tries, response)
+        return tries
+
+    @staticmethod
+    def _next_gap(speed: float, tries: list[tuple[float, float]], response: float) -> float:
+        """The gap after these tries. A car that turns to the right needs a smaller gap: the gap is
+        the opposite of `correct`'s "the left wheels are stronger"."""
+        gap = -correct([(-gap, turn) for gap, turn in tries], response)
+        most = GAP_PART * speed
+        return round(max(-most, min(gap, most)), 4)
 
     async def _straight_sideways(self, low: dict[str, float]) -> None:
         """The front wheels against the rear ones, and the front left and rear right ones against
@@ -782,7 +879,8 @@ class Calibrator:
         got: dict[str, list[float]] = {d: [] for d in pair}
         for _ in range(TRIES):
             for d in pair:
-                move = await self._go(d, self.speeds[KIND[d]], target=target)
+                exact = KIND[d] == "turn"
+                move = await self._go(d, self.speeds[KIND[d]], target=target, exact=exact)
                 if move.seen:
                     got[d].append(move.amount)
             await self._home()

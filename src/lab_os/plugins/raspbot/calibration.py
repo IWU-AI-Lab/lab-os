@@ -1,5 +1,9 @@
 """What one Raspbot really does (issue #657): its camera's angle of view, how late its picture is,
-the lowest speed that moves it, how fast it goes at each speed, and a factor for each wheel.
+the lowest speed that moves it, how fast it goes at each speed, and what makes it drive straight.
+
+**Straight** (issue #705): raspbot1's left motors need about the same extra power at each speed, not
+a percentage more. So the calibration keeps the gap: how much more power the left wheels need than
+the right ones, at each measured speed (`Straight`). The wheels' factors are for sideways only.
 
 `calibrate.py` measures it. The brain keeps it for each car in the place's local files
 (FILE, not in git). A car with no calibration uses the estimates here (`Calibration()`), and the
@@ -10,6 +14,7 @@ import math
 from dataclasses import asdict, dataclass, field
 from statistics import fmean, stdev
 
+import numpy as np
 import yaml
 
 from lab_os import config
@@ -26,6 +31,11 @@ KIND = dict.fromkeys(TURNS, "turn") | dict.fromkeys(DRIVES, "drive") | dict.from
 DEFAULT_RATE = {"turn": 85.0, "drive": 30.0, "side": 25.0}
 DEFAULT_START_S = 0.1
 DEFAULT_DELAY_S = 0.3  # the camera's picture
+# How fast a drive turns: degrees for each second, for each wheel power that the left wheels have
+# more than the right ones. raspbot1 on 2026-12-08: 95 to 156 (the brain's log of 3 calibrations).
+DEFAULT_DRIVE_TURN = 100.0
+GAP_PART = 0.5  # the gap is never more than this part of the drive's power
+UNRELIABLE = 0.2  # a speed whose rate changes by more than this part is not for the AI
 
 
 @dataclass(frozen=True)
@@ -50,6 +60,27 @@ class Level:
     rate: Spread  # for each second
     start_s: Spread  # the delay at the start
     roll: Spread  # how far it still goes after the stop
+
+
+@dataclass(frozen=True)
+class Straight:
+    """What makes the car drive straight at one speed, forward and back."""
+
+    speed: float
+    gap: float  # the power of the left wheels minus the power of the right ones
+    rest: float | None = None  # degrees for each second in its last test drives; None: not measured
+
+
+def wheel_factors(left: float, front: float, diagonal: float) -> tuple[float, ...]:
+    """The factor for each wheel, from how much stronger the left wheels, the front wheels, and the
+    front left and rear right wheels are (0.05: 5 % over the mean)."""
+    strong = (
+        left + front + diagonal,
+        left - front - diagonal,
+        -left + front - diagonal,
+        -left - front + diagonal,
+    )
+    return tuple(round(min(1.3, max(0.7, 1 / (1 + s))), 3) for s in strong)
 
 
 @dataclass(frozen=True)
@@ -80,7 +111,10 @@ class Calibration:
         1.0,
         1.0,
         1.0,
-    )  # front left, rear left, front right, rear right
+    )  # front left, rear left, front right, rear right; only for a drive sideways
+    straight: list[Straight] = field(default_factory=list)  # slow to fast
+    straight_date: str = ""  # when it was measured; "" = made from an older calibration
+    drive_turn: float = DEFAULT_DRIVE_TURN
     levels: dict[str, list[Level]] = field(default_factory=dict)  # each direction, slow to fast
     no_side: str = ""  # why it has no sideways numbers
     # the test at the end: what a 90° turn and a 50 cm drive really gave, as [lowest, highest]
@@ -100,6 +134,24 @@ class Calibration:
         """The fastest speed that was measured."""
         levels = self.levels.get(direction)
         return levels[-1].speed if levels else 0.0
+
+    def gap(self, power: float) -> float:
+        """How much more power the left wheels need than the right ones, for a straight drive with
+        this power. Between two measured speeds: between their gaps. Past them: the nearest one."""
+        if not self.straight:
+            return 0.0
+        speeds, gaps = [s.speed for s in self.straight], [s.gap for s in self.straight]
+        most = GAP_PART * power
+        return max(-most, min(float(np.interp(power, speeds, gaps)), most))
+
+    def reliable(self, direction: str) -> float:
+        """The lowest speed at which the car moves the same way each time: the lowest for the AI
+        (issue #705). 0: not known."""
+        lowest, levels = self.lowest.get(direction, 0.0), self.levels.get(direction) or []
+        for n, level in enumerate(levels):
+            if level.rate.spread <= UNRELIABLE * level.rate.mean:
+                return max(lowest, level.speed) if n else lowest
+        return max(lowest, levels[-1].speed) if levels else lowest
 
     def at(self, direction: str, speed: float) -> Numbers:
         """The numbers at this speed: between the two nearest measured speeds, or past the last
@@ -133,10 +185,11 @@ class Calibration:
             unit = "°" if name.startswith("Turn") else " cm"
             out.append(f"{name}: {low:.0f}{unit} to {high:.0f}{unit}")
         names = (("a turn", TURNS), ("forward", DRIVES[:1]), ("back", DRIVES[1:]))
-        low = [(n, max(self.lowest[d] for d in ds)) for n, ds in names]
+        low = [(n, max(self.reliable(d) for d in ds)) for n, ds in names]
         if self.sideways:
-            low.append(("sideways", max(self.lowest[d] for d in SIDES)))
-        out.append("Lowest speed: " + ", ".join(f"{n} {s * 100:.0f} %" for n, s in low))
+            low.append(("sideways", max(self.reliable(d) for d in SIDES)))
+        out.append("Lowest speed for the AI: " + ", ".join(f"{n} {s * 100:.0f} %" for n, s in low))
+        out += self._straight_words()
         for what, pair, unit in (("a turn", TURNS, "°"), ("a drive", DRIVES, " cm")):
             rolls = []
             for levels in zip(*(self.levels[d] for d in pair), strict=True):
@@ -155,9 +208,38 @@ class Calibration:
         )
         return out + self.notes
 
+    def _straight_words(self) -> list[str]:
+        if not self.straight:
+            return []
+        if not self.straight_date:
+            return ["Straight: an estimate from one speed. Straight only measures it"]
+        rests = [
+            f"{abs(s.rest):.1f}° a second at {s.speed * 100:.0f} %"
+            for s in self.straight
+            if s.rest is not None
+        ]
+        return [f"Straight, measured {self.straight_date}: the car turned {', '.join(rests)}"]
+
 
 def _spread(raw) -> Spread | None:
     return None if raw is None else Spread(float(raw["mean"]), float(raw["spread"]), raw["count"])
+
+
+def _from_factors(
+    wheels: tuple[float, ...], levels: list[Level]
+) -> tuple[tuple[float, ...], list[Straight]]:
+    """A calibration from before issue #705 has one factor for each wheel, also for a straight
+    drive, from one speed: the second fastest. Returns the factors for sideways, and the gap.
+
+    The gap is the factors' difference at that speed. The test drives had a little less, because the
+    fastest wheel was made 1 again: raspbot1 still turned to the left by 1.4° a second. The log's
+    three measurements meet 0 at a gap of 0.077, and the factors' difference is 0.075."""
+    fl, rl, fr, rr = (1 / w - 1 for w in wheels)  # how much stronger each wheel is
+    left = (fl + rl - fr - rr) / 4
+    front, diagonal = (fl - rl + fr - rr) / 4, (fl - rl - fr + rr) / 4
+    speed = levels[-2:][0].speed
+    gap = speed * (1 / (1 + left) - 1 / (1 - left))
+    return wheel_factors(0.0, front, diagonal), [Straight(speed, round(gap, 4))]
 
 
 def parse(raw: dict) -> Calibration:
@@ -184,16 +266,29 @@ def parse(raw: dict) -> Calibration:
             for d in KIND
             if d in raw["levels"]
         },
+        straight=[
+            Straight(
+                float(s["speed"]), float(s["gap"]), None if s["rest"] is None else float(s["rest"])
+            )
+            for s in raw.get("straight", [])
+        ],
+        straight_date=str(raw.get("straight_date", "")),
+        drive_turn=float(raw.get("drive_turn", DEFAULT_DRIVE_TURN)),
         no_side=str(raw["no_side"]),
         tests={str(k): [float(n) for n in v] for k, v in raw["tests"].items()},
         notes=[str(n) for n in raw["notes"]],
     )
     numbers = [cal.focal, cal.turn_factor, cal.delay_s.mean, *cal.wheels, *cal.lowest.values()]
+    numbers.append(cal.drive_turn)
     numbers += [v.rate.mean for levels in cal.levels.values() for v in levels]
     if len(cal.wheels) != 4 or not all(math.isfinite(n) and n > 0 for n in numbers):
         raise ValueError("a number is missing or wrong")
     if not all(cal.levels.get(d) and d in cal.lowest for d in (*TURNS, *DRIVES)):
         raise ValueError("a direction is missing")
+    if "straight" not in raw:
+        cal.wheels, cal.straight = _from_factors(cal.wheels, cal.levels["forward"])
+    if not all(math.isfinite(s.gap) and s.speed > 0 for s in cal.straight):
+        raise ValueError("a number for a straight drive is wrong")
     return cal
 
 
