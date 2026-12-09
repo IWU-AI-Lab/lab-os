@@ -683,7 +683,9 @@ class Conversation:
                             result = f"Error: not a page here (one of: {', '.join(pages)})."
                     elif call.name in action_names:
                         only_pages = False
-                        result, events = await self.actions.call(call.name, local, call.arguments)
+                        result, events = await self.actions.call(
+                            call.name, local, call.arguments, screen=screen
+                        )
                         for ev in events:
                             welcomed = welcomed or (ev["type"] == "venue" and ev.get("visitors"))
                             yield ev

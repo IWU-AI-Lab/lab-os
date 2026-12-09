@@ -29,6 +29,7 @@ A place can add a file or replace one in its own `robots/` folder (`docs/dev/pla
 | `reach_cm` | Where the gripper point reaches on the table, `[near, far]` cm from the base axis. The AI reads it in `arm_status`. The IK decides each move. |
 | `cameras` | Camera roles. The robot's cameras are the devices called `<robot>-cam-<role>` in `config/devices.yaml` (`so101-white-cam-stand`). `arm_status` lists the ones that exist. |
 | `allowances` | `short_cm` and `short_deg`: how far from the target a move may end and still say "arrived". `short_deg` allows for a joint's steady sag. |
+| `trim` | The one small correction after a move that ends off target (issue #693): `over_cm`, `gain`, `max_deg`, `max_off_cm`, `max_load_pct`. No `trim`: no correction. It needs a driver that reads the load (`read_health`). |
 | `gripper` | The gripper, if the robot has one, and the numbers `pick_at` uses: `open_dir` and `jaw_side_cm` (a gripper point on a fixed jaw), `jaw_depth_cm`, `held_pct`, `pick_above_cm`, `pick_height_cm`, `pick_off_cm`, `pick_angles_deg`. `config/robots/so101.yaml` explains each number. |
 | `skills` | What the robot can do. Arms: `move_joints`, `gripper`, `go_to_pose`, `move_to`, `pick_at`, `pose_view`. Cars: `drive`, `turn`, `look`, `approach`, `camera`. |
 
