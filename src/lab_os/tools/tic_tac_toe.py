@@ -122,8 +122,9 @@ def _xy(p) -> tuple[float, float]:
 
 
 def draw(jpeg: bytes, m: TableMap, game: Layout) -> bytes:
-    """`jpeg` with the board on it: each cell's outline and name, and each start spot as a
-    numbered ring. Unchanged if the picture's shape isn't the table map's."""
+    """`jpeg` (the map's picture: `TableMap.corrected`) with the board on it: each cell's outline
+    and name, and each start spot as a numbered ring. Unchanged if the picture's shape isn't the
+    table map's."""
     from PIL import Image, ImageDraw, ImageFont
 
     img = Image.open(io.BytesIO(jpeg)).convert("RGB")

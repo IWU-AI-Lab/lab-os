@@ -79,7 +79,7 @@ An AI task then goes on with the next AI: OpenAI → Claude Code → Gemini → 
 | `list_poses` | read | The named poses (`config/poses.yaml`): `ready` (the working pose), `handover` (holds an object out to a person), `home` (folded) |
 | `pose_view` | read | A **picture** of the arm's 3D model in its pose now, with optional `marks` ("Seeing the pose") |
 | `camera_snapshot` | read | One real picture from a camera, with the table's **cm grid** when the camera has a table map. `board: true` adds the tic-tac-toe board |
-| `table_point` | read | One pixel of such a picture → x and y on the table, in cm |
+| `table_point` | read | One pixel of such a picture → x and y on the table, in cm. For the wrist camera: a pixel of its newest picture |
 | `find_object` | read | Finds an object by its name in a camera's picture ("Finding an object by its name") |
 | `preview_move` | read | Checks a move or a path of moves, and moves nothing ("Checking a move first") |
 | `move_joints` | move | Some joints to angles, or by amounts (`relative: true`) |
@@ -94,7 +94,13 @@ Each move gives back where the arm **really** stopped, and a `clipped` list of w
 
 **Project tools** (read; the hub's chat uses them too): `project_status` (the current focus), `list_docs`, `read_doc`, `search_docs` (also `docs/design/`), `git_status`, `git_log`, `list_devices`, and `lab_status` (the lab in one call). For example: "Use the lab-os tools: what's next? Then make a plan for the next step."
 
-**Raspbot tools:** `raspbot_status` (connection, control, front distance in mm, speed, Max Speed, whether a person set the limit, skills), `raspbot_camera` (one picture, with a scale under it: the degrees left and right of the car's front, and the front distance), `raspbot_look_around` (3 pictures with their directions; with `behind`, the car also turns around and gives 3 more), `raspbot_find_object` (places in the picture, and each object's direction in degrees from the car's front), `raspbot_look` (only the camera, by degrees), `raspbot_turn` (left or right by degrees), `raspbot_drive` (forward or back by centimetres; also sideways, when the calibration could measure it), `raspbot_drive_to` (to an object by its name: the camera steers, and the car stops at the 20 cm sensor threshold, or when the camera does not see the object for 0.5 s), `raspbot_approach` (straight ahead to the 20 cm sensor threshold) and `raspbot_stop`. A turn or a drive lasts 5 s at most. Its answer says how far the car really came (`turned_deg`, `driven_cm`), the drift of a drive, and `how`: `measured` or `estimate` with the reason. [Calibrate the car](raspbot.md#calibrate-the-car) first. `raspbot_turn`, `raspbot_drive`, `raspbot_drive_to` and `raspbot_approach` take `speed_pct`: the AI starts at 25 % and goes up to **Max Speed**, which only a person can change. Setup and the first drive: [Drive with an AI tool](raspbot.md#drive-with-an-ai-tool).
+**Raspbot tools:** `raspbot_status` (connection, control, front distance in mm, speed, Max Speed, whether a person set the limit, skills), `raspbot_camera` (one picture, with a scale under it: the degrees left and right of the car's front, and the front distance), `raspbot_look_around` (3 pictures with their directions; with `behind`, the car also turns around and gives 3 more), `raspbot_find_object` (places in the picture, and each object's direction in degrees from the car's front), `raspbot_look` (only the camera, by degrees), `raspbot_turn` (left or right by degrees), `raspbot_drive` (forward or back by centimetres; also sideways, when the calibration could measure it), `raspbot_drive_to` (to an object by its name: the camera steers, and the car stops at the 20 cm sensor threshold, or when the detector does not see the object for 0.5 s; see "The picture counts more than the detector" below), `raspbot_approach` (straight ahead to the 20 cm sensor threshold) and `raspbot_stop`. A turn or a drive lasts 5 s at most. Its answer says how far the car really came (`turned_deg`, `driven_cm`), the drift of a drive, and `how`: `measured` or `estimate` with the reason. [Calibrate the car](raspbot.md#calibrate-the-car) first. `raspbot_turn`, `raspbot_drive`, `raspbot_drive_to` and `raspbot_approach` take `speed_pct`: the AI starts at 25 % and goes up to **Max Speed**, which only a person can change. From 1 m before an object, the car becomes slower by itself. Setup and the first drive: [Drive with an AI tool](raspbot.md#drive-with-an-ai-tool).
+
+**The picture counts more than the detector (the Raspbot):** the object detector does not know a chair from very near and from below. "Not found" means that the detector did not find the thing, not that it is not there.
+- `raspbot_drive_to` says `near` when the object was large and near the middle of the picture, and then the detector lost it. The object is probably directly in front of the car. The front sensor can look between the legs of a chair and measure a longer distance.
+- With `near`, `lost`, `not_seen` and `obstacle`, the AI gets a new picture and looks itself.
+- "Drive to the chair" is done when the AI sees the chair large and straight ahead, at about 1 to 2 ft.
+- The AI can also drive by what it sees, without the detector. It reads the degrees under the thing on the picture's scale, turns by them (`raspbot_turn`) and drives a short way (`raspbot_drive`).
 
 ## The hub's buttons as tools
 Each action of a button on a hub page is also a tool, for Claude Code, Codex and the hub's assistant (with Full Access). Each tool calls the same code as its button, with the same checks. The hub's assistant uses only the tools that the screen that asks may use. Moves need **May drive**. Training, settings, restart and shut down need the brain's computer. The assistant says which permission is missing.
@@ -150,11 +156,29 @@ Do this only with the builder at the arm, with a hand near STOP. In a coding ses
 ## Table map
 A printed sheet tells lab-os where the stand camera's pixels are on the table. Then its pictures get a **cm grid** (yellow lines = x, blue = y, every 5 cm, a red dot at the center of the base), and `table_point` changes a pixel into cm. It is correct only on the table's surface: read the point where an object **touches** the table.
 
-Do this one time, and again when the camera or the arm moves:
+**The two ways to make it:**
+- **`lab-os arm-cameras`** measures the lens and the place of both cameras of an arm. Use it for `so101-white`. The grid is then correct on the whole table, and the wrist camera has a grid too. `so101-white` was measured on 2026-12-08.
+- **`lab-os table-map`** uses one picture of the sheet. Without a measured lens, its grid is correct only near the sheet.
+
+### Measure both cameras (`lab-os arm-cameras`)
+Do this again when a camera moved on its mount, or when you change the arm's `joint_offsets_deg` or `table_z_cm` in `config/devices.yaml`. It takes about 15 minutes. Nothing moves by itself: the arm's motors are off, and you move the arm by hand.
+1. Print the sheet (step 1 of "One picture of the sheet" below).
+2. Hold the arm, and stop the brain (Ctrl+C).
+3. Run `uv run --extra so101 lab-os arm-cameras so101-white`.
+4. Do what the command says. It has three parts: the wrist camera looks at the sheet from 20 places, the stand camera looks at the same sheet, and you hold the sheet on a stiff book in front of the stand camera at 40 places. The command takes the pictures by itself and counts the good ones.
+5. Read the errors in mm at the end. On 2026-12-08, the wrist camera had 5 mm and the stand camera 0.1 mm on the sheet.
+6. Open the picture that the command names. The table's edges and the grid's lines must be straight.
+
+It saves `config/local/arm-cameras/<camera>.yaml` for each camera. The pictures stay in `logs/arm-cameras/`. To calculate again from them, add `--pictures <folder>`. To go back to the old table map, move the stand camera's file out of the folder.
+
+**What you see then:** each picture that an AI tool gets from these cameras is the corrected one, with a thin black border. The wrist camera's grid is calculated from the joint angles at the moment of the picture. If the arm moves during the picture, the picture has no grid, and the answer says so.
+
+### One picture of the sheet (`lab-os table-map`)
+Do this one time, and again when the stand camera or the arm moves. If the camera has a measured lens, the command keeps the lens and measures only the camera's place:
 1. Print `models/charuco/calibration-sheet-letter.pdf` at **100 %** ("Actual size"). Measure one square. If it is not 35 mm, add `--square-mm <your measurement>` in step 4.
 2. Put the sheet flat in front of the arm, with the long edge pointing straight away from the arm.
 3. Move the jaw tips onto the sheet's **"Board origin" corner** (Arm Control). Read the gripper's x and y on AI Control or with `arm_status`. Use the arm's numbers, not a ruler.
-4. Move the arm off the sheet. Run `uv run --extra so101 lab-os table-map so101-white-cam-stand --origin <x cm> <y cm>`. It says how many of the 24 corners it found and the worst error (5 mm or less is good). It saves `config/local/table-maps/so101-white-cam-stand.yaml` and a picture with the grid in `logs/table-maps/`.
+4. Move the arm off the sheet. Run `uv run --extra so101 lab-os table-map so101-white-cam-stand --origin <x cm> <y cm>`. It says how many of the 24 corners it found and the worst error (5 mm or less is good). It saves `config/local/table-maps/so101-white-cam-stand.yaml` (with a measured lens: the file in `config/local/arm-cameras/`) and a picture with the grid in `logs/table-maps/`.
 5. Open the picture. The red dot must be on the base, and the lines must follow the squares. Remove the sheet.
 
 To try it without a camera, add `--image picture.jpg`.
@@ -162,7 +186,7 @@ To try it without a camera, add `--image picture.jpg`.
 ## Finding an object by its name
 `find_object(label)` runs the brain's object detector (YOLOE, the same model as the Raspbot's labels) on a camera's picture. It knows the words in `config/labels.yaml` (for example "cup", "pen", "blue cube"; "cube" finds each coloured cube). A name with no word there is refused, with the list of words. To add a word, put it in `config/labels.yaml`, run `uv run lab-os labels build`, and start the brain again.
 - An arm uses its first camera with a table map. Give `camera` for another one.
-- Each match gives its `score`, its place in the picture and, on a camera with a table map, `table_cm` (its middle on the table, as `move_to` and `pick_at` take it). The middle is half the object's width behind the box's lower edge: correct for a cube, a cup and a pen that lies across the picture.
+- Each match gives its `score`, its place in the picture and, on a camera with a table map, `table_cm` (its middle on the table, as `move_to` and `pick_at` take it). The middle is half the object's width behind the box's lower edge: correct for a cube, a cup and a pen that lies across the picture. In the wrist camera's picture, it is the middle of the box, half the object's size above the table.
 
 ## One program
 With `run_program`, the AI writes one short Python program, and the brain runs it at once, with no model call between the steps. The MCP server tells the AI to prefer one program over many single moves.
@@ -224,6 +248,6 @@ For each task:
 - **Pictures:** the model decides when it looks. In each step it sees its last 3 pictures. Change the number in ⚙ → Assistant → **AI Task Pictures** (1 to 8). More pictures cost more for each step. After a step that gives more pictures (a look around), the model sees all of them once. Each picture has a label: how long ago it was, and where the camera looked from the robot's front at that time ("12 s ago, the camera looked 30° left"). For an arm, the label has the camera's name.
 - **Older pictures:** the brain keeps each picture that the model got for 1 hour, in `config/local/ai-pictures/` (not in git, 200 MB at most). Then it deletes the picture. If the brain is off at that time, it deletes the picture at its next start. The model can list the pictures (`list_pictures`), also those of earlier tasks, and see up to 8 of them in one call (`get_pictures`).
 - **The Raspbot's goals:** a goal can have an end ("Drive to the red chair") or be open ("Wander around the room for 3 minutes", "Look for a cup"). The model reads this from your words. An open goal ends as Done when its time is over, and the message says what the car did and saw. If **AI Task Time Limit** comes first, the car stands still for the last 30 s (less for a short limit), and the model ends the task. An obstacle is not a failed step: the car turns and goes on. Only failed steps in a row count. A car that is stuck ends the task as Failed. How to start: [Give the Raspbot a goal](raspbot.md#give-the-raspbot-a-goal).
-- **Memory:** each robot has its own notes and programs that worked, in `config/local/arm-memory/<robot>/` (not in git). The model reads the newest notes at the start of a task, and the brain keeps a note or a program at the end. The Task panel lists the notes, each with **Delete**.
+- **Memory:** each robot has its own notes and programs that worked, in `config/local/arm-memory/<robot>/` (not in git). The model reads the newest notes at the start of a task, and the brain keeps a note or a program at the end. A note is a fact about the robot that helps later, also in another room. The model gets the instruction to write no note about one room, a person or a guess why a try failed, and the brain writes no note by itself. The Task panel lists the notes, each with **Delete**.
 
-The code: `src/lab_os/tools/robot.py` (the tools), `tools/robot_rules.py` (their limits and numbers), `tools/robot_pick.py` (`pick_at`), `tools/robot_pictures.py` (the pictures), `tools/mcp_server.py` (MCP), `tools/program.py`, `tools/table_map.py`, `tools/calllog.py`, `ai/task_loop.py`, `ai/recovery.py`, `ai/pictures.py` (a task's pictures), `ai/robot_memory.py`.
+The code: `src/lab_os/tools/robot.py` (the tools), `tools/robot_rules.py` (their limits and numbers), `tools/robot_pick.py` (`pick_at`), `tools/robot_pictures.py` (the pictures), `tools/mcp_server.py` (MCP), `tools/program.py`, `tools/table_map.py`, `tools/lens.py` and `tools/arm_camera.py` (the measured cameras), `tools/arm_camera_setup.py` (`lab-os arm-cameras`), `tools/calllog.py`, `ai/task_loop.py`, `ai/recovery.py`, `ai/pictures.py` (a task's pictures), `ai/robot_memory.py`.

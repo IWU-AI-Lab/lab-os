@@ -90,6 +90,7 @@ TAKEN = "May drive taken away"  # why a task ended; the page gets "stopped" and 
 NOT_SAID = "not started"  # the sentence before the first move was cut off (issue #659)
 NOT_STARTED = "The task did not start, because something interrupted its first sentence."
 NUDGES = 2  # answers with no tool call before the task ends
+NO_NOTE = ("none", "no note", "n/a", "null")  # a model writes this instead of no note
 GO_ON = "Go on with the tools, or call finish."
 AGAIN_S = 1.0  # before the one new try after a service's error
 STEP_CHARS = 500  # one step in the list that the next AI gets
@@ -102,9 +103,10 @@ FINISH_TOOL = {
         "description": "End the task. result: done (the task is done, and you checked it), "
         "failed (you tried and can't do it), or cannot (the robot lacks a skill the task needs; "
         "name it in missing_skill). summary: one sentence for the person (an open "
-        "goal: one or two, on what the robot did and saw). note: one short lesson for the "
-        "next task on this robot (for example 'the grip needs 1 cm lower for small "
-        "bricks'), or leave it out. keep_program: true keeps the last program that worked, "
+        "goal: one or two, on what the robot did and saw). Say what your last pictures and the "
+        "tools' answers show, not a guess. note: one fact about the robot itself that helps in "
+        "other tasks and other rooms (for example 'the grip needs 1 cm lower for small "
+        "bricks'). Else leave it out. keep_program: true keeps the last program that worked, "
         "for later tasks on this robot.",
         "parameters": {
             "type": "object",
@@ -146,8 +148,11 @@ Each step costs money and time: this task ends after {minutes:g} minutes or ${do
 What earlier tasks on this robot learned (its memory; newest first). Use it: a program that \
 worked can do the same task again in one step.
 {memory}
-At the end, give finish a short note for the next task, and keep_program true when a program did \
-the task.
+At the end, look at your last pictures again. Your summary says what they show. Do not give a \
+reason that you did not see.
+Give finish a note only for a new fact about the robot itself that helps later, in another room \
+too. No note about this room, a person, where a thing is, one disconnection, or your guess why a \
+try failed. Most tasks need no note. Give keep_program true when a program did the task.
 
 Notes on the tools (written for every AI tool; use only the tools you have):
 {notes}"""
@@ -184,7 +189,9 @@ steps so far, the oldest first:
 ROAM_GOAL = """
 Read from the words which kind of goal it is:
 - A goal with an end ("drive to the red chair"): go on until you are there, check it in a picture, \
-then finish with "done".
+then finish with "done". You are there when you see the thing large and straight ahead in a new \
+picture, also when the object detector does not find it. Check the first picture for this: you can \
+be there already.
 - An open goal ("wander for 3 minutes", "find out where you can go"): go on until the time in the \
 goal is over. Without a time, go on until you know the answer, or until the brain says that the \
 time is over. Then finish with "done", and say in one or two sentences what you did and saw.
@@ -204,8 +211,8 @@ way. After {retries} failed steps in a row, the next one ends the task. A robot 
 the task too."""
 TIME_OVER = """\
 The time is over, and the robot does not move any more. Call finish now. An open goal or a search: \
-"done", and say in one or two sentences what you did and saw. A goal with an end that you did not \
-reach: "failed", and say how far you came."""
+"done", and say in one or two sentences what you did and saw. A goal with an end: \
+"done" if your last picture shows that you are there, else "failed", and say how far you came."""
 
 
 class TaskRefused(Exception):
@@ -805,7 +812,6 @@ class TaskLoop:
             self.state["retries"] = min(run.failures.count, recovery.RETRIES)
             if run.failures.count > recovery.RETRIES:
                 run.result, run.message = "failed", recovery.gave_up(problem)
-                run.learned["auto"] = run.message
                 tail = "The task ended: too many failed steps."
             else:
                 tail = recovery.try_again(problem, run.failures.count, run.ideas)
@@ -837,11 +843,11 @@ class TaskLoop:
 
     def _learn(self, robot: str, task: str, result: str, message: str, learned: dict) -> None:
         """Keep what the task learned in the robot's memory: the last program that worked (when
-        the model asked to keep it and the task is done), else the model's note, or why it gave
-        up. A STOP or the service's error teaches the robot nothing."""
+        the model asked to keep it and the task is done), else the model's note. The brain writes
+        none by itself: a STOP, an error or a failed try is no fact about the robot (issue #706)."""
         if result in ("stopped", TAKEN, NOT_SAID, "AI error"):
             return
-        note = learned.get("note") or learned.get("auto") or ""
+        note = learned.get("note") or ""
         try:
             if learned.get("keep") and learned["program"] and result == "done":
                 entry = self.memory.add_program(robot, learned["program"], note or message, task)
@@ -1019,7 +1025,10 @@ def _finish(arguments: str) -> tuple[str, str]:
 def _lesson(arguments: str) -> dict:
     """The finish call's note for the robot's memory, and whether to keep the last program."""
     a = _object(arguments)
-    return {"note": str(a.get("note") or "").strip(), "keep": a.get("keep_program") is True}
+    note = str(a.get("note") or "").strip()
+    if note.lower().strip(".") in NO_NOTE:
+        note = ""
+    return {"note": note, "keep": a.get("keep_program") is True}
 
 
 def _program_that_ran(arguments: str, answer: str) -> str:
