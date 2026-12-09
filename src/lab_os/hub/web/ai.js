@@ -171,7 +171,7 @@ async function pollTask() {
   } catch {
     return;
   }
-  fill($("#task-model"), d.setups.map((s) => ({ value: s.name, label: s.usable ? `${s.name} (${s.where || s.model})` : `${s.name} (not ready)` })), d.model);
+  fill($("#task-model"), d.setups.map((s) => ({ value: s.name, label: s.usable ? `${s.name} (${s.model})` : `${s.name}: ${s.why}` })), d.model);
   fill($("#task-robot"), d.robots.map((r) => ({ value: r.name, label: r.name })), d.robots[0]?.name);
   const t = d.task || {};
   // Claude Code's API equivalent is not money, so the two are never added (issue #711)
@@ -197,9 +197,33 @@ async function pollTask() {
   const state = d.running ? "running" : t.result;
   $("#task-state").textContent = state ? RESULT[state] || cap(state) : "";
   $("#task-start").disabled = d.running || !d.on || !d.may_start;
+  // a task ended here or on another page, or the page just opened
+  const key = d.running ? finishedKey : `${t.started || 0} ${t.result || ""}`;
+  if (key !== finishedKey) pollFinished(key);
   maxSpeedApi = Object.fromEntries(d.robots.map((r) => [r.name, r.max_speed_api]));
   pollMaxSpeed();
   pollNotes();
+}
+
+/* ---------- the Finished Tasks list: compare the models (issue #707) ---------- */
+let finishedKey = null; // the last task that the list has; null = never read
+function finishedTask(e) {
+  const cost = [...(e.cost_usd || !e.api_equivalent_usd ? [`$${(e.cost_usd || 0).toFixed(4)}`] : []),
+    ...(e.api_equivalent_usd ? [`API equivalent $${e.api_equivalent_usd.toFixed(2)}`] : [])].join(" and ");
+  const steps = `${e.steps} ${e.steps === 1 ? "step" : "steps"}`;
+  const when = new Date(e.time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  return `<li title="${esc(e.message || "")}"><span><b>${esc(RESULT[e.result] || cap(e.result))}</b>${esc(e.goal)}<br>`
+    + `${esc(e.setup)} (${esc(e.model)}), ${esc(e.robot)}: ${steps}, ${Math.round(e.seconds)} s, ${cost}. ${esc(when)}.`
+    + (e.took_over ? `<br>${esc(e.took_over)}` : "") + "</span></li>";
+}
+async function pollFinished(key) {
+  try {
+    const { tasks } = await (await fetch("/api/ai-task/finished", { cache: "no-store" })).json();
+    finishedKey = key;
+    $("#finished").hidden = !tasks.length;
+    $("#finished-line").textContent = `Finished Tasks: ${tasks.length}`;
+    $("#finished-list").innerHTML = tasks.map(finishedTask).join("");
+  } catch {}
 }
 
 /* ---------- the chosen robot's Max Speed (issue #665): the same number as on its own page ---------- */

@@ -74,6 +74,8 @@
   After a person's STOP, the "AI tools stopped" card shows until Resume (issue #652): Claude Code and
   the other AI tools move no robot before that (/api/ai-resume; it moves nothing).
   Max Speed (issue #665): the chosen robot's speed limit, when it has one (the Raspbot).
+  Its Finished Tasks list (issue #707): each task's goal, robot, model, result, steps, time and cost
+  (/api/ai-task/finished), to compare the models. Closed at first: "What the AI did" needs the space.
   Its Memory list (issue #569): the chosen robot's notes and programs from earlier tasks
   (/api/ai-memory), each with Delete.
 -->
@@ -129,6 +131,7 @@
         </form>
         <p class="task-line" id="task-line"></p>
         <div class="notes" id="notes"><p id="notes-line"></p><ul id="notes-list"></ul></div>
+        <details class="notes how" id="finished" hidden><summary id="finished-line"></summary><ul id="finished-list"></ul></details>
       </div></section>
       <section class="card grow-card"><div class="in">
         <h2><svg class="ico"><use href="/web/design/icons.svg#i-hist"/></svg>What the AI did <small id="n-calls"></small></h2>
