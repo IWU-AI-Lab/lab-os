@@ -35,6 +35,7 @@ setups:
       max_completion_tokens: 4000
     fallback: backup           # no OpenAI key: the quick setup answers, and there's no tool
     task_api: responses        # in an AI task (issue #707): see `sol`
+    last_pictures: all         # see `sol`
 
   sol:
     # The first choice for AI tasks (issue #707). It thinks before each step. OpenAI refuses tools for
@@ -52,6 +53,13 @@ setups:
       reasoning_effort: medium
       max_completion_tokens: 16000   # for one step, with its thoughts
     task_api: responses
+    # How many of its last pictures it sees in an AI task: a number from 0, or all. Each setup can
+    # have it; without it, the place's AI Task Pictures setting counts (place.yaml → ai_tasks →
+    # pictures, 3). For `sol`, `astra` and `strong`, a number takes the older pictures out of the
+    # conversation: the cache then ends there and the model forgets its earlier thoughts, so each
+    # step costs more. The pictures of the newest step always go in once. Not for Claude Code: it
+    # keeps every picture in its own conversation.
+    last_pictures: all
 
   astra:
     # OpenAI's strongest model, for AI tasks: about 4 times the cost of `sol`. A long task can reach
@@ -66,6 +74,7 @@ setups:
       reasoning_effort: medium
       max_completion_tokens: 16000
     task_api: responses
+    last_pictures: all         # see `sol`
 
   arm:
     # AI Control's tasks (issue #567): the brain runs the AI's loop (look, move or write a

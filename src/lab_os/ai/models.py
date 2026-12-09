@@ -33,6 +33,7 @@ SETUP_FIELDS = {
     "pictures",
     "tools",
     "task_api",
+    "last_pictures",
 }
 # models.yaml's `task_order` when the file has none (a place's own file): names it lacks are skipped
 TASK_ORDER = ("sol", "arm", "claude-code", "backup", "local")
@@ -57,6 +58,9 @@ class Setup:
     pictures: bool = True  # the model sees pictures (an AI task needs it)
     tools: bool = True  # the model calls tools (an AI task needs it)
     responses: bool = False  # an AI task uses OpenAI's Responses API (`task_api: responses`)
+    # How many of its last pictures the model sees in an AI task: "0", "3", ..., or "all". "": the
+    # place's AI Task Pictures setting (lab_os.ai.pictures.how_many). Claude Code sees all.
+    last_pictures: str = ""
 
     @property
     def title(self) -> str:
@@ -151,8 +155,27 @@ def load_setups(path: Path | None = None) -> dict[str, Setup]:
             pictures=spec.get("pictures") is not False,
             tools=spec.get("tools") is not False,
             responses=spec.get("task_api") == "responses",
+            last_pictures=_last_pictures(path, name, spec),
         )
     return setups
+
+
+def _last_pictures(path: Path, name: str, spec: dict) -> str:
+    """A setup's `last_pictures`: a number from 0, or `all`; "" when it has none or a wrong one."""
+    value = spec.get("last_pictures")
+    if value is None:
+        return ""
+    if spec.get("program"):
+        log.warning(
+            "%s: setup %s: an outside program keeps every picture (last_pictures)", path, name
+        )
+        return ""
+    if str(value).strip().lower() == "all":
+        return "all"
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return str(value)
+    log.warning("%s: setup %s: last_pictures is a number from 0, or all (ignored)", path, name)
+    return ""
 
 
 def load_task_order(path: Path | None = None) -> list[str]:

@@ -274,8 +274,8 @@ SECTIONS: list[Section] = [
                 "AI Task Pictures",
                 "number",
                 "How many of its last pictures the AI sees in each step of a task. More pictures "
-                "cost more for each step. Claude Code and the models that think (Sol, Astra) see "
-                "all pictures of the task.",
+                "cost more for each step. A model with its own number in models.yaml "
+                "(last_pictures: Sol and Astra see all) and Claude Code do not use this.",
                 min=1,
                 max=8,
                 step=1,
