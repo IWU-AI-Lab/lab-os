@@ -22,7 +22,9 @@ from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import load_venue
 
-MOVES = {"move_to", "pick_at", "move_joints", "gripper", "go_to_pose", "stop", "search_for_object"}
+MOVES = {"move_to", "pick_at", "place_at", "move_joints", "gripper", "go_to_pose", "stop"} | {
+    "search_for_object"
+}
 PICTURES = {"camera_snapshot", "pose_view", "table_point"}
 SYSTEM = {
     "hub_screens",

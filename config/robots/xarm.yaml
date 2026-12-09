@@ -25,4 +25,4 @@ gripper:
   pick_height_cm: [0.5, 6.0]
   pick_off_cm: 1.5
   pick_angles_deg: [180, 170, 160, 150, 140, 130, 120]
-skills: [move_joints, gripper, go_to_pose, move_to, pick_at]
+skills: [move_joints, gripper, go_to_pose, move_to, pick_at, place_at]

@@ -481,6 +481,7 @@ MOVE_TOOLS = {
     "move_to",
     "go_to_pose",
     "pick_at",
+    "place_at",  # the partner of pick_at (issue #709)
     "run_program",
     "search_for_object",  # it moves the arm to look (issue #692)
 }

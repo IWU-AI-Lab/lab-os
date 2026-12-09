@@ -78,7 +78,15 @@ you're done or asks for home.
 Picking something up: find it with find_object, or on the stand camera's grid; move_to within
 max_move_cm of the point above it; then pick_at (open, above, straight down, close, lift in one
 call; it tilts the gripper up to 60° where pointing straight down can't reach; above the object the
-wrist camera looks once more and corrects the place). By hand: come
+wrist camera looks once more and corrects the place).
+
+Putting something down: the normal way is pick_at, then place_at. After pick_at says "holding",
+move_to within max_move_cm of the point above the place, then place_at(x, y, below_cm) (below_cm:
+the height of the thing below, 0 for the table). It computes the heights and the jaw's distance
+from the object's middle itself, keeps the object's direction on the table, and opens the gripper
+only at the place. Don't compute these yourself with single moves.
+
+Picking by hand (only when pick_at can't do it): come
 down from above pointing straight down (tool angle 180), with the gripper fully open; look with
 the wrist camera before closing (the object between the jaw tips); close fully (gripper 0); lift
 a few cm and look again: a held object fills much of the wrist picture and the gripper stops
@@ -356,6 +364,39 @@ def create_mcp_server(
         )
 
     @server.tool(annotations=MOVE)
+    async def place_at(
+        x_cm: float,
+        y_cm: float,
+        below_cm: float = 0.0,
+        turn_deg: float = 0.0,
+        height_cm: float | None = None,
+        arm: str | None = None,
+    ) -> dict:
+        """Put down the object that the gripper holds, with its middle at (x, y) cm, in one
+        call: the partner of pick_at. `below_cm`: the height of the thing below the place (0 =
+        the table; for example 3.2 for a Duplo brick's top). Steps: turn the wrist so the object
+        keeps its direction on the table from the pick (the base's turn would turn it; `turn_deg`
+        turns it more, for example to match the thing below), go 6 cm above the place at the
+        pick's tool angle, straight down until the object's bottom is on the thing below, open the
+        gripper only as far as needed, go straight up. It needs something in the gripper, and
+        it uses the height that pick_at took (`height_cm` only when no pick_at took the object).
+        Start within max_move_cm of the point above (move_to there first). Every point is checked
+        before anything moves. "result": "placed" (with "placed_cm", the object's middle from the
+        joints, "off_by_place_cm", and "turned_deg", how far the object is turned from its
+        direction at the pick when the wrist can't turn further), "not_placed" (a step ended
+        more than 1.5 cm off: the gripper did not open, the object is still in it), or the step
+        where it stopped. Check with the wrist camera afterwards."""
+        return await run(
+            "place_at",
+            x_cm=x_cm,
+            y_cm=y_cm,
+            below_cm=below_cm,
+            turn_deg=turn_deg,
+            height_cm=height_cm,
+            arm=arm,
+        )
+
+    @server.tool(annotations=MOVE)
     async def go_to_pose(name: str, arm: str | None = None) -> dict:
         """Go to a named pose (list_poses), at most max_joint_change_deg per joint per call."""
         return await run("go_to_pose", name=name, arm=arm)
@@ -370,14 +411,15 @@ def create_mcp_server(
     @server.tool(annotations=READ)
     async def preview_move(ctx: Context, moves: list[dict], arm: str | None = None) -> dict:
         """Check a move or a path of moves before it runs; nothing moves. `moves`: a list of
-        move tool calls, each {"tool": "move_to" | "pick_at" | "move_joints" | "gripper" |
-        "go_to_pose", and its arguments}, e.g. [{"tool": "move_to", "x_cm": 20, "y_cm": 0,
-        "z_cm": 9, "tool_angle_deg": 180}, {"tool": "pick_at", "x_cm": 22, "y_cm": 0}] (at most
-        20). Each move has the move tool's own checks (the soft limits, the floor, the reach,
-        a sudden big joint swing, the per-call limits), planned from where the move before it
-        would end. Returns each move's result ("would_arrive", "would_pick" or "refused" with
-        why), what would be clipped, where the arm would end, its lowest point (lowest_cm) and
-        its largest joint change, and whether the arm can move now. Stops at the first refusal.
+        move tool calls, each {"tool": "move_to" | "pick_at" | "place_at" | "move_joints" |
+        "gripper" | "go_to_pose", and its arguments}, e.g. [{"tool": "move_to", "x_cm": 20,
+        "y_cm": 0, "z_cm": 9, "tool_angle_deg": 180}, {"tool": "pick_at", "x_cm": 22, "y_cm": 0},
+        {"tool": "place_at", "x_cm": 22, "y_cm": 8}] (at most 20). Each move has the move
+        tool's own checks (the soft limits, the floor, the reach, a sudden big joint swing, the
+        per-call limits), planned from where the move before it would end. Returns each move's
+        result ("would_arrive", "would_pick", "would_place" or "refused" with why), what would
+        be clipped, where the arm would end, its lowest point (lowest_cm) and its largest joint
+        change, and whether the arm can move now. Stops at the first refusal.
         A real move can still stop short (load, sag)."""
         result = await run("preview_move", moves=moves, arm=arm)
         if server.waits_for_resume(ctx):
@@ -403,7 +445,7 @@ def create_mcp_server(
         surest "blue cube": {"x_cm", "y_cm"}, or None), search_for_object(label) (it moves the
         arm to look), table_point(camera, x_px, y_px),
         move_to(x_cm, y_cm, z_cm, tool_angle_deg=None), pick_at(x_cm, y_cm, height_cm=2.5,
-        label=None),
+        label=None), place_at(x_cm, y_cm, below_cm=0, turn_deg=0, height_cm=None),
         gripper(open_pct), go_to_pose(name), move_joints(joints), preview_move(moves) (nothing
         moves), wait(seconds); each takes arm= for another arm. The Raspbot:
         turn(direction, degrees), drive(direction, cm=20), look(direction, degrees), approach(),

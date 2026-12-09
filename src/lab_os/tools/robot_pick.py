@@ -1,6 +1,11 @@
 """pick_at (lab_os.tools.robot, quick job 117): the plan and the five steps of one
 pick, as a part of RobotTools. Over the object, the wrist camera looks once more and corrects the
 place before the arm goes down (issue #692, `FindTools.last_look`).
+
+place_at (issue #709), its partner: the held object goes down at a place on the table or on a thing
+there. The same distance from the gripper point to the object's middle as pick_at, the other way
+round; the wrist turns so the object keeps its direction on the table from the pick (the base's
+turn would turn it); the gripper opens only after the arm is at the place.
 """
 
 import math
@@ -18,6 +23,11 @@ from lab_os.tools.robot_rules import (
     angle_diff,
     check_finite,
 )
+
+PLACE_BELOW_MAX_CM = 15.0  # place_at: the tallest thing to put an object on
+PLACE_ABOVE_MIN_CM = 2.0  # place_at: the lowest point above the place (the object's bottom clear)
+TURN_CALLS_MAX = 12  # place_at: wrist turns, each within the per-call limit (12 × 30° = 360°)
+TURNED_SAY_DEG = 5.0  # place_at: an object turned more than this from its direction: say so
 
 
 def _brief(r: dict) -> dict:
@@ -137,6 +147,8 @@ class PickTools:
         steps: list[dict] = []
 
         preview = PREVIEW.get() is not None
+        if not preview:
+            self.held = None  # a new pick: what it held before is gone
 
         async def step(n: int, say: str, tool: str, **args) -> dict:
             if not preview:
@@ -185,6 +197,8 @@ class PickTools:
         if r["result"] in ("stopped", "disconnected"):
             return ended(f"{r['result']} at step 5. Don't move again until the user says so.", r)
         if preview:
+            sim = PREVIEW.get()
+            sim["held"] = self._holds(height_cm, grip[2], angle, self._joints_now())
             why = "every step can go; whether it holds the object shows only after the move"
             return ended(why, r) | {"result": "would_pick", "tool_angle_deg": angle}
         held = r.get("gripper_open_pct", 0.0) > g.held_pct
@@ -198,6 +212,8 @@ class PickTools:
         )
         out["result"] = "holding" if held else "missed"
         out["tool_angle_deg"] = angle
+        if held:  # for place_at: how it holds the object
+            self.held = self._holds(height_cm, grip[2], angle, self._joints_now())
         if looked:
             out["last_look"] = looked
         return out
@@ -213,3 +229,283 @@ class PickTools:
         if plan is None:
             looked["note"] = "the corrected place is out of reach: not used"
         return plan
+
+    # ---------- putting down: place_at (issue #709) ----------
+
+    def _yaw(self, joints: dict) -> float | None:
+        """The direction the moving jaw opens, seen from above (degrees: 0 = x forward, 90 = y to
+        the left). The held object turns with it. None without frames or open_dir, or when the
+        jaws open straight up or down."""
+        open_dir = self.grip.open_dir
+        if not hasattr(self.kin, "frames") or open_dir is None:
+            return None
+        rot = self.kin.frames(joints)["wrist_roll"][1]
+        dx, dy = (sum(rot[i][k] * open_dir[k] for k in range(3)) for i in range(2))
+        if math.hypot(dx, dy) < 0.2:
+            return None
+        return math.degrees(math.atan2(dy, dx))
+
+    def _holds(self, height_cm: float, hold_cm: float, angle: float, joints: dict) -> dict:
+        """How the gripper holds an object, for place_at: its height, the gripper point's height
+        above the object's bottom, the tool angle and the jaws' direction on the table."""
+        return {
+            "height_cm": height_cm,
+            "hold_cm": hold_cm,
+            "tool_angle_deg": angle,
+            "yaw_deg": self._yaw(joints),
+        }
+
+    def _roll_for(self, joints: dict, want: float) -> float:
+        """The wrist_roll that turns the jaws to `want` (degrees, seen from above) with the other
+        joints as in `joints`. Inside the soft limits; when it can't be, the nearest it can."""
+        now = roll = joints["wrist_roll"]
+        for _ in range(4):
+            y0 = self._yaw(joints | {"wrist_roll": roll})
+            y1 = self._yaw(joints | {"wrist_roll": roll + 1.0})
+            if y0 is None or y1 is None:
+                return now
+            slope = angle_diff(y1, y0)  # about ±1: how the jaws turn with the wrist
+            if abs(slope) < 0.2:
+                return now
+            step = angle_diff(want, y0) / slope
+            roll += step
+            if abs(step) < 0.1:
+                break
+        lo, hi = soft_bounds(self.arm.limits, joints, LIMIT_MARGIN_DEG)["wrist_roll"]
+        options = [roll + turns * 360.0 for turns in (-1, 0, 1)]
+        inside = [r for r in options if lo <= r <= hi]
+        if inside:
+            return min(inside, key=lambda r: abs(r - now))
+        nearest = min(options, key=lambda r: abs(r - min(max(r, lo), hi)))
+        return min(max(nearest, lo), hi)
+
+    def place_plan(
+        self,
+        x_cm: float,
+        y_cm: float,
+        below_cm: float,
+        hold: dict,
+        turn_deg: float = 0.0,
+        seed: dict | None = None,
+    ) -> dict | None:
+        """How place_at puts the held object down at (x, y) on a thing `below_cm` tall, starting
+        from the joints `seed` (default: where the arm is): the wrist_roll that keeps the object's
+        direction (plus `turn_deg`), the point above and the point to let go, at the tool angle it
+        was picked at. The object's middle is the profile's jaw_side_cm from the gripper point,
+        as in pick_at. The point above is the profile's pick_above_cm higher, or less (down to
+        PLACE_ABOVE_MIN_CM) where that is out of reach: pointing straight down, an SO-101 reaches
+        only about 9 cm high. None: out of reach."""
+        current = seed or self._joints_now()
+        angle = hold["tool_angle_deg"]
+        z_down = below_cm + hold["hold_cm"]
+        want = None if hold.get("yaw_deg") is None else hold["yaw_deg"] + turn_deg
+        above_cm = self.grip.pick_above_cm
+        while above_cm >= PLACE_ABOVE_MIN_CM - 1e-9:
+            z_above = z_down + above_cm
+            roll = current["wrist_roll"]
+            for i in range(4):  # the wrist's turn and the arm's place depend on each other
+                start = current | {"wrist_roll": roll}
+                gx, gy = self._fixed_jaw_beside(start, x_cm, y_cm, z_above, angle)
+                q_above = self._reaches(start, (gx, gy, z_above), angle)
+                if q_above is None or want is None or i == 3:
+                    break
+                new = self._roll_for(q_above, want)
+                if abs(new - roll) < 0.5:
+                    break
+                roll = new
+            q_down = q_above and self._reaches(q_above, (gx, gy, z_down), angle)
+            low = q_down and self._lowest_z_cm(q_down) < self.limits.min_z_cm - REACH_TOLERANCE_CM
+            if q_down and not low:
+                yaw = self._yaw(q_down)
+                turned = None if want is None or yaw is None else round(angle_diff(yaw, want), 1)
+                return {
+                    "roll": roll,
+                    "above": (gx, gy, z_above),
+                    "down": (gx, gy, z_down),
+                    "turned_deg": turned,
+                    "want_yaw": want,
+                }
+            above_cm -= 1.0
+        return None
+
+    def _placed_cm(self, r: dict) -> tuple[float, float] | None:
+        """Where the object's middle is after a step, from the step's measured joints: the
+        profile's jaw_side_cm from the gripper point, along the moving jaw's opening."""
+        if "joints_deg" not in r or "gripper_point_cm" not in r:
+            return None
+        p = r["gripper_point_cm"]
+        side, open_dir = self.grip.jaw_side_cm, self.grip.open_dir
+        if not hasattr(self.kin, "frames") or open_dir is None or not side:
+            return p["x"], p["y"]
+        rot = self.kin.frames(r["joints_deg"])["wrist_roll"][1]
+        dx, dy = (sum(rot[i][k] * open_dir[k] for k in range(3)) for i in range(2))
+        n = math.hypot(dx, dy)
+        if n < 1e-6:
+            return p["x"], p["y"]
+        return p["x"] + side * dx / n, p["y"] + side * dy / n
+
+    async def place_at(
+        self,
+        x_cm: float,
+        y_cm: float,
+        below_cm: float = 0.0,
+        turn_deg: float = 0.0,
+        height_cm: float | None = None,
+        arm: str | None = None,
+    ) -> dict:
+        """Put the held object down with its middle at (x, y), on a thing `below_cm` tall (0 =
+        the table): the partner of pick_at. Turn the wrist so the object keeps its direction on
+        the table from the pick (plus `turn_deg`), go above the place at the pick's tool angle,
+        straight down until the object's bottom is on the thing below, open the gripper only as
+        far as needed (the profile's place_open_pct more than it holds), go straight up. Every
+        point is checked before anything moves; each step is logged (and shown on AI Control)
+        before it moves. When a step ends further off than the profile's pick_off_cm, the
+        gripper stays closed. `height_cm`: the object's height, when no pick_at took it."""
+        self._check_arm(arm)
+        self._need("place_at")
+        self._check_can_move(arm)
+        if not self.kin:
+            raise Refused(f"no kinematics for the {self.arm.model} model; place with move_joints")
+        check_finite(x_cm=x_cm, y_cm=y_cm, below_cm=below_cm, turn_deg=turn_deg)
+        if not 0.0 <= below_cm <= PLACE_BELOW_MAX_CM:
+            raise Refused(
+                f"below_cm {below_cm:g}: the thing below must be 0–{PLACE_BELOW_MAX_CM:g} cm "
+                "tall (0 = the table)"
+            )
+        g = self.grip
+        sim = PREVIEW.get()
+        preview = sim is not None
+        hold = dict((sim.get("held") if preview else None) or self.held or {})
+        now_pct = None
+        if not (preview and sim.get("held")):  # after a previewed pick_at, it holds
+            now_pct = self._gripper_pct(self._measured()["gripper"])
+            if now_pct <= g.held_pct:
+                raise Refused(
+                    f"nothing in the gripper: it is {now_pct:.0f} % open (closed on nothing "
+                    f"reads under {g.held_pct:g} %). Nothing moved: pick something up first "
+                    "(pick_at)."
+                )
+        if height_cm is not None:
+            check_finite(height_cm=height_cm)
+            lo_h, hi_h = g.pick_height_cm
+            if not lo_h <= height_cm <= hi_h:
+                raise Refused(
+                    f"height_cm {height_cm:g}: place_at takes objects {lo_h:g}–{hi_h:g} cm tall"
+                )
+            jaws = max(height_cm - g.jaw_depth_cm, self.limits.min_z_cm, 0.0)
+            hold |= {"height_cm": height_cm, "hold_cm": jaws}
+        if "hold_cm" not in hold:
+            raise Refused(
+                "place_at doesn't know how the gripper holds the object: no pick_at took it. "
+                "Give height_cm, the object's height. Nothing moved."
+            )
+        current = self._joints_now()
+        _, angle_now = self.kin.fk(current)
+        hold.setdefault("tool_angle_deg", angle_now)
+        hold.setdefault("yaw_deg", self._yaw(current))
+        angle = hold["tool_angle_deg"]
+        plan = self.place_plan(x_cm, y_cm, below_cm, hold, turn_deg, current)
+        if plan is None:
+            raise Refused(
+                f"can't put it down at ({x_cm:g}, {y_cm:g}) on a thing {below_cm:g} cm tall with "
+                f"the gripper at tool angle {angle:.0f}° (the angle it holds the object at); "
+                "nothing moved. Choose a nearer place."
+            )
+        turned_q = current | {"wrist_roll": plan["roll"]}
+        self._check_floor(current, self._line(current, turned_q))
+        (tx, ty, tz), _ = self.kin.fk(turned_q)
+        above, down = plan["above"], plan["down"]
+        far = math.dist((tx * 100, ty * 100, tz * 100), above)
+        if far > self.limits.max_move_cm:
+            raise Refused(
+                f"the point above the place ({above[0]:.1f}, {above[1]:.1f}, {above[2]:.1f}) cm "
+                f"is {far:.1f} cm from the gripper; place_at starts within "
+                f"{self.limits.max_move_cm:g} cm of it. Nothing moved: move_to near it first "
+                f"(tool angle {angle:.0f}), then place_at."
+            )
+        steps: list[dict] = []
+
+        async def step(n: int, say: str, tool: str, **args) -> dict:
+            if not preview:
+                self.calls.write("place_at", {"step": f"{n}/5 {say}"}, "next", say)
+            r = await self.call(tool, **args)
+            steps.append({"step": f"{n}/5 {say}", "result": r.get("result")} | _brief(r))
+            return r
+
+        def ended(why: str, r: dict, result: str | None = None) -> dict:
+            out = {"result": result or r.get("result"), "steps": steps, "message": why}
+            if preview:
+                return out | self._where(self._joints_now())
+            return out | (r if self._disconnected() else self._where())
+
+        def stopped(n: int, r: dict) -> dict:
+            still = " The object may still be in the gripper." if n < 5 else ""
+            why = f"{r['result']} at step {n}.{still} Don't move again until the user says so."
+            return ended(why, r)
+
+        turn = plan["roll"] - current["wrist_roll"]
+        if abs(turn) >= 1.0:  # the per-call limit may need more than one call
+            say = f"turn the wrist {turn:+.0f}° so the object keeps its direction"
+            for _ in range(TURN_CALLS_MAX):
+                r = await step(1, say, "move_joints", joints={"wrist_roll": plan["roll"]})
+                if r["result"] in ("stopped", "disconnected"):
+                    return stopped(1, r)
+                if not any("went" in c for c in r.get("clipped", [])):
+                    break
+        moves = [
+            (2, f"go above the place, tool angle {angle:.0f}°", above),
+            (3, "go straight down", down),
+        ]
+        for n, say, (x, y, z) in moves:
+            r = await step(n, say, "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
+            if r["result"] in ("stopped", "disconnected"):
+                return stopped(n, r)
+            if r.get("off_by_cm", 0.0) > g.pick_off_cm:
+                return ended(
+                    f"step {n} ended {r['off_by_cm']} cm off, so the arm stopped there and did "
+                    "not open the gripper: the object is still in it. Look (wrist camera), then "
+                    "move_to and place_at again.",
+                    r,
+                    "not_placed",
+                )
+        placed = (x_cm, y_cm) if preview else self._placed_cm(r)
+        turned = plan["turned_deg"]
+        if plan["want_yaw"] is not None and not preview and "joints_deg" in r:
+            yaw = self._yaw(r["joints_deg"])  # where the wrist really is
+            turned = None if yaw is None else round(angle_diff(yaw, plan["want_yaw"]), 1)
+        open_to = min(100.0, (g.held_pct if now_pct is None else now_pct) + g.place_open_pct)
+        r = await step(4, f"open the gripper to {open_to:.0f} %", "gripper", open_pct=open_to)
+        if r["result"] in ("stopped", "disconnected"):
+            return stopped(4, r)
+        let_go = r.get("message", "")
+        x, y, z = above
+        r = await step(5, "go straight up", "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
+        if r["result"] in ("stopped", "disconnected"):
+            return stopped(5, r)
+        out: dict = {"tool_angle_deg": angle, "turned_deg": turned}
+        said: list[str] = []
+        if placed is not None:
+            off = math.dist(placed, (x_cm, y_cm))
+            out |= {
+                "placed_cm": {"x": round(placed[0], 1), "y": round(placed[1], 1)},
+                "off_by_place_cm": round(off, 1),
+            }
+            said.append(
+                f"the object's middle is at about ({placed[0]:.1f}, {placed[1]:.1f}) cm, "
+                f"{off:.1f} cm from the place"
+            )
+        if turned is not None and abs(turned) > TURNED_SAY_DEG:
+            said.append(
+                f"it is turned {turned:+.0f}° from its direction at the pick: the wrist can't "
+                "turn further"
+            )
+        if let_go:
+            said.append(f"the gripper: {let_go}")
+        if preview:
+            sim["held"] = None
+            why = "every step can go; where the object ends shows only after the move"
+            return ended(why, r, "would_place") | out
+        return (
+            ended("placed: " + "; ".join(said) + ". Check with the wrist camera.", r, "placed")
+            | out
+        )

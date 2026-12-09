@@ -13,7 +13,7 @@ for (const id of ["#stop", "#task-stop"]) $(id).addEventListener("click", () => 
 
 const TOOL = {
   arm_status: "Read the arm", list_poses: "Listed the poses", move_joints: "Move joints", gripper: "Gripper",
-  move_to: "Move to", go_to_pose: "Go to pose", stop: "Stop", pick_at: "Pick",
+  move_to: "Move to", go_to_pose: "Go to pose", stop: "Stop", pick_at: "Pick", place_at: "Put down",
   find_object: "Found an object", search_for_object: "Searched for an object",
   camera_snapshot: "Took a picture", table_point: "Pixel → table", pose_view: "Drew the pose",
   run_program: "Program", preview_move: "Checked a move",

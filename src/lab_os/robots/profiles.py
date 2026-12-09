@@ -29,6 +29,7 @@ NEEDS = {
     "gripper": ("gripper",),
     "move_to": ("kinematics",),
     "pick_at": ("kinematics", "gripper"),
+    "place_at": ("kinematics", "gripper"),
     "pose_view": ("kinematics", "urdf"),
     "drive": (),
     "turn": (),
@@ -38,7 +39,15 @@ NEEDS = {
 }
 # The AI tools that move an arm or draw it, by the skill each needs. The read tools (arm_status,
 # list_poses), the cameras and stop work for every robot.
-ARM_SKILLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at", "pose_view")
+ARM_SKILLS = (
+    "move_joints",
+    "gripper",
+    "go_to_pose",
+    "move_to",
+    "pick_at",
+    "place_at",
+    "pose_view",
+)
 
 
 class ProfileError(ValueError):
@@ -47,7 +56,8 @@ class ProfileError(ValueError):
 
 @dataclass(frozen=True)
 class Gripper:
-    """A gripper, and the numbers pick_at uses for it (config/robots/so101.yaml explains each)."""
+    """A gripper, and the numbers pick_at and place_at use for it (config/robots/so101.yaml
+    explains each)."""
 
     open_dir: tuple[float, float, float] | None = None  # moving jaw, in the wrist_roll frame
     jaw_side_cm: float = 0.0
@@ -57,6 +67,7 @@ class Gripper:
     pick_height_cm: tuple[float, float] = (0.5, 8.0)
     pick_off_cm: float = 1.5
     pick_angles_deg: tuple[float, ...] = (180.0, 170.0, 160.0, 150.0, 140.0, 130.0, 120.0)
+    place_open_pct: float = 15.0
 
 
 @dataclass(frozen=True)
@@ -143,7 +154,14 @@ def parse(name: str, raw: dict, source: str = "") -> Profile:
             g["pick_height_cm"] = _pair(g["pick_height_cm"])
         if "pick_angles_deg" in g:
             g["pick_angles_deg"] = tuple(float(v) for v in g["pick_angles_deg"])
-        for k in ("jaw_side_cm", "jaw_depth_cm", "held_pct", "pick_above_cm", "pick_off_cm"):
+        for k in (
+            "jaw_side_cm",
+            "jaw_depth_cm",
+            "held_pct",
+            "pick_above_cm",
+            "pick_off_cm",
+            "place_open_pct",
+        ):
             if k in g:
                 g[k] = float(g[k])
         gripper = Gripper(**g)
@@ -174,8 +192,9 @@ def parse(name: str, raw: dict, source: str = "") -> Profile:
         for need in NEEDS.get(skill, ()):
             if not getattr(profile, need):
                 raise ProfileError(f"{where}: the skill {skill} needs a {need} section")
-    if profile.has("pick_at") and not (profile.has("move_to") and profile.has("gripper")):
-        raise ProfileError(f"{where}: the skill pick_at needs the skills move_to and gripper")
+    for skill in ("pick_at", "place_at"):
+        if profile.has(skill) and not (profile.has("move_to") and profile.has("gripper")):
+            raise ProfileError(f"{where}: the skill {skill} needs the skills move_to and gripper")
     return profile
 
 

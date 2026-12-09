@@ -61,7 +61,7 @@ WAIT_MAX_S = 30.0
 KEEP_PICTURES = 30  # pictures a session keeps (the newest), for crop
 SHOW_PICTURES = 4  # pictures a run sends back to the AI (its newest)
 SESSION = "main"  # the session a program uses when it names none
-MOVE_SKILLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at")
+MOVE_SKILLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at", "place_at")
 # what a result keeps of a robot call's answer (the rest is long: joints, limits)
 KEEP = (
     "result",
@@ -72,6 +72,8 @@ KEEP = (
     "clipped",
     "off_by_cm",
     "steps",
+    "placed_cm",
+    "off_by_place_cm",
     "table_cm",
     "found",
     "speed_pct",
@@ -463,6 +465,18 @@ class ProgramRunner:
                 height_cm=height_cm,
                 open_pct=open_pct,
                 label=label,
+            ),
+            "place_at": lambda x_cm, y_cm, below_cm=0.0, turn_deg=0.0, height_cm=None, arm=None: (
+                use(
+                    "place_at",
+                    arm,
+                    "place_at",
+                    x_cm=x_cm,
+                    y_cm=y_cm,
+                    below_cm=below_cm,
+                    turn_deg=turn_deg,
+                    height_cm=height_cm,
+                )
             ),
             # the Raspbot drives by cm (issue #657), a ROS 2 robot for seconds
             "drive": lambda direction, seconds=None, robot=None, speed_pct=None, cm=None: use(

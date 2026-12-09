@@ -31,7 +31,7 @@ DOWN_DEG = 180.0  # tool angle: pointing straight down
 SHORT_PCT = 5.0  # the gripper's opening ended further than this from the one asked for
 FLOOR_SAMPLES = 20  # points checked along a joint-space move
 # The move tools: a picture before and after each call, and what preview_move checks.
-MOVE_TOOLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at")
+MOVE_TOOLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at", "place_at")
 PREVIEW_MAX = 20  # moves in one preview
 BIG_SWING_DEG = 45.0  # preview: a joint that turns more than this in one move gets a warning
 PICTURE_WAIT_S = 4.0  # a camera that gives no picture this long is left out
