@@ -57,6 +57,7 @@ class TableMap:
     when: str
     lens: Lens | None = None  # measured: the pixels are the corrected picture's
     camera_cm: tuple[float, float, float] | None = None  # the wrist camera's place at the picture
+    stand_cm: tuple[float, float, float] | None = None  # the measured stand camera's place
 
     def corrected(self, jpeg: bytes) -> bytes:
         """The picture that this map is for, from the camera's own (the same one with no measured
@@ -64,12 +65,21 @@ class TableMap:
         return jpeg if self.lens is None else self.lens.correct_jpeg(jpeg) or jpeg
 
     def raised(self, x_cm: float, y_cm: float, z_cm: float) -> tuple[float, float]:
-        """`to_table`'s place, for a pixel that shows a point `z_cm` above the table (the wrist
-        camera only: its place is known)."""
-        if self.camera_cm is None:
+        """`to_table`'s place, for a pixel that shows a point `z_cm` above the table (only for a
+        measured camera: its place is known)."""
+        place = self.camera_cm or self.stand_cm
+        if place is None:
             return x_cm, y_cm
-        cx, cy, cz = self.camera_cm
+        cx, cy, cz = place
         return x_cm + (cx - x_cm) * z_cm / cz, y_cm + (cy - y_cm) * z_cm / cz
+
+    def places(self, px: np.ndarray, width_px: int, z_cm: float = 0.0) -> np.ndarray:
+        """`to_table` and `raised` for many pixels (n × 2)."""
+        k = self.width_px / width_px
+        at = np.c_[np.asarray(px, dtype=float) * k, np.ones(len(px))] @ self._h().T
+        if (at[:, 2] <= 0).any():
+            raise ValueError("a pixel is above the horizon, not on the table")
+        return np.stack(self.raised(at[:, 0] / at[:, 2], at[:, 1] / at[:, 2], z_cm), -1)
 
     def _h(self) -> np.ndarray:
         return np.array(self.homography, dtype=float)
@@ -180,7 +190,11 @@ def save(m: TableMap) -> Path:
     path = map_path(m.camera)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = asdict(m)
-    del data["lens"], data["camera_cm"]  # a measured camera has its own file (arm_camera)
+    del (
+        data["lens"],
+        data["camera_cm"],
+        data["stand_cm"],
+    )  # a measured camera has its own file (arm_camera)
     data["origin_cm"] = list(m.origin_cm)
     head = (
         "# Camera → table cm (lab-os table-map; docs/guides/ai-control.md). Redo it if the camera\n"

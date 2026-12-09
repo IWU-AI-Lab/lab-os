@@ -24,6 +24,7 @@ NEVER = {
     "move_to",
     "go_to_pose",
     "pick_at",
+    "search_for_object",
     "stop",
     "wave",
     "preview_move",  # nothing moves, but it is for a move: with Full Access only

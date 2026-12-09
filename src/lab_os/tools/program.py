@@ -435,6 +435,10 @@ class ProgramRunner:
                     return None
 
             out["find_cube"] = find_cube
+        if arms and "move_to" in skills:  # it moves the arm to look (issue #692)
+            out["search_for_object"] = lambda label, arm=None: use(
+                "search_for_object", arm, "move_to", label=label
+            )
         each = {
             "move_joints": lambda joints, relative=False, arm=None: use(
                 "move_joints", arm, "move_joints", joints=joints, relative=relative
@@ -450,7 +454,7 @@ class ProgramRunner:
                 z_cm=z_cm,
                 tool_angle_deg=tool_angle_deg,
             ),
-            "pick_at": lambda x_cm, y_cm, height_cm=2.5, open_pct=100.0, arm=None: use(
+            "pick_at": lambda x_cm, y_cm, height_cm=2.5, open_pct=100.0, arm=None, label=None: use(
                 "pick_at",
                 arm,
                 "pick_at",
@@ -458,6 +462,7 @@ class ProgramRunner:
                 y_cm=y_cm,
                 height_cm=height_cm,
                 open_pct=open_pct,
+                label=label,
             ),
             # the Raspbot drives by cm (issue #657), a ROS 2 robot for seconds
             "drive": lambda direction, seconds=None, robot=None, speed_pct=None, cm=None: use(

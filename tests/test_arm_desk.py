@@ -30,8 +30,9 @@ from lab_os.hub.arm_desk import HAND, LET_GO, MOVE, Actions, ArmDesk
 from lab_os.hub.server import BRAIN, TOOLS, create_brain_app
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
+from lab_os.tools import arm_camera, colour_search, table_map
 from lab_os.tools import robot as robot_tools
-from lab_os.tools import table_map
+from lab_os.tools.lens import NORMAL, Lens
 from lab_os.tools.robot import RobotTools
 from lab_os.venues import Venue, load_venue
 
@@ -52,21 +53,34 @@ def picture(*cubes) -> bytes:
     return out.getvalue()
 
 
-def test_the_cube_is_found_where_it_stands():
-    m = _plain_map()
-    x, y = arm_desk.find_cube(picture((20, 3, BLUE, 2.5)), m, SETUP)
+def test_the_colour_search_finds_the_cube_where_it_stands():
+    """The colour search that "hand me the cube" used before issue #692, now a part of find_object
+    (lab_os.tools.colour_search): the patches of a colour, measured on the table."""
+    m, colours = _plain_map(), colour_search.load()
+    blue = colours.colours["blue"]
+
+    def cubes(jpeg):
+        hsv = colour_search.read_hsv(jpeg)
+        out = []
+        for p in colour_search.patches(hsv, blue, colours.min_area_px):
+            on = p.on_table(m)
+            if colour_search.is_cube(on, colours.cube_cm):
+                out.append((on.x, on.y))
+        return out
+
+    [(x, y)] = cubes(picture((20, 3, BLUE, 2.5)))
     assert x == pytest.approx(20, abs=0.6) and y == pytest.approx(3, abs=0.6)
-    # the biggest blue patch wins; red and a blue speck don't count
-    x, y = arm_desk.find_cube(
-        picture((25, -5, RED, 3), (18, 8, BLUE, 0.6), (21, -2, BLUE, 2.5)), m, SETUP
-    )
-    assert x == pytest.approx(21, abs=0.6) and y == pytest.approx(-2, abs=0.6)
-    assert arm_desk.find_cube(picture((20, 0, RED, 2.5)), m, SETUP) is None
-    assert arm_desk.find_cube(picture((20, 0, BLUE, 0.5)), m, SETUP) is None  # too small
+    # red and a blue speck don't count; each blue cube does, the largest first
+    found = cubes(picture((25, -5, RED, 3), (18, 8, BLUE, 0.6), (21, -2, BLUE, 2.5)))
+    assert found == [pytest.approx((21, -2), abs=0.6)]
+    assert cubes(picture((20, 0, RED, 2.5))) == []
+    assert cubes(picture((20, 0, BLUE, 0.5))) == []  # too small
+    assert cubes(picture((20, 0, BLUE, 6))) == []  # too large
 
 
 def test_the_setup_and_the_handover_pose():
     assert SETUP.pose == "handover" and SETUP.height_cm == 2.5
+    assert SETUP.object == "blue cube"  # find_object's name for it (config/labels.yaml)
     pose = robot_tools.load_poses()["so101"][SETUP.pose]
     assert "gripper" not in pose  # the jaws keep their grip on the way
     with pytest.raises(arm_desk.NoSetup, match="doesn't exist"):
@@ -89,20 +103,47 @@ def test_off_unless_place_yaml_says_so(tmp_path, monkeypatch):
 # ---------- on the fake arm ----------
 
 
+STAND, WRIST = "fake-arm-cam-stand", "fake-arm-cam-wrist"
+WRIST_F = 500  # the fake wrist camera's focal length (px): ~65° wide at 640 px
+# Where the wrist camera is on the gripper: so101-white's, as measured on 2026-12-08 (issue #691)
+WRIST_CAMERA = arm_camera.ArmCamera(
+    camera=WRIST,
+    arm="fake-arm",
+    mount=arm_camera.WRIST,
+    lens=Lens(NORMAL, 640, 480, (WRIST_F, WRIST_F), (320.0, 240.0), (0.0, 0.0, 0.0, 0.0, 0.0)),
+    turn=(0.025, -3.077, -0.709),
+    place_cm=(0.44, -6.78, -0.54),
+    pictures=20,
+    error_mm=1.0,
+    lens_error_px=0.3,
+    when="2026-12-08T21:00:00",
+)
+
+
+class NoModel:
+    """find_object's detector when its model isn't built: only the colour search finds things."""
+
+    def __call__(self):
+        raise FileNotFoundError("the labels model is not built (uv run lab-os labels build)")
+
+
 @pytest.fixture
 async def desk(tmp_path, monkeypatch):
     """An arm desk on a fake arm whose jaws stop on a cube, switched on, with a stand camera that
     sees a blue cube at (18, 10) cm (`shot["jpeg"]`: a picture, or one made from the desk), and
-    a wrist camera that sees the cube at `shot["wrist"]` (x, y cm), if any, from the gripper."""
+    a measured wrist camera that sees the cube at `shot["wrist"]` (x, y cm), if any. No object
+    detector: the cameras find the cube by its colour."""
     from lab_os import devices
 
+    pytest.importorskip("cv2")  # the measured camera's picture is corrected
     monkeypatch.setattr(table_map, "map_path", lambda cam: tmp_path / f"{cam}.yaml")
-    table_map.save(_plain_map(SETUP.camera))
+    table_map.save(_plain_map(STAND))
+    arm_camera.save(WRIST_CAMERA)
     monkeypatch.setattr(devices, "camera_device", lambda cam: "/dev/video-fake")
     shot = {"jpeg": picture((18, 10, BLUE, 2.5)), "wrist": None}
 
     def grab(path, w, cam):
-        if cam == SETUP.wrist_camera:
+        if cam == WRIST:
             return wrist_picture(d, shot["wrist"])
         return shot["jpeg"](d) if callable(shot["jpeg"]) else shot["jpeg"]
 
@@ -116,31 +157,54 @@ async def desk(tmp_path, monkeypatch):
     venue = Venue("test", ("fake-arm",), True, 1.0, ai_tools={"deg_per_s": 900})
     on = {"on": True}
     d = ArmDesk(RobotTools(loop, venue, {"ws": None}), enabled=lambda: on["on"])
+    d.robot.cameras = lambda: [STAND, WRIST]
+    d.robot.detector = NoModel()
+
+    async def no_pictures(cameras):  # the before and after pictures of each move
+        return {}
+
+    d.robot.take_pictures = no_pictures
     d.shot, d.on = shot, on
     yield d
     task.cancel()
 
 
-WRIST_F = 500  # the fake wrist camera's focal length (px): ~65° wide at 640 px
+def _hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The convex hull of points (Andrew's monotone chain)."""
+    pts = sorted(set(points))
+
+    def half(seq):
+        out: list = []
+        for p in seq:
+            while (
+                len(out) >= 2
+                and (
+                    (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1])
+                    - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0])
+                )
+                <= 0
+            ):
+                out.pop()
+            out.append(p)
+        return out[:-1]
+
+    return half(pts) + half(pts[::-1])
 
 
-def wrist_picture(d, cube) -> bytes:
-    """What a camera at the gripper point, looking along the jaws, sees of a blue cube at `cube`
-    (x, y cm on the table; None: no cube): a pinhole camera, its picture turning with the arm."""
+def wrist_picture(d, cube, size_cm: float = 2.5) -> bytes:
+    """What the measured wrist camera sees of a blue cube standing at `cube` (x, y cm on the table;
+    None: no cube), from where the joints put it: a pinhole camera."""
     img = Image.new("RGB", (640, 480), (120, 120, 115))
     if cube is not None:
-        (gx, gy, gz), angle = d.robot.kin.fk(d.robot.arm.read_joints())
-        c = np.array([gx, gy, gz]) * 100
-        h, a = math.atan2(gy, gx), math.radians(angle)
-        look = np.array([math.sin(a) * math.cos(h), math.sin(a) * math.sin(h), math.cos(a)])
-        right = np.array([math.sin(h), -math.cos(h), 0.0])
-        down = np.cross(look, right)
-        rel = np.array([cube[0], cube[1], SETUP.height_cm / 2]) - c
-        depth = rel @ look
-        if depth > 1:
-            u, v = 320 + WRIST_F * (rel @ right) / depth, 240 + WRIST_F * (rel @ down) / depth
-            half = WRIST_F * SETUP.height_cm / depth / 2
-            ImageDraw.Draw(img).rectangle([u - half, v - half, u + half, v + half], fill=BLUE)
+        rot, place = WRIST_CAMERA.pose_at(d.robot.kin, d.robot.arm.read_joints())
+        h = size_cm / 2
+        corners = np.array(
+            [(cube[0] + i, cube[1] + j, z) for i in (-h, h) for j in (-h, h) for z in (0, size_cm)]
+        )
+        p = (corners - place) @ rot
+        if (p[:, 2] > 1).all():
+            px = WRIST_F * p[:, :2] / p[:, 2:] + (320, 240)
+            ImageDraw.Draw(img).polygon(_hull([tuple(v) for v in px]), fill=BLUE)
     out = io.BytesIO()
     img.save(out, "JPEG", quality=90)
     return out.getvalue()
@@ -205,7 +269,8 @@ async def test_hand_me_the_cube_then_let_go(desk):
     await settle(desk)
     assert desk.holding and joints_near(desk, SETUP.pose), desk.last
     steps = [e["tool"] for e in desk.robot.calls.entries]
-    assert steps[0] == "camera_snapshot" and "pick_at" in steps
+    assert steps[0] == "find_object" and "pick_at" in steps
+    assert "search_for_object" not in steps  # a camera saw it: the arm did not search
     pct = desk.robot._gripper_pct(desk.robot.arm.read_joints()["gripper"])
     assert pct > 15  # still holding at the hand-over pose
     result, _ = await desk.call(LET_GO, True)
@@ -213,12 +278,39 @@ async def test_hand_me_the_cube_then_let_go(desk):
     assert desk.robot._gripper_pct(desk.robot.arm.read_joints()["gripper"]) > 90
 
 
+class BlueCubes:
+    """A stand-in for the object detector: each blue patch is a "blue cube" (0.9)."""
+
+    names = ["blue cube", "red cube", "green cube", "cup", "pen"]
+
+    def detect(self, jpeg: bytes) -> list[dict]:
+        colours = colour_search.load()
+        hsv = colour_search.read_hsv(jpeg)
+        h, w = hsv.shape[:2]
+        out = []
+        for p in colour_search.patches(hsv, colours.colours["blue"], colours.min_area_px):
+            b = p.box
+            box = {"x": b["x"] / w, "y": b["y"] / h, "w": b["w"] / w, "h": b["h"] / h}
+            out.append({"name": "blue cube", "score": 0.9, "box": box})
+        return out
+
+
 async def test_out_of_reach_moves_nothing(desk):
+    desk.robot.detector = BlueCubes  # the detector itself sees the cube there
     desk.shot["jpeg"] = picture((44, 25, BLUE, 2.5))
     result, _ = await desk.call(HAND, True)
     assert "can't pick it up" in result and desk.task is None
-    moves = [e for e in desk.robot.calls.entries if e["tool"] != "camera_snapshot"]
+    moves = [e for e in desk.robot.calls.entries if e["tool"] != "find_object"]
     assert moves == []
+
+
+async def test_a_blue_patch_out_of_reach_is_searched_for_first(desk):
+    """Only the colour sees something blue out of reach (it may be a sleeve, issue #692): the
+    arm searches first, and says where the blue thing is when it finds no cube."""
+    desk.shot["jpeg"] = picture((40, 20, BLUE, 2.5))
+    result, _ = await desk.call(HAND, True)
+    assert "can't pick it up" in result and "(40, 20)" in result, result
+    assert "search_for_object" in steps(desk) and "pick_at" not in steps(desk)
 
 
 def steps(d) -> list[str]:
@@ -237,16 +329,26 @@ async def test_a_cube_to_the_side_is_picked_with_a_tilted_gripper(desk):
     assert pick["result"]["tool_angle_deg"] < 180
 
 
-async def test_a_cube_near_the_jaws_is_looked_at_again_from_home(desk):
-    """The arm at ready may hide a cube under its jaws from the stand camera: it folds to home
-    and looks again before it picks."""
-    (gx, gy, _), _ = desk.robot.kin.fk(desk.robot.arm.read_joints())
-    desk.shot["jpeg"] = picture((gx * 100 - 4, gy * 100, BLUE, 2.5))
+def look_pose(d, r=18.0, z=15.0, angle=150.0) -> dict:
+    """Joints with the wrist camera looking at the table in front of the arm, as the search's."""
+    seed = d.robot.arm.read_joints() | {"shoulder_pan": 0.0}
+    q = d.robot._reaches(seed, (r, 0.0, z), angle)
+    assert q is not None
+    return q
+
+
+async def test_a_cube_that_both_cameras_see_is_one_cube(desk):
+    """Both cameras see it at about the same place: one cube, with both cameras' names. The arm
+    does not fold away first (issue #692)."""
+    desk.robot.arm.joints = desk.robot.arm.read_joints() | look_pose(desk)
+    desk.shot["jpeg"] = picture((24, 4, BLUE, 2.5))
+    desk.shot["wrist"] = (24.0, 4.0)
     result, _ = await desk.call(HAND, True)
-    assert "Found the cube with the stand camera" in result, result
-    seen = steps(desk)
-    assert seen[0] == "camera_snapshot" and "go_to_pose" in seen
-    assert seen.index("go_to_pose") < len(seen) - 1 and seen[-1] == "camera_snapshot"
+    assert "Found the cube with the stand camera and the wrist camera" in result, result
+    assert steps(desk) == ["find_object"]
+    r = desk.robot.calls.entries[0]["result"]
+    assert r["count"] == 1 and r["found"][0]["cameras"] == [STAND, WRIST], r
+    assert r["found"][0]["how"] == "colour" and "colour only" in r["detector"]
     await settle(desk)
     assert desk.holding, desk.last
 
@@ -266,8 +368,59 @@ async def test_the_wrist_camera_finds_what_the_stand_camera_cant(desk):
 async def test_no_camera_sees_it(desk):
     desk.shot["jpeg"] = picture((20, 0, RED, 2.5))
     result, _ = await desk.call(HAND, True)
-    assert "can't see the blue cube" in result and "wrist camera didn't find it" in result
+    assert "can't see the blue cube" in result and "the arm looked from" in result, result
     assert "pick_at" not in steps(desk) and not desk.holding
+    search = [e for e in desk.robot.calls.entries if e["tool"] == "search_for_object"][-1]
+    assert search["result"]["result"] == "not_found" and search["result"]["looks"] > 1
+    moves = {e["tool"] for e in desk.robot.calls.entries} - {"find_object", "search_for_object"}
+    assert moves == {"move_joints"}  # each look is a move tool's call, with its checks
+
+
+async def test_the_last_look_corrects_the_place_before_the_arm_goes_down(desk):
+    """Above the cube, the wrist camera sees it 1.5 cm from where pick_at was told: the arm goes
+    above the place it sees, then down (issue #692)."""
+    robot = desk.robot
+    desk.shot["wrist"] = (21.5, 2.0)
+    await robot.call("go_to_pose", name="ready", one_move=True)
+    angle, above, _ = robot.pick_plan(20.0, 2.0, 2.5)
+    assert await desk._go(*above, angle)
+    r = await robot.call("pick_at", x_cm=20.0, y_cm=2.0, label="blue cube")
+    assert r["result"] == "holding", r
+    assert r["last_look"]["moved_cm"] == pytest.approx(1.5, abs=0.6), r["last_look"]
+    assert r["last_look"]["x_cm"] == pytest.approx(21.5, abs=0.6)
+    assert [s["step"].split(" ")[0] for s in r["steps"]] == [
+        "1/5",
+        "2/5",
+        "2/5",
+        "3/5",
+        "4/5",
+        "5/5",
+    ]
+    assert "again" in r["steps"][2]["step"]
+    # no name for the object, and none from find_object: no last look
+    r = await robot.call("pick_at", x_cm=24.0, y_cm=-3.0)
+    assert "no name" in r["last_look"]["note"]
+
+
+async def test_stop_ends_the_search(desk):
+    """STOP during the search by movement: no later move (issue #692)."""
+    robot = desk.robot
+    desk.shot["jpeg"] = picture((20, 0, RED, 2.5))  # no camera sees the cube
+    write, after = robot.calls.write, {}
+
+    def stop_after_the_first_move(tool, args, outcome, *a, **kw):
+        out = write(tool, args, outcome, *a, **kw)
+        if tool == "move_joints" and not after:
+            after.update(robot.arm.read_joints())
+            robot.loop.stop()  # STOP on a page
+        return out
+
+    robot.calls.write = stop_after_the_first_move
+    r = await robot.call("search_for_object", label="blue cube")
+    assert r["result"] == "stopped", r
+    moves = [e for e in robot.calls.entries if e["tool"] == "move_joints"]
+    assert len(moves) == 2 and moves[-1]["outcome"] == "stopped"
+    assert robot.arm.read_joints() == after  # nothing moved after the STOP
 
 
 async def test_stop_ends_the_hand_over(desk):
@@ -299,7 +452,7 @@ async def slow_camera(desk, monkeypatch):
             assert go.wait(10)
         return grab(path, w, cam)
 
-    slow_cam = {"name": SETUP.camera}
+    slow_cam = {"name": STAND}
     monkeypatch.setattr(robot_tools, "grab_jpeg", slow)
 
     async def waiting(camera: str, n: int = 1):
@@ -329,13 +482,13 @@ def commands(d) -> list:
 async def test_stop_during_the_picture_wait_then_nothing_moves(desk, slow_camera):
     sent = commands(desk)
     ask = asyncio.create_task(desk.call(HAND, True))
-    await slow_camera.waiting(SETUP.camera)
+    await slow_camera.waiting(STAND)
     desk.robot.loop.stop()  # STOP on a page: no move runs now
     slow_camera.go.set()  # the picture comes, with the cube in it
     result, _ = await asyncio.wait_for(ask, 5)
     assert "STOP was pressed" in result and "request stopped" in result
     await asyncio.sleep(0.2)
-    assert sent == [] and steps(desk) == ["camera_snapshot"] and desk.task is None
+    assert sent == [] and steps(desk) == ["find_object"] and desk.task is None
     # a new request works again
     result, _ = await desk.call(HAND, True)
     assert "Found the cube" in result
@@ -346,9 +499,9 @@ async def test_stop_during_the_picture_wait_then_nothing_moves(desk, slow_camera
 async def test_stop_while_the_wrist_camera_looks(desk, slow_camera):
     desk.shot["jpeg"] = picture((20, 0, RED, 2.5))  # no blue cube for the stand camera
     desk.shot["wrist"] = (21.0, -13.0)
-    slow_camera.slow["name"] = SETUP.wrist_camera
+    slow_camera.slow["name"] = WRIST
     ask = asyncio.create_task(desk.call(HAND, True))
-    await slow_camera.waiting(SETUP.wrist_camera)
+    await slow_camera.waiting(WRIST)
     desk.robot.loop.stop()
     sent = commands(desk)
     slow_camera.go.set()
