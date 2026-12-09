@@ -62,6 +62,17 @@ setups:
     options:
       max_tokens: 4000
 
+  claude-code:
+    # Claude Code does the AI tasks (issue #711), with the Claude login of the person who is logged in
+    # on the brain's computer (docs/guides/ai-control.md). Only AI tasks: the chat cannot use it.
+    # The plan costs nothing for each call. The prices (checked 2026-12-08,
+    # https://platform.claude.com/docs/en/about-claude/pricing) give the "API equivalent", with its
+    # own monthly limit (place.yaml → claude_code_usd_month). Another model needs its own prices.
+    where: Claude Code, the plan of the brain's computer
+    program: claude-code
+    model: claude-opus-5-5
+    price_per_mtok: {input: 4.00, cached_input: 0.20, cache_write_5m: 5.00, cache_write_1h: 8.00, output: 20.00}
+
   backup:
     where: Gemini, free key
     base_url: https://generativelanguage.googleapis.com/v1beta/openai/
@@ -81,10 +92,16 @@ setups:
     # Careful on the lab desktop: its GPU is shared with the training project.
     base_url: http://127.0.0.1:11434/v1
     model: qwen3:4b
+    pictures: false   # it cannot see, so AI tasks skip it; take this line out for a model that can
     key_env: none
     price_per_mtok: {input: 0, cached_input: 0, output: 0}
     options:
       max_tokens: 800
+
+# AI tasks: who takes over when a service does not work (no key or login, its limit, or an error again
+# after one new try): OpenAI → Claude Code → Gemini → local. The selected setup is always first, then
+# all others from the top. Each service gets one turn in a task. The chat uses `fallback` instead.
+task_order: [arm, claude-code, backup, local]
 
 # Voice setups (focus step 7, docs/archive/guides-2026-11-25/voice.md): who hears (speech-to-text) and who speaks
 # (text-to-speech). A persona picks one by name (`voice: main`; `voice: none` = no voice).

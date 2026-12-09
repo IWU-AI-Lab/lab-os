@@ -3250,6 +3250,7 @@ function showDetail(id) {
       <div class="meter" style="--fill:${B ? Math.min(100, (100 * spent) / B) : 0}%"></div>
       <p><b>${s.chats || 0} answer${s.chats === 1 ? "" : "s"}</b> so far this month; each one logs what it cost.</p>
       ${B ? `<p>Budget: <b>${usd(B, 0)} a month</b>. At the budget the chat pauses and says why. It resets on the 1st.</p>` : ""}
+      ${s.api_equivalent_usd ? `<p>Claude Code, API equivalent: <b>${usd(s.api_equivalent_usd)}</b> of ${usd(s.api_equivalent_limit_usd, 0)}. This is not money: it is what its AI tasks would cost with the Claude API. It is not in the total. At the limit, the next AI takes over.</p>` : ""}
       <p>${esc(spendHowLong(s))}</p></div>
       <div><div class="d-line">Spent so far${B ? `, against an even pace to ${usd(B, 0)}` : ""}</div>
       <svg class="d-chart" viewBox="0 0 ${w} ${h + 22}"><line x1="0" y1="${h}" x2="${w}" y2="${h}" stroke="var(--line)"/>

@@ -156,6 +156,10 @@ class RaspbotTools:
         )
     )
 
+    def look_now(self) -> list[tuple[str, dict]]:
+        """The tool call for a new picture, for an AI that takes over a task (issue #711)."""
+        return [("raspbot_camera", {})] if self.profile.has("camera") else []
+
     def ai_tools(self) -> list[str]:
         """The MCP tools for this car: its status, and one for each of its skills (its
         profile). An AI task offers only these (stop is the person's: STOP)."""

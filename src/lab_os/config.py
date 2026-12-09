@@ -308,6 +308,7 @@ PLACE_FIELDS = {
     "venue",
     "domain",
     "ai_budget_usd_month",
+    "claude_code_usd_month",  # read by claude_code_limit() (issue #711)
     "calendar",
     "persona",
     "chat_keep_minutes",
@@ -328,6 +329,18 @@ def ai_budget() -> float | None:
     brain runs); None = no cap."""
     budget = load_yaml("place.yaml").get("ai_budget_usd_month")
     return float(budget) if budget is not None else None
+
+
+CLAUDE_CODE_USD_MONTH = 50.0
+
+
+def claude_code_limit() -> float:
+    """place.yaml's `claude_code_usd_month` as it is now: the monthly limit for Claude Code in AI
+    tasks, as an API equivalent (no money; issue #711)."""
+    try:
+        return max(0.0, float(load_yaml("place.yaml")["claude_code_usd_month"]))
+    except Exception:  # not there, or a half-edited file: the limit stays
+        return CLAUDE_CODE_USD_MONTH
 
 
 def assistant_full_access() -> bool:

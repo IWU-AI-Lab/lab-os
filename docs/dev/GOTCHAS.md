@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — Claude Code as a program of lab-os: what its defaults do (issue #711)
+**What:** `claude -p` has defaults that do not fit a robot task. A call to an MCP server over HTTP ends after 60 s, and a call over 2 minutes goes to the background. It reads the user's settings, hooks and `CLAUDE.md`, and it connects to the account's other MCP servers. An API key in the environment is used before the plan's login. With "extra usage" on in the account, it continues after the plan's limit and costs money.
+**Fix:** `src/lab_os/ai/claude_code.py` sets each one: a `timeout` for the server, the options and the environment (a short list of variables, with no key). It ends the run at `isUsingOverage`. The first line of the output (`init`) lists the tools: with one that is not the robot's, lab-os does not use the program. `SIGINT` ends the turn with no new request to the model, and the last line then has `total_cost_usd`. Our prices gave the same value ($0.1305 and $0.0567).
+
 ### 2026-12-08 — raspbot1 went left at a low speed and right at a high one (issue #705)
 **What:** the calibration found one factor for each wheel at 22 % (1.199 left, 0.858 right), and the brain used it at every speed. At 10 to 15 %, the car still went left. By hand at up to 50 %, it went right.
 **Cause:** the left motors need about the same extra power at each speed, not a percentage more. The numbers fit this, but only 22 % was measured. There, the car turned by -7.5, -4.9 and -1.4° a second with a difference of 0, 0.027 and 0.063 between the left and the right power. This is a straight line, and it meets 0 at 0.077. The factors gave a difference of 0.03 at 10 % (too little) and 0.14 at 50 % (too much). Also, the fastest wheel was made 1 again after the factors, so the car never got the full correction.

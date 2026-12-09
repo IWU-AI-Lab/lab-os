@@ -1,7 +1,11 @@
 """AI setups (models.yaml): where an AI service is, which model, which key, what it costs.
 
-Every setup speaks the OpenAI-style chat interface, so they differ only by address, model name and
-key name. `pick()` follows `fallback` when a setup's key isn't in the environment (.env).
+Almost every setup speaks the OpenAI-style chat interface, so they differ only by address, model
+name and key name. `pick()` follows `fallback` when a setup's key isn't in the environment (.env).
+A setup with `program` (Claude Code, issue #711) has no address: an outside program on this computer
+does the AI tasks with its own login. Only AI tasks use it; the chat never does.
+
+AI tasks have an order of their own for when a service does not work: `task_order`.
 """
 
 import logging
@@ -14,7 +18,20 @@ from lab_os import config
 
 log = logging.getLogger(__name__)
 
-SETUP_FIELDS = {"where", "base_url", "model", "key_env", "price_per_mtok", "options", "fallback"}
+SETUP_FIELDS = {
+    "where",
+    "base_url",
+    "program",
+    "model",
+    "key_env",
+    "price_per_mtok",
+    "options",
+    "fallback",
+    "pictures",
+    "tools",
+}
+# models.yaml's `task_order` when the file has none (a place's own file): names it lacks are skipped
+TASK_ORDER = ("arm", "claude-code", "backup", "local")
 
 
 @dataclass(frozen=True)
@@ -29,6 +46,26 @@ class Setup:
     price_out: float = 0.0  # ... per 1M output tokens (including reasoning)
     options: dict = field(default_factory=dict)  # added to every request
     fallback: str | None = None
+    program: str = ""  # an outside program instead of an address (lab_os.ai.outside)
+    price_write_5m: float = 0.0  # ... per 1M input tokens written to a 5-minute cache (Claude)
+    price_write_1h: float = 0.0  # ... to a 1-hour cache
+    pictures: bool = True  # the model sees pictures (an AI task needs it)
+    tools: bool = True  # the model calls tools (an AI task needs it)
+
+    @property
+    def title(self) -> str:
+        """The service in a sentence: "OpenAI", "Claude Code"."""
+        return self.where.split(",")[0].strip() or self.name
+
+    @property
+    def service(self) -> str:
+        """Setups of one service get one turn together in an AI task."""
+        return self.program or urlparse(self.base_url).netloc
+
+    @property
+    def costs_money(self) -> bool:
+        """Each call costs real money, so the monthly AI budget counts."""
+        return not self.program and max(self.price_in, self.price_cached, self.price_out) > 0
 
     @property
     def key(self) -> str | None:
@@ -45,10 +82,22 @@ class Setup:
         host = urlparse(self.base_url).hostname or ""
         return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local")
 
-    def cost(self, tokens_in: int, tokens_out: int, tokens_cached: int = 0) -> float:
-        fresh = max(0, tokens_in - tokens_cached)
+    def cost(
+        self,
+        tokens_in: int,
+        tokens_out: int,
+        tokens_cached: int = 0,
+        written_5m: int = 0,
+        written_1h: int = 0,
+    ) -> float:
+        """`tokens_in`: all input tokens, with the cached and the written ones."""
+        fresh = max(0, tokens_in - tokens_cached - written_5m - written_1h)
         return (
-            fresh * self.price_in + tokens_cached * self.price_cached + tokens_out * self.price_out
+            fresh * self.price_in
+            + tokens_cached * self.price_cached
+            + written_5m * self.price_write_5m
+            + written_1h * self.price_write_1h
+            + tokens_out * self.price_out
         ) / 1_000_000
 
 
@@ -72,7 +121,8 @@ def load_setups(path: Path | None = None) -> dict[str, Setup]:
         key_env = spec.get("key_env")
         setups[name] = Setup(
             name=name,
-            base_url=str(spec["base_url"]).rstrip("/"),
+            # an outside program has no address; every other setup needs one
+            base_url="" if spec.get("program") else str(spec["base_url"]).rstrip("/"),
             model=str(spec["model"]),
             key_env=None if key_env in (None, "none", "") else str(key_env),
             where=str(spec.get("where", "")),
@@ -81,8 +131,32 @@ def load_setups(path: Path | None = None) -> dict[str, Setup]:
             price_out=float(price.get("output", 0)),
             options=dict(spec.get("options") or {}),
             fallback=spec.get("fallback"),
+            program=str(spec.get("program") or ""),
+            price_write_5m=float(price.get("cache_write_5m", price.get("input", 0))),
+            price_write_1h=float(price.get("cache_write_1h", price.get("input", 0))),
+            pictures=spec.get("pictures") is not False,
+            tools=spec.get("tools") is not False,
         )
     return setups
+
+
+def load_task_order(path: Path | None = None) -> list[str]:
+    """models.yaml's `task_order`: the setups that take over in an AI task, the first one first."""
+    raw = config.parse_yaml((path or config.shared_path("models.yaml")).read_text()) or {}
+    order = raw.get("task_order")
+    return [str(n) for n in order] if isinstance(order, list) else list(TASK_ORDER)
+
+
+def task_queue(name: str, setups: dict[str, Setup], order: list[str]) -> list[Setup]:
+    """Who does an AI task, in order: the selected setup, then all others from the top of `order`.
+    Each service is in it once, so the order never goes in a circle."""
+    if name not in setups:
+        raise NoSetup(f"There's no AI setup called {name!r} in models.yaml.")
+    out: list[Setup] = []
+    for setup in (setups[n] for n in [name, *order] if n in setups):
+        if setup.service not in [s.service for s in out]:
+            out.append(setup)
+    return out
 
 
 def pick(name: str, setups: dict[str, Setup] | None = None) -> Setup:
@@ -93,10 +167,12 @@ def pick(name: str, setups: dict[str, Setup] | None = None) -> Setup:
         setup = setups.get(current)
         if setup is None:
             raise NoSetup(f"There's no AI setup called {current!r} in models.yaml.")
-        if setup.usable:
+        if setup.usable and not setup.program:
             return setup
         tried.append(setup)
         current = setup.fallback
+    if all(t.program for t in tried):
+        raise NoSetup(f"The AI setup {name!r} does only AI tasks. Choose another one.")
     keys = " or ".join(t.key_env for t in tried if t.key_env)
     env = config.env_file()  # the repo's own .env is at the top of the repo, not in config/
     short = env.name if config.is_default() else f"{env.parent.name}/{env.name}"
