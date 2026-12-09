@@ -91,7 +91,7 @@ def _draw_board(name: str, jpeg: bytes) -> bytes:
         names = next(c["names"] for c in camera_feed.all_cameras() if name in c["names"])
     except (StopIteration, config.ConfigError):
         return jpeg
-    return tic_tac_toe.draw(jpeg, m, layout) if layout.camera in names else jpeg
+    return tic_tac_toe.draw(m.corrected(jpeg), m, layout) if layout.camera in names else jpeg
 
 
 async def _camera_feeds_task(app: web.Application):

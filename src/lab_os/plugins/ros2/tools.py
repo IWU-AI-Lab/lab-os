@@ -47,6 +47,10 @@ class Ros2Tools:
     robot_arg = None  # one ROS 2 robot: its tools take no robot name
     look_tools = frozenset(("ros2_status", "ros2_camera"))
 
+    def look_now(self) -> list[tuple[str, dict]]:
+        """The tool call for a new picture, for an AI that takes over a task (issue #711)."""
+        return [("ros2_camera", {})] if self.profile.has("camera") else []
+
     def ai_tools(self) -> list[str]:
         out = ["ros2_status"]
         for skill, tool in SKILL_TOOLS.items():

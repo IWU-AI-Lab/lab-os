@@ -29,6 +29,8 @@ class Usage:
     tokens_out: int = 0
     tokens_cached: int = 0
     estimated: bool = False  # the service didn't report usage: counted ~4 characters per token
+    written_5m: int = 0  # part of tokens_in: written to a 5-minute cache (Claude)
+    written_1h: int = 0  # ... to a 1-hour cache
 
     def __add__(self, other: "Usage") -> "Usage":
         return Usage(
@@ -36,6 +38,8 @@ class Usage:
             self.tokens_out + other.tokens_out,
             self.tokens_cached + other.tokens_cached,
             self.estimated or other.estimated,
+            self.written_5m + other.written_5m,
+            self.written_1h + other.written_1h,
         )
 
 

@@ -3,7 +3,9 @@ the cup") → the model looks (camera pictures), calls a robot tool or writes a 
 result, and goes on until it calls `finish`, a limit ends it, or STOP.
 
 Swappable parts, so nothing here names a robot or a model:
-- **The model:** a setup in models.yaml by its name (any OpenAI-style service, `lab_os.ai.client`).
+- **The model:** a setup in models.yaml by its name: any OpenAI-style service (`lab_os.ai.client`),
+  or an outside program with its own loop (Claude Code, issue #711: `lab_os.ai.outside`). The
+  program gets the same instructions and the same tools, and each of its calls comes to this loop.
 - **The robot:** any robot object with `name`, `profile` (config/robots/), `ai_tools()` (the MCP
   tools that drive or read it) and `robot_arg` (the tools' argument that names it, or None). The
   loop offers only those tools, plus `run_program` and `finish`, and tells the model the robot's
@@ -16,6 +18,11 @@ Swappable parts, so nothing here names a robot or a model:
   `stuck()`. After each step the model gets the time and the robot's `task_note()` (its path).
   Shortly before the time limit the robot moves no more, and the model ends the task: an open goal
   is then done.
+
+When a service does not work (no key or login, its limit, or an error again after one new try), the
+next one takes over (issue #711, models.yaml → task_order): it gets the goal, the steps so far and a
+new picture. A robot task that failed, a limit of the task, May drive taken away and STOP are never
+a reason for that.
 
 Every move goes through the brain's own MCP tools, so it has every check an AI tool's call has
 (STOP, the soft limits, the floor, the speed caps, one controller at a time) and shows on the AI
@@ -41,15 +48,18 @@ import contextlib
 import json
 import logging
 import math
+import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 
 import aiohttp
 
 from lab_os import config
-from lab_os.ai import pictures, recovery
-from lab_os.ai.client import AiError, Reply, Usage, estimate, stream_chat
-from lab_os.ai.models import NoSetup, Setup, load_setups, pick
+from lab_os.ai import outside, pictures, recovery
+from lab_os.ai.claude_code import ClaudeCode
+from lab_os.ai.client import AiError, Reply, ToolCall, Usage, estimate, reach, stream_chat
+from lab_os.ai.models import NoSetup, Setup, load_setups, load_task_order, task_queue
 from lab_os.ai.pictures import PictureStore, TaskPictures
 from lab_os.ai.robot_memory import RobotMemory
 from lab_os.ai.spend import SpendLog
@@ -76,6 +86,10 @@ NOT_SAID = "not started"  # the sentence before the first move was cut off (issu
 NOT_STARTED = "The task did not start, because something interrupted its first sentence."
 NUDGES = 2  # answers with no tool call before the task ends
 NO_NOTE = ("none", "no note", "n/a", "null")  # a model writes this instead of no note
+GO_ON = "Go on with the tools, or call finish."
+AGAIN_S = 1.0  # before the one new try after a service's error
+STEP_CHARS = 500  # one step in the list that the next AI gets
+COST_DIFFERS = 0.05  # our API equivalent and the program's own total: more than this is logged
 FINISH = "finish"
 FINISH_TOOL = {
     "type": "function",
@@ -146,14 +160,25 @@ check_step (ok, or the problem). The brain also checks the robot's own readings.
 step, try again in another way. After {retries} tries again, the next failed step ends the task."""
 PICTURES = """\
 Pictures: you decide when you look. Call the camera when you need a picture. A move's answer \
-brings none (its "pictures" are files, and you cannot open them). At the end of the messages, you \
-see your last pictures (up to {show}; after a step with more, all of that step). Each has a \
+brings none (its "pictures" are files, and you cannot open them). {where} Each has a \
 label: how long ago it was, and which camera took it or where the camera looked. That direction is \
 from the robot's front at that time, and so is the scale in the picture: after the robot moved, \
 they are not from its front as it is now.
 The brain keeps your older pictures for 1 hour, also those of earlier tasks. When you need one \
 (for example to go back to a thing that you saw), call list_pictures, then get_pictures with up to \
 {get_max} numbers in one call."""
+
+PICTURES_LAST = (
+    "At the end of the messages, you see your last pictures (up to {show}; after a step with more, "
+    "all of that step)."
+)
+PICTURES_IN_ANSWER = "A picture comes in the answer of the tool that took it."  # an outside program
+# What an AI gets that goes on with a task that already began (issue #711)
+GO_ON_WITH = """\
+This task already began, and you go on with it now: the AI before you cannot continue. The robot \
+is where the last step left it. Do not start again, and do not repeat a step that worked. The \
+steps so far, the oldest first:
+{steps}"""
 
 # The same parts for a robot that roams (issue #658)
 ROAM_GOAL = """
@@ -189,6 +214,46 @@ class TaskRefused(Exception):
     """A task that can't start. The message is a sentence for the page."""
 
 
+@dataclass
+class _Run:
+    """One task while it runs, for whichever AI works on it."""
+
+    text: str
+    robot: object
+    settings: dict
+    stops0: int
+    offered: list[dict]  # the robot's tools
+    shown: TaskPictures
+    failures: recovery.Failures
+    news: Callable[[str], object] | None = None  # says which AI took over
+    deadline: float = math.inf
+    last: float = math.inf  # from here on, a robot that roams stands still and the AI ends the task
+    result: str = ""
+    message: str = ""
+    learned: dict = field(default_factory=lambda: {"program": ""})
+    steps: list[str] = field(default_factory=list)  # in words, for an AI that takes over
+    begun: bool = False  # the robot's `start_task` ran
+
+    def __post_init__(self) -> None:
+        self.roams = getattr(self.robot, "roams", False)
+        self.look = set(getattr(self.robot, "look_tools", ()))
+        self.not_failures = getattr(self.robot, "not_failures", frozenset())
+        self.ideas = recovery.ROAM_IDEAS if self.roams else recovery.ARM_IDEAS
+        self.params = {
+            t["function"]["name"]: (t["function"]["parameters"] or {}).get("properties") or {}
+            for t in self.offered
+        }
+        self.tools = [*self.offered, *pictures.TOOLS, recovery.CHECK_TOOL, FINISH_TOOL]
+
+    def goal(self) -> str:
+        """The first message: the goal, and the steps when another AI began."""
+        goal = f"The task: {self.text}"
+        return f"{goal}\n\n{GO_ON_WITH.format(steps=self.so_far())}" if self.steps else goal
+
+    def so_far(self) -> str:
+        return "\n".join(f"- {s}" for s in self.steps)
+
+
 class TaskLoop:
     def __init__(
         self,
@@ -202,11 +267,15 @@ class TaskLoop:
         setups: Callable[[], dict[str, Setup]] = load_setups,
         memory: RobotMemory | None = None,
         store: PictureStore | None = None,
+        order: Callable[[], list[str]] = load_task_order,
+        programs: dict[str, outside.Program] | None = None,
     ):
         """`tools`: the brain's MCP tools (only the robot's are offered). `robots()`: every robot
-        a task may drive. `stops()`: a count that grows with each STOP on any page."""
+        a task may drive. `stops()`: a count that grows with each STOP on any page. `order()`: the
+        setups that take over. `programs`: the outside programs by their names in models.yaml."""
         self.tools, self.robots, self.spend, self.calls = tools, robots, spend, calls
-        self.stops, self.settings, self.setups = stops, settings, setups
+        self.stops, self.settings, self.setups, self.order = stops, settings, setups, order
+        self.programs = programs if programs is not None else {"claude-code": ClaudeCode()}
         self.sessions = sessions if sessions is not None else ProgramSessions()
         self.memory = memory if memory is not None else RobotMemory()
         self.store = store if store is not None else PictureStore()
@@ -229,13 +298,24 @@ class TaskLoop:
         except Exception as e:  # a half-edited models.yaml: the page says so
             log.warning("AI task: models.yaml: %s", e)
             setups = {}
+        for s in setups.values():
+            if s.program in self.programs:
+                self.programs[s.program].refresh()
+        over = self._over()
+        why = {s.name: self._why_not(s, over) for s in setups.values()}
         out = {
             "on": settings["on"],
             "model": settings["model"],
             "time_limit_min": settings["time_limit_min"],
             "cost_limit_usd": settings["cost_limit_usd"],
             "setups": [
-                {"name": s.name, "where": s.where, "model": s.model, "usable": s.usable}
+                {
+                    "name": s.name,
+                    "where": s.where,
+                    "model": s.model,
+                    "usable": not why[s.name],
+                    "why": why[s.name],
+                }
                 for s in setups.values()
             ],
             "robots": [
@@ -264,11 +344,12 @@ class TaskLoop:
         robot_name: str = "",
         said: Awaitable[bool] | None = None,
         ended: Callable[[dict], object] | None = None,
+        news: Callable[[str], object] | None = None,
     ) -> dict:
         """Start a task in the background (from another screen: inside `asked_by`). Raises
         TaskRefused with the reason. `said`: nothing runs before it is True; False ends the task
         (the assistant says the goal first, issue #659). `ended(state)`: called once at the end,
-        not when the brain stops."""
+        not when the brain stops. `news(sentence)`: another AI took over, and why."""
         settings = self.settings()
         if not settings["on"]:
             raise TaskRefused("AI tasks are off. Switch on Settings → Assistant → AI Tasks.")
@@ -287,11 +368,14 @@ class TaskLoop:
         if not robot.profile.skills:
             raise TaskRefused(f"{robot.name} ({robot.profile.title}) has no skills to do a task.")
         try:
-            setup = pick(setup_name or settings["model"], self.setups())
+            queue = task_queue(setup_name or settings["model"], self.setups(), self.order())
         except NoSetup as e:
             raise TaskRefused(str(e)) from None
-        if self.spend.over_budget():
-            raise TaskRefused("This month's AI budget is used up, so AI tasks are paused.")
+        over = self._over()
+        why = [self._why_not(s, over) for s in queue]
+        if all(why):
+            raise TaskRefused(_no_ai(why))
+        setup = queue[0]
         self.state = {
             "text": text,
             "robot": robot.name,
@@ -300,6 +384,8 @@ class TaskLoop:
             "result": "running",
             "message": "",
             "cost_usd": 0.0,
+            "api_equivalent_usd": 0.0,  # Claude Code: not money, and not in cost_usd
+            "took_over": "",  # which AI took over, and why: a sentence
             "rounds": 0,
             "retries": 0,
             "step": "",  # what the AI said last, for "what is the robot doing?"
@@ -307,7 +393,7 @@ class TaskLoop:
             "_t0": time.monotonic(),
         }
         self._task = asyncio.create_task(
-            self._run(text, setup, robot, settings, self.stops(), said, ended)
+            self._run(text, queue, robot, settings, self.stops(), said, ended, news)
         )
         return self.status()
 
@@ -320,7 +406,7 @@ class TaskLoop:
         if self._http and not self._http.closed:
             await self._http.close()
 
-    # ---------- the loop ----------
+    # ---------- the limits ----------
 
     def _http_(self) -> aiohttp.ClientSession:
         if self._http is None or self._http.closed:
@@ -334,170 +420,389 @@ class TaskLoop:
             return TAKEN
         if time.monotonic() >= deadline:
             return "time limit"
-        if self.state["cost_usd"] >= limit_usd:
+        if self.state["cost_usd"] + self.state["api_equivalent_usd"] >= limit_usd:
             return "cost limit"
         return None
+
+    def _ends(self, run: _Run) -> str | None:
+        return self._why_end(run.stops0, run.deadline, run.settings["cost_limit_usd"])
+
+    # ---------- which AI ----------
+
+    def _over(self) -> dict[bool, str]:
+        """The reached limits: True → for a service that costs money, False → for Claude Code."""
+        money = "This month's AI budget is used up."
+        equivalent = "This month's limit for Claude Code is reached."
+        return {
+            True: money if self.spend.over_budget() else "",
+            False: equivalent if self.spend.over_equivalent() else "",
+        }
+
+    def _why_not(self, setup: Setup, over: dict[bool, str]) -> str:
+        """Why this setup can't do a task now (a sentence), as far as known with no look; or ""."""
+        if not setup.pictures or not setup.tools:
+            what = "use tools" if setup.pictures else "see pictures"
+            return f"The model {setup.model} cannot {what}."
+        if setup.program:
+            program = self.programs.get(setup.program)
+            if program is None:
+                return f"lab-os does not know the program {setup.program}."
+            return program.why_not() or over[False]
+        if not setup.usable:
+            return f"{setup.title} has no API key ({setup.key_env})."
+        return over[True] if setup.costs_money else ""
+
+    async def _look_at(self, setup: Setup) -> str:
+        """The same, with a look: is there a login, does the local server run?"""
+        if setup.program:
+            return await self.programs[setup.program].check()
+        why = await reach(self._http_(), setup) if setup.local else None
+        if why and not why.startswith("HTTP"):  # an answer, also an error: it runs
+            return f"The AI server of {setup.name} does not run."
+        return ""
+
+    async def _work(self, run: _Run, queue: list[Setup]) -> None:
+        """The AIs, one after the other, until one ends the task."""
+        failed: list[str] = []
+        for setup in queue:
+            why = self._why_not(setup, self._over())
+            if not why:
+                look = asyncio.create_task(self._look_at(setup))
+                if ends := await self._wait(look, run.stops0, run.deadline):
+                    run.result = ends
+                    return
+                why = look.result()
+            if not why:
+                if failed:
+                    await self._take_over(run, setup, failed)
+                try:
+                    await self._with(run, setup)
+                    return
+                except AiError as e:
+                    why = _reason(e)
+            log.warning("AI task: %s can't go on: %s", setup.name, why)
+            failed.append(why)
+            if ends := self._ends(run):  # STOP and the task's limits are no reason to go on
+                run.result = ends
+                return
+        run.result, run.message = "AI error", _no_ai(failed)
+
+    async def _take_over(self, run: _Run, setup: Setup, failed: list[str]) -> None:
+        words = f"{setup.title} took over: {_list(failed)}."
+        self.state |= {"setup": setup.name, "model": setup.model, "took_over": words}
+        self.calls.write("ai_takeover", {}, "ok", words)
+        if run.news is not None:
+            run.news(words)
+        if run.steps:  # the robot moved or looked already: a new picture
+            look = asyncio.create_task(self._new_picture(run))
+            run.result = await self._wait(look, run.stops0, run.deadline) or run.result
+
+    async def _new_picture(self, run: _Run) -> None:
+        for name, args in getattr(run.robot, "look_now", list)():
+            answer = await self.tools.call(name, json.dumps(args))
+            if images := self.tools.take_images():
+                run.shown.add(images)
+            else:
+                log.info("AI task: no new picture from %s: %s", name, answer[:200])
+
+    async def _with(self, run: _Run, setup: Setup) -> None:
+        """This AI works on the task until it ends. Raises AiError when the service fails."""
+        if run.result:
+            return
+        if not run.begun and hasattr(run.robot, "start_task"):
+            run.robot.start_task()  # not before: a goal that was not said starts nothing
+        run.begun = True
+        if not setup.program:
+            await self._chat(run, setup)
+            return
+        for first in (True, False):
+            try:
+                await self._outside(run, setup)
+                return
+            except outside.ProgramError as e:
+                if not (first and e.again) or self._ends(run):
+                    raise
+                log.warning("AI task: %s, so it starts again", e)
+
+    def _limit(self, setup: Setup) -> None:
+        """Raises AiError when this month's limit for the setup is reached."""
+        if (setup.program or setup.costs_money) and (why := self._over()[not setup.program]):
+            raise AiError(why)
+
+    def _system(self, run: _Run, setup: Setup) -> str:
+        robot, roams, settings = run.robot, run.roams, run.settings
+        where = PICTURES_IN_ANSWER if setup.program else PICTURES_LAST
+        return SYSTEM.format(
+            name=robot.name,
+            title=robot.profile.title,
+            skills=", ".join(robot.profile.skills),
+            program_arg="robot" if robot.profile.kind == "car" else "arm",
+            minutes=settings["time_limit_min"],
+            dollars=settings["cost_limit_usd"],
+            notes=self.tools.server.instructions,  # with the robot plug-ins' lines
+            goal=ROAM_GOAL if roams else "",
+            steps=ROAM_STEPS if roams else STEPS,
+            check=(ROAM_CHECK if roams else CHECK).format(retries=recovery.RETRIES),
+            pictures=PICTURES.format(
+                where=where.format(show=settings["pictures"]), get_max=pictures.GET_MAX
+            ),
+            memory=self._remembered(robot.name),
+        )
+
+    # ---------- the loop ----------
 
     async def _run(
         self,
         text: str,
-        setup: Setup,
+        queue: list[Setup],
         robot,
         settings: dict,
         stops0: int,
         said: Awaitable[bool] | None,
         ended: Callable[[dict], object] | None,
+        news: Callable[[str], object] | None,
     ) -> None:
         limit_s = settings["time_limit_min"] * 60
-        limit_usd = settings["cost_limit_usd"]
-        names = set(robot.ai_tools()) | {"run_program"}
-        offered = await self.tools.openai_tools(only=names)
-        params = {
-            t["function"]["name"]: (t["function"]["parameters"] or {}).get("properties") or {}
-            for t in offered
-        }
-        tools = [*offered, *pictures.TOOLS, recovery.CHECK_TOOL, FINISH_TOOL]
-        shown = TaskPictures(self.store, robot.name, text, settings["pictures"])
-        look = set(getattr(robot, "look_tools", ()))
         roams = getattr(robot, "roams", False)
-        news = getattr(robot, "not_failures", frozenset())
-        ideas = recovery.ROAM_IDEAS if roams else recovery.ARM_IDEAS
-        program_arg = "robot" if robot.profile.kind == "car" else "arm"
-        system = SYSTEM.format(
-            name=robot.name,
-            title=robot.profile.title,
-            skills=", ".join(robot.profile.skills),
-            program_arg=program_arg,
-            minutes=settings["time_limit_min"],
-            dollars=limit_usd,
-            notes=self.tools.server.instructions,  # with the robot plug-ins' lines
-            goal=ROAM_GOAL if roams else "",
-            steps=ROAM_STEPS if roams else STEPS,
-            check=(ROAM_CHECK if roams else CHECK).format(retries=recovery.RETRIES),
-            pictures=PICTURES.format(show=settings["pictures"], get_max=pictures.GET_MAX),
-            memory=self._remembered(robot.name),
+        run = _Run(
+            text,
+            robot,
+            settings,
+            stops0,
+            await self.tools.openai_tools(only=set(robot.ai_tools()) | {"run_program"}),
+            TaskPictures(self.store, robot.name, text, settings["pictures"]),
+            recovery.Failures(in_a_row=roams),
+            news,
         )
-        sent: list[dict] = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": f"The task: {text}"},
-        ]
-        args = {"task": text, "model": setup.name, "robot": robot.name}
+        args = {"task": text, "model": queue[0].name, "robot": robot.name}
         self.calls.write("ai_task", args, "next", "")
-        log.info("AI task started: %r on %s with %s/%s", text, robot.name, setup.name, setup.model)
-        result, message, nudges = "", "", 0
-        failures, learned = recovery.Failures(in_a_row=roams), {"program": ""}
+        log.info("AI task started: %r on %s with %s", text, robot.name, queue[0].name)
         try:
             if said is not None:
-                result = await self._wait_said(said, stops0)
+                run.result = await self._wait_said(said, stops0)
                 self.state["_t0"] = time.monotonic()
-            deadline = time.monotonic() + limit_s
-            # from here on, a robot that roams stands still and the model ends the task
-            last = deadline - min(LAST_S, LAST_PART * limit_s) if roams else deadline
-            ending = False
-            while not result:
-                why = self._why_end(stops0, deadline, limit_usd)
-                if why:
-                    result = why
-                    break
-                if not ending and time.monotonic() >= last:
-                    ending = True
-                    sent.append({"role": "user", "content": TIME_OVER})
-                if self.state["rounds"] >= MAX_ROUNDS and not roams:
-                    result, message = "failed", f"It took more than {MAX_ROUNDS} steps."
-                    break
-                self.state["rounds"] += 1
-                if self.state["rounds"] == 1 and hasattr(robot, "start_task"):
-                    robot.start_task()  # not before: a goal that was not said starts nothing
-                reply = Reply()
-                offer = [FINISH_TOOL] if ending else tools
-                note = self._note(robot, last) if roams and self.state["rounds"] > 1 else ""
-                request = [*sent, *_now(note, shown.next_parts())]
-                ask = asyncio.create_task(self._ask(setup, request, reply, offer))
-                why = await self._wait(ask, stops0, deadline if ending else last)
-                self._count(setup, request, reply)
-                if why == "time limit" and time.monotonic() < deadline:
-                    continue  # a slow answer: the model still gets its chance to end the task
-                if why:
-                    result = why
-                    break
-                ask.result()  # an AiError ends the task (below)
-                if reply.text.strip():
-                    self.calls.write("ai_says", {}, "ok", reply.text.strip())
-                    self.state["step"] = reply.text.strip()
-                if not reply.tool_calls:
-                    nudges += 1
-                    if nudges > NUDGES:
-                        result, message = "failed", "The AI stopped calling tools."
-                        break
-                    sent += [
-                        {"role": "assistant", "content": reply.text or ""},
-                        {"role": "user", "content": "Go on with the tools, or call finish."},
-                    ]
-                    continue
-                sent.append(_assistant(reply))
-                for call in reply.tool_calls:
-                    if result:  # finish came first, or a limit: the rest doesn't run
-                        answer = "Error: not run: the task ended."
-                    elif call.name == FINISH and not drive_taken():
-                        result, message = _finish(call.arguments)
-                        learned |= _lesson(call.arguments)
-                        answer = "The task ended."
-                    elif why := self._why_end(stops0, deadline, limit_usd):
-                        answer = f"Error: not run: {why}."
-                        result = result or why
-                    elif time.monotonic() >= last:
-                        answer = "Error: not run: the time is over."
-                    elif call.name in (pictures.LIST, pictures.GET):
-                        logged, answer = shown.call(call.name, _object(call.arguments))
-                        bad = answer.startswith("Error:")
-                        self.calls.write(call.name, logged, "refused" if bad else "ok", answer)
-                    else:
-                        if call.name == recovery.CHECK:
-                            problem = recovery.check_answer(call.arguments)
-                            seen = ("error", problem) if problem else ("ok", "It worked.")
-                            self.calls.write("ai_check", {}, *seen)
-                            answer = "" if problem else "Good. Go on."
-                            if not problem:
-                                failures.worked(checked=True)
-                        else:
-                            remaining = last - time.monotonic()
-                            arguments = _arguments(call, robot, params, remaining)
-                            answer = await self.tools.call(call.name, arguments)
-                            if images := self.tools.take_images():
-                                shown.add(images)
-                                answer = answer or SEEN
-                            problem = recovery.problem_in(call.name, answer, look, news)
-                            if problem:
-                                self.calls.write("ai_check", {}, "error", problem)
-                            elif call.name == "run_program":
-                                learned["program"] = _program_that_ran(arguments, answer)
-                            if not problem and call.name not in look:
-                                failures.worked()
-                            if roams and self.stops() == stops0 and (stuck := robot.stuck()):
-                                result, message, problem = "failed", stuck, None
-                        if problem:
-                            failures.failed()
-                            self.state["retries"] = min(failures.count, recovery.RETRIES)
-                            if failures.count > recovery.RETRIES:
-                                result, message = "failed", recovery.gave_up(problem)
-                                tail = "The task ended: too many failed steps."
-                            else:
-                                tail = recovery.try_again(problem, failures.count, ideas)
-                            answer = f"{answer}\n\n{tail}" if answer else tail
-                    sent.append({"role": "tool", "tool_call_id": call.id, "content": answer})
-        except AiError as e:
-            result, message = "AI error", str(e)
+            run.deadline = time.monotonic() + limit_s
+            run.last = run.deadline - (min(LAST_S, LAST_PART * limit_s) if roams else 0.0)
+            if not run.result:
+                await self._work(run, queue)
         except asyncio.CancelledError:
-            result, message = "stopped", "lab-os stopped."
+            run.result, run.message = "stopped", "lab-os stopped."
             raise
         except Exception as e:  # never leave the task "running"
             log.exception("AI task failed")
-            result, message = "failed", f"The loop failed: {e!r}"
+            run.result, run.message = "failed", f"The loop failed: {e!r}"
         finally:
-            await self._end(robot, args, result, message, settings)
-            self._learn(robot.name, text, result or "failed", message, learned)
+            await self._end(robot, args, run.result, run.message, settings)
+            self._learn(robot.name, text, run.result or "failed", run.message, run.learned)
         if ended is not None:
             ended(dict(self.state))
+
+    async def _chat(self, run: _Run, setup: Setup) -> None:
+        """A chat service: this loop asks it, runs its tool calls and asks again."""
+        sent: list[dict] = [
+            {"role": "system", "content": self._system(run, setup)},
+            {"role": "user", "content": run.goal()},
+        ]
+        nudges, ending, tried = 0, False, False
+        request: list[dict] = []  # kept for the one new try after an error
+        while not run.result:
+            if why := self._ends(run):
+                run.result = why
+                return
+            self._limit(setup)
+            if not ending and time.monotonic() >= run.last:
+                ending = True
+                sent.append({"role": "user", "content": TIME_OVER})
+                request = []
+            if not request:
+                if self._too_many(run):
+                    return
+                self.state["rounds"] += 1
+                note = ""
+                if run.roams and self.state["rounds"] > 1:
+                    note = self._note(run.robot, run.last)
+                request = [*sent, *_now(note, run.shown.next_parts())]
+            reply = Reply()
+            offer = [FINISH_TOOL] if ending else run.tools
+            ask = asyncio.create_task(self._ask(setup, request, reply, offer))
+            why = await self._wait(ask, run.stops0, run.deadline if ending else run.last)
+            self._count(setup, request, reply)
+            if why == "time limit" and time.monotonic() < run.deadline:
+                request = []
+                continue  # a slow answer: the model still gets its chance to end the task
+            if why:
+                run.result = why
+                return
+            try:
+                ask.result()
+            except AiError as e:
+                if tried:
+                    raise
+                tried = True
+                log.warning("AI task: %s: %s One new try.", setup.name, e)
+                await self._wait(
+                    asyncio.create_task(asyncio.sleep(AGAIN_S)), run.stops0, run.deadline
+                )
+                continue
+            tried, request = False, []
+            self._says(run, reply.text)
+            if not reply.tool_calls:
+                nudges += 1
+                if nudges > NUDGES:
+                    run.result, run.message = "failed", "The AI stopped calling tools."
+                    return
+                sent += [
+                    {"role": "assistant", "content": reply.text or ""},
+                    {"role": "user", "content": GO_ON},
+                ]
+                continue
+            sent.append(_assistant(reply))
+            for call in reply.tool_calls:
+                answer = await self._do(run, call)
+                sent.append({"role": "tool", "tool_call_id": call.id, "content": answer})
+
+    async def _outside(self, run: _Run, setup: Setup) -> None:
+        """An outside program (issue #711): it asks the model itself, and its tool calls come here.
+        It lives only as long as this function."""
+        program = self.programs[setup.program]
+        session = outside.Session(program, setup, self._system(run, setup), run.tools)
+        before = self.state["api_equivalent_usd"]
+        watch = asyncio.create_task(self._watch(run, session))
+        nudges, finished, get = 0, False, None
+        first = [{"type": "text", "text": run.goal()}, *run.shown.next_parts()]
+        try:
+            await session.start(first)
+            while not run.result:
+                get = asyncio.create_task(session.events.get())
+                quiet = time.monotonic() + QUIET_S
+                why = await self._wait(get, run.stops0, min(quiet, run.deadline))
+                if why == "time limit" and time.monotonic() < run.deadline:
+                    raise outside.ProgramError(f"{setup.title} didn't answer in time.", again=True)
+                if why:
+                    run.result = why
+                    return
+                event = get.result()
+                # a finish counts also when its own request reached a limit (`_do` looks for STOP)
+                finish = isinstance(event, outside.Call) and event.name == FINISH
+                if not finish and (why := self._ends(run)):
+                    run.result = why
+                    return
+                if isinstance(event, outside.Asks):
+                    if self._too_many(run):
+                        return
+                    self._limit(setup)
+                    self.state["rounds"] += 1
+                elif isinstance(event, outside.Says):
+                    self._says(run, event.text)
+                elif isinstance(event, outside.Used):
+                    self._spent(setup, event.usage)
+                elif isinstance(event, outside.Call):
+                    answer = await self._do(run, ToolCall("", event.name, event.arguments))
+                    finished = finish and run.result in ("done", "failed", "cannot")
+                    if run.result or event.answer.done():
+                        continue
+                    if time.monotonic() >= run.last:
+                        answer += f"\n\n{TIME_OVER}"
+                    elif run.roams:
+                        answer += f"\n\n{self._note(run.robot, run.last)}"
+                    parts = [{"type": "text", "text": answer}, *run.shown.next_parts(False)]
+                    event.answer.set_result(outside.mcp_content(parts))
+                elif isinstance(event, outside.Ended):
+                    nudges += 1
+                    if nudges > NUDGES:
+                        run.result, run.message = "failed", "The AI stopped calling tools."
+                        return
+                    await session.say([{"type": "text", "text": GO_ON}])
+                elif isinstance(event, outside.Failed):
+                    raise outside.ProgramError(event.message, event.again)
+        finally:
+            watch.cancel()
+            if get is not None:
+                get.cancel()
+            await session.close(settle=finished)
+            while not session.events.empty():  # what it used until its end
+                if isinstance(event := session.events.get_nowait(), outside.Used):
+                    self._spent(setup, event.usage)
+            if session.reader.open_usage is not None:  # a request that was cut off
+                self._spent(setup, session.reader.open_usage)
+            self._compare(setup, self.state["api_equivalent_usd"] - before, session)
+
+    async def _watch(self, run: _Run, session: outside.Session) -> None:
+        """STOP (or May drive taken away) ends the program at once, also while a call runs."""
+        while self.stops() == run.stops0 and not drive_taken():
+            await asyncio.sleep(TICK_S)
+        session.kill()
+
+    def _too_many(self, run: _Run) -> bool:
+        """The number of steps ends the task (not for a robot that roams)."""
+        if self.state["rounds"] < MAX_ROUNDS or run.roams:
+            return False
+        run.result, run.message = "failed", f"It took more than {MAX_ROUNDS} steps."
+        return True
+
+    def _says(self, run: _Run, text: str) -> None:
+        if text := text.strip():
+            self.calls.write("ai_says", {}, "ok", text)
+            self.state["step"] = text
+            run.steps.append(f'The AI said: "{text[:STEP_CHARS]}"')
+
+    async def _do(self, run: _Run, call: ToolCall) -> str:
+        """One tool call of the AI, with every check: the answer for it. It can end the task."""
+        answer = await self._one_call(run, call)
+        asked = f"{call.name}({call.arguments[:STEP_CHARS]})"
+        run.steps.append(f"{asked}: {' '.join(answer.split())[:STEP_CHARS]}")
+        return answer
+
+    async def _one_call(self, run: _Run, call: ToolCall) -> str:
+        if run.result:  # finish came first, or a limit: the rest doesn't run
+            return "Error: not run: the task ended."
+        if call.name == FINISH and self.stops() == run.stops0 and not drive_taken():
+            run.result, run.message = _finish(call.arguments)
+            run.learned |= _lesson(call.arguments)
+            return "The task ended."
+        if why := self._ends(run):
+            run.result = why
+            return f"Error: not run: {why}."
+        if time.monotonic() >= run.last:
+            return "Error: not run: the time is over."
+        if call.name in (pictures.LIST, pictures.GET):
+            logged, answer = run.shown.call(call.name, _object(call.arguments))
+            bad = answer.startswith("Error:")
+            self.calls.write(call.name, logged, "refused" if bad else "ok", answer)
+            return answer
+        if call.name == recovery.CHECK:
+            problem = recovery.check_answer(call.arguments)
+            seen = ("error", problem) if problem else ("ok", "It worked.")
+            self.calls.write("ai_check", {}, *seen)
+            answer = "" if problem else "Good. Go on."
+            if not problem:
+                run.failures.worked(checked=True)
+        else:
+            remaining = run.last - time.monotonic()
+            arguments = _arguments(call, run.robot, run.params, remaining)
+            answer = await self.tools.call(call.name, arguments)
+            if images := self.tools.take_images():
+                run.shown.add(images)
+                answer = answer or SEEN
+            problem = recovery.problem_in(call.name, answer, run.look, run.not_failures)
+            if problem:
+                self.calls.write("ai_check", {}, "error", problem)
+            elif call.name == "run_program":
+                run.learned["program"] = _program_that_ran(arguments, answer)
+            if not problem and call.name not in run.look:
+                run.failures.worked()
+            if run.roams and self.stops() == run.stops0 and (stuck := run.robot.stuck()):
+                run.result, run.message, problem = "failed", stuck, None
+        if problem:
+            run.failures.failed()
+            self.state["retries"] = min(run.failures.count, recovery.RETRIES)
+            if run.failures.count > recovery.RETRIES:
+                run.result, run.message = "failed", recovery.gave_up(problem)
+                tail = "The task ended: too many failed steps."
+            else:
+                tail = recovery.try_again(problem, run.failures.count, run.ideas)
+            answer = f"{answer}\n\n{tail}" if answer else tail
+        return answer
 
     def _note(self, robot, last: float) -> str:
         """What a robot that roams gets after each step: the time and its path."""
@@ -579,6 +884,24 @@ class TaskLoop:
         self.spend.write(setup.name, setup.model, usage, cost, kind="task")
         self.state["cost_usd"] = round(self.state["cost_usd"] + cost, 6)
 
+    def _spent(self, setup: Setup, usage: Usage) -> None:
+        """One request of an outside program: its API equivalent, apart from the real money."""
+        u = usage
+        cost = setup.cost(u.tokens_in, u.tokens_out, u.tokens_cached, u.written_5m, u.written_1h)
+        self.spend.write(setup.name, setup.model, usage, cost, kind="task", equivalent=True)
+        total = self.state["api_equivalent_usd"] + cost
+        self.state["api_equivalent_usd"] = round(total, 6)
+
+    def _compare(self, setup: Setup, ours: float, session: outside.Session) -> None:
+        """The prices in models.yaml against the program's own total, in the log."""
+        total = session.reader.total_usd
+        if total is None:
+            log.info("AI task: API equivalent $%.4f (%s)", ours, setup.model)
+            return
+        far = abs(total - ours) > COST_DIFFERS * max(total, ours)
+        words = "AI task: API equivalent $%.4f (%s); the program itself says $%.4f"
+        log.log(logging.WARNING if far else logging.INFO, words, ours, setup.model, total)
+
     async def _end(self, robot, args: dict, result: str, message: str, settings: dict) -> None:
         result = result or "failed"
         if result == "stopped":
@@ -602,17 +925,34 @@ class TaskLoop:
             "result": result,
             "message": message,
             "cost_usd": self.state["cost_usd"],
+            "api_equivalent_usd": self.state["api_equivalent_usd"],
             "seconds": seconds,
         }
         self.calls.write("ai_task", args, OUTCOMES.get(result, "error"), brief)
         log.info(
-            "AI task ended: %s (%s), %d step(s), %.0f s, $%.4f",
+            "AI task ended: %s (%s), %d step(s), %.0f s, $%.4f, API equivalent $%.4f",
             result,
             message,
             self.state["rounds"],
             seconds,
             self.state["cost_usd"],
+            self.state["api_equivalent_usd"],
         )
+
+
+def _reason(error: AiError) -> str:
+    """The first part of a service's sentence: "OpenAI is busy (HTTP 503). Try again soon." ends
+    after the reason, and so does "..., so chat is paused."."""
+    return re.split(r"\.\s|, so ", str(error))[0].rstrip(".") + "."
+
+
+def _list(reasons: list[str]) -> str:
+    """Sentences as the parts of one."""
+    return "; ".join(r.rstrip(".") for r in reasons)
+
+
+def _no_ai(reasons: list[str]) -> str:
+    return f"No AI can do the task now: {_list(list(dict.fromkeys(reasons)))}."
 
 
 def _assistant(reply: Reply) -> dict:

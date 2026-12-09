@@ -4,7 +4,9 @@
 `TaskDesk.start` starts the same task as AI Control's Task panel (lab_os.ai.task_loop). The brain
 itself says the robot and the goal, and the robot moves only after that sentence: a new question or
 a stop press during it ends the task, so a wrong understanding moves nothing. At the end, the screen
-that asked shows and says the result, when nobody talks (`VoiceDesk.tell`).
+that asked shows and says the result, when nobody talks (`VoiceDesk.tell`). When another AI takes
+over during the task, it says which one and why. A person can name the AI ("with Claude Code, drive
+to the door"; issue #711).
 
 The tool is offered also when something is missing, so that the assistant can say which setting:
 AI Tasks, May drive for the asking screen, Robots May Move, and for an arm The Assistant May Move
@@ -86,6 +88,12 @@ class TaskDesk:
             "the goal in the person's own words, short, without the robot's name (for example "
             '"drive to the door")'
         )
+        ais = self.task().status()["setups"]
+        which = (
+            "only when the person names the AI that must do the task (for example 'with Claude "
+            "Code'): " + "; ".join(f"{s['name']} = {s['where']}" for s in ais)
+        )
+        named = {"type": "string", "enum": [s["name"] for s in ais], "description": which}
         return {
             "type": "function",
             "function": {
@@ -98,7 +106,8 @@ class TaskDesk:
                     "properties": {
                         "goal": {"type": "string", "description": goal},
                         "robot": {"type": "string", "enum": names},
-                    },
+                    }
+                    | ({"ai": named} if ais else {}),
                     "required": ["goal", "robot"],
                 },
             },
@@ -125,6 +134,8 @@ class TaskDesk:
                 f'No task runs now. The last one: {t["robot"]}, the goal "{t["text"]}". It ended: '
                 f"{t['result']}. {t['message']}"
             )
+        if t and t["took_over"]:
+            now += f" Another AI took over during the task. {t['took_over']}"
         return RULES.format(robots=robots or "- none", now=now)
 
     def call(self, arguments: str, screen: AskingScreen, over: Awaitable[bool]) -> tuple[str, str]:
@@ -133,21 +144,30 @@ class TaskDesk:
         try:
             args = json.loads(arguments or "{}")
             goal, robot = str(args.get("goal") or ""), str(args.get("robot") or "")
+            ai = str(args.get("ai") or "")
         except (ValueError, AttributeError):
             return "Error: the arguments aren't valid JSON.", ""
         if not robot:
             return "Error: no robot. Ask the person which robot.", ""
         try:
-            line = self.start(goal, robot, screen, over)
+            line = self.start(goal, robot, screen, over, ai)
         except TaskRefused as e:
             log.info("assistant: no task on %s: %s", robot, e)
             return f"Error: {e} Nothing moves. Tell the person why.", ""
         return f'The task starts. You already said: "{line}" Do not say it again.', line
 
-    def start(self, text: str, robot_name: str, screen: AskingScreen, over: Awaitable[bool]) -> str:
+    def start(
+        self,
+        text: str,
+        robot_name: str,
+        screen: AskingScreen,
+        over: Awaitable[bool],
+        ai: str = "",
+    ) -> str:
         """Start a task from text, for the screen that asks: the sentence to say before the robot
-        moves. The robot waits for it: until `over` is True (it was sent), and until a spoken one
-        has played. The screen gets the result. Raises TaskRefused with what is missing."""
+        moves. `ai`: the setup that the person named (default: place.yaml's). The robot waits for
+        the sentence: until `over` is True (it was sent), and until a spoken one has played. The
+        screen gets the result. Raises TaskRefused with what is missing."""
         robots = self._robots()
         robot = next((r for r in robots if r.name == robot_name), None)
         if missing := self._missing(robot, screen):
@@ -155,18 +175,25 @@ class TaskDesk:
         name = spoken(robot, robots) if robot else ""  # no such robot: the loop says so
         said = screen.link.all_said(over) if screen.link is not None else over
 
-        def ended(state: dict) -> None:
-            tell = asyncio.create_task(self.voice().tell(result_words(name, state), screen))
+        def say(words: str) -> None:
+            tell = asyncio.create_task(self.voice().tell(words, screen))
             self._tells.add(tell)
             tell.add_done_callback(self._tells.discard)
 
+        def ended(state: dict) -> None:
+            say(result_words(name, state))
+
         try:
-            status = self.task().start(text, None, robot_name, said=said, ended=ended)
+            status = self.task().start(
+                text, ai or None, robot_name, said=said, ended=ended, news=say
+            )
         except TaskRefused:
             if screen.link is not None:
                 said.close()  # nothing waits for it
             raise
-        return f"I start a task with {name}: {status['task']['text'].rstrip(' .!?')}."
+        by = next((s["where"].split(",")[0] for s in status["setups"] if s["name"] == ai), "")
+        with_ai = f" and {by}" if by else ""
+        return f"I start a task with {name}{with_ai}: {status['task']['text'].rstrip(' .!?')}."
 
     def _missing(self, robot, screen: AskingScreen) -> list[str]:
         """Each setting or permission that is missing, as a sentence."""

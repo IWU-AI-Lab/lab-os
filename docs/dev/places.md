@@ -10,7 +10,7 @@ The files in a config folder are the **defaults**. What a place changes itself g
 - **The brain merges the files, value by value:** first the repo's `config/` (for a shared file), then the place's own file, then `local/`. The later file wins. A section (`hub:`, `limits:`) merges key by key. A single value or a list (`hub.modules`) is replaced as a whole.
 - **So a new field in the repo reaches every place.** A place that changed other values in the same file keeps its changes.
 - **To go back to the default,** delete the line in the `local/` file (or delete the file). A `local/` file keeps its comments when the page changes a value.
-- **Also in `local/`:** `hub-devices.yaml` (each device's settings, "Devices" below) and `table-maps/` (`docs/guides/ai-control.md`).
+- **Also in `local/`:** `hub-devices.yaml` (each device's settings, "Devices" below) and `table-maps/` and `arm-cameras/` (`docs/guides/ai-control.md` → "Table map").
 
 ## The test mode: `simulation/`
 `uv run lab-os serve --simulate` (issue #563) is the test mode: test every page with a laptop and a phone, as if the lab's devices were connected.
@@ -40,7 +40,7 @@ Or set `LAB_OS_CONFIG=~/my-lab-os` in your shell and leave out `--config`.
 The starter has:
 | File | What |
 |---|---|
-| `place.yaml` | `name` (the hub's title and the startup title), `venue` (the default venue), `persona` (who the assistant is, `docs/dev/personas.md`), `ai_budget_usd_month`, `chat_keep_minutes` (`docs/dev/chat.md`), `assistant_moves_arm` (the hub's assistant may move the arm, off by default: `docs/archive/guides-2026-11-25/hub.md`), `drive_from` (other devices that may drive a real arm, by name or address: `docs/archive/guides-2026-11-25/hub.md`), `domain` (not used yet: the secure address is deferred, `docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` → step 7) |
+| `place.yaml` | `name` (the hub's title and the startup title), `venue` (the default venue), `persona` (who the assistant is, `docs/dev/personas.md`), `ai_budget_usd_month`, `claude_code_usd_month` (Claude Code's monthly limit as an API equivalent: `docs/guides/ai-control.md`), `chat_keep_minutes` (`docs/dev/chat.md`), `assistant_moves_arm` (the hub's assistant may move the arm, off by default: `docs/archive/guides-2026-11-25/hub.md`), `drive_from` (other devices that may drive a real arm, by name or address: `docs/archive/guides-2026-11-25/hub.md`), `domain` (not used yet: the secure address is deferred, `docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` → step 7) |
 | `devices.yaml` | the devices here; starts with the software arm only |
 | `venues/home.yaml` | how cautious to be here (speed, motion allowed, active devices) |
 | `.env.example` | copy to `.env` in the same folder (your place's folder, not lab-os's `src/lab_os/place_template/`) and put your own API keys in it |

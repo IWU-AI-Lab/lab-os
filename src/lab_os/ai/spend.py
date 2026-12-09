@@ -7,7 +7,11 @@ service sends back × the prices typed into models.yaml; voice = the seconds lab
 price per minute. Entries that are less exact than that (voice, and chat whose tokens lab-os
 counted itself) have `estimated: true`. Another brain that uses the same key keeps its own log, so
 it isn't counted here. OpenAI's own costs need an Admin key (docs/archive/guides-2026-11-25/hub.md
-→ "AI Spend")."""
+→ "AI Spend").
+
+Claude Code (issue #711) uses the plan of the brain's computer, so a call costs nothing. Its entries
+have `cost_usd` 0 and `api_equivalent_usd`: what the same tokens cost with the Claude API. That sum
+is apart from the real total and has its own monthly limit (place.yaml → claude_code_usd_month)."""
 
 import json
 import logging
@@ -34,13 +38,15 @@ class SpendLog:
         folder: Path | None = None,
         budget_usd: float | None = None,
         budget_from: Callable[[], float | None] | None = None,
+        equivalent_limit: Callable[[], float] = config.claude_code_limit,
     ):
         """`folder=None`: the place's logs/ai-spend/. `budget_usd=None`: no cap. `budget_from`:
         read the budget each time it's needed (place.yaml, changed on the Settings page), keeping
-        the last good value if that fails."""
+        the last good value if that fails. `equivalent_limit`: Claude Code's monthly limit."""
         self.folder = folder or config.logs_dir() / "ai-spend"
         self._budget = budget_usd
         self._budget_from = budget_from
+        self.equivalent_limit = equivalent_limit
 
     @property
     def budget_usd(self) -> float | None:
@@ -70,7 +76,16 @@ class SpendLog:
                 continue  # a half-written line (the brain stopped mid-write)
         return out
 
-    def write(self, setup: str, model: str, usage, cost_usd: float, kind: str = "chat") -> dict:
+    def write(
+        self,
+        setup: str,
+        model: str,
+        usage,
+        cost_usd: float,
+        kind: str = "chat",
+        equivalent: bool = False,
+    ) -> dict:
+        """`equivalent`: `cost_usd` is an API equivalent, not money."""
         now = datetime.now()
         entry = {
             "time": now.isoformat(timespec="seconds"),
@@ -81,8 +96,10 @@ class SpendLog:
             "tokens_cached": usage.tokens_cached,
             "tokens_out": usage.tokens_out,
             "estimated": usage.estimated,
-            "cost_usd": round(cost_usd, 6),
+            "cost_usd": 0.0 if equivalent else round(cost_usd, 6),
         }
+        if equivalent:
+            entry["api_equivalent_usd"] = round(cost_usd, 6)
         self.folder.mkdir(parents=True, exist_ok=True)
         with self._file(now).open("a") as f:
             f.write(json.dumps(entry) + "\n")
@@ -112,7 +129,8 @@ class SpendLog:
     def month(self, now: datetime | None = None) -> dict:
         """This month so far: total, per setup, the budget and what's left. `estimated` and
         `counted_on` say what the total is: this brain's own estimate (the pages show both)."""
-        entries = self.entries(now)
+        every = self.entries(now)
+        entries = [e for e in every if "api_equivalent_usd" not in e]
         by_setup: dict[str, float] = {}
         for e in entries:
             by_setup[e["setup"]] = by_setup.get(e["setup"], 0.0) + float(e["cost_usd"])
@@ -130,11 +148,19 @@ class SpendLog:
                 sum(e.get("heard_s", 0) + e.get("spoken_s", 0) for e in entries) / 60, 2
             ),
             "by_setup": {k: round(v, 6) for k, v in by_setup.items()},
+            # Claude Code: apart from the real money above, and never in its total
+            "api_equivalent_usd": round(sum(e.get("api_equivalent_usd", 0.0) for e in every), 6),
+            "api_equivalent_limit_usd": self.equivalent_limit(),
         }
 
     def over_budget(self, now: datetime | None = None) -> bool:
         budget = self.budget_usd
         return budget is not None and self.month(now)["spent_usd"] >= budget
+
+    def over_equivalent(self, now: datetime | None = None) -> bool:
+        """Claude Code's own monthly limit is reached."""
+        m = self.month(now)
+        return m["api_equivalent_usd"] >= m["api_equivalent_limit_usd"]
 
 
 def less_exact_entry(entry: dict) -> bool:

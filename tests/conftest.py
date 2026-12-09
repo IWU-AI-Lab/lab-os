@@ -38,6 +38,17 @@ def _no_env_file_and_default_place(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def real_find(monkeypatch):
+    """No test starts the real Claude Code, which uses the plan of the person who is logged in here
+    (issue #711). The value: the real `claude_code.find`."""
+    from lab_os.ai import claude_code
+
+    real = claude_code.find
+    monkeypatch.setattr(claude_code, "find", lambda home=None: None)
+    return real
+
+
+@pytest.fixture(autouse=True)
 def _no_arm_plugged_in(monkeypatch):
     """No serial port counts as there, even when an arm is plugged in to this computer: `lab-os
     serve` with no --arm takes the fake arm in every test (quick job 61)."""

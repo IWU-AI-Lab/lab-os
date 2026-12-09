@@ -9,6 +9,7 @@ venue: lab            # the venue used when --venue / $LAB_OS_VENUE don't say
 persona: lab-assistant   # who the assistant is (config/personas/): lab-assistant (plain) | jarvis
                          # (show); --persona / $LAB_OS_PERSONA win (docs/dev/personas.md)
 ai_budget_usd_month: 20   # the hub's chat pauses when this month's AI spend reaches it (docs/dev/chat.md)
+claude_code_usd_month: 50 # Claude Code in AI tasks stops at this API equivalent in a month (not money; issue #711)
 hear_in: en               # the language every device's speech-to-text expects: en | any (no hint); a
                           # device may choose its own (⚙ → This device; quick job 453)
 chat_keep_minutes: 30    # a reset or interrupted conversation can be brought back this long (0 = off)

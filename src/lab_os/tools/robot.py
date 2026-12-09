@@ -59,9 +59,9 @@ from lab_os.robots.base import JointLimit
 from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
 from lab_os.teleop.mapping import soft_bounds
+from lab_os.tools import arm_camera, table_map, tic_tac_toe
 from lab_os.tools import find_object as finder
 from lab_os.tools import pose_view as pv
-from lab_os.tools import table_map, tic_tac_toe
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.robot_pick import PickTools
 from lab_os.tools.robot_pictures import frame_jpeg, grab_jpeg, take_pictures
@@ -94,6 +94,7 @@ from lab_os.venues import Venue
 
 log = logging.getLogger(__name__)
 
+STILL_DEG = 0.5  # a joint that turned more during a wrist picture: the arm moved
 ENDED = ("stopped", "disconnected")  # a move that ended so: nothing more moves
 STOPPED_NOTE = "STOP was pressed. Don't move again until the user says so."
 TAKEN_NOTE = f"{DRIVE_TAKEN} Don't move again, and tell the user why."
@@ -148,6 +149,8 @@ class RobotTools(PickTools):
         self.poses = poses.get(self.arm.model, {})
         self.gestures = gestures.get(self.arm.model, {})
         self.last_target: tuple[tuple[float, float, float], float] | None = None  # move_to's
+        # the wrist camera's newest picture: its table map, or None (the arm moved meanwhile)
+        self.wrist_maps: dict[str, table_map.TableMap | None] = {}
 
     # ---------- reading ----------
 
@@ -243,6 +246,11 @@ class RobotTools(PickTools):
             "preview_move",
         ]
         return read + [s for s in ARM_SKILLS if self.profile.has(s)]
+
+    def look_now(self) -> list[tuple[str, dict]]:
+        """The tool calls for a new picture from each camera: for an AI that takes over a task
+        (issue #711)."""
+        return [("camera_snapshot", {"camera": c}) for c in self.cameras()]
 
     @property
     def grip(self) -> Gripper:
@@ -353,13 +361,22 @@ class RobotTools(PickTools):
         """One picture from a camera in devices.yaml (read tier): opens it, grabs a frame, closes
         it. A camera another program has open is refused. The JPEG is under "image_jpeg". A
         camera with a table map (`lab-os table-map`) gets the table's cm grid drawn on it unless
-        `grid` is false. `board`: the tic-tac-toe board's cells and start spots drawn on it too
+        `grid` is false. A camera with a measured lens (`lab-os arm-cameras`, issue #691) gives the
+        corrected picture, with and without the grid; the wrist camera's map comes from the joints
+        at that moment. `board`: the tic-tac-toe board's cells and start spots drawn on it too
         (config/games/tic-tac-toe.yaml), with their positions and the steps under "board"; those
         come even without a picture (the fake arm has no camera), with "picture" saying why."""
         from lab_os import devices
 
         width_px = max(160, min(int(width_px), 1280))
         m = table_map.load(camera)
+        lens = m.lens if m is not None else None
+        wrist = self._wrist_camera(camera)
+        self.wrist_maps.pop(camera, None)  # the picture before this one counts no more
+        if wrist is not None:
+            lens = wrist.lens
+            before = self._measured()
+        full_px = lens.width_px if lens is not None else width_px  # shrunk after the correction
         game = None
         if board:
             try:
@@ -372,10 +389,10 @@ class RobotTools(PickTools):
             # open for a page under any of its names: its newest frame (quick jobs 63 and 116)
             live = FEEDS.frame(camera)
             if live is not None:
-                jpeg = await asyncio.to_thread(frame_jpeg, live, width_px)
+                jpeg = await asyncio.to_thread(frame_jpeg, live, full_px)
             else:
                 path = devices.camera_device(camera)  # nobody else has it (one program per camera)
-                jpeg = await asyncio.to_thread(grab_jpeg, path, width_px, camera)
+                jpeg = await asyncio.to_thread(grab_jpeg, path, full_px, camera)
         except (KeyError, LookupError, devices.InUse, devices.PortNotAllowed, Refused) as e:
             if game is None and isinstance(e, Refused):
                 raise
@@ -386,12 +403,27 @@ class RobotTools(PickTools):
                 "picture": f"none ({e}): ask the person where the pieces are",
                 "board": game.summary(),
             }
+        why = "this camera has no table map"
+        if wrist is not None:
+            after = self._measured()
+            m = wrist.map_at(self.kin, after)
+            if any(abs(after[j] - before[j]) > STILL_DEG for j in arm_camera.WRIST_JOINTS):
+                m, why = None, "the arm moved while the camera took the picture: take another one"
+            elif m is None:
+                why = "the wrist camera does not look down at the table"
+        if lens is not None:
+            fixed = await asyncio.to_thread(lens.correct_jpeg, jpeg, width_px)
+            if fixed is None:
+                m, why = None, "the picture has another shape than the measured lens's"
+            jpeg = fixed or jpeg
+        if wrist is not None:
+            self.wrist_maps[camera] = m
         out = {"camera": camera, "width_px": width_px, "image_jpeg": jpeg}
         if m is not None and grid:
             out["image_jpeg"] = await asyncio.to_thread(table_map.draw_grid, jpeg, m)
             out["table_grid"] = table_map.describe(m)
         elif m is None:
-            out["table_grid"] = "none: this camera has no table map, so no cm grid"
+            out["table_grid"] = f"none: {why}, so no cm grid"
         if game is not None:
             if m is not None:
                 out["image_jpeg"] = await asyncio.to_thread(
@@ -403,10 +435,29 @@ class RobotTools(PickTools):
             out["board"] = {"how_to_read": read} | game.summary()
         return out
 
+    def _wrist_camera(self, camera: str) -> arm_camera.ArmCamera | None:
+        """The camera's measurement, when it is on this arm's wrist and the joints can be read."""
+        c = arm_camera.load(camera)
+        if c is None or c.mount != arm_camera.WRIST or c.arm != self.arm.name:
+            return None
+        return c if hasattr(self.kin, "frames") and not self._disconnected() else None
+
+    def _map_of(self, camera: str) -> table_map.TableMap | None:
+        """The table map of the camera's newest picture."""
+        return table_map.load(camera) or self.wrist_maps.get(camera)
+
     async def table_point(self, camera: str, x_px: float, y_px: float, width_px: int = 640) -> dict:
         """A pixel of a `camera_snapshot` picture `width_px` wide → where that is on the table, in
-        cm from the middle of the arm's base (read tier). Needs the camera's table map."""
-        m = table_map.load(camera)
+        cm from the middle of the arm's base (read tier). Needs the camera's table map. The wrist
+        camera moves: the pixel is of its newest picture."""
+        m = self._map_of(camera)
+        if m is None and camera in self.wrist_maps:
+            raise Refused(
+                f"{camera}'s newest picture has no places on the table (its table_grid says why): "
+                "take another one with camera_snapshot"
+            )
+        if m is None and self._wrist_camera(camera) is not None:
+            raise Refused(f"take a picture with camera_snapshot first: {camera} moves with the arm")
         if m is None:
             raise Refused(f"{camera} has no table map (lab-os table-map {camera})")
         check_finite(x_px=x_px, y_px=y_px, width_px=width_px)
@@ -442,7 +493,7 @@ class RobotTools(PickTools):
         try:
             detector = await asyncio.to_thread(self.detector)
             return await asyncio.to_thread(
-                finder.look, detector, shot["image_jpeg"], label, camera, table_map.load(camera)
+                finder.look, detector, shot["image_jpeg"], label, camera, self._map_of(camera)
             )
         except FileNotFoundError as e:
             raise Refused(str(e)) from e

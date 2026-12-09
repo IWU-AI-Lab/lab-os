@@ -417,6 +417,7 @@ export class DetailsPage {
       g.fillStyle = C.line; g.fillRect(L, top + 16, colW, 0.8); g.fillStyle = C.primary; g.fillRect(L, top + 16, Math.max(0.3, B ? colW * Math.min(1, spent / B) : 0), 0.8);
       let y = para(L, top + 23, `${s.chats || 0} answer${s.chats === 1 ? "" : "s"} so far this month; each one logs what it cost.`, colW);
       if (B) y = para(L, y + 2, `Budget: ${usd(B, 0)} a month. At the budget the chat pauses and says why. It resets on the 1st.`, colW);
+      if (s.api_equivalent_usd) y = para(L, y + 2, `Claude Code, API equivalent: ${usd(s.api_equivalent_usd)} of ${usd(s.api_equivalent_limit_usd, 0)}. This is not money, and it is not in the total.`, colW);
       para(L, y + 2, "This is an estimate by this computer's brain: the token counts times the prices in models.yaml. Another brain that uses the same key is not counted.", colW, 2.1, C.dim);
       dline(R2, top, B ? `Spent so far, against an even pace to ${usd(B, 0)}` : "Spent so far", colW);
       const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), today = now.getDate(), ch = 34, cy = top + 6, topV = Math.max(B || 0, spent, 0.01);
