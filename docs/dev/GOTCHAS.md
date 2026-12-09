@@ -6,6 +6,13 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — The AI stood in front of the chair and did not know it (issue #706)
+**What:** the task "Drive to the chair" ended as Failed, a foot from the chair. The detector (YOLOE) found no chair, the front sensor measured 80 cm, and the model believed both.
+**The detector:** in the saved pictures, the chair's score was 0.5 to 0.8 from far away and 0.11 to 0.2 directly in front (the limit is 0.3). The camera then sees the chair from below, and the chair is 0.58 of the picture wide. A lower limit was not tried: it can also give more wrong objects.
+**The sensor:** an office chair has one thin foot. The sensor looks past it and measures the thing behind it.
+**The model:** "the picture counts more than the detector" in the instructions was not sufficient. `gpt-6-luna` saw the chair "large and straight ahead", read "Front distance: 80 cm" under the picture, and drove on. Three things together helped: the line under the picture says that the sensor misses thin legs, the instructions have an example with numbers, and the note after each step says when the car is there. Then it was right 5 of 5 times. Without the sentence "a chair that you see whole is still far away", it once said "done" far from the chair.
+**The notes:** asked for a note at the end, a model writes one each time, also "none". Both notes of that day were about the room or one failure. The instruction now says that most tasks need no note.
+
 ### 2026-12-08 — A sheet held by hand bends, and OpenCV put the lens's centre 140 pixels off (issue #691)
 **What:** OpenCV's calibration of the stand camera gave the centre (720, 346) in a 1280 × 960 picture, with 0.68 px error. The wrist camera, the same model, gave (645, 488). The lens was not the cause. The sheet lay on a notebook and was held by hand, so it bent by 1 to 3 mm. OpenCV assumes a flat sheet, and put the bend into the lens.
 **Fix:** `lab_os.tools.lens.fit` also measures the bend in each picture. The error is then 0.38 px (0.91 px before, over all pictures), the centre is (699, 478), and the two cameras have nearly the same lens. The normal and the fisheye model fit equally well. The normal model folds at the picture's corners, so the fisheye one is used.

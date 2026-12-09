@@ -409,11 +409,13 @@ class RaspbotDesk:
         ai: bool = False,
         speed: float | None = None,
         steer: float = 0.0,
+        most: float = 1.0,
     ) -> str:
         """Drive from a held button or stick. Return an empty string on success. `speed`: what the
         AI chose for the move that starts now (None: the speed as it is). `steer`: a turn during
         the move, to hold the direction: the wheel power that the left wheels get more than the
-        right ones. So right is positive, forward and back. `steer_room` gives the limits."""
+        right ones. So right is positive, forward and back. `steer_room` gives the limits.
+        `most`: not faster than this now, and the Speed slider stays where it is."""
         if direction == "stick" and stick is not None:
             if len(stick) not in (2, 3):
                 raise ValueError("expected two or three drive axes")
@@ -467,21 +469,21 @@ class RaspbotDesk:
             log.info("raspbot: control taken by %s", "an AI tool" if ai else "a page")
         self._last_input = time.monotonic()
         self.moving = direction
-        self._set_wheels(self._power(forward, sideways, turn, steer))
+        self._set_wheels(self._power(forward, sideways, turn, steer, min(self.speed, most)))
         await self.bot.drive(self._wheels, require_clear=ai)
         return ""
 
     def _power(
-        self, forward: float, sideways: float, turn: float, steer: float
+        self, forward: float, sideways: float, turn: float, steer: float, speed: float
     ) -> tuple[float, ...]:
         """Each wheel's power, with the car's calibration. No wheel gets more than the speed: to
         drive straight and to steer, one side gets less (issue #705)."""
-        if sideways and not forward and self.speed:
-            turn += steer / (2 * TURN * self.speed)
+        if sideways and not forward and speed:
+            turn += steer / (2 * TURN * speed)
         wheels = wheel_speeds(forward, sideways, turn)
         if sideways:
             wheels = self._even_out(wheels, forward)
-        power = tuple(wheel * self.speed for wheel in wheels)
+        power = tuple(wheel * speed for wheel in wheels)
         if not forward:
             return power  # a turn on the spot has no correction, as near an object in _even_out
         # How much more power the left wheels need than the right ones, in the drive's direction.
@@ -497,11 +499,11 @@ class RaspbotDesk:
             return power  # a sharp curve back: it must not look like a drive forward to the car
         return even
 
-    def steer_room(self, direction: str) -> tuple[float, float]:
+    def steer_room(self, direction: str, speed: float) -> tuple[float, float]:
         """The lowest and the highest `steer` that a drive can do at this speed."""
         if KIND[direction] == "side":
-            return -0.4 * self.speed, 0.4 * self.speed
-        most, gap = SLOWER_PART * self.speed, self.calibration.gap(self.speed)
+            return -0.4 * speed, 0.4 * speed
+        most, gap = SLOWER_PART * speed, self.calibration.gap(speed)
         return (-most - gap, most - gap) if direction == "forward" else (gap - most, gap + most)
 
     def _even_out(self, wheels: tuple[float, ...], forward: float) -> tuple[float, ...]:

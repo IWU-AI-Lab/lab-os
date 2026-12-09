@@ -58,7 +58,7 @@ def mark(jpeg: bytes, focal: float, looks: tuple[float, float], distance_mm: int
         if half <= x <= w - half:
             d.text((x - half, h + size // 3), text, fill=LIGHT, font=font)
     front = "no reading" if distance_mm is None else f"{distance_mm / 10:.0f} cm"
-    words = f"Front distance: {front}. The camera looks {looks_words(looks)}."
+    words = f"Front sensor (it misses thin legs): {front}. The camera looks {looks_words(looks)}."
     d.text((size // 2, h + 2 * size), words, fill=LIGHT, font=font)
     buffer = io.BytesIO()
     out.save(buffer, "JPEG", quality=85)

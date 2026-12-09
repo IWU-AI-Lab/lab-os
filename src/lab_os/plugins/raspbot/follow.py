@@ -20,6 +20,10 @@ LOST_S = 0.5  # no picture with the object for this long: the car stops
 SAME_DEG = 15.0  # a match further away from the last direction is another object
 FIRST_SIGHT_S = 2.0  # how long it looks for the object while the car stands still
 AHEAD_DEG = 4.0  # the distance sensor looks about this far to each side
+# An object that is this part of the picture is near. raspbot1's chair on 2026-12-08: 0.21 wide and
+# 0.46 high from far away, 0.78 high in the last picture where the detector found it, and 0.58 wide
+# when it stood directly in front of the car (the detector did not find it there).
+LARGE_WIDTH, LARGE_HEIGHT = 0.45, 0.65
 
 
 class Follower:
@@ -31,6 +35,7 @@ class Follower:
         self.seen_at = -math.inf  # when the last picture with the object came
         self.deg = 0.0  # its direction there, from the car's front
         self.edges = (0.0, 0.0)  # the same for its left and right edge
+        self.large = False  # it was a large part of the picture there: it is near
         self.problem = ""  # why there are no pictures
         self._from = math.inf  # older pictures do not count
         self._near = math.inf
@@ -95,6 +100,8 @@ class Follower:
             return
         self.deg, box = min(found, key=lambda f: abs(f[0] - self.deg))
         self.edges = (deg(box["x"]), deg(box["x"] + box["w"]))
+        wide, high = box["w"] / out["width_px"], box["h"] / out["height_px"]
+        self.large = wide >= LARGE_WIDTH or high >= LARGE_HEIGHT
         self.seen_at, self._near = came, SAME_DEG
         self._news.set()
 
