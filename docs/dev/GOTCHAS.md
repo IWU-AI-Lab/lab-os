@@ -6,6 +6,13 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-08 — The AI stood in front of the chair and did not know it (issue #706)
+**What:** the task "Drive to the chair" ended as Failed, a foot from the chair. The detector (YOLOE) found no chair, the front sensor measured 80 cm, and the model believed both.
+**The detector:** in the saved pictures, the chair's score was 0.5 to 0.8 from far away and 0.11 to 0.2 directly in front (the limit is 0.3). The camera then sees the chair from below, and the chair is 0.58 of the picture wide. A lower limit was not tried: it can also give more wrong objects.
+**The sensor:** an office chair has one thin foot. The sensor looks past it and measures the thing behind it.
+**The model:** "the picture counts more than the detector" in the instructions was not sufficient. `gpt-6-luna` saw the chair "large and straight ahead", read "Front distance: 80 cm" under the picture, and drove on. Three things together helped: the line under the picture says that the sensor misses thin legs, the instructions have an example with numbers, and the note after each step says when the car is there. Then it was right 5 of 5 times. Without the sentence "a chair that you see whole is still far away", it once said "done" far from the chair.
+**The notes:** asked for a note at the end, a model writes one each time, also "none". Both notes of that day were about the room or one failure. The instruction now says that most tasks need no note.
+
 ### 2026-12-08 — YOLOE did not see the blue cube in the stand camera's picture, and called it "green cube" in the wrist's (issue #692)
 **What:** on the 122 picture pairs of 2026-12-08 (`logs/ai-tools/2026-12-08_133803/` and `_180511/` on the lab desktop), `find_object("blue cube")` on the stand camera found the cube 3 times, also on the plain table. The cube is about 25 px wide there; its scores stayed under 0.3. In the wrist camera's pictures it scored 0.6 to 0.98, but 6 times as "green cube" (0.79 to 0.93) when the cube was dark. For "cube", YOLOE called a part of the green arm "green cube" (0.30), and yellow tape "yellow cube" (0.57).
 **Fix:** `find_object` looks with both cameras, takes the colour that the box really has, and looks for the colour when the detector finds nothing (`lab_os.tools.colour_search`). It found the cube in 71 of the pairs. The cube's colour patch gives its place better than YOLOE's box: the stand and the wrist camera agree to about 0.5 cm.

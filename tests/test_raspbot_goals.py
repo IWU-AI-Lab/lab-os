@@ -24,11 +24,11 @@ from lab_os.ai.robot_memory import RobotMemory
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.task_loop import FINISH, NOTE, TIME_OVER, TaskLoop
 from lab_os.ai.tools import ChatTools
-from lab_os.plugins.raspbot import follow, marks, sight
+from lab_os.plugins.raspbot import INSTRUCTIONS, follow, marks, sight
 from lab_os.plugins.raspbot.moves import Move
-from lab_os.plugins.raspbot.tools import Refused, add_raspbot_tools
+from lab_os.plugins.raspbot.tools import AWAY_DEG, Refused, add_raspbot_tools
 from lab_os.plugins.raspbot.trip import BLOCKED_DRIVES, STILL_MOVES, Trip
-from lab_os.plugins.raspbot.world import Thing
+from lab_os.plugins.raspbot.world import Room, Thing
 from lab_os.tools.calllog import CallLog
 
 RED, BLUE, GREEN = (210, 30, 30), (30, 50, 210), (30, 180, 40)
@@ -300,6 +300,147 @@ def test_another_thing_in_the_way_is_not_the_object(monkeypatch, tmp_path):
     play(monkeypatch, scene)
 
 
+# ---- the picture counts more than the detector (issue #706) ----
+
+
+class ShyDetector(ColourDetector):
+    """As YOLOE with raspbot1's chair: it does not know a thing from very near."""
+
+    def detect(self, jpeg: bytes) -> list[dict]:
+        return [d for d in super().detect(jpeg) if d["box"]["h"] < 0.8]
+
+
+def between_the_legs(room: Room) -> int:
+    """The front sensor looks between the chair's legs: it measures the wall."""
+    room.step()
+    return round((room.walls[0] - 9 - room.y) * 10)
+
+
+def go_until_near(sent: list[dict]) -> list:
+    last = answers(sent)
+    if last and last[0].get("result") == "near":
+        return finish("done", "The chair is large and straight ahead.")
+    return [("raspbot_drive_to", {"label": "chair"})]
+
+
+def test_a_thing_with_thin_legs_is_near_when_the_detector_loses_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(Room, "distance_mm", between_the_legs)
+    chair = Thing(0, 180, rgb=RED)
+
+    async def scene():
+        async with Car(wall_cm=400, things=(chair,)) as car:
+            brain = Brain(car, monkeypatch, tmp_path, go_until_near)
+            brain.detector = ShyDetector()
+            brain.start("Drive to the chair")
+            out = await brain.end()
+            assert out["result"] == "done" and out["retries"] == 0
+            last = brain.did("raspbot_drive_to")[-1]
+            assert last["outcome"] == "near" and last["result"]["distance_mm"] > 1000
+            assert "probably directly in front" in last["result"]["message"]
+            gap = math.dist((car.room.x, car.room.y), (chair.x, chair.y)) - chair.radius - 9
+            assert 10 < gap < 80
+            # again: the car does not move, and the model gets a new picture
+            tools, sent = brain.tools, len(car.bot.sent)
+            server = brain.loop.tools.server
+            result = await server.call_tool("raspbot_drive_to", {"label": "chair"})
+            assert [c.type for c in result.content] == ["text", "image"]
+            assert json.loads(result.content[0].text)["result"] == "near"
+            assert not [c for c in car.bot.sent[sent:] if c[0] == "drive"]
+            # after a small turn, the car still stands in front of it
+            await tools.call("turn", direction="right", degrees=15)
+            assert (await tools.call("drive_to", label="chair"))["result"] == "near"
+            # now it looks away
+            await tools.call("turn", direction="right", degrees=60)
+            assert (await tools.call("drive_to", label="chair"))["result"] == "not_seen"
+            assert (await tools.call("drive_to", label="cup"))["result"] == "not_seen"
+
+    play(monkeypatch, scene)
+
+
+def test_a_large_thing_at_the_side_is_not_near():
+    follower = follow.Follower(None, None, known())
+    follower._from = 0.0
+
+    def see(x: float, w: float, h: float) -> None:
+        box = {"x": x * 640, "y": 0, "w": w * 640, "h": h * 480}
+        one = {"picture_px": {"x": (x + w / 2) * 640, "y": h * 240}, "box_px": box}
+        follower._near = math.inf
+        follower._take({"width_px": 640, "height_px": 480, "found": [one]}, 1.0)
+
+    see(0.43, 0.21, 0.46)  # raspbot1's chair from far away
+    assert not follower.large and follower.ahead
+    see(0.8, 0.2, 0.78)  # near, at the right side
+    assert follower.large and not follower.ahead and follower.deg > AWAY_DEG
+    see(0.03, 0.58, 0.82)  # directly in front of the car
+    assert follower.large and follower.ahead
+
+
+def test_not_found_says_what_the_detector_did_and_brings_a_picture(monkeypatch, tmp_path):
+    async def scene():
+        async with Car(wall_cm=300, things=(Thing(0, 250, rgb=RED),)) as car:
+            brain = Brain(car, monkeypatch, tmp_path)
+            brain.detector.blind = True
+            out = await brain.tools.call("find_object", label="chair")
+            assert out["count"] == 0 and "It can still be there" in out["message"]
+            server = brain.loop.tools.server
+            result = await server.call_tool("raspbot_drive_to", {"label": "chair"})
+            assert [c.type for c in result.content] == ["text", "image"]
+            out = json.loads(result.content[0].text)
+            assert out["result"] == "not_seen" and "The detector found no chair" in out["message"]
+            assert "look at the new picture yourself" in out["message"]
+            brain.detector.blind = False
+            result = await server.call_tool("raspbot_drive_to", {"label": "chair"})
+            assert [c.type for c in result.content] == ["text"]  # the detector saw it all the time
+
+    play(monkeypatch, scene)
+
+
+def test_the_car_becomes_slower_before_an_object(monkeypatch, tmp_path):
+    async def scene():
+        async with Car(wall_cm=150) as car:
+            brain = Brain(car, monkeypatch, tmp_path)
+            speeds: list[tuple[int, float]] = []  # (the front distance, the fastest wheel)
+            drive = car.bot.drive
+
+            async def watch(wheels, **how):
+                speeds.append((car.bot.fresh_distance_mm, max(wheels)))
+                await drive(wheels, **how)
+
+            car.bot.drive = watch
+            out = await brain.tools.call("approach", speed_pct=50)
+            assert out["result"] == "obstacle" and out["speed_pct"] == 50
+            assert car.desk.speed == 0.5  # the Speed slider stays
+            assert max(s for mm, s in speeds if mm > 1000) == pytest.approx(0.5)
+            near = [s for mm, s in speeds if 200 < mm < 350]
+            assert near and max(near) == pytest.approx(0.2, abs=0.02)  # the AI's lowest speed
+            assert out["distance_mm"] > 170
+            car.bot.drive = drive
+            await brain.tools.call("drive", direction="back", cm=20, speed_pct=50)
+            back = [c for c in car.bot.sent if c[0] == "drive" and max(c[1:]) < 0]
+            assert min(min(c[1:]) for c in back) == pytest.approx(-0.5)  # only forward is slower
+
+    play(monkeypatch, scene)
+
+
+def test_the_model_reads_that_its_own_look_counts(monkeypatch, tmp_path):
+    seen = []
+
+    def model(sent):
+        seen.append(note(sent))
+        return finish("done", "At the chair.") if len(seen) > 1 else [("raspbot_camera", {})]
+
+    async def scene():
+        async with Car() as car:
+            brain = Brain(car, monkeypatch, tmp_path, model)
+            brain.start("Drive to the chair")
+            assert (await brain.end())["result"] == "done"
+            assert "you are there" in seen[-1]
+
+    play(monkeypatch, scene)
+    assert "counts more than the object detector" in INSTRUCTIONS
+    assert "raspbot_turn right 10, then raspbot_drive forward 30" in INSTRUCTIONS
+
+
 # ---- an open goal ----
 
 
@@ -338,7 +479,7 @@ def test_the_model_gets_the_time_and_one_note_with_its_path(monkeypatch, tmp_pat
             out = await brain.end()
             assert out["result"] == "done" and out["rounds"] == 50  # more than 40
             assert "since the start" in notes[1] and "estimate" in notes[1]
-            assert "Something was in the way at" in notes[-1] and len(notes[-1]) < 900
+            assert "Something was in the way at" in notes[-1] and len(notes[-1]) < 1300
 
     play(monkeypatch, scene)
 

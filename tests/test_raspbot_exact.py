@@ -474,7 +474,7 @@ async def test_to_steer_one_side_gets_less_power():
                 left, right = await wheels_of(desk, direction, 0.4, steer=steer)
                 assert (left - right) - (even[0] - even[1]) == pytest.approx(steer, abs=0.002)
                 assert max(abs(left), abs(right)) == 0.4 and left * sign > 0 and right * sign > 0
-            low, high = desk.steer_room(direction)
+            low, high = desk.steer_room(direction, desk.speed)
             assert low < -0.2 and high > 0.2
             for steer in (low, high):
                 left, right = await wheels_of(desk, direction, 0.4, steer=steer)
