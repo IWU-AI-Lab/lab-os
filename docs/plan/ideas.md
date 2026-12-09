@@ -44,6 +44,15 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 
 ---
 
+## Recent ideas (2026-12-09)
+
+### One safety design: STOP, the speed limits and the permissions (the winter break)
+- **What (the builder, 2026-12-09):** re-design the safety settings as one system, during the winter break. Today they grew one job at a time, and each robot and page has its own parts.
+- **What exists today (to collect and check first):** STOP on each page and its effects (the robots, LeRobot Control, the trained policy, AI tools until **Resume**); the freeze when the input stops; the soft limits and the floor; the speed: `--speed`, the venue's `max_speed_scale`, the Speed sliders, the Raspbot's **Max Speed** and the AI's own speed; the venue's `motion_allowed`; **May drive** (to become "Drive Permission", #696), **May start**, **Full Access**, **The Assistant May Move the Arm**, **AI Tasks**, `drive_from`; one controller at a time; the green arms' rules; the merge rule for safety changes.
+- **Known gaps:** #728 (a task on the fake arm and a real arm plugged in later), #729 (the AI stop tools of the Raspbot and ROS 2 do not end LeRobot).
+- **First step:** a planning session lists every safety setting with where it is set, what it does, and for which robot. The builder then decides the new design, and the issues come from it.
+- **Related:** `SAFETY.md`, #696 (the new name of May drive).
+
 ## Recent ideas (2026-12-08)
 
 ### The Raspbot works alone (its intelligence on the car, with no brain and no cloud)
