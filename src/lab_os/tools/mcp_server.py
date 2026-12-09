@@ -233,8 +233,10 @@ def create_mcp_server(
         picture is very dark or washed out, take another. Use it to look before you reach
         and after you move; pose_view is drawn from the joints, this is real. A camera with a
         table map has the table's cm grid drawn on it ("table_grid" says how to read it; `grid`
-        false = the plain picture): read where an object touches the table to get its x and y for
-        move_to. A camera another program is using is refused. `board` true (tic-tac-toe, on the
+        false = no grid): read where an object touches the table to get its x and y for
+        move_to. The wrist camera's grid is for that picture only: take it with the arm still.
+        With a measured lens, the picture is corrected (straight edges are straight; black at its
+        border). A camera another program is using is refused. `board` true (tic-tac-toe, on the
         stand camera): the board's cells drawn and named (A1-C3) and the start spots of the
         robot's pieces numbered; "board" gives their positions and how to take and put down a
         piece, also when there's no picture (the fake arm has no camera)."""
@@ -247,7 +249,8 @@ def create_mcp_server(
         """Where a pixel of a camera_snapshot picture is on the table: x (forward) and y (left)
         in cm from the middle of the arm's base, as move_to takes them. `width_px`: the
         picture's width you asked for. Give the pixel where the object touches the table. Only
-        cameras with a table map (the ones whose snapshot shows a grid)."""
+        cameras with a table map (the ones whose snapshot shows a grid). The wrist camera moves
+        with the arm: the pixel counts in its newest picture, also when the arm moved since."""
         return await run("table_point", camera=camera, x_px=x_px, y_px=y_px, width_px=width_px)
 
     @server.tool(annotations=READ)

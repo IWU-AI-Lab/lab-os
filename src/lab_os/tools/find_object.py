@@ -13,6 +13,10 @@ of its width on the table and the table distance from the box's lower edge to it
 tall object's upper edge is far beyond it; a flat object's is its far edge). So a cube, a cup and
 a pen that lies across the camera's view come out right; a long thing that points at the camera
 is longer than that.
+
+The wrist camera (issue #691) looks down from near the object, and turns with the gripper, so the
+box's lower edge is not where the object touches the table. Its box's middle is the object's middle,
+half its size above the table.
 """
 
 import io
@@ -78,6 +82,8 @@ def table_place(box_px: dict, m: TableMap, width_px: int) -> dict | None:
     x1, y1 = box_px["x"], box_px["y"]
     x2, y2 = x1 + box_px["w"], y1 + box_px["h"]
     cx = (x1 + x2) / 2
+    if m.camera_cm is not None:
+        return _place_from_above((x1, y1, x2, y2), m, width_px)
     try:
         nx, ny = m.to_table(cx, y2, width_px)
         lx, ly = m.to_table(x1, y2, width_px)
@@ -98,6 +104,33 @@ def table_place(box_px: dict, m: TableMap, width_px: int) -> dict | None:
         "y": round(float(ny + (ay - ny) / d * half), 1),
         "near_edge": {"x": round(float(nx), 1), "y": round(float(ny), 1)},
         "width_cm": round(width, 1),
+    }
+
+
+def _place_from_above(box: tuple, m: TableMap, width_px: int) -> dict | None:
+    """`table_place` for the wrist camera's picture."""
+    x1, y1, x2, y2 = box
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    try:
+        mid = m.to_table(cx, cy, width_px)
+        across = math.dist(m.to_table(x1, cy, width_px), m.to_table(x2, cy, width_px))
+        along = math.dist(m.to_table(cx, y1, width_px), m.to_table(cx, y2, width_px))
+    except ValueError:
+        return None
+    size = min(across, along)  # as if it lay on the table; it is nearer to the camera
+    size /= 1 + size / 2 / m.camera_cm[2]
+    x, y = m.raised(*mid, size / 2)
+    fx, fy = m.camera_cm[0] - x, m.camera_cm[1] - y
+    d = math.hypot(fx, fy) or 1.0
+    edge = min(size / 2, d)
+    return {
+        "x": round(float(x), 1),
+        "y": round(float(y), 1),
+        "near_edge": {
+            "x": round(float(x + fx / d * edge), 1),
+            "y": round(float(y + fy / d * edge), 1),
+        },
+        "width_cm": round(float(size), 1),
     }
 
 

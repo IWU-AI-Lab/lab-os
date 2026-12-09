@@ -11,7 +11,12 @@ top looks ~1 cm further away from a camera 60 cm up). The sheet: `models/charuco
 Apache-2.0): 5×7 squares of 35 mm, 26 mm DICT_4X4 markers. Its "board origin" corner (top left,
 the first inner corner) is where `origin_cm` is measured to.
 
-OpenCV comes with the `so101` extra; it's imported only where a picture is read or detected.
+**With a measured lens** (`lab-os arm-cameras`, issue #691; lab_os.tools.arm_camera), the map is for
+the **corrected** picture, where the table's straight lines are straight: `corrected` makes it from
+the camera's picture, and every picture that an AI tool gets is that one. A flat map is then right
+over the whole table, not only near the sheet. The wrist camera gets a new map for each picture.
+
+OpenCV is imported only where a picture is read or detected.
 """
 
 import io
@@ -24,6 +29,7 @@ import numpy as np
 import yaml
 
 from lab_os import config
+from lab_os.tools.lens import Lens
 
 SQUARES = (5, 7)  # across, down the sheet
 SQUARE_MM = 35.0
@@ -49,6 +55,21 @@ class TableMap:
     corners: int  # how many of the sheet's corners were seen
     worst_mm: float  # the largest miss over those corners (a check of the fit)
     when: str
+    lens: Lens | None = None  # measured: the pixels are the corrected picture's
+    camera_cm: tuple[float, float, float] | None = None  # the wrist camera's place at the picture
+
+    def corrected(self, jpeg: bytes) -> bytes:
+        """The picture that this map is for, from the camera's own (the same one with no measured
+        lens, or when it has another shape)."""
+        return jpeg if self.lens is None else self.lens.correct_jpeg(jpeg) or jpeg
+
+    def raised(self, x_cm: float, y_cm: float, z_cm: float) -> tuple[float, float]:
+        """`to_table`'s place, for a pixel that shows a point `z_cm` above the table (the wrist
+        camera only: its place is known)."""
+        if self.camera_cm is None:
+            return x_cm, y_cm
+        cx, cy, cz = self.camera_cm
+        return x_cm + (cx - x_cm) * z_cm / cz, y_cm + (cy - y_cm) * z_cm / cz
 
     def _h(self) -> np.ndarray:
         return np.array(self.homography, dtype=float)
@@ -86,6 +107,29 @@ def board_image(square_px: int = 100, margin_px: int = 0) -> np.ndarray:
     return _board(SQUARE_MM).generateImage((w + 2 * margin_px, h + 2 * margin_px), None, margin_px)
 
 
+def corners_cm(square_mm: float = SQUARE_MM) -> np.ndarray:
+    """Every inner corner's place on the sheet, in cm (24 × 3, flat)."""
+    return _board(square_mm).getChessboardCorners().astype(float) * 100
+
+
+def find_corners(image: np.ndarray, square_mm: float = SQUARE_MM) -> tuple[np.ndarray, np.ndarray]:
+    """The sheet's corners in a picture: pixels (n × 2) and the corners' numbers (none: empty)."""
+    import cv2
+
+    px, ids, _, _ = cv2.aruco.CharucoDetector(_board(square_mm)).detectBoard(image)
+    if ids is None:
+        return np.zeros((0, 2)), np.zeros(0, dtype=int)
+    return px.reshape(-1, 2).astype(float), ids.flatten()
+
+
+def check_corners(found: int) -> None:
+    if found < MIN_CORNERS:
+        raise BoardNotFound(
+            f"saw {found} of the sheet's 24 corners (need {MIN_CORNERS}): is the whole sheet in "
+            "the picture, flat, not covered by the arm, and lit evenly (no glare)?"
+        )
+
+
 def calibrate(
     image: np.ndarray,
     camera: str,
@@ -99,23 +143,13 @@ def calibrate(
     arm's base. `square_mm`: one square as printed (35 unless the printer scaled it)."""
     import cv2
 
-    board = _board(square_mm)
-    corners, ids, _, _ = cv2.aruco.CharucoDetector(board).detectBoard(image)
-    found = 0 if ids is None else len(ids)
-    if found < MIN_CORNERS:
-        raise BoardNotFound(
-            f"saw {found} of the sheet's 24 corners (need {MIN_CORNERS}): is the whole sheet in "
-            "the picture, flat, not covered by the arm, and lit evenly (no glare)?"
-        )
-    local = board.getChessboardCorners()  # metres on the sheet: x across, y down
-    o = local[0]
-    px, cm = [], []
-    for (c,), i in zip(corners, ids.flatten(), strict=True):
-        dx, dy = (local[i][0] - o[0]) * 100, (local[i][1] - o[1]) * 100
-        px.append(c)
-        # down the sheet = toward the arm (−x); across = to the arm's right (−y)
-        cm.append((origin_cm[0] - dy, origin_cm[1] - dx))
-    px, cm = np.array(px, dtype=float), np.array(cm, dtype=float)
+    px, ids = find_corners(image, square_mm)
+    found = len(ids)
+    check_corners(found)
+    local = corners_cm(square_mm)  # on the sheet: x across, y down
+    dx, dy = (local[ids] - local[0])[:, :2].T
+    # down the sheet = toward the arm (−x); across = to the arm's right (−y)
+    cm = np.stack([origin_cm[0] - dy, origin_cm[1] - dx], -1)
     h, _ = cv2.findHomography(px, cm)
     if h is None:
         raise BoardNotFound("the corners didn't fit a flat sheet: lay it flat and try again")
@@ -146,6 +180,7 @@ def save(m: TableMap) -> Path:
     path = map_path(m.camera)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = asdict(m)
+    del data["lens"], data["camera_cm"]  # a measured camera has its own file (arm_camera)
     data["origin_cm"] = list(m.origin_cm)
     head = (
         "# Camera → table cm (lab-os table-map; docs/guides/ai-control.md). Redo it if the camera\n"
@@ -156,7 +191,13 @@ def save(m: TableMap) -> Path:
 
 
 def load(camera: str) -> TableMap | None:
-    """The camera's map, or None if it has none (or the file is broken)."""
+    """The map of a camera that stands still, or None if it has none (or the file is broken). The
+    measured camera's (`lab-os arm-cameras`) comes before the one of the sheet alone."""
+    from lab_os.tools import arm_camera
+
+    measured = arm_camera.load(camera)
+    if measured is not None and measured.mount == arm_camera.FIXED:
+        return measured.map()
     path = map_path(camera)
     if not path.exists():
         return None
@@ -186,7 +227,8 @@ def _segments(m: TableMap, w: int, h: int, a: tuple, b: tuple, steps: int = 24):
 
 def draw_grid(jpeg: bytes, m: TableMap) -> bytes:
     """`jpeg` with the table's cm grid on it: lines every 5 cm, labels every 10 (x forward, y
-    left), a dot at the middle of the arm's base."""
+    left), a dot at the middle of the arm's base. `jpeg` is the map's picture (`corrected`). On the
+    wrist camera's, which shows a small part of the table, each line has its label there."""
     from PIL import Image, ImageDraw, ImageFont
 
     img = Image.open(io.BytesIO(jpeg)).convert("RGB")
@@ -206,6 +248,15 @@ def draw_grid(jpeg: bytes, m: TableMap) -> bytes:
     font = ImageFont.load_default(size=max(11, round(14 * w / 640)))
     labels = [((x, 0), f"x{x}") for x in range(10, GRID_X_CM[1] + 1, 10)]
     labels += [((20, y), f"y{y:+d}") for y in range(-30, 31, 10) if y]
+    if m.camera_cm is not None:
+        try:
+            mid = m.to_table(w / 2, h / 2, w)
+        except ValueError:  # the picture's middle is above the table
+            mid = m.camera_cm
+        x0, y0 = (5 * round(v / 5) for v in mid[:2])
+        labels = [((x, y0), f"x{x}") for x in range(GRID_X_CM[0], GRID_X_CM[1] + 1, 5)]
+        ys = range(GRID_Y_CM[0], GRID_Y_CM[1] + 1, 5)
+        labels += [((x0 + 2.5, y), f"y{y:+d}") for y in ys]
     for (x, y), text in labels:
         p = m.to_pixels(x, y, w)
         if p and 0 <= p[0] < w - 20 and 0 <= p[1] < h - 10:
@@ -227,12 +278,16 @@ def draw_grid(jpeg: bytes, m: TableMap) -> bytes:
 
 
 def describe(m: TableMap) -> str:
-    """One sentence for the AI next to a picture with the grid."""
-    return (
+    """A few sentences for the AI next to a picture with the grid."""
+    said = (
         "Table grid in cm from the middle of the arm's base: yellow lines = x (forward), blue = y "
         "(left +, right −), every 5 cm, labelled every 10; red dot = the base. Read an object's "
         "place where it touches the table (its top looks further away). Accurate to ~1 cm."
     )
+    if m.camera_cm is not None:
+        said = said.replace("labelled every 10; red dot = the base", "each labelled")
+        said += " The grid is right for this picture only: the camera moves with the gripper."
+    return said
 
 
 def fit_ok(m: TableMap) -> bool:
