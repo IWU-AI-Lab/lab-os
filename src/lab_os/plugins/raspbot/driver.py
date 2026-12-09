@@ -36,6 +36,7 @@ import yaml
 from lab_os import REPO_ROOT, config, logparts
 from lab_os.asker import AI_TOOL
 from lab_os.plugins.raspbot import calibration
+from lab_os.plugins.raspbot.calibration import KIND
 
 log = logging.getLogger(__name__)
 
@@ -283,6 +284,7 @@ DIRECTIONS = {
 }
 TURN = 0.6  # keep the existing slower turn speed
 STOPPED_WHEELS = (0.0, 0.0, 0.0, 0.0)
+SLOWER_PART = 0.75  # to steer a drive, one side's wheels lose this part of their power at most
 SIDE_CLEAR_MM = 150  # a drive sideways nearer to the front stop has no wheel factors
 INPUT_STOPPED = "The drive input stopped."
 NO_READING = "The ultrasonic sensor has no current distance."
@@ -410,7 +412,8 @@ class RaspbotDesk:
     ) -> str:
         """Drive from a held button or stick. Return an empty string on success. `speed`: what the
         AI chose for the move that starts now (None: the speed as it is). `steer`: a turn during
-        the move, to hold the direction (-1 … 1, right is positive)."""
+        the move, to hold the direction: the wheel power that the left wheels get more than the
+        right ones. So right is positive, forward and back. `steer_room` gives the limits."""
         if direction == "stick" and stick is not None:
             if len(stick) not in (2, 3):
                 raise ValueError("expected two or three drive axes")
@@ -420,7 +423,7 @@ class RaspbotDesk:
             forward, sideways, turn = DIRECTIONS[direction]
         else:
             raise ValueError(f"unknown direction {direction!r}")
-        wheels = self._even_out(wheel_speeds(forward, sideways, turn + steer), forward, sideways)
+        wheel_speeds(forward, sideways, turn)  # a wrong number is refused before anything else
         self.held.add(page)
         if page in self._blocked:
             return "Let go of the button after STOP, then press again."
@@ -464,17 +467,50 @@ class RaspbotDesk:
             log.info("raspbot: control taken by %s", "an AI tool" if ai else "a page")
         self._last_input = time.monotonic()
         self.moving = direction
-        self._set_wheels(tuple(wheel * self.speed for wheel in wheels))
+        self._set_wheels(self._power(forward, sideways, turn, steer))
         await self.bot.drive(self._wheels, require_clear=ai)
         return ""
 
-    def _even_out(self, wheels: tuple[float, ...], forward: float, sideways: float):
-        """The wheels with the calibration's factor for each one, never faster than 1. A turn on
-        the spot has none: it would look like a drive forward to the program on the car, which then
-        stops it in front of an object. A drive sideways has none near an object, for the same."""
+    def _power(
+        self, forward: float, sideways: float, turn: float, steer: float
+    ) -> tuple[float, ...]:
+        """Each wheel's power, with the car's calibration. No wheel gets more than the speed: to
+        drive straight and to steer, one side gets less (issue #705)."""
+        if sideways and not forward and self.speed:
+            turn += steer / (2 * TURN * self.speed)
+        wheels = wheel_speeds(forward, sideways, turn)
+        if sideways:
+            wheels = self._even_out(wheels, forward)
+        power = tuple(wheel * self.speed for wheel in wheels)
+        if not forward:
+            return power  # a turn on the spot has no correction, as near an object in _even_out
+        # How much more power the left wheels need than the right ones, in the drive's direction.
+        # In a drive back, the car turns to the right when its left wheels are the slower ones.
+        more = self.calibration.gap(max(abs(p) for p in power))
+        more += steer if forward > 0 else -steer
+        slower = (2, 3) if more > 0 else (0, 1)  # the right wheels, or the left ones
+        even = tuple(
+            p - math.copysign(min(abs(more), SLOWER_PART * abs(p)), p) if n in slower else p
+            for n, p in enumerate(power)
+        )
+        if forward < 0 and math.fsum(even) > -0.02:
+            return power  # a sharp curve back: it must not look like a drive forward to the car
+        return even
+
+    def steer_room(self, direction: str) -> tuple[float, float]:
+        """The lowest and the highest `steer` that a drive can do at this speed."""
+        if KIND[direction] == "side":
+            return -0.4 * self.speed, 0.4 * self.speed
+        most, gap = SLOWER_PART * self.speed, self.calibration.gap(self.speed)
+        return (-most - gap, most - gap) if direction == "forward" else (gap - most, gap + most)
+
+    def _even_out(self, wheels: tuple[float, ...], forward: float) -> tuple[float, ...]:
+        """A drive sideways with the calibration's factor for each wheel, never faster than 1. Near
+        an object it has none: it could look like a drive forward to the program on the car, which
+        then stops it."""
         if not forward:
             mm, limit = self.bot.fresh_distance_mm, self.bot.obstacle_stop_mm
-            if not sideways or mm is None or mm <= (limit or 0) + SIDE_CLEAR_MM:
+            if mm is None or mm <= (limit or 0) + SIDE_CLEAR_MM:
                 return wheels
         even = [w * f for w, f in zip(wheels, self.calibration.wheels, strict=True)]
         peak = max(1.0, *(abs(w) for w in even))

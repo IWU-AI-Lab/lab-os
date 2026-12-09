@@ -9,7 +9,11 @@ same as for every other drive. During the move it follows the car:
 
 A picture comes late, and the car rolls on after a stop. The brain knows both from the calibration,
 so it stops that much earlier. It then waits until the car stands still, and says how far the car
-really came. One move lasts MOVE_MAX_S at most."""
+really came. One move lasts MOVE_MAX_S at most.
+
+`Mover.turn` is a turn that ends near its goal (issue #705): when the car stands still and the
+camera says that a part is missing, the car turns the rest. All its parts together last MOVE_MAX_S
+at most. `steer.Steering` holds the direction of a drive."""
 
 import asyncio
 import contextlib
@@ -27,6 +31,7 @@ from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot import driver, sight
 from lab_os.plugins.raspbot.calibration import KIND, Numbers
 from lab_os.plugins.raspbot.driver import INPUT_STOPPED, RaspbotDesk
+from lab_os.plugins.raspbot.steer import Steering
 
 log = logging.getLogger(__name__)
 
@@ -41,8 +46,10 @@ STILL_DEG, STILL_PART = 0.4, 0.006  # two pictures that differ less: it stands s
 READINGS_S = 0.25  # the front distance before and after a move: the readings of this long
 SENSOR_S = 0.05  # how old a distance reading is when it comes
 SENSOR_MAX_MM = 3000  # a longer distance is not exact
-STEER_S = 1.0  # the brain takes out a wrong direction in about this time
-STEER_MAX = 0.35
+LEAST_S = 0.3  # a move with less time left does not start
+TURN_REST_DEG = 4.0  # a turn that misses its goal by more gets another part
+TURN_AGAIN = 3  # other parts at most
+TURN_PART = 0.6  # the last part gave less than was asked: ask for more, by this much at most
 STOOD_CM, STOOD_MM, STOOD_PART = 8.0, 15, 0.005  # nothing changed: the car stood still
 SHORT_S = 0.1  # a move that ends this soon after the start's delay never has its full speed
 SHORTEST_S = 0.06
@@ -65,6 +72,7 @@ class Move:
     ahead_cm: float | None = None  # during a drive sideways: the move forward
     started: float | None = None  # the first drive command; None: the car did not move
     ended: float = 0.0  # the stop
+    drove_s: float = 0.0  # how long the wheels had power
     speed: float = 0.0  # at the end
     slowed: bool = False  # the speed changed during the move
     distance_mm: int | None = None
@@ -239,6 +247,8 @@ class Mover:
             finally:
                 await self.desk.release(owner)
                 move.ended, move.speed = now(), self.desk.speed
+                if move.started is not None:
+                    move.drove_s = move.ended - move.started
             if move.started is not None:
                 await self._settle(move, eye)
                 course.end(None if kind == "turn" else await ranger.still(), target)
@@ -246,6 +256,43 @@ class Mover:
             move.result, move.message = "stopped", "STOP ended the drive."
         move.distance_mm = self.desk.bot.fresh_distance_mm
         return move
+
+    async def turn(
+        self,
+        direction: str,
+        stops: int,
+        *,
+        target: float,
+        speed: float | None = None,
+        limit_s: float = MOVE_MAX_S,
+        owner=None,
+    ) -> Move:
+        """Turn on the spot by `target` degrees, and then the rest that the camera says is missing
+        (or too much). Returns all its parts as one move."""
+        how = {"speed": speed, "owner": owner}
+        turn = last = await self.run(direction, stops, target=target, limit_s=limit_s, **how)
+        asked = target
+        for _ in range(TURN_AGAIN):
+            rest = target - turn.amount
+            if turn.result != "done" or not last.seen or abs(rest) <= TURN_REST_DEG:
+                break
+            if last.amount < asked / 5 and asked > 15:
+                break  # the car is stuck
+            if limit_s - turn.drove_s < LEAST_S:
+                turn.result = "time_limit"
+                break
+            asked = abs(rest) / min(1.0, max(TURN_PART, last.amount / asked))
+            way = direction if rest > 0 else {"left": "right", "right": "left"}[direction]
+            last = await self.run(way, stops, target=asked, limit_s=limit_s - turn.drove_s, **how)
+            turn.result, turn.message = last.result, last.message
+            turn.distance_mm = last.distance_mm
+            if last.started is not None:
+                turn.amount += last.amount if way == direction else -last.amount
+                turn.drove_s += last.drove_s
+                turn.seen = turn.seen and last.seen
+                turn.slowed = turn.slowed or last.slowed
+                turn.ended, turn.speed, turn.track = last.ended, last.speed, last.track
+        return turn
 
     async def _drive(
         self, course, stops, owner, target, seconds, speed, limit_s, hold, enough
@@ -285,13 +332,14 @@ class Mover:
                     move.result = "time_limit"
                     return
             new = course.steer(at) if hold else 0.0
-            if at - pressed >= desk.TICK_S or abs(new - steer) > 0.02:
+            if at - pressed >= desk.TICK_S or abs(new - steer) > 0.01:
                 steer = new
                 message = await desk.press(owner, move.direction, ai=True, speed=speed, steer=steer)
                 if message:
                     move.result, move.message = "refused", message
                     return
                 pressed = now()
+                course.pressed(pressed, steer)
                 if move.started is None:
                     move.started, first_speed = pressed, desk.speed
                 move.slowed = move.slowed or desk.speed != first_speed
@@ -330,6 +378,7 @@ class _Course:
         self.at: list[float] = []  # the times' own way: (when, how far)
         self.way: list[float] = []
         self._used = 0  # the track's samples that are in the move
+        self.steering = Steering(self.cal.at(move.direction, desk.speed).start_s)
 
     def _seen(self, sample: tuple[float, float, float, float]) -> float | None:
         """The amount that a picture shows, or None (forward and back have the sensor)."""
@@ -394,21 +443,34 @@ class _Course:
         return self.now(at) + numbers.roll >= target
 
     def steer(self, at: float) -> float:
-        """The turn that brings the car back to its direction, or to the object."""
+        """What brings the car back to its direction, or to the object: how much more power the left
+        wheels get than the right ones (`RaspbotDesk.press`)."""
+        turns, delay = self.move.turns, self.cal.delay_s.mean
+        if self.kind == "turn":
+            return 0.0
+        drift = self.steering.drift(*turns[-1]) if turns else 0.0
         if self.guide is not None:
-            return self._turn_by(self.guide.deg)
-        if self.kind == "turn" or not self.move.turns:
+            rate = self.steering.rate(at, self.guide.seen_at - delay, self.guide.deg, drift)
+        elif not turns:
             return 0.0
-        when, turn = self.move.turns[-1]
-        delay = self.cal.delay_s.mean
-        if at - when > OLD_PICTURE_S + delay:
-            return 0.0
-        return self._turn_by(-turn)
+        elif at - turns[-1][0] > OLD_PICTURE_S + delay:
+            rate = -drift
+        else:
+            when, turn = turns[-1]
+            rate = self.steering.rate(at, when, -turn, drift)
+        low, high = self.desk.steer_room(self.move.direction)
+        return max(low, min(rate / self._response(), high))
 
-    def _turn_by(self, deg: float) -> float:
-        rate = max(20.0, self.cal.at("right", max(self.desk.speed, 0.01)).rate)
-        wanted = deg / max(STEER_S, 3 * self.cal.delay_s.mean) / rate
-        return max(-STEER_MAX, min(wanted, STEER_MAX))
+    def pressed(self, at: float, steer: float) -> None:
+        """A drive command was sent."""
+        self.steering.ask(at, steer * self._response())
+
+    def _response(self) -> float:
+        """The degrees for each second that a `steer` of 1 gives."""
+        if self.kind != "side":
+            return self.cal.drive_turn
+        speed = max(self.desk.speed, 0.01)
+        return max(20.0, self.cal.at("right", speed).rate) / (2 * driver.TURN * speed)
 
     def end(self, after: float | None, target: float | None) -> None:
         """The car stands still: what the move was."""
