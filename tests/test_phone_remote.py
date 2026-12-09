@@ -397,6 +397,31 @@ def test_the_top_bar_has_stop_the_name_and_the_menu():
         assert f'id="{icon}"' in icons
 
 
+def test_the_menu_opens_all_pages_and_all_pages_comes_back():
+    """Issue #695: on a phone the hub's address opens the Phone Remote, so its menu has All Pages
+    (/pages), and the pages' ← link on a phone says Phone Remote and goes to the hub's address."""
+    html = REMOTE_HTML.read_text()
+    menu = html[html.index('<div id="menu"') : html.index('<section id="win-conv"')]
+    assert 'id="m-pages"' in menu and "All Pages" in menu and "#i-apps" in menu
+    click = 'location.href = "/pages"; });'
+    assert '$("#m-pages").addEventListener("click", () => { openMenu(false); ' + click in (
+        REMOTE_JS.read_text()
+    )
+    pages = (REPO_ROOT / "src/lab_os/hub/web/pages.html").read_text()
+    assert "/web/design/kit.js" in pages and 'data-hub-link="off"' not in pages
+    kit = (REPO_ROOT / "src/lab_os/web/design/kit.js").read_text()
+    assert 'onPhone ? "Phone Remote" : "Hub"' in kit
+    assert kit.index("const onPhone") < kit.index("toHub.innerHTML")
+
+
+async def test_a_phone_gets_all_pages_and_the_phone_remote_back(aiohttp_client):
+    client = await aiohttp_client(make_app())
+    pages = await client.get("/pages", headers={"User-Agent": IPHONE})
+    assert pages.status == 200 and "All Pages" in await pages.text()
+    back = await client.get("/?device=phone", headers={"User-Agent": IPHONE})
+    assert 'id="m-pages"' in await back.text()  # the Phone Remote
+
+
 def test_the_core_has_no_state_word_and_opens_the_conversation():
     html = REMOTE_HTML.read_text()
     js = REMOTE_JS.read_text()
