@@ -27,6 +27,8 @@ refuses; it never trusts the numbers it's given:
   joint change.
 - **pictures** (issue #566): each move tool's call takes a picture from each of the robot's
   cameras before and after the move; the AI tool log keeps them (lab_os.tools.calllog).
+- **finding** (issue #692, robot_find): find_object looks with all the arm's cameras at the same
+  time and moves nothing; search_for_object moves the arm to look, with move_joints calls.
 - **checked**: after a move, the motors' real position is compared with the target; further than
   the robot profile's `short_cm` / `short_deg` away = "stopped_short" with how far and which
   joints, never "arrived". `short_deg` allows for a joint's steady sag (so101-white: 2.3-3.5°,
@@ -37,7 +39,7 @@ refuses; it never trusts the numbers it's given:
   one robot.
 
 The parts (issue #590): the numbers, the refusal and the limits are in robot_rules, pick_at in
-robot_pick, the pictures in robot_pictures.
+robot_pick, the pictures in robot_pictures, find_object and search_for_object in robot_find.
 
 Positions: cm from the arm's base (origin on the table under the base's turning axis), x forward
 (where the arm faces at shoulder_pan 0), y to the arm's left, z up from the table: an arm standing
@@ -60,9 +62,9 @@ from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
 from lab_os.teleop.mapping import soft_bounds
 from lab_os.tools import arm_camera, table_map, tic_tac_toe
-from lab_os.tools import find_object as finder
 from lab_os.tools import pose_view as pv
 from lab_os.tools.calllog import CallLog
+from lab_os.tools.robot_find import FindTools
 from lab_os.tools.robot_pick import PickTools
 from lab_os.tools.robot_pictures import frame_jpeg, grab_jpeg, take_pictures
 from lab_os.tools.robot_rules import (
@@ -96,11 +98,12 @@ log = logging.getLogger(__name__)
 
 STILL_DEG = 0.5  # a joint that turned more during a wrist picture: the arm moved
 ENDED = ("stopped", "disconnected")  # a move that ended so: nothing more moves
+SEARCH = "search_for_object"  # it moves too: pictures before and after (issue #692)
 STOPPED_NOTE = "STOP was pressed. Don't move again until the user says so."
 TAKEN_NOTE = f"{DRIVE_TAKEN} Don't move again, and tell the user why."
 
 
-class RobotTools(PickTools):
+class RobotTools(PickTools, FindTools):
     """The tools for one arm, driven through `loop`. `control` is the teleop server's CONTROL dict
     (`{"ws": the driving page or None}`), so the tools know when teleop has the arm."""
 
@@ -125,6 +128,7 @@ class RobotTools(PickTools):
         self.take_pictures: Callable[[list[str]], Awaitable[dict[str, bytes]]] = take_pictures
         # find_object's detector, loaded at its first use (tests replace it)
         self.detector: Callable[[], object] = shared_detector
+        self.named: list[tuple[str, float, float]] = []  # what find_object found last
         # ends the programs that a page's STOP ends; gives the pages' warning (the brain sets it)
         self.end_programs: Callable[[], str] = lambda: ""
 
@@ -245,7 +249,10 @@ class RobotTools(PickTools):
             "find_object",
             "preview_move",
         ]
-        return read + [s for s in ARM_SKILLS if self.profile.has(s)]
+        out = read + [s for s in ARM_SKILLS if self.profile.has(s)]
+        if self.profile.has("move_to") and "wrist" in self.profile.cameras:
+            out.append("search_for_object")  # it moves (issue #692)
+        return out
 
     def look_now(self) -> list[tuple[str, dict]]:
         """The tool calls for a new picture from each camera: for an AI that takes over a task
@@ -470,35 +477,6 @@ class RobotTools(PickTools):
             "table_cm": {"x": round(x, 1), "y": round(y, 1)},
             "note": "on the table's plane: give the pixel where the object touches the table",
         }
-
-    async def find_object(
-        self, label: str, camera: str | None = None, arm: str | None = None
-    ) -> dict:
-        """Find an object by its name in a camera's picture (issue #568, read tier): each match's
-        place in the picture and, on a camera with a table map, on the table in cm. `camera`:
-        default, the robot's first camera with a table map (else its first camera)."""
-        self._check_arm(arm)
-        try:
-            finder.check_label(label)
-        except finder.NotFound as e:
-            raise Refused(str(e)) from e
-        if camera is None:
-            cameras = self.cameras()
-            if not cameras:
-                raise Refused(
-                    f"{self.arm.name} has no camera in devices.yaml: give a camera's name"
-                )
-            camera = next((c for c in cameras if table_map.load(c) is not None), cameras[0])
-        shot = await self.camera_snapshot(camera, grid=False)
-        try:
-            detector = await asyncio.to_thread(self.detector)
-            return await asyncio.to_thread(
-                finder.look, detector, shot["image_jpeg"], label, camera, self._map_of(camera)
-            )
-        except FileNotFoundError as e:
-            raise Refused(str(e)) from e
-        except finder.NotFound as e:
-            raise Refused(str(e)) from e
 
     # ---------- one request, and its STOP ----------
 
@@ -994,7 +972,8 @@ class RobotTools(PickTools):
 
     async def _call(self, tool: str, args: dict) -> dict:
         pictures: dict = {}
-        cameras = self.cameras() if tool in MOVE_TOOLS and not IN_MOVE.get() else []
+        moves = tool in MOVE_TOOLS or tool == SEARCH
+        cameras = self.cameras() if moves and not IN_MOVE.get() else []
         if cameras:
             before = await self.take_pictures(cameras)
         token = IN_MOVE.set(True) if cameras else None
@@ -1021,7 +1000,7 @@ class RobotTools(PickTools):
                     for when, names in pictures.items()
                 }
             }
-        if tool in MOVE_TOOLS and self.stopped() and result.get("result") not in ENDED:
+        if moves and self.stopped() and result.get("result") not in ENDED:
             # STOP after the move, while it settled or its pictures were taken
             notes = [*result.get("clipped", []), f"the move ended, then {self._stopped_note()}"]
             result = result | {"result": "stopped", "clipped": notes}

@@ -1,5 +1,6 @@
 """pick_at (lab_os.tools.robot, quick job 117): the plan and the five steps of one
-pick, as a part of RobotTools.
+pick, as a part of RobotTools. Over the object, the wrist camera looks once more and corrects the
+place before the arm goes down (issue #692, `FindTools.last_look`).
 """
 
 import math
@@ -93,12 +94,14 @@ class PickTools:
         height_cm: float = 2.5,
         open_pct: float = 100.0,
         arm: str | None = None,
+        label: str | None = None,
     ) -> dict:
         """Pick up the object standing at (x, y) on the table: open, go above it pointing
         down (tilted up to 60° when straight down can't reach it: `pick_plan`), go straight
         down as deep as the jaws reach (the profile's jaw_depth_cm below its top, never below
         the floor), close, lift. Every point is checked before anything moves; each step is logged
-        (and shown on AI Control) before it moves."""
+        (and shown on AI Control) before it moves. Above it, the wrist camera looks for the object
+        (`label`, or the name find_object gave for that place) and corrects the place."""
         self._check_arm(arm)
         self._need("pick_at")
         self._check_can_move(arm)
@@ -151,18 +154,29 @@ class PickTools:
         r = await step(1, "open the gripper", "gripper", open_pct=open_pct)
         if r["result"] in ("stopped", "disconnected"):
             return ended(f"{r['result']} at step 1. Don't move again until the user says so.", r)
+        looked: dict = {}
         moves = [(2, f"go above it, tool angle {angle:g}°", above), (3, "go straight down", grip)]
-        for n, say, (x, y, z) in moves:
+        while moves:
+            n, say, (x, y, z) = moves.pop(0)
             r = await step(n, say, "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
             if r["result"] in ("stopped", "disconnected"):
                 why = f"{r['result']} at step {n}. Don't move again until the user says so."
-                return ended(why, r)
+                return ended(why, r) | ({"last_look": looked} if looked else {})
             if r.get("off_by_cm", 0.0) > g.pick_off_cm:
                 return ended(
                     f"step {n} ended {r['off_by_cm']} cm off, so the pick stopped there with the "
                     "gripper open. Look (wrist camera), then move_to and pick_at again.",
                     r,
                 )
+            if n == 2 and not preview and not looked:
+                looked = await self.last_look(x_cm, y_cm, label)
+                plan = self._corrected(looked, height_cm)
+                if plan is not None:
+                    angle, above, grip = plan
+                    again = (
+                        f"go above it again: the wrist camera saw it {looked['moved_cm']} cm off"
+                    )
+                    moves = [(2, again, above), (3, "go straight down", grip)]
         r = await step(4, "close the gripper", "gripper", open_pct=0)
         if r["result"] in ("stopped", "disconnected"):
             return ended(f"{r['result']} at step 4. Don't move again until the user says so.", r)
@@ -184,4 +198,18 @@ class PickTools:
         )
         out["result"] = "holding" if held else "missed"
         out["tool_angle_deg"] = angle
+        if looked:
+            out["last_look"] = looked
         return out
+
+    def _corrected(self, looked: dict, height_cm: float) -> tuple | None:
+        """The plan for the place that the last look saw, when it moved enough and still
+        reaches."""
+        from lab_os.tools.robot_find import LAST_LOOK_MIN_CM
+
+        if looked.get("moved_cm", 0.0) < LAST_LOOK_MIN_CM:
+            return None
+        plan = self.pick_plan(looked["x_cm"], looked["y_cm"], height_cm)
+        if plan is None:
+            looked["note"] = "the corrected place is out of reach: not used"
+        return plan

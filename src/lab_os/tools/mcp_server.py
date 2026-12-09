@@ -7,8 +7,8 @@ connect: docs/guides/ai-control.md. Permission tiers (docs/plan/log.md): arm_sta
 list_poses, pose_view, camera_snapshot, table_point, find_object, preview_move (nothing moves)
 and the project tools
 (project_status, list_docs, read_doc, search_docs, git_status, git_log, list_devices) are read;
-stop is always allowed; move_joints, gripper, move_to and go_to_pose are move (never allow-list
-them: each one should ask). The hub's buttons as tools (quick job 80)
+stop is always allowed; move_joints, gripper, move_to, go_to_pose and search_for_object are move
+(never allow-list them: each one should ask). The hub's buttons as tools (quick job 80)
 are added by lab_os.hub.system_tools. After a person's STOP, the move tools refuse every MCP client
 until Resume on AI Control (`LabServer`, issue #652).
 """
@@ -59,10 +59,13 @@ person presses STOP, every move and program is refused, for every robot, until a
 Resume on AI Control: tell the user, and wait. Your own stop call needs no Resume. camera_snapshot
 takes a real picture from a camera; on a camera with a table map it has a cm grid of the table on it
 (table_point turns a pixel into cm): use it for an object's x and y, then the wrist camera to
-fine-tune. find_object("cup") finds an object by its name with the brain's object detector and gives
-its x and y on the table (on a camera with a table map) and its place in the picture: use it first,
-then check with the picture. pose_view draws the arm as it is now (no camera): look at it after a
-move, with marks where you think the objects are, before you grip. Moves don't wait for approval;
+fine-tune. find_object("cup") finds an object by its name with all the arm's cameras at the same
+time (the brain's object detector, and the colour for a name with a colour) and gives its x and y
+on the table and its place in each picture: use it first, then check with the picture. Only
+"found" is for a pick; "out_of_reach" and "ignored" say what is not, and why. When no camera sees
+it, search_for_object moves the arm to look at the other parts of the table. pose_view draws the
+arm as it is now (no camera): look at it after a move, with marks where you think the objects are,
+before you grip. Moves don't wait for approval;
 someone watches the arm with STOP in reach, so say one short line before each move. Named poses
 (list_poses, go_to_pose): "ready" is the working pose, reaching forward a little above the table:
 start a task from there. "home" is the folded pose the arm is left in: go there when the user says
@@ -70,7 +73,8 @@ you're done or asks for home.
 
 Picking something up: find it with find_object, or on the stand camera's grid; move_to within
 max_move_cm of the point above it; then pick_at (open, above, straight down, close, lift in one
-call; it tilts the gripper up to 60° where pointing straight down can't reach). By hand: come
+call; it tilts the gripper up to 60° where pointing straight down can't reach; above the object the
+wrist camera looks once more and corrects the place). By hand: come
 down from above pointing straight down (tool angle 180), with the gripper fully open; look with
 the wrist camera before closing (the object between the jaw tips); close fully (gripper 0); lift
 a few cm and look again: a held object fills much of the wrist picture and the gripper stops
@@ -256,14 +260,30 @@ def create_mcp_server(
     @server.tool(annotations=READ)
     async def find_object(label: str, camera: str | None = None, arm: str | None = None) -> dict:
         """Find an object by its name ("cup", "pen", "blue cube"; "cube" finds every coloured
-        cube) in a camera's picture, with the brain's object detector. Returns each match, the
-        surest first: its "score", its place in the picture ("picture_px", the box's middle, and
-        "box_px") and, on a camera with a table map, "table_cm": its middle on the table (x
-        forward, y left, cm from the arm's base, as move_to and pick_at take them). A camera with
-        no table map gives picture places only ("table" says so). `camera`: default, the arm's
-        stand camera (its first camera with a table map). A name the detector has no word for is
-        refused with its words. Check the result with camera_snapshot before you pick."""
+        cube) with all the arm's cameras at the same time; nothing moves. The brain's object
+        detector looks first; for a name with a colour, the colour too. "found": what the arm can
+        pick, the surest first: "table_cm" (its middle on the table: x forward, y left, cm from
+        the arm's base, as move_to and pick_at take them), "cameras" (the cameras that see it at
+        about the same place), "how" ("detector" or "colour"), its place in the picture
+        ("picture_px", "box_px") and "also" (the other camera's). Two places that differ are
+        two matches, and "message" says so. "out_of_reach": what the arm can't reach.
+        "ignored": what is not the object, and why (on the arm, cut off by the picture's edge,
+        the wrong colour or size: the green arm's parts are not cubes). A camera with no table
+        map gives picture places only ("table" says so). `camera`: only this camera. A name the
+        detector has no word for is refused with its words. Check with camera_snapshot before
+        you pick. Nothing seen: search_for_object."""
         return await run("find_object", label=label, camera=camera, arm=arm)
+
+    @server.tool(annotations=MOVE)
+    async def search_for_object(label: str, arm: str | None = None) -> dict:
+        """Find an object by its name, and move the arm to look for it when no camera sees it.
+        First as find_object (nothing moves). Then the arm turns and looks at the other parts of
+        the table with the wrist camera, a little above the table, until a camera sees the
+        object (at most 75 s). Each move is a move_joints call with its checks: STOP ends it.
+        Returns find_object's answer with "result": "found", "out_of_reach", "not_found" (with
+        "seen_pct": how much of the table it saw) or "stopped", and "looks" (how many places it
+        looked from). Needs a measured wrist camera."""
+        return await run("search_for_object", label=label, arm=arm)
 
     @server.tool(annotations=MOVE)
     async def move_joints(
@@ -306,6 +326,7 @@ def create_mcp_server(
         height_cm: float = 2.5,
         open_pct: float = 100.0,
         arm: str | None = None,
+        label: str | None = None,
     ) -> dict:
         """Pick up the object standing at (x, y) cm on the table (its middle, where it touches
         the table: the stand camera's grid), in one call: open the gripper (open_pct), go
@@ -314,11 +335,19 @@ def create_mcp_server(
         as deep as the jaws reach (4 cm below its top, never below the floor), close, lift.
         Start within max_move_cm of the point above it (move_to there first, at that angle).
         Every point is checked before anything moves; each step shows on the AI Control page
-        before it moves. "result": "holding" (the gripper stopped on something), "missed" (it
-        shut all the way), or the step where it stopped ("steps" lists them). Check with the
-        wrist camera afterwards."""
+        before it moves. Above the object, the wrist camera looks for it (`label`, or the name
+        find_object gave for that place) and corrects the place by up to 3 cm before the arm
+        goes down ("last_look" says what it saw). "result": "holding" (the gripper stopped on
+        something), "missed" (it shut all the way), or the step where it stopped ("steps" lists
+        them). Check with the wrist camera afterwards."""
         return await run(
-            "pick_at", x_cm=x_cm, y_cm=y_cm, height_cm=height_cm, open_pct=open_pct, arm=arm
+            "pick_at",
+            x_cm=x_cm,
+            y_cm=y_cm,
+            height_cm=height_cm,
+            open_pct=open_pct,
+            arm=arm,
+            label=label,
         )
 
     @server.tool(annotations=MOVE)
@@ -366,8 +395,10 @@ def create_mcp_server(
         the tool of that name; only those of the robots' skills are there, "functions" lists
         them): arm_status(), list_poses(), find_object(label, camera=None) (as the tool: its
         "found" list, the surest first, each with "table_cm" {"x", "y"}), find_cube() (the
-        surest "blue cube": {"x_cm", "y_cm"}, or None), table_point(camera, x_px, y_px),
-        move_to(x_cm, y_cm, z_cm, tool_angle_deg=None), pick_at(x_cm, y_cm, height_cm=2.5),
+        surest "blue cube": {"x_cm", "y_cm"}, or None), search_for_object(label) (it moves the
+        arm to look), table_point(camera, x_px, y_px),
+        move_to(x_cm, y_cm, z_cm, tool_angle_deg=None), pick_at(x_cm, y_cm, height_cm=2.5,
+        label=None),
         gripper(open_pct), go_to_pose(name), move_joints(joints), preview_move(moves) (nothing
         moves), wait(seconds); each takes arm= for another arm. The Raspbot:
         turn(direction, degrees), drive(direction, cm=20), look(direction, degrees), approach(),
