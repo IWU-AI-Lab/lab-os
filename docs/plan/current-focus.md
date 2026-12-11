@@ -28,7 +28,8 @@
    - **If the time is short, these count most:** #692, #693, #705, #706 and #711. #692 needs #691.
    - After Thursday: #728 and #729 (from the lead's report of 2026-12-09), #696 ("May drive" becomes "Drive Permission"; label `backlog` until then).
    - The stand camera stays where it is: its stand is attached to the base under the arm. Decide again after #692.
-   - **In the lab:** `docs/guides/lab-checklist.md` → "First: full runs by the AI" → "The short path" (SP.1 to SP.8; the builder, 2026-12-09: a few new tasks that the AI has never done, not every step). After Thursday, the planning session uses the results to remove the steps that the short path already showed.
+   - **The lab on 2026-12-10** (the short path, `docs/plan/log.md`): Claude Code did new tasks on the arm and on the Raspbot. The checklist steps that those runs showed are removed. The fixes from it: lane 1, in this order: #733 (`place_at`: turn the wrist only when asked, do not open when the arm stops high, turn the wrist back), #734 (a thin object counts as held). Lane 2: #735 (a spoken AI task keeps the person's words). "Drive to" keeps its distance as now (the builder).
+   - **In the lab (next semester):** `docs/guides/lab-checklist.md` → "First: full runs by the AI".
 7. **The voice's models** (#675, label `backlog`): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Not this week (the builder); move it to lane 3 after the lab week.
 8. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
 
@@ -45,7 +46,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 5. **Safety and permission fixes** (done 2026-12-06). #623 to #631, #637.
 6. **The Raspbot drives by itself** (done 2026-12-08). #665, #657 to #661, #674.
 7. **STOP fixes, second group** (done 2026-12-08). #647 to #653.
-8. **Full runs by the AI on the arm and the Raspbot.** #691 to #695, #697, #705 to #709, #711.
+8. **Full runs by the AI on the arm and the Raspbot.** #691 to #695, #697, #705 to #709, #711, #733 to #735.
 9. **The next plan.** From the builder's ideas.
 
 ## Waiting on others
