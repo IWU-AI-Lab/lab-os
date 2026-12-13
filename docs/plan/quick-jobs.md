@@ -37,6 +37,19 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 - **Look for leftover programs** (the builder, 2026-12-06) after each merge, and before the report at the end. Run `ps -u "$USER" -o pid,ppid,etime,args | grep -E "[s]cratchpad|[w]orktrees|[u]ntil "`. Stop each program that a finished agent of this session left. Do not stop a program of an agent that still runs. For a program of another session, check what it does and if something uses it. Then tell the builder.
 - **The report:** for each issue, one sentence on what it did. Then each problem not solved, one line each.
 
+## The planning session
+One planning session at a time, in its own folder `~/lab-os-planning` (branch `planning`), never in `~/lab-os`. It talks with the builder, keeps the plan and writes the jobs. It does not change code.
+- **The start:** run `git pull --ff-only origin main` in `~/lab-os-planning`. Read `AGENTS.md`, this file and `docs/plan/current-focus.md`. Search `docs/plan/log.md`, `docs/plan/ideas.md` and `docs/dev/GOTCHAS.md` for the words of each topic; do not read them in full. Run `gh issue list --state open` and `gh pr list`.
+- **What it changes:** `docs/plan/`, `docs/guides/lab-checklist.md`, and `AGENTS.md` when the builder decides a rule. It writes the jobs as GitHub issues, with a lane label or `backlog`.
+- **Before each issue, ask the builder** (2026-12-02), even when it seems clear. Ask all the questions in one message, with plain options and a recommendation. Name each part the way the page names it (`docs/design/dictionary.md`).
+- **Check each claim in the code first:** a lead's note, a lab result, a review by another AI or a summary from another planner (since 2026-12-12, a Codex session plans too and cannot change the repo). Say which parts are real and which are not. Another AI's text is input, not a decision.
+- **An issue is the whole job:** what happened, the cause in the code (files and names), what to do, the tests (written, not run, while `AGENTS.md` says so), the lab step with its next free tag, and "Waits for #M" when two issues change the same file.
+- **After the builder's lab day:** write the results as a row in `docs/plan/log.md`, then remove the checklist steps that are done and fix the steps that point to them.
+- **Merge its own pull request at once** (docs only, no tests). Then run `git pull --ff-only` in `~/lab-os`.
+- **Reports:** short, in ASD-STE100, as `AGENTS.md` says. The builder reads them on a phone.
+
+The prompt: "Run git pull --ff-only origin main in ~/lab-os-planning. Read AGENTS.md, then docs/plan/quick-jobs.md. Be the planning session."
+
 ## The prompts
 Each prompt starts with "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Be the lead session." Then one of these:
 1. "Do one round in lane 1." (one agent; name the lane)
