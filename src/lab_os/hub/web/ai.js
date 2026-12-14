@@ -186,12 +186,14 @@ async function pollTask() {
   const cost = (so) => (t.api_equivalent_usd ? [...(t.cost_usd ? [`Cost${so}: $${real}`] : []), `API equivalent${so}: $${like}`].join(". ") : `Cost${so}: $${real}`);
   const other = t.took_over ? ` ${t.took_over}` : "";
   const chosen = d.setups.find((s) => s.name === $("#task-model").value);
+  // the full goal, also after the end: a spoken goal keeps every condition (issue #735)
+  const goal = t.text ? cap(/[.!?]$/.test(t.text) ? t.text : `${t.text}.`) : "";
   let line;
   if (d.running) {
     const tries = t.retries ? ` Tried again ${t.retries} ${t.retries === 1 ? "time" : "times"}.` : "";
-    line = `${t.text} Step ${t.rounds}, ${Math.round(t.seconds || 0)} s.${tries}${other} ${cost(" so far")}.`;
+    line = `${goal} Step ${t.rounds}, ${Math.round(t.seconds || 0)} s.${tries}${other} ${cost(" so far")}.`;
   } else if (t.result) {
-    line = `${t.message || ""}${other} ${cost("")} in ${Math.round(t.seconds || 0)} s (${t.robot}, ${t.setup}).`.trim();
+    line = `${goal} ${t.message || ""}${other} ${cost("")} in ${Math.round(t.seconds || 0)} s (${t.robot}, ${t.setup}).`.trim();
   } else if (!d.on) {
     line = "AI tasks are off. Switch on Settings → Assistant → AI Tasks.";
   } else if (!d.may_start) {

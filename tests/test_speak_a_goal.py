@@ -22,7 +22,7 @@ from lab_os import config
 from lab_os.ai.task_loop import NOT_STARTED
 from lab_os.asker import DRIVE_TAKEN
 from lab_os.hub.server import AI_TASK, BRAIN, LOOP, TOOLS, create_brain_app
-from lab_os.hub.task_desk import TASK, result_words, spoken
+from lab_os.hub.task_desk import GOAL, TASK, result_words, spoken
 from lab_os.personas import Persona
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.page import RASPBOT
@@ -296,3 +296,33 @@ def test_the_words():
     assert words("time limit", "The task reached its time limit (5 min).").endswith("(5 min).")
     assert words("cannot", "").endswith("can't do the task.")
     assert words("stopped", NOT_STARTED).startswith("The Raspbot car did not move. The task did")
+
+
+# ---------- the person's words (issue #735) ----------
+
+
+def test_the_goal_keeps_every_condition():
+    """The tool asks for the person's full words, not a short goal."""
+    for words in ("own words", "condition", "if you can find it", "very close", "Do not shorten"):
+        assert words in GOAL
+    assert "short," not in GOAL
+
+
+async def test_the_tool_offers_the_full_goal_description(brain):
+    brain.script.append(("words", "Hello."))
+    await brain.ask("hello")
+    tool = next(t for t in brain.seen[-1]["tools"] if t["function"]["name"] == TASK)
+    assert tool["function"]["parameters"]["properties"]["goal"]["description"] == GOAL
+
+
+async def test_a_goal_with_a_condition_reaches_the_task_unchanged(brain):
+    goal = "just drive to the chair if you can find it, and stop very close to it"
+    brain.goal(goal=goal)
+    said = await brain.ask(
+        "hey jarvis, just drive the Raspbot to the chair if you can find it, and stop very close "
+        "to it"
+    )
+    assert said == f"I start a task with the Raspbot car: {goal}."
+    out = await ended(brain.task)
+    assert out["text"] == goal  # the Task panel shows this
+    assert goal in json.dumps(brain.task_seen)  # the task's AI got the full words
