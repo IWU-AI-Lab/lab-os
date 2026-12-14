@@ -41,9 +41,10 @@ gripper:
   # pick_at closes the jaws this far below the object's top, never below the floor: the gripper's
   # body is ~10 cm from the jaw tips; 4 cm keeps clear (quick job 51, lab check 3b.5).
   jaw_depth_cm: 4.0
-  # Closed on nothing, so101-white read 7.8 % open (GOTCHAS 2026-11-12): more than this after the
-  # lift = holding something.
-  held_pct: 15
+  # Closed on nothing, so101-white read 7.8 % open (GOTCHAS 2026-11-12). A stop above this after
+  # the lift = holding something (issue #734: a 1 cm pen stopped at 10 %, under the old 15 %).
+  # 8.5 leaves 0.7 for the reading's small changes.
+  empty_close_pct: 8.5
   pick_above_cm: 6.0  # the hover point is this far above the object's top
   pick_height_cm: [0.5, 8.0]  # objects pick_at takes (cm tall)
   pick_off_cm: 1.5  # a pick step that ends further off than this ends the pick

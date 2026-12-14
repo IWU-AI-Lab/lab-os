@@ -207,13 +207,15 @@ class PickTools:
             sim["held"] = self._holds(height_cm, grip[2], angle, self._joints_now())
             why = "every step can go; whether it holds the object shows only after the move"
             return ended(why, r) | {"result": "would_pick", "tool_angle_deg": angle}
-        held = r.get("gripper_open_pct", 0.0) > g.held_pct
+        pct = r.get("gripper_open_pct", 0.0)
+        held = pct > g.empty_close_pct  # issue #734: a thin object (a pen) stops just above it
         out = ended(
-            f"holding something: the gripper stopped at {r['gripper_open_pct']:.0f} % open. "
-            "Check with the wrist camera."
+            f"holding something: the gripper stopped at {pct:.1f} % open (closed on nothing "
+            f"reads {g.empty_close_pct:g} % or less). A thin object shows as a thin line between "
+            "the jaws in the wrist picture; the stand camera shows if it left its place."
             if held
-            else "closed on nothing (the gripper shut all the way): missed. Look with the "
-            "cameras before trying again.",
+            else f"closed on nothing: the gripper shut all the way ({pct:.1f} % open): missed. "
+            "Look with the cameras before trying again.",
             r,
         )
         out["result"] = "holding" if held else "missed"
@@ -390,11 +392,11 @@ class PickTools:
         now_pct = None
         if not (preview and sim.get("held")):  # after a previewed pick_at, it holds
             now_pct = self._gripper_pct(self._measured()["gripper"])
-            if now_pct <= g.held_pct:
+            if now_pct <= g.empty_close_pct:
                 raise Refused(
-                    f"nothing in the gripper: it is {now_pct:.0f} % open (closed on nothing "
-                    f"reads under {g.held_pct:g} %). Nothing moved: pick something up first "
-                    "(pick_at)."
+                    f"nothing in the gripper: it is {now_pct:.1f} % open (closed on nothing "
+                    f"reads {g.empty_close_pct:g} % or less). Nothing moved: pick something up "
+                    "first (pick_at)."
                 )
         if height_cm is not None:
             check_finite(height_cm=height_cm)
@@ -506,7 +508,8 @@ class PickTools:
         if plan["want_yaw"] is not None and not preview and "joints_deg" in r:
             yaw = self._yaw(r["joints_deg"])  # where the wrist really is
             turned = None if yaw is None else round(_axis_diff(yaw, plan["want_yaw"]), 1)
-        open_to = min(100.0, (g.held_pct if now_pct is None else now_pct) + g.place_open_pct)
+        held_now = g.empty_close_pct if now_pct is None else now_pct
+        open_to = min(100.0, held_now + g.place_open_pct)
         r = await step(4, f"open the gripper to {open_to:.0f} %", "gripper", open_pct=open_to)
         if r["result"] in ("stopped", "disconnected"):
             return stopped(4, r)

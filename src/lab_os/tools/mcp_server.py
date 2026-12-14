@@ -90,9 +90,11 @@ turn_deg ("turn it to face the cup"). Don't compute these yourself with single m
 Picking by hand (only when pick_at can't do it): come
 down from above pointing straight down (tool angle 180), with the gripper fully open; look with
 the wrist camera before closing (the object between the jaw tips); close fully (gripper 0); lift
-a few cm and look again: a held object fills much of the wrist picture and the gripper stops
-part-way open. If unsure, stop and look instead of guessing; if a pick missed, look before
-trying again. (Tips adapted from robot_MCP: docs/dev/existing-work-teleop-ai.md.)
+a few cm and look again: the gripper stops part-way open on a held object. A thin object (a pen)
+shows only as a thin line between the jaws in the wrist picture; the stand camera's picture shows
+whether the object left its place. If unsure, stop and look instead of guessing; if a pick
+missed, look before trying again. (Tips adapted from robot_MCP:
+docs/dev/existing-work-teleop-ai.md.)
 
 Tic-tac-toe on the paper grid: camera_snapshot of the stand camera with board true shows the board
 and gives everything else you need (docs/archive/guides-2026-11-25/tic-tac-toe.md).
@@ -351,9 +353,11 @@ def create_mcp_server(
         Every point is checked before anything moves; each step shows on the AI Control page
         before it moves. Above the object, the wrist camera looks for it (`label`, or the name
         find_object gave for that place) and corrects the place by up to 3 cm before the arm
-        goes down ("last_look" says what it saw). "result": "holding" (the gripper stopped on
-        something), "missed" (it shut all the way), or the step where it stopped ("steps" lists
-        them). Check with the wrist camera afterwards."""
+        goes down ("last_look" says what it saw). "result": "holding" (the gripper stopped above
+        its empty close: a thin pen counts), "missed" (it shut all the way), or the step where it
+        stopped ("steps" lists them); the message gives where the gripper stopped. Check
+        afterwards: a thin object (a pen) shows as a thin line between the jaws in the wrist
+        picture, and the stand camera's picture shows whether the object left its place."""
         return await run(
             "pick_at",
             x_cm=x_cm,

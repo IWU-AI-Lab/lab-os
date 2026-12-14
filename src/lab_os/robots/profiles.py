@@ -62,7 +62,7 @@ class Gripper:
     open_dir: tuple[float, float, float] | None = None  # moving jaw, in the wrist_roll frame
     jaw_side_cm: float = 0.0
     jaw_depth_cm: float = 2.0
-    held_pct: float = 15.0
+    empty_close_pct: float = 5.0
     pick_above_cm: float = 6.0
     pick_height_cm: tuple[float, float] = (0.5, 8.0)
     pick_off_cm: float = 1.5
@@ -158,7 +158,7 @@ def parse(name: str, raw: dict, source: str = "") -> Profile:
         for k in (
             "jaw_side_cm",
             "jaw_depth_cm",
-            "held_pct",
+            "empty_close_pct",
             "pick_above_cm",
             "pick_off_cm",
             "place_open_pct",
