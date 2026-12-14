@@ -53,4 +53,7 @@ gripper:
   # place_at opens the gripper this much more than it holds the object (issue #709): enough to let
   # go, not so far that the moving jaw pushes a thing beside it.
   place_open_pct: 15
+  # place_at's way down that stops more than this above the place keeps the gripper closed (issue
+  # #733): something under the gripper or the wrist camera's holder stopped the arm.
+  place_high_cm: 0.5
 skills: [move_joints, gripper, go_to_pose, move_to, pick_at, place_at, pose_view]

@@ -214,16 +214,17 @@ With `run_program`, the AI writes one short Python program, and the brain runs i
 Before anything moves, it checks the reach, that the point above is within 10 cm of the gripper, and the usual limits. AI Control shows each step just before it moves. The result is `holding` or `missed`. The pick ends early on STOP, or when a step stops more than 1.5 cm wrong.
 
 ## Putting down
-`place_at(x_cm, y_cm, below_cm=0, turn_deg=0, height_cm=None)` puts the held object down with its middle at (x, y), in one call (issue #709). It is the partner of `pick_at`: the normal way is `pick_at`, then `place_at`. `below_cm` is the height of the thing below the place: 0 for the table, 3.2 for the top of a Duplo brick. The steps:
-1. Turn the wrist by as much as the base turned since the pick, so that the object keeps its direction on the table. `turn_deg` turns it more, for example to match the thing below. When the turn is more than 30°, this step has more than one move.
+`place_at(x_cm, y_cm, below_cm=0, turn_deg=0, height_cm=None, keep_direction=False)` puts the held object down with its middle at (x, y), in one call (issue #709). It is the partner of `pick_at`: the normal way is `pick_at`, then `place_at`. `below_cm` is the height of the thing below the place: 0 for the table, 3.2 for the top of a Duplo brick. The steps:
+1. Turn the wrist, only when the person asks for a direction (issue #733). `keep_direction=True` turns it by as much as the base turned since the pick, so that the object keeps its direction on the table ("put it down the same way"). `turn_deg` turns it more ("turn it to face the cup"). The turn is the shortest one: the jaws look the same after 180°. When the turn is more than 30°, this step has more than one move. Without a direction, the wrist does not turn.
 2. Go 6 cm above the place, at the tool angle of the pick. Where that is too high to reach, the arm goes lower, to 2 cm at least. The gripper point goes 2 cm beside the object's middle, as in `pick_at`.
 3. Go straight down, until the object's bottom is on the thing below.
 4. Open the gripper 15 % more than it holds the object (`place_open_pct` in `config/robots/so101.yaml`).
 5. Go straight up.
+6. Turn the wrist back to where it was before step 1 (only after a turn in step 1).
 
 It needs something in the gripper. It uses the height and the tool angle that `pick_at` took. Give `height_cm` only when `pick_at` did not take the object. Before anything moves, it checks the reach, that the point above is within 10 cm of the gripper, and the usual limits. AI Control shows each step just before it moves. The result is one of these:
 - `placed`: `placed_cm` is the object's middle (from the joints), and `off_by_place_cm` is its distance from (x, y). When the wrist cannot turn far enough, `turned_deg` and the `message` say how far the object is turned.
-- `not_placed`: a step stopped more than 1.5 cm wrong. The arm stays there and does not open the gripper: the object is still in it.
+- `not_placed`: a step stopped more than 1.5 cm wrong, or step 3 stopped more than 0.5 cm above the place (`place_high_cm` in `config/robots/so101.yaml`). Then something under the gripper or the wrist camera's holder stopped the arm. The arm stays there and does not open the gripper: the object is still in it.
 - `stopped` or `disconnected`, with the step.
 
 ## Seeing the pose

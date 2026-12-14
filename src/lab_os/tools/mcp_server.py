@@ -83,8 +83,9 @@ wrist camera looks once more and corrects the place).
 Putting something down: the normal way is pick_at, then place_at. After pick_at says "holding",
 move_to within max_move_cm of the point above the place, then place_at(x, y, below_cm) (below_cm:
 the height of the thing below, 0 for the table). It computes the heights and the jaw's distance
-from the object's middle itself, keeps the object's direction on the table, and opens the gripper
-only at the place. Don't compute these yourself with single moves.
+from the object's middle itself, and opens the gripper only at the place. It turns the wrist only
+when the person asks for a direction: keep_direction=true ("put it down the same way"), or
+turn_deg ("turn it to face the cup"). Don't compute these yourself with single moves.
 
 Picking by hand (only when pick_at can't do it): come
 down from above pointing straight down (tool angle 180), with the gripper fully open; look with
@@ -371,21 +372,26 @@ def create_mcp_server(
         turn_deg: float = 0.0,
         height_cm: float | None = None,
         arm: str | None = None,
+        keep_direction: bool = False,
     ) -> dict:
         """Put down the object that the gripper holds, with its middle at (x, y) cm, in one
         call: the partner of pick_at. `below_cm`: the height of the thing below the place (0 =
-        the table; for example 3.2 for a Duplo brick's top). Steps: turn the wrist so the object
-        keeps its direction on the table from the pick (the base's turn would turn it; `turn_deg`
-        turns it more, for example to match the thing below), go 6 cm above the place at the
-        pick's tool angle, straight down until the object's bottom is on the thing below, open the
-        gripper only as far as needed, go straight up. It needs something in the gripper, and
-        it uses the height that pick_at took (`height_cm` only when no pick_at took the object).
-        Start within max_move_cm of the point above (move_to there first). Every point is checked
-        before anything moves. "result": "placed" (with "placed_cm", the object's middle from the
-        joints, "off_by_place_cm", and "turned_deg", how far the object is turned from its
-        direction at the pick when the wrist can't turn further), "not_placed" (a step ended
-        more than 1.5 cm off: the gripper did not open, the object is still in it), or the step
-        where it stopped. Check with the wrist camera afterwards."""
+        the table; for example 3.2 for a Duplo brick's top). The wrist does not turn unless the
+        person asks for a direction: `keep_direction` true ("put it down the same way") turns it
+        so the object keeps its direction on the table from the pick (the base's turn would turn
+        it); `turn_deg` turns it more, for example "turn it to face the cup". A turn is the
+        shortest one (the jaws look the same after 180°), and the wrist turns back after the
+        place. Steps: the turn (only when asked), go 6 cm above the place at the pick's tool
+        angle, straight down until the object's bottom is on the thing below, open the gripper
+        only as far as needed, go straight up, turn the wrist back (only after a turn). It needs
+        something in the gripper, and it uses the height that pick_at took (`height_cm` only when
+        no pick_at took the object). Start within max_move_cm of the point above (move_to there
+        first). Every point is checked before anything moves. "result": "placed" (with
+        "placed_cm", the object's middle from the joints, "off_by_place_cm", and "turned_deg",
+        how far the object is turned from the asked direction when the wrist can't turn
+        further), "not_placed" (a step ended more than 1.5 cm off, or the way down stopped more
+        than 0.5 cm above the place: the gripper did not open, the object is still in it), or
+        the step where it stopped. Check with the wrist camera afterwards."""
         return await run(
             "place_at",
             x_cm=x_cm,
@@ -394,6 +400,7 @@ def create_mcp_server(
             turn_deg=turn_deg,
             height_cm=height_cm,
             arm=arm,
+            keep_direction=keep_direction,
         )
 
     @server.tool(annotations=MOVE)
@@ -445,7 +452,8 @@ def create_mcp_server(
         surest "blue cube": {"x_cm", "y_cm"}, or None), search_for_object(label) (it moves the
         arm to look), table_point(camera, x_px, y_px),
         move_to(x_cm, y_cm, z_cm, tool_angle_deg=None), pick_at(x_cm, y_cm, height_cm=2.5,
-        label=None), place_at(x_cm, y_cm, below_cm=0, turn_deg=0, height_cm=None),
+        label=None), place_at(x_cm, y_cm, below_cm=0, turn_deg=0, height_cm=None,
+        keep_direction=False),
         gripper(open_pct), go_to_pose(name), move_joints(joints), preview_move(moves) (nothing
         moves), wait(seconds); each takes arm= for another arm. The Raspbot:
         turn(direction, degrees), drive(direction, cm=20), look(direction, degrees), approach(),

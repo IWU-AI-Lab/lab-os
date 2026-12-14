@@ -68,6 +68,7 @@ class Gripper:
     pick_off_cm: float = 1.5
     pick_angles_deg: tuple[float, ...] = (180.0, 170.0, 160.0, 150.0, 140.0, 130.0, 120.0)
     place_open_pct: float = 15.0
+    place_high_cm: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,7 @@ def parse(name: str, raw: dict, source: str = "") -> Profile:
             "pick_above_cm",
             "pick_off_cm",
             "place_open_pct",
+            "place_high_cm",
         ):
             if k in g:
                 g[k] = float(g[k])
