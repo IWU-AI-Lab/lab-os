@@ -1,7 +1,8 @@
 """place_at, the partner of pick_at (issue #709), on the fake SO-101: the five steps in order and
-announced before they move, the object keeps its direction on the table, the checks before
-anything moves, no open gripper far from the place, STOP mid-place, preview_move, programs. No
-hardware."""
+announced before they move, the object keeps its direction on the table when asked (issue #733:
+no turn otherwise, the shortest turn, the wrist back after the place), the checks before anything
+moves, no open gripper far from the place or high above it, STOP mid-place, preview_move,
+programs. No hardware."""
 
 import asyncio
 import json
@@ -72,32 +73,84 @@ async def test_the_object_goes_down_on_the_thing_below_and_the_gripper_opens_a_l
     assert 30 < opened["args"]["open_pct"] < 60  # 30 % held + the profile's place_open_pct
 
 
-async def test_the_object_keeps_its_direction_on_the_table():
-    """The base turns toward the new place; the wrist turns back by as much."""
+def wrist_targets(tools, n: int) -> list[float]:
+    """The wrist_roll targets of place_at's move_joints steps after log entry `n`."""
+    return [
+        e["args"]["joints"]["wrist_roll"]
+        for e in tools.calls.entries[n:]
+        if e["tool"] == "move_joints" and "wrist_roll" in e["args"].get("joints", {})
+    ]
+
+
+async def test_without_a_direction_the_wrist_does_not_turn():
+    """Issue #733: the base turns toward the new place; the wrist stays as it is."""
+    tools, task = await picked()
+    try:
+        await tools.call("move_to", x_cm=SPOT[0], y_cm=SPOT[1] + 7, z_cm=8.5, tool_angle_deg=180)
+        roll = tools.arm.read_joints()["wrist_roll"]
+        n = len(tools.calls.entries)
+        r = await tools.call("place_at", x_cm=SPOT[0], y_cm=SPOT[1] + 8)
+    finally:
+        task.cancel()
+    assert r["result"] == "placed"
+    assert not wrist_targets(tools, n)  # no turn, and no turn back
+    assert [s["step"][:3] for s in r["steps"]] == ["2/5", "3/5", "4/5", "5/5"]
+    assert r["turned_deg"] is None
+    assert tools.arm.read_joints()["wrist_roll"] == pytest.approx(roll, abs=1.0)
+
+
+async def test_keep_direction_keeps_it_and_turns_the_wrist_back():
+    """The base turns toward the new place; the wrist turns back by as much, and after the
+    place it turns back to where it was (issue #733)."""
     tools, task = await picked()
     try:
         before = jaw_yaw(tools)
         await tools.call("move_to", x_cm=SPOT[0], y_cm=SPOT[1] + 7, z_cm=8.5, tool_angle_deg=180)
         assert abs(jaw_yaw(tools) - before) > 10  # the base's turn turned it
-        r = await tools.call("place_at", x_cm=SPOT[0], y_cm=SPOT[1] + 8)
+        roll = tools.arm.read_joints()["wrist_roll"]
+        n = len(tools.calls.entries)
+        r = await tools.call("place_at", x_cm=SPOT[0], y_cm=SPOT[1] + 8, keep_direction=True)
     finally:
         task.cancel()
     assert r["result"] == "placed"
     assert abs(r["turned_deg"]) < 2
     assert "turned" not in r["message"]
+    targets = wrist_targets(tools, n)
+    assert abs(targets[0] - roll) > 5  # step 1 turned it
+    assert targets[-1] == pytest.approx(roll, abs=0.5)  # step 6 turned it back
+    assert r["steps"][-1]["step"].startswith("6/6 turn the wrist back")
+    assert tools.arm.read_joints()["wrist_roll"] == pytest.approx(roll, abs=1.0)
+
+
+async def test_the_turn_is_the_shortest_one():
+    """The jaws look the same after 180°: a direction 170° away is a turn of about 10°."""
+    tools, task = await picked()
+    try:
+        roll = tools.arm.read_joints()["wrist_roll"]
+        tools.held["yaw_deg"] = jaw_yaw(tools) + 170.0
+        n = len(tools.calls.entries)
+        r = await tools.call("place_at", x_cm=SPOT[0], y_cm=SPOT[1], keep_direction=True)
+    finally:
+        task.cancel()
+    assert r["result"] == "placed"
+    targets = wrist_targets(tools, n)
+    assert 5 < abs(targets[0] - roll) < 20
+    assert abs(r["turned_deg"]) < 2  # the same jaw direction
 
 
 async def test_turn_deg_turns_it_more():
     tools, task = await picked()
     try:
-        before = jaw_yaw(tools)
+        roll = tools.arm.read_joints()["wrist_roll"]
+        n = len(tools.calls.entries)
         r = await tools.call("place_at", x_cm=SPOT[0], y_cm=SPOT[1], turn_deg=30)
-        down = next(s for s in r["steps"] if s["step"].startswith("3/5"))
+        down = next(s for s in r["steps"] if s["step"].startswith("3/6"))
         assert down["result"] in ("arrived", "stopped_short")
     finally:
         task.cancel()
     assert abs(r["turned_deg"]) < 2  # turned as asked: 30° from its direction at the pick
-    assert abs((before + 30) - tools._yaw(tools.arm.read_joints())) < 3
+    assert 25 < abs(wrist_targets(tools, n)[0] - roll) < 35
+    assert tools.arm.read_joints()["wrist_roll"] == pytest.approx(roll, abs=1.0)  # back
 
 
 async def test_a_wrist_at_its_limit_says_how_much_the_object_is_turned():
@@ -189,6 +242,33 @@ async def test_far_from_the_place_it_does_not_open_the_gripper():
     assert r["result"] == "not_placed" and "did not open the gripper" in r["message"]
     assert not [e for e in tools.calls.entries[n:] if e["tool"] == "gripper"]
     assert tools.held is not None
+
+
+async def test_a_way_down_that_stops_1_cm_high_does_not_open_the_gripper():
+    """Issue #733: the wrist camera's holder sits on the cup's edge, 1 cm above the place. The
+    total miss (1 cm) is under pick_off_cm, but the height alone keeps the gripper closed."""
+    tools, task = await picked()
+    try:
+        move_to = tools.move_to
+
+        async def held_up(**args) -> dict:
+            r = await move_to(**args)
+            if args["z_cm"] < 4:  # step 3, the way down (above is 6 cm higher)
+                p = r["gripper_point_cm"]
+                r |= {"gripper_point_cm": p | {"z": p["z"] + 1.0}, "off_by_cm": 1.0}
+            return r
+
+        tools.move_to = held_up
+        n = len(tools.calls.entries)
+        r = await tools.call("place_at", x_cm=SPOT[0], y_cm=SPOT[1])
+    finally:
+        task.cancel()
+    assert r["result"] == "not_placed"
+    assert "above the place" in r["message"] and "still in it" in r["message"]
+    assert "wrist camera's holder" in r["message"]
+    assert not [e for e in tools.calls.entries[n:] if e["tool"] == "gripper"]
+    assert tools.held is not None
+    assert tools._gripper_pct(tools.arm.read_joints()["gripper"]) < 40  # still closed on it
 
 
 async def test_stop_mid_place_ends_it_there():

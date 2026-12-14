@@ -441,6 +441,22 @@ class ProgramRunner:
             out["search_for_object"] = lambda label, arm=None: use(
                 "search_for_object", arm, "move_to", label=label
             )
+
+        def place_at(
+            x_cm, y_cm, below_cm=0.0, turn_deg=0.0, height_cm=None, arm=None, keep_direction=False
+        ):
+            return use(
+                "place_at",
+                arm,
+                "place_at",
+                x_cm=x_cm,
+                y_cm=y_cm,
+                below_cm=below_cm,
+                turn_deg=turn_deg,
+                height_cm=height_cm,
+                keep_direction=keep_direction,
+            )
+
         each = {
             "move_joints": lambda joints, relative=False, arm=None: use(
                 "move_joints", arm, "move_joints", joints=joints, relative=relative
@@ -466,18 +482,7 @@ class ProgramRunner:
                 open_pct=open_pct,
                 label=label,
             ),
-            "place_at": lambda x_cm, y_cm, below_cm=0.0, turn_deg=0.0, height_cm=None, arm=None: (
-                use(
-                    "place_at",
-                    arm,
-                    "place_at",
-                    x_cm=x_cm,
-                    y_cm=y_cm,
-                    below_cm=below_cm,
-                    turn_deg=turn_deg,
-                    height_cm=height_cm,
-                )
-            ),
+            "place_at": place_at,
             # the Raspbot drives by cm (issue #657), a ROS 2 robot for seconds
             "drive": lambda direction, seconds=None, robot=None, speed_pct=None, cm=None: use(
                 "drive",
