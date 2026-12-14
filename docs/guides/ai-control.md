@@ -211,7 +211,7 @@ With `run_program`, the AI writes one short Python program, and the brain runs i
 4. Close.
 5. Lift back up.
 
-Before anything moves, it checks the reach, that the point above is within 10 cm of the gripper, and the usual limits. AI Control shows each step just before it moves. The result is `holding` or `missed`. The pick ends early on STOP, or when a step stops more than 1.5 cm wrong.
+Before anything moves, it checks the reach, that the point above is within 10 cm of the gripper, and the usual limits. AI Control shows each step just before it moves. The result is `holding` or `missed`. The result is `holding` when the gripper stops above the reading of an empty close (`empty_close_pct` in `config/robots/so101.yaml`, 8.5 % for the SO-101). Thus a thin object, for example a pen, counts as held. The message gives where the gripper stopped. The pick ends early on STOP, or when a step stops more than 1.5 cm wrong.
 
 ## Putting down
 `place_at(x_cm, y_cm, below_cm=0, turn_deg=0, height_cm=None, keep_direction=False)` puts the held object down with its middle at (x, y), in one call (issue #709). It is the partner of `pick_at`: the normal way is `pick_at`, then `place_at`. `below_cm` is the height of the thing below the place: 0 for the table, 3.2 for the top of a Duplo brick. The steps:

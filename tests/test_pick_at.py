@@ -79,6 +79,34 @@ async def test_jaws_stopped_on_something_say_holding():
     assert len(r["steps"]) == 5
 
 
+async def stop_at(pct: float) -> dict:
+    """pick_at's answer when the jaws stop `pct` % open (the tools' gripper scale)."""
+    probe = FakeArm()
+    lo, hi = probe.limits["gripper"].low + 3, probe.limits["gripper"].high - 3
+    tools, task = await make(CubeInTheJaws(stop_deg=lo + (hi - lo) * pct / 100))
+    try:
+        await near_the_spot(tools)
+        return await tools.call("pick_at", x_cm=SPOT[0], y_cm=SPOT[1])
+    finally:
+        task.cancel()
+
+
+async def test_a_thin_object_10_pct_open_counts_as_holding():
+    # Issue #734: a 1 cm pen stopped the SO-101's jaws at 10 %, under the old 15 % mark.
+    assert GRIP.empty_close_pct < 10
+    r = await stop_at(10)
+    assert r["result"] == "holding"
+    assert "stopped at 10.0 % open" in r["message"]  # the true number
+    assert "shut all the way" not in r["message"]
+
+
+async def test_an_empty_close_is_missed_and_says_the_true_number():
+    r = await stop_at(0)
+    assert r["result"] == "missed"
+    assert f"({r['gripper_open_pct']:.1f} % open)" in r["message"]
+    assert "shut all the way" in r["message"]
+
+
 async def test_too_far_away_is_refused_before_anything_moves():
     tools, task = await make()
     try:
