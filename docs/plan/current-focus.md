@@ -30,7 +30,7 @@
    - The stand camera stays where it is: its stand is attached to the base under the arm. Decide again after #692.
    - **The lab on 2026-12-10** (the short path, `docs/plan/log.md`): Claude Code did new tasks on the arm and on the Raspbot. The checklist steps that those runs showed are removed. The fixes from it: lane 1, in this order: #733 (`place_at`: turn the wrist only when asked, do not open when the arm stops high, turn the wrist back), #734 (a thin object counts as held). Lane 2: #735 (a spoken AI task keeps the person's words). "Drive to" keeps its distance as now (the builder).
    - **In the lab (next semester):** `docs/guides/lab-checklist.md` → "First: full runs by the AI".
-7. **The voice's models** (#675, label `backlog`): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Not this week (the builder); move it to lane 3 after the lab week.
+7. **The voice's models** (#675): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Part 1 (the comparison) is in lane 3 since 2026-12-14; Part 2 waits for the builder's choice.
 8. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
 
 ## Rules for this focus
