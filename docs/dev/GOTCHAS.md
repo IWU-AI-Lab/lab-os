@@ -6,6 +6,21 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-09 — Seven tests were red on main after the lanes merged without running tests
+**What:** the lanes of 2026-12-08 merged 13 pull requests under the rule "write tests, do not run them". GitHub's run on the last merge had seven red tests. One was a code bug, and one was a missing allow-list line (the next entry). The others were tests that the agents wrote wrong (for example, a fake car with no camera).
+**Why:** no test ran before a merge, so each mistake stayed hidden.
+**Fix:** #726 and #727. The code bug: `TeleopLoop.held_goal` was set only at the freeze's tick, so a second AI move that came before that tick started from the old joints. Now the loop sets it when the move arrives. While the no-run rule holds, the lead waits for GitHub's run on the last merge one time, at the end, and corrects the red tests then.
+
+### 2026-12-09 — Claude Code cannot add a tool to the allow list in `.claude/settings.json`
+**What:** a new AI tool (`place_at`, issue #695) needed its line in the allow list, and its permission test was red. Claude Code's auto mode refused to write the line ("Undermining Oversight").
+**Why:** Claude Code's own safety check blocks a change to its permissions. The project's rule also keeps `.claude/` changes for the builder.
+**Fix:** the builder added the line on GitHub's website (it works away from the lab). The job that adds an AI tool says in its report which line to add.
+
+### 2026-12-08 — Two lanes gave their lab steps the same number
+**What:** issues #706 and #708 ran in two lanes at the same time. Each added a step to `docs/guides/lab-checklist.md` with the next free RB number, so both had the same number.
+**Why:** each lane read the checklist before the other merged. Git merged the two steps without a conflict.
+**Fix:** the lead renumbered them RB.49 and RB.50 at the check before the merge. The lead checks the step numbers of each lane's pull request before the merge.
+
 ### 2026-12-08 — The arm hung lower with each try of the same move (issue #693)
 **What:** in lab step AI.23, "Hand me the cube" sent the same `move_to` above the cube 8 times. The misses were 1.1, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8 and 1.8 cm: each try was worse or equal. Later, the same target gave 8.1, 7.7 and 6.9 cm high for 9 cm, and a move up of 1.3 cm went down.
 **Why:** two things together. (1) After each AI move the teleop loop freezes the arm, and the SO-101's `stop()` sets the goal to where the motors are. A loaded joint that hangs 1° low under its goal then hangs 1° low under the new, lower goal. (2) The next move started from the measured joints (`_joints_now`), which already hung low. So the lost height was never given back, and each freeze took a little more. GOTCHAS 2026-12-08 (issue #648) saw the same for a short hold.
