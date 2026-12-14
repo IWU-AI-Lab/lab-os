@@ -28,6 +28,17 @@ log = logging.getLogger(__name__)
 
 TASK = "start_robot_task"
 MAX_SAID = 300  # characters of a task's message that are said
+# The person's words reach the task unchanged, with each condition and limit (issue #735: "if you
+# can find it" was lost when the description asked for a short goal).
+GOAL = (
+    "the person's request for the robot in the person's own words. Keep every condition, "
+    "distance, speed and limit that the person said (for example 'if you can find it', 'very "
+    "close', 'for 3 minutes'). Do not shorten or summarize it. Remove only the wake word, the "
+    "robot's name when it only selects the robot, and the AI's name when it only selects the AI "
+    "('with Claude Code'). For example, 'just drive the Raspbot to the chair if you can find it, "
+    "and stop very close to it' gives 'just drive to the chair if you can find it, and stop very "
+    "close to it'"
+)
 
 RULES = """\
 With start_robot_task you start an AI task: a robot then works toward a goal by itself (it looks,
@@ -84,10 +95,6 @@ class TaskDesk:
         names = [r.name for r in self._robots()]
         if not names:
             return None
-        goal = (
-            "the goal in the person's own words, short, without the robot's name (for example "
-            '"drive to the door")'
-        )
         ais = self.task().status()["setups"]
         which = (
             "only when the person names the AI that must do the task (for example 'with Claude "
@@ -104,7 +111,7 @@ class TaskDesk:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "goal": {"type": "string", "description": goal},
+                        "goal": {"type": "string", "description": GOAL},
                         "robot": {"type": "string", "enum": names},
                     }
                     | ({"ai": named} if ais else {}),
