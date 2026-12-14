@@ -18,7 +18,7 @@ refuses; it never trusts the numbers it's given:
   117); it checks every point first and says each step on the AI Control page before it moves
   (decision 2026-11-16, docs/dev/existing-work-teleop-ai.md).
 - **place_at** (issue #709): the partner of pick_at (above, straight down, open as far as needed,
-  straight up), with the object turned back to its direction on the table at the pick.
+  straight up); it turns the wrist only when asked, then back (issue #733).
 - **stop**: always allowed. STOP on any page also ends a move ("stopped"), and the whole request
   that the move is part of (`request`, issue #625): after a STOP between two moves, for example
   while a picture is taken, no later move of the request starts. The same when May drive is taken
