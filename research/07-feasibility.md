@@ -10,7 +10,7 @@ Written by the catch-up agent (the 05:45 agent did not write this file). Researc
 2. **LeRobot 0.7.1 breaks exactly one call in lab-os:** `bus.broadcast_ping()` in `src/lab_os/plugins/so101/setup.py:198` (verified in the 0.7.1 source). It also needs NVIDIA driver ≥580.65 (CUDA 13 torch). Check the desktop's driver before the upgrade.
 3. **"Say it, and the arm draws it" is the best demo, but the floor and the arm's accuracy are the risks.** The one open project (`robot-pintor-so101`, MIT, LeRobot 0.7) uses a 45-point pen calibration, not inverse kinematics.
 4. **The hand gate is a safety-rule change.** The reference project (Pathfinder) has no licence: copy the idea (150 ms watchdog, latched stop), not the code. Its pull request stays open for the builder.
-5. **"Fast front, slow back" voice has a real product to copy:** OpenAI's GPT-Live (search only: `gpt-live-1` about $0.05/min, deprecated for GPT-Live-1.1). Skydive (2026-12-14) has no API. Combine it with #675 (OpenAI ends `tts-1-hd` on 2027-01-06).
+5. **"Fast front, slow back" voice has a real product to copy:** OpenAI's GPT-Live-1.1, in the API since 2026-11-19 (search only, several sources agree: $0.05/min active, $0.02/min in standby, the back model's tokens apart). Skydive (2026-12-14) has no API. Combine it with #675 (OpenAI ends `tts-1-hd` on 2027-01-06).
 6. **"Make me a part" works offline with two small MCP servers** (build123d-mcp, Apache-2.0; openscad-mcp, MIT). CADAM is not offline (cloud keys, Supabase). A person always presses Print.
 7. **The moonshot: MuJoCo Playground 1.x trains `SO101PickCube` in simulation and runs it on a real SO-101.** 1.x is MuJoCo Warp + PyTorch, not JAX. Its real-arm program has its own driver and calibration and skips lab-os's safety layer: so101-white only.
 
@@ -39,6 +39,7 @@ I read the ranked lists of 02–06 and chose by value for the lab, effort, risk 
 - Search only: a Meta Quest Browser engineer wrote on a W3C list that Quest Browser implements `GamepadHapticActuator.pulse()` and that WebXR content uses it widely (https://lists.w3.org/Archives/Public/public-webapps-github/2022Oct/0540.html). Meta's Touch Pro page names `hapticActuators[0]` as the main motor (developers.meta.com did not open).
 - Search only: in 2025-12 the same engineer wrote that Quest Browser "would love to get better haptics support". No official source says that the newer `vibrationActuator.playEffect()` works on Quest.
 - Risks found: a Meta bug report says some WebXR apps do not vibrate; desktop Chrome over a Link cable gives no vibration. No source compares `immersive-ar` with `immersive-vr`.
+- Second pass (search only, 2026-12-15 10:50): Meta's feedback portal has a report on Quest OS v2.1 where WebXR vibration goes to **the wrong controller** (the left one buzzes for the right hand). The report shows "Fix complete", but no 2026 Quest Browser release note confirms the fix. No source confirms `playEffect()` on Quest. The immersive-web issue #1423 tracks better WebXR haptics.
 
 **The fit in lab-os.**
 - `src/lab_os/teleop/web/xr.js` already reads `src.gamepad` in `readController()` (line 54). Add a small `haptics.js` next to it: `buzz(hand, strength, ms)` tries `gamepad.hapticActuators?.[0]?.pulse()`, then `vibrationActuator?.playEffect()`, and does nothing when neither exists.
@@ -51,7 +52,7 @@ I read the ranked lists of 02–06 and chose by value for the lab, effort, risk 
 
 **First experiment (one day or less).**
 1. Add a test button to the XR page's debug view that calls `pulse(0.6, 80)` on each hand.
-2. Open the page on a Quest 3 in `immersive-vr`, then in `immersive-ar`. Write down which works.
+2. Open the page on a Quest 3 in `immersive-vr`, then in `immersive-ar`. Write down which works, and check that the correct hand buzzes (the routing bug above).
 3. Connect the freeze event to a long buzz (`1.0`, 200 ms). Press A/X and feel it.
 4. Connect the soft limit to a short buzz with a 300 ms gap. Drive the fake arm to a limit (`lab-os serve --fake so101`).
 
@@ -181,6 +182,7 @@ I read the ranked lists of 02–06 and chose by value for the lab, effort, risk 
 **Re-verified.**
 - Search only (many outlets agree): OpenAI's **Skydive** launched on 2026-12-14 in the ChatGPT macOS app. It streams the live screen and voice; OpenAI says 17× faster computer use (26× at the fastest setting). It has **no developer API**: lab-os cannot use it.
 - Search only: **GPT-Live-1** and **GPT-Live-1 mini** (2026-07-08) are full-duplex voice models that hand hard work to a back model. In the API, `gpt-live-1` costs about $0.05 per minute, the back model and tools apart. Its page says it is deprecated (shutdown 2027-06-01) for **GPT-Live-1.1**. This is the clearest product of the pattern.
+- Second pass (search only; many third-party pages agree, the OpenAI pricing page did not open): **GPT-Live-1.1 is in the API since 2026-11-19** at $0.05 per minute active and $0.02 per minute in **standby**. Standby works only on WebRTC sessions while inference is paused; a muted microphone still bills at the active rate. Billing is per second. Reasoning and tool calls of the back model bill apart. For lab-os: a screen that waits for the wake word must pause the session (standby) or close it, else an open house day with 3 screens costs about $0.05 × 60 × 8 × 3 = $72 (speculation).
 - Search only: OpenAI Realtime (`gpt-realtime`, $32/$64 per 1M audio tokens; `-mini` $10/$20) and Gemini's newest Live model (about $0.005/min in, $0.018/min out) both exist. The docs did not open.
 - Verified (opened): local parts for an offline mode: Kyutai Pocket TTS (MIT, 10.6k stars, `pocket-tts` 4.0.1, CPU); Kyutai Unmute needs ≥16 GB of GPU memory (more than the lab's 12 GB); NemotronLabs VoiceChat needs an 80 GB GPU (search only). faster-whisper 1.2.1 (MIT) + Pocket TTS is the best local pair.
 
@@ -192,7 +194,7 @@ I read the ranked lists of 02–06 and chose by value for the lab, effort, risk 
 - The nearest screen answers (quick job 70), the persona's voice and the spend count stay. The current pipeline stays as the fallback and the offline mode.
 - Do this together with #675 (OpenAI ends `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26).
 
-**Effort and price.** 4–6 sessions. About $0.05/min for the front (speculation from the search price) plus the back's tokens: one hour of open house is about $3 plus the back. The free Gemini key can be a second front.
+**Effort and price.** 4–6 sessions. $0.05/min for the front while it talks, $0.02/min in standby (search only), plus the back's tokens: one hour of open house is about $3 per screen plus the back. Open the session at the wake word and close it after about 30 s of silence. The free Gemini key can be a second front.
 
 **Risks.** Two models can say different things: the front must only say what the back answered about robots. Interruption during a back tool call must not cancel a move halfway without the freeze (the move finishes or freezes; it never stops in an unknown state). Many microphones in one room. Offline: the front needs the internet.
 
@@ -294,4 +296,5 @@ I read the ranked lists of 02–06 and chose by value for the lab, effort, risk 
 
 - The catch-up agent wrote this file at about 10:15–11:00 (America/Indianapolis). Two helper agents re-verified items 1–4 and 5–8 with web searches, PyPI, GitHub pages and shallow clones (read only, no code run). I checked the lab-os code places with `grep` myself.
 - Blocked hosts in this session: developer.mozilla.org, developers.meta.com, developers.openai.com, ai.google.dev, caniuse.com and several news sites. Their facts are marked "search only". `gh api` for other repositories returned 403.
+- Second pass (the 10:45 scheduled agent): it found this file complete. It checked every lab-os code place again with `grep` (all correct on `impromptu-research`), and re-searched items 1 and 6. developer.mozilla.org and www.i-scoop.eu did not resolve in this session either, so the new facts are "search only".
 - Not run: no LeRobot, Playground, MediaPipe, CAD server or voice model. Every "works" or "breaks" comes from reading the source or the docs.
