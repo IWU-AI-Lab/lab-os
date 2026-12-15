@@ -1,14 +1,21 @@
 # Adjacent technologies as starting points for lab-os (research of 2026-12-15)
 
-Draft. The sections come in the next commits.
+Technologies outside robotics and AI assistants, and the lab-os features they can start. Four helper agents searched four groups in parallel; I checked overlaps with reports 01–05 and with lab-os's code.
 
 ## Top findings
 
-(Comes later.)
+1. **Free and new for lab-os: Quest controller vibration.** WebXR `hapticActuators[0].pulse()` works in Quest Browser (search only); lab-os does not use it yet. Buzz on gripper contact, soft limits and STOP (B1).
+2. **A $50 WLED light strip shows the robots' state to the whole room** (red = STOP, amber = moving). WLED v16.0.1, 19.2k stars, local JSON API (verified) (A1).
+3. **Sound costs nothing:** an AI-made sound set (Stable Audio Open Small, local) and Web Audio spatial sound let each robot speak from its own place (B2, B3).
+4. **Soft TPU Fin Ray fingers (ParaFlex, under $20) + `build123d-mcp` give a real "design it with the assistant" demo** — on so101-white only, because a new gripper needs a new calibration (D2).
+5. **A $5–8 LD2450 radar can slow an arm when a person comes near** — an extra layer only, never a safety function (C1).
+6. **Home Assistant 2026.12 has a built-in MCP server at `/api/mcp`** (verified in its source): lights, plugs and buttons with no lab-os drivers. Keep it optional and off the safety path (A3).
+7. **Stable Fast 3D (about 6 GB) fits the 12 GB GPU; SAM 3D Objects (32 GB) does not**, and TRELLIS.2 fits only with tricks (D1).
+8. **Skip:** event cameras, eye tracking (no Meta headset has it now), Meta's Neural Band (gated), mid-air ultrasonic haptics, DMX, drones.
 
 ## How to read this file
 
-Each item has six parts: **What** (the technology) → **Feature** (the lab-os feature it starts) → **Cost** → **Maturity** → **Effort** → **First step**. "Verified" means that a page was opened or PyPI was checked on 2026-12-15. "Search only" means that the fact comes from search results (the links are the search results). "Speculation" is my own opinion. Sections 4 (sci-fi) and 5 (demos) already cover the projector table, NFC stickers, Pepper's ghost, Looking Glass, a Muse EEG demo, Crazyflie swarms and the printer MCP servers. This file does not repeat them; it adds only new facts.
+Each item has six parts: **What** (the technology) → **Feature** (the lab-os feature it starts) → **Cost** → **Maturity** → **Effort** → **First step**. "Verified" means that a page was opened or PyPI was checked on 2026-12-15. "Search only" means that the fact comes from search results (the links are the search results). "Speculation" is my own opinion. Reports 04 (sci-fi) and 05 (demos), and report 02 (printers, CAD), already cover the projector table, NFC stickers, Pepper's ghost, Looking Glass, a Muse EEG demo, Crazyflie swarms and the printer MCP servers. This file does not repeat them; it adds only new facts.
 
 ## A. Room signals: the room shows the robots' state
 
@@ -179,23 +186,26 @@ Each item has six parts: **What** (the technology) → **Feature** (the lab-os f
 
 ## Ranked top 10
 
-Score: value for visitors and daily use (V, 1–5), low cost (C, 1–5, 5 = cheapest), low effort (E, 1–5, 5 = easiest). Total = V×2 + C + E.
+The order is my judgment (speculation): value for the visitor demo and for daily use first, then cost and effort. All ten work offline.
 
-| # | Item | V | C | E | Total | Cost | First step |
-|---|---|---|---|---|---|---|---|
-| 1 | Quest controller vibration in teleop (B1) | 4 | 5 | 5 | 18 | $0 | `pulse(0.5, 50)` on a button |
-| 2 | WLED room light shows the robots' state (A1) | 5 | 4 | 4 | 18 | ~$50 | one strip, one `curl` |
-| 3 | AI-made robot sound set, stored offline (B3) | 4 | 5 | 5 | 18 | $0 | 10 "done"/"error" candidates |
-| 4 | Spatial voice: the robot that acts speaks (B2) | 4 | 5 | 4 | 17 | $0 | one beep at the arm's place |
-| 5 | Soft TPU fingers + "design a finger" loop on so101-white (D2) | 5 | 5 | 3 | 18 → 5th (needs a calibration) | <$20 | print one finger pair |
-| 6 | mmWave radar zones beside each arm (C1) | 4 | 5 | 3 | 16 | ~$12/arm | plot one LD2450 |
-| 7 | Desk knobs, pedal, Stream Deck, SpaceMouse (B4) | 3 | 4 | 4 | 14 | $20–150 | MIDI knob → fake wrist |
-| 8 | E-paper sign on each robot (A2) | 3 | 3 | 4 | 13 | ~$50 + tags | AP + 2 tags |
-| 9 | Phone scan of the lab as the device map (C3) | 3 | 5 | 3 | 14 → 9th (needs a 3D page) | $0 | Scaniverse → Spark page |
-| 10 | Photo to 3D model with Stable Fast 3D (D1) | 4 | 5 | 2 | 15 → 10th (GPU contention) | $0 | one GLB of the cube |
+| # | Item | Cost | Effort | Why this place |
+|---|---|---|---|---|
+| 1 | Quest controller vibration in teleop (B1) | $0 | 1 day | The visitor in the headset feels contact and limits. No hardware. |
+| 2 | WLED room light shows the robots' state (A1) | ~$50 | 1–2 days | Everyone in the room sees STOP, moving and idle. |
+| 3 | AI-made robot sound set, stored offline (B3) | $0 | 1 day | One consistent sound per event, per persona. |
+| 4 | Spatial voice: the robot that acts speaks from its place (B2) | $0 | 1–2 days | Makes several robots and personas easy to follow in the Quest. |
+| 5 | Soft TPU fingers + "design a finger" loop on so101-white (D2) | <$20 | 2–3 days + one calibration | Safer grip for visitors, and a real "created with the assistant" result. |
+| 6 | mmWave radar zones beside each arm (C1) | ~$12 per arm | 3–5 days | An extra slow-down when a person is near, and "someone came in". |
+| 7 | Desk knobs, foot pedal, Stream Deck, SpaceMouse (B4) | $20–150 | 1–3 days each | Fine jogging and hands-free recording on the desk. |
+| 8 | E-paper sign on each robot (A2) | ~$50 + tags | 2–3 days | Names, state and QR codes that stay when lab-os is off. |
+| 9 | Phone scan of the lab as the device map (C3) | $0 | 2–4 days | Real device places for the System Map, the Quest, sound and radar zones. |
+| 10 | Photo to 3D model with Stable Fast 3D (D1) | $0 | 2–4 days | "Make a model of this" in one step; shares the GPU, so run it alone. |
 
 Next after the 10: the Raspberry Pi AI Camera on the Raspbot (C2), Home Assistant as a gateway (A3), the EMG grip (B5), the ESP32 table robots (D3), the watch (A5), UWB (C4).
 
 ## Method note
 
-- This cloud session could not open most shop pages and could not read GitHub repository data (the network allowlist blocks them). PyPI was reachable. Thus most facts here are "search only": they come from search results with links, not from an opened page. A fact marked "verified" was checked on PyPI or an opened page.
+- Four helper agents searched four groups (room signals, sensing, operator interfaces, making) with many searches each. I merged their results, removed what reports 01–05 already have, and checked lab-os's code with `grep` (no haptics, no spatial sound; servo temperatures already on the Diagnostics page).
+- This cloud session could not open most shop pages and `gh api` could not read other repositories (the network allowlist and the GitHub scope block them). PyPI and many github.com pages were reachable, so star counts come from the opened GitHub pages. Thus most facts here are "search only": they come from search results with links, not from an opened page. A fact marked "verified" was checked on PyPI or an opened page.
+- All prices are search results from about 2026-11 to 2026-12. Check them on the shop page before a purchase.
+- Hosts that must be allowed to verify the prices: the shops (thepihut.com, shop.pimoroni.com, bhaptics.com, shop.openbci.com, store.bitcraze.io), home-assistant.io, kno.wled.ge, huggingface.co.
