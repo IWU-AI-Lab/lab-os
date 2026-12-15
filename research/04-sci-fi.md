@@ -8,7 +8,14 @@ Research only. Nothing here is a plan or a decision. A cloud agent wrote it over
 
 ## Top findings
 
-(First save. The sections are being written.)
+1. **The builder's "tap a phone, then another screen" gesture needs no app:** an NFC sticker with an https URL opens on iPhones (XS and later) and Android phones; stickers cost about $0.20 (section 15, search only for the Apple fact).
+2. **E.D.I.T.H. is buildable in 2026.** Meta's Wearables toolkit now has a display module for the $799 Ray-Ban Display (verified on GitHub, developer preview). The cheapest pair is Even G2 ($599, HUD, no camera) plus a $25 ESP32S3 camera (OpenGlass → omiGlass). Build a fake `/glasses` page first (section 1).
+3. **The replicator is mostly existing work:** CADAM (GPL-3.0, 5.5k stars) turns text into parametric OpenSCAD; `mcp-3D-printer-server` (286 stars) drives OctoPrint, Klipper and Bambu (Developer Mode). A person presses Print (section 10).
+4. **The MAGI vote is a real research area** (MADRA, SAFER, VerifyLLM; llm-council 27.6k stars). Use it as advice in front of AI moves, never as the safety layer (section 7).
+5. **Do not buy a Leap Motion:** ROLI bought Ultraleap and the controller is end of life (search only). MediaPipe 1.4.0 (2026-12-11), already in lab-os, covers the Iron Man and Minority Report gestures (section 2).
+6. **Real Steel's "Mirror" is a small step:** lab-os already has webcam hand teleop; the pose model drives both arms with the same clutch and freeze (section 9).
+7. **A projected table around the arm** (Folk Computer as a reference, Apache-2.0) shows the AI's next target before a move: magic and a safety gain (section 4).
+8. **Cheap hologram = Pepper's ghost** (under $30, any web page). Looking Glass Go is sold out; LED fans have no live control (section 3).
 
 ---
 
@@ -380,3 +387,26 @@ Real phone echolocation exists only as research (BatMapper, MobiSys 2017; ELF-SL
 - **Holographic LED fans**: no live control (section 3).
 - **Crazyflie swarms, Voxon, Snap Specs, Unitree R1**: real, but far above a student budget.
 - **Jurassic Park's 3D file browser (FSN)**: fun, but section 6 does the same with live data.
+
+---
+
+## Ranked top 10
+
+The rank weighs magic, practical value, cost and how much of it lab-os already has (speculation, my own judgment).
+
+| # | Feature (inspiration) | Magic | Practical | Cost | Effort (sessions) | Section |
+|---|---|---|---|---|---|---|
+| 1 | Tap the phone on a screen's NFC sticker, and the item moves there (The Expanse) | 4 | 5 | ~$10 | 2–3 | 15 |
+| 2 | "Computer, make me a part" → CAD → preview → a person presses Print (Star Trek replicator) | 5 | 4 | $0 + cents | 3–5 | 10 |
+| 3 | The projected table around the real arm: reach, limits, the AI's next target (Iron Man's workshop table) | 5 | 4 | $150–500 | 3–5 | 4 |
+| 4 | Mirror: the arms copy a visitor's body from a webcam (Real Steel) | 5 | 4 | $0 | 2–3 | 9 |
+| 5 | Grab the arm's 3D model in the air in the VR hub, and by webcam gestures (Iron Man 2, Minority Report) | 5 | 3 | $0 | 2–5 | 2 |
+| 6 | The MAGI vote before an AI move, shown as three panels (Evangelion) | 4 | 4 | model cost ×3 | 2–3 | 7 |
+| 7 | The lab's AI glasses: a fake `/glasses` HUD page first, then Even G2 + an ESP32S3 camera or Meta Ray-Ban Display (E.D.I.T.H.) | 5 | 3 | $0 → $630–800 | 4–10 | 1 |
+| 8 | Humor, honesty and sarcasm settings for each persona (TARS) | 4 | 4 | $0 | 1 | 8 |
+| 9 | Body language: keyframe "nod", "shrug", "wave" for the arms and the Raspbot head (WALL-E, BB-8) | 4 | 3 | $0 | 2–3 | 13 |
+| 10 | A Pepper's ghost "hologram" of the live arm model on a spare screen (Star Wars, J.A.R.V.I.S.) | 4 | 3 | ~$30 | 1–2 | 3 |
+
+Close behind: the camera-in-use eye (17; small, but it makes 1, 5 and 12 safe to show), the face-following camera arm (12), the spoken "freeze" phrase (16; a safety-rule change), and the tool tray for Dum-E (11).
+
+**Safety notes for the list.** Items 4 and 6 and the "Drift" variant of 9 touch the motion path: they go through the existing safety layer and start on the fake arm. "Drift" and the spoken freeze phrase change safety rules, so their pull requests stay open for the builder (AGENTS.md). The glasses, the hologram and the 3D model never send motion.
