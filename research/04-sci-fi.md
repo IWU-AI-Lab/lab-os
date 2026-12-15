@@ -144,3 +144,239 @@ Real phone echolocation exists only as research (BatMapper, MobiSys 2017; ELF-SL
 **Magic 3 / Practical 3.** Cheap and visible; it also shows faults ("which link is dead?").
 
 **First step.** Feed the System Map's existing device list into 3d-force-graph on a test page; colour each node by its live state.
+
+---
+
+## 7. Evangelion's MAGI (three AIs vote) → a vote before an AI moves a robot
+
+**The inspiration.** NERV's MAGI is three computers (MELCHIOR, BALTHASAR, CASPER). Each one votes; the screen shows three panels that turn "APPROVE" or "DENY".
+
+**The real feature.** A "MAGI check" in front of the brain's move tools when an AI plans a move (not for teleop). Three different models (for example Claude, GPT and a local model on the RTX) each get the plan, the camera picture and the limits, and vote approve or deny with one reason. The move runs only on a 2-of-3 or 3-of-3 vote. The hub shows three panels. **The vote is advice only**: STOP, the soft limits and one controller at a time stay the real safety layer (`SAFETY.md`).
+
+**What exists today.**
+- `karpathy/llm-council`: 27.6k stars, last commit 2025-11-22, no licence on the page (verified). Models answer, rank each other blind, and a "chairman" writes the answer. Copy the idea, not the code.
+- Research (search only; arXiv was blocked): MADRA, multi-agent debate for risk-aware robot planning (arXiv 2511.21460); SAFER, a planner LLM plus a safety-judge LLM (arXiv 2503.15707); VerifyLLM, plan checks with LTL logic (arXiv 2507.05118).
+- One honest warning from `rachittshah/llmcouncil` (search only): "consensus is not verification." Three models can agree and still be wrong.
+- It fits the existing ideas "Say before moving" and "One AI budget for every brain" (the vote costs three calls).
+
+**Cost and effort.** $0 hardware; about 3× the model cost of each AI move. 2–3 sessions.
+
+**Magic 4 / Practical 4.** A strong demo ("the AIs argue, then the arm moves") and a real second opinion for slow AI moves.
+
+**First step.** On the fake arm, wrap the AI move path: send the plan to three model setups that lab-os already has (`fast`, `strong`, `local`), log the three votes, and show them as three panels in AI Control. Start in "log only" mode (the votes do not block) to see how often they disagree.
+
+---
+
+## 8. TARS and CASE (Interstellar) → humor and honesty settings, and a robot that changes shape
+
+**The inspiration.** Cooper says "Humor 75 %"; TARS answers with a joke. TARS is a set of slabs that walk, roll and change shape.
+
+**The real feature.** Each persona gets three settings in ⚙ → Assistant: **Humor %**, **Honesty %** (how blunt) and **Sarcasm %**, written into its system prompt. A voice command sets them ("TARS, humor to 60 percent"). lab-os already has a "TARS" wake word (quick job 90) and the black-hole background idea, so a TARS persona is near.
+
+**What exists today.**
+- `metaforismo/TarsGPT`: humor, honesty and sarcasm 0–100 % on a web page or by voice; a Pi 5 TARS replica with a PCA9685 board and MG996R servos; MIT code, CC BY-NC 4.0 printed parts; 26 stars (verified). https://github.com/metaforismo/TarsGPT
+- TARS-AI-Community/TARS-AI is the base of most replicas; RIG-TARS kit about $99 (search only).
+- ChatGPT has personality presets and Warmth / Enthusiasm sliders (search only, from OpenAI's GPT-5.1 page).
+- **Persona vectors** (Anthropic, arXiv 2507.21509): steer a trait inside an open model while it answers. Code `safety-research/persona_vectors`, Apache-2.0, 488 stars (verified). Runs on the RTX with a 7B open model only.
+
+**Cost and effort.** The sliders: $0, 1 session. A TARS replica: about $100–150 of servos and PETG, 6–10 sessions (speculation). Persona vectors: a research demo of 3–4 sessions.
+
+**Magic 4 / Practical 4** (the sliders). **Magic 5 / Practical 2** (the replica).
+
+**First step.** Add the three numbers to the persona config and a sentence for each level in the system prompt. Keep "Honesty" from ever turning off safety messages: a robot state ("STOP not confirmed") is always said plainly.
+
+---
+
+## 9. Real Steel and Pacific Rim → the arms copy your body ("Mirror"), and two pilots share one robot ("Drift")
+
+**The inspiration.** In Real Steel, the boxing robot Atom copies Charlie's moves. In Pacific Rim, two pilots share one giant robot: each pilot drives one half.
+
+**The real feature.**
+- **Mirror:** a webcam sees the visitor's whole upper body; the left arm drives one SO-101 and the right arm the other (shoulder, elbow, wrist). lab-os already has webcam **hand** teleop (`/webcam`, MediaPipe) with the clutch and the freeze; Mirror uses the pose model instead of the hand model and feeds the same path. It fits the idea "Two arms at once".
+- **Drift:** two visitors drive one arm together. Pilot A (the Quest) owns the shoulder and elbow; pilot B (a webcam or a phone) owns the wrist and gripper. Each joint group has exactly one controller, so "one controller at a time" holds per joint group. This is a **safety-rule change**: its pull request stays open for the builder.
+
+**What exists today.**
+- `jaimelopezruiz/so101-markerless-teleop`: MediaPipe body pose → a radial map → its own 5-DOF IK → LeRobot; it waits in a ready pose so the arm does not jump (verified; 0 stars, no licence). Others (search only): `steven-tired/mediapipe-so101`, `filipgluszak/so101-hand-teleop`.
+- MediaPipe 1.4.0 has the pose landmarker (verified on npm, 2026-12-11).
+- Two pilots: no paper matches exactly; the research names are "shared control" and "dyadic teleoperation" (Frontiers 2025, doi 10.3389/frobt.2025.1621033; search only).
+- Humanoids for a real "Atom": Hiwonder AiNex $730–1,000; Unitree R1 $4,900+ with no developer access on the cheap models (search only). Too much for now.
+
+**Cost and effort.** $0. Mirror: 2–3 sessions on the fake arm. Drift: 3–4 sessions plus the builder's review.
+
+**Magic 5 / Practical 4.** No headset needed, so a whole visitor group can try it. Keep the speed caps low and a large clearance between the two arms.
+
+**First step.** Copy `/webcam` to a test page that uses the pose landmarker, maps one human arm to the fake arm's shoulder, elbow and wrist, and keeps the clutch and the freeze unchanged.
+
+---
+
+## 10. The Star Trek computer and the replicator → "Computer, make me a cable clip" → a 3D-printed part
+
+**The inspiration.** "Computer, tea, Earl Grey, hot." The voice asks; the wall makes the thing.
+
+**The real feature.** The persona that answers "OK computer" (already the Lab Assistant's wake word) takes a request for a simple part. An LLM writes parametric CAD code (OpenSCAD or build123d), runs it, fixes errors, and makes an STL. The hub shows a 3D preview with sliders for the sizes. **A person presses Print**; the brain sends the file to the printer. It is the "replicator" version of the existing idea "The assistant works in the engineers' programs" and of `builder-vision.md` ("Help the builder design or create something real").
+
+**What exists today.**
+- `Adam-CAD/CADAM`: text or a picture → a parametric OpenSCAD model in the browser (WASM) with sliders; exports STL; GPL-3.0; 5.5k stars (verified). It uses the Claude API and Supabase; it can be self-hosted.
+- Research on LLM CAD code (search only): CAD-Coder (NeurIPS 2025, CadQuery), IterCAD (write, run, fix loop with CadQuery or build123d, arXiv 2606.13368).
+- Zoo Text-to-CAD: about $0.50 per minute with some free minutes each month (search only; zoo.dev was blocked).
+- Printers: `DMontgomery40/mcp-3D-printer-server` (GPL-2.0, 286 stars, verified): Bambu, OctoPrint, Moonraker/Klipper, PrusaLink, also slicing. Bambu's 2025 firmware needs **Developer Mode** (LAN only) for control from other programs (search only). 02-deeper-findings.md also lists PrintMCP for OctoPrint.
+
+**Cost and effort.** $0 if the lab has a printer; a few cents of model calls per part. 3–5 sessions (CAD loop and preview first; the printer later).
+
+**Magic 5 / Practical 4.** A visitor speaks; 20 minutes later they hold the part. Also useful daily (clips, brackets, camera mounts).
+
+**First step.** Make the loop without a printer: a chat tool that writes OpenSCAD, renders an STL with the `openscad` command, sends the error back on failure (3 tries at most), and shows the STL on a hub page with three.js. Never send a print without a person's tap.
+
+---
+
+## 11. Dum-E (Iron Man) → the arm as a workshop helper that hands you tools
+
+**The inspiration.** Tony's clumsy helper arm Dum-E hands him parts (and sprays him with the extinguisher).
+
+**The real feature.** lab-os already does "hand me the cube" (FEATURES.md: find with both cameras, pick, hold out, "let go"). Extend it to a **tool tray**: a few tools in fixed slots marked with ArUco tags ("hand me the hex key", "the small screwdriver"). The arm takes one and holds it out at the handover pose. A light tool only (SO-101 payload is small; speculation: under about 200 g).
+
+**What exists today.** The existing cube pipeline; the ArUco idea in "SO-101 AI/VLA control robustness" (`ideas.md`); OpenCV ArUco. No new library.
+
+**Cost and effort.** $10 for a printed tray; 2–3 sessions.
+
+**Magic 3 / Practical 4.** Small step from what works; a good daily-use test ("Earn daily use", `builder-vision.md`). Sharp tools stay out of the tray.
+
+**First step.** Print a tray with three slots and one tag each; add the slots as named positions; reuse the cube's pick and hand-over on the fake arm.
+
+---
+
+## 12. Portal's turrets and GLaDOS → a camera arm that follows a face and talks
+
+**The inspiration.** The turret opens, finds you with a red laser and says "There you are." GLaDOS comments on everything you do.
+
+**The real feature.** "Look at me" mode: the wrist camera of so101-white (or an xArm) finds the nearest face and turns `shoulder_pan` and `wrist_flex` to keep it in the middle. A GLaDOS-like persona (polite, dry) greets visitors. No laser and nothing aimed: a camera only. Slow speed caps; it stops on STOP like any move.
+
+**What exists today.** OpenCV's YuNet face detector runs on a CPU; `traxrobotics/pi5-face-tracking-turret` (MIT, 1 star, Pi 5 + two SG90 servos + YuNet; verified) shows the loop. lab-os already has closed-loop camera work in "AI Raspbot navigation and closed-loop visual servoing" (`ideas.md`).
+
+**Cost and effort.** $0; 2 sessions on the fake arm with a recorded video.
+
+**Magic 4 / Practical 3.** Visitors love a robot that looks at them. Faces are personal data: process frames on the brain, store nothing.
+
+**First step.** On the fake arm, feed a recorded face video, compute the face's offset from the picture centre, and send small pan and tilt steps through the existing move path.
+
+---
+
+## 13. WALL-E, Baymax, BB-8 → body language: keyframe animations and robot eyes
+
+**The inspiration.** WALL-E and BB-8 say everything with a tilt, a nod or a shake, with no words.
+
+**The real feature.** Named **animations** for the arms: "nod", "shake", "shrug", "wave", "look curious", stored as keyframes over the six shared joint names with times and easing. The persona plays one with its answer ("Yes" + a nod). The Raspbot's camera head can nod and shake too. On a screen, a pair of animated eyes (moods: happy, tired, curious) for the Raspbot or a Pi screen. It helps the "works in silence" demo (`builder-vision.md`).
+
+**What exists today.**
+- `FluxGarage/RoboEyes` (GPL-3.0, Arduino OLED eyes with moods; search only): copy the idea in a web page.
+- Disney's bipedal character paper (arXiv 2501.05204, search only): artists' motions played by a robot.
+- `pollen-robotics/reachy_mini` (Apache-2.0 code, 1.7k stars, verified; Lite $399, Wireless $499, sold out in 2026-11, search only): the most expressive cheap body with a Python SDK. A possible later purchase.
+- lab-os already has named poses (home, ready, handover).
+
+**Cost and effort.** $0; 2–3 sessions.
+
+**Magic 4 / Practical 3.**
+
+**First step.** Add an "animation" as a list of named poses with times; play "nod" on the fake arm through the existing pose path with the normal speed caps.
+
+---
+
+## 14. Big Hero 6's microbots → a small table swarm
+
+**The inspiration.** Thousands of microbots join into any shape that Hiro thinks of.
+
+**The real feature.** A few small cubes on the table that the assistant moves together ("make a line", "circle the arm", "push the cube to the arm"). It is a cheap, safe "many robots, one brain" demo.
+
+**What exists today.**
+- **Sony toio:** cubes that read their position from a printed mat; `toio/toio.py` (MIT, 36 stars, verified) drives several cubes over Bluetooth from Python. Value pack about $218–242, imported from Japan (search only).
+- Crazyflie drone swarm: about $6,100 for 10 (search only). Too much, and drones are outside `SAFETY.md` → "Drones" rules.
+- Kilobots, Zooids, Cellulo: research only or unclear prices (search only).
+
+**Cost and effort.** About $230; 3–4 sessions (a `toio` plug-in, then a "formation" tool).
+
+**Magic 4 / Practical 2.** Cute and safe, but a new device kind with little daily use.
+
+**First step.** Check that toio cubes can be bought in the US and that `toio.py` connects from Linux (bleak). Only then buy.
+
+---
+
+## 15. The Expanse's hand terminals → tap the phone on a screen, and the item moves there
+
+**The inspiration.** In The Expanse, characters flick what is on their hand terminal onto a wall screen with one gesture.
+
+**The real feature.** The builder's own wish (`builder-vision.md` → "A gesture the builder wants": "tapping a phone near one device and then near another"). Put an **NFC sticker** on each screen (the Newline, the desk monitor, each Pi screen). Each sticker holds a URL such as `https://<brain>:8443/tap?screen=newline`. When a phone touches the sticker, it opens that URL. The brain knows which phone tapped (the phone is already a device in the Command Center) and moves the phone's current item (a page, a camera picture, a chat answer) to that screen. Permission to control a robot never travels with the item (`builder-vision.md`).
+
+**What exists today.**
+- **No app is needed on iPhones:** iPhone XS and later read an NDEF URL tag in the background and open the link (Apple's Core NFC docs; search only, `developer.apple.com` was not opened). The phone must be unlocked once after boot; custom URL schemes are not supported, so use an https URL. Android phones also open URL tags without an app.
+- **Web NFC** (`NDEFReader`) in Chrome for Android since Chrome 89 (search only) lets the remote page read tags itself, with no browser jump. It is not in iOS Safari.
+- NTAG215 stickers: about $0.18–0.42 each (search only, Walmart and Amazon listings).
+- The Newline has its own NFC reader for its Android profiles (`ideas.md` line 292); a phone-to-sticker tap does not need it.
+
+**Cost and effort.** About $10 of stickers; 2–3 sessions (one `/tap` route + "the phone's current item" + the existing "open on" path of the Command Center).
+
+**Magic 4 / Practical 5.** Cheap, works on both phone kinds, and it is exactly the builder's gesture.
+
+**First step.** Write a sticker with a phone app (for example NXP TagWriter) holding `/tap?screen=desk`. Add a `/tap` route that logs the phone's device and the screen. Then make it open the phone's last page on that screen.
+
+---
+
+## 16. Westworld → "Freeze all motor functions" and the hosts' tablet
+
+**The inspiration.** A technician says "Freeze all motor functions" and every robot stops. A tablet shows a host's attributes as sliders.
+
+**The real feature.**
+- **A spoken stop phrase:** "freeze", "stop the arm" or "freeze all motor functions" sends the same command as the STOP button. **It is an extra, never a replacement**: the voice path has seconds of delay, so the STOP button and the power plug stay the stop (`SAFETY.md` → "Stop"). It is a safety-rule change: its pull request stays open for the builder. Speculation: a small keyword spotter on the brain (sherpa-onnx open-vocabulary keywords, already in 01) is faster than the full speech-to-text path.
+- **The tablet:** a phone or Pi page that shows each robot's "attributes" live: speed cap, soft limits, controller, temperatures, the persona's humor and honesty settings (section 8). Mostly existing data in a new view.
+
+**What exists today.** openWakeWord (already in lab-os; the pre-trained models are CC BY-NC-SA, verified on its GitHub page); `livekit/livekit-wakeword` trains custom phrases (Apache-2.0; 01-existing-work.md).
+
+**Cost and effort.** $0; 1–2 sessions for the phrase, 2 for the tablet page.
+
+**Magic 4 / Practical 4.**
+
+**First step.** Train a "freeze all motor functions" phrase with the existing Wake Word page's method; on the fake arm, measure the time from the end of the phrase to the arm's freeze, and write it in the pull request.
+
+---
+
+## 17. HAL 9000 (2001) → a visible "camera in use" eye
+
+**The inspiration.** HAL's red eye is always watching, and nobody knows what it sees.
+
+**The real feature.** The opposite of HAL: every time an AI takes a camera picture (`camera_snapshot`, `find_object`, a glasses frame), the hub's core and the screen near that camera show a small red "eye" for a moment, and the Recent Actions list says which camera and why. It answers the "camera privacy is still deferred" note in `ideas.md`.
+
+**What exists today.** Phones and laptops already show a camera dot; lab-os has the activity list. No new library.
+
+**Cost and effort.** $0; 1 session.
+
+**Magic 2 / Practical 5.** Small, but it makes every camera feature above (glasses, room map, turret) safer to show to visitors.
+
+**First step.** Emit one event per camera picture with the camera's name and the asker; draw a red dot on the core for 2 seconds.
+
+---
+
+## 18. Her and Cortana → an assistant that remembers and follows you between screens
+
+**The inspiration.** Samantha (Her) remembers everything about Theodore's day. Cortana moves from the ship to the Master Chief's suit and keeps the conversation.
+
+**The real feature.**
+- **Memory:** a daily summary of the lab's events and conversations, stored locally (`config/local/`, not in git), so "what did I do with the white arm yesterday?" works. It is the existing idea "Past conversations" with a daily summary.
+- **Follow me:** when the wake word wins on another screen, that screen continues the same conversation (lab-os already picks the nearest screen; FEATURES.md → wake word).
+
+**What exists today.** Many small open projects, no clear leader (search only: `DDMalo/Chilluevar`, `melnikaite/voice-assistant`). mem0 and Letta were not verified in this session.
+
+**Cost and effort.** $0 plus model cost; 3–4 sessions.
+
+**Magic 3 / Practical 4.**
+
+**First step.** At midnight, write a 10-line summary of the day's log and chat to `config/local/memory/<date>.md`; give the assistant a read tool for it.
+
+---
+
+## Searched or considered, and skipped
+
+- **Edge of Tomorrow** (exosuits), **Avatar's AMP suit**: no safe student-scale feature beyond "Mirror" (section 9).
+- **Ex Machina**, **Black Mirror**: themes (trust, surveillance), not features. Their lesson is in sections 5 and 17.
+- **Minority Report's glove**: the Leap Motion path is dead (section 2); MediaPipe replaces it.
+- **Holographic LED fans**: no live control (section 3).
+- **Crazyflie swarms, Voxon, Snap Specs, Unitree R1**: real, but far above a student budget.
+- **Jurassic Park's 3D file browser (FSN)**: fun, but section 6 does the same with live data.
