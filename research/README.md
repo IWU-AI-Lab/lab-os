@@ -11,4 +11,6 @@ Research reports only. Nothing here is a plan or a decision. This branch never m
 | 05-demos.md | Cool demos: futuristic, practical, magical | Done |
 | 06-adjacent-tech.md | Unrelated technologies as starting points | Done |
 | 07-feasibility.md | Feasibility deep dives on the best ideas of 02–06 | Done |
-| 00-morning-digest.md | The morning digest: the best ideas, ranked | Done |
+| 00-morning-digest.md | The morning digest: the best ideas, ranked (12:30 UTC run) | Done |
+
+Extra branches (`impromptu-research-NN`): none on 2026-12-15 at 12:30 UTC.
