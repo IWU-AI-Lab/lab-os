@@ -14,3 +14,7 @@ Research reports only. Nothing here is a plan or a decision. This branch never m
 | 00-morning-digest.md | The morning digest: the best ideas, ranked (12:30 UTC run) | Done |
 
 Extra branches (`impromptu-research-NN`): none on 2026-12-15 at 12:30 UTC.
+
+## Round 2 (2026-12-15, on the builder's laptop with web access)
+
+Start with `round2/00-digest.md`. Six reports: `round2/11-conversation.md`, `12-sci-fi.md`, `13-robot-abilities.md`, `14-demos.md`, `15-adjacent.md`, `16-rethink.md`. `round2/BRIEF.md` has the instructions the agents followed.

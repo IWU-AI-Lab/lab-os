@@ -6,15 +6,14 @@ Research only. Nothing here is a plan or a decision. The builder decides what go
 
 ## The 10 best ideas, ranked
 
+*Builder review (2026-12-15): items 6 (the hand gate), 8 (the WLED strip) and 9 (MuJoCo sim-to-real) were removed. Round 2 (`research/round2/`) replaces this list.*
+
 1. **Quest controller vibration in teleop.** The controller buzzes on gripper contact, a soft limit and STOP. $0, 1 session. 06 B1, 07 §1. New.
-2. **Fast front, slow back voice.** A live voice model talks with no pauses; a slower model calls the tools. It also replaces the TTS that OpenAI stops on 2027-01-06. 03 A1, 07 §6. In ideas.
-3. **Tap the phone on an NFC sticker, and the page moves to that screen.** No app; about $0.20 a sticker. 04 §15, 05 M3, 07 §2. Near (line 292: the Newline's reader).
+2. **Fast front, slow back voice.** A live voice model talks with no pauses; a slower model calls the tools. It also replaces the TTS that OpenAI stops on 2027-01-06. 03 A1, 07 §6. In ideas. *Builder (2026-12-15): too simple for near-human speed; see `round2/11-conversation.md`.*
+3. **Tap the phone on an NFC sticker, and the page moves to that screen.** No app; about $0.20 a sticker. 04 §15, 05 M3, 07 §2. Near (line 292: the Newline's reader). *Builder (2026-12-15): not wanted (needs extra things; close to an existing idea).*
 4. **"Say it, and the arm draws it."** Voice → LLM drawing → so101-white draws with a pen. The visitor keeps the paper. 05 F1, 07 §4. New.
 5. **LeRobot 0.7.1 in lab-os's own `so101` extra.** One call breaks; remote inference and new SO-101 policies come in. ~1 session. 02 A, 07 §3. Near (line 29).
-6. **The hand gate.** A camera sees a hand near the arm; the arm slows and stops. A safety rule: the pull request stays open. 05 P1, 07 §5. New.
 7. **"Computer, make me a part."** Text → offline CAD (build123d-mcp, openscad-mcp) → preview → a person presses Print. 04 §10, 02 E, 07 §7. In ideas.
-8. **A WLED light strip shows the robots' state to the room** (red = STOP, amber = moving). ~$50, 1–2 days. 06 A1. Near (line 168: the Raspbot's own strip).
-9. **MuJoCo Playground: train SO-101 pick-cube in simulation, run it on so101-white.** Zero demonstrations. 03 E1, 07 §8. Near (line 297).
 10. **A lab memory that the assistant writes and reads** (files first). 2–3 sessions. 03 B1. In ideas ("Shared lab memory").
 
 Most urgent single finding: **LeLab's Calibrate button writes the green arms' calibration files and motors** (02 C.2). See "Quick wins".
@@ -46,7 +45,7 @@ Most urgent single finding: **LeLab's Calibrate button writes the green arms' ca
 
 - **`lerobot.async_inference` is gone in LeRobot 0.7.0** (released 2026-11-05; 0.7.1 on 2026-12-10). Ideas.md lines 182 and 258 name "LeRobot's async inference". The replacement is `lerobot[remote]` + `lerobot-policy-server` + `lerobot-rollout --inference.type=remote` (Zenoh). Confirmed in the release notes by search today.
 - **`gpt-4o-mini-tts` also ends on 2027-01-06**, the same day as `tts-1-hd` (OpenAI's deprecations page, search today). Do not plan to go back to it. OpenAI names `gpt-realtime-2.1-mini` as the replacement, but that model does not take the speech endpoint (`/v1/audio/speech`). #675 Part 2 needs a Realtime or Live path, or another TTS. This is new since 07 §6.
-- **"Skydive" is not confirmed.** 03 says OpenAI released Skydive on 2026-12-14 (17× faster computer use). Two searches today found no source for the name or the 17× number. Do not quote it. GPT-Live-1.1 is confirmed, and the "fast front, slow back" idea does not need Skydive.
+- **"Skydive" is not confirmed.** *Correction (round 2): Skydive is real, released 2026-12-14; see `round2/11-conversation.md`.* 03 says OpenAI released Skydive on 2026-12-14 (17× faster computer use). Two searches today found no source for the name or the 17× number. Do not quote it. GPT-Live-1.1 is confirmed, and the "fast front, slow back" idea does not need Skydive.
 - **Isaac Teleop is now Isaac Capture** (01, 02 B). `import isaacteleop` still works through 1.8. Its web client loads from the internet (the offline rule). Borrow `SO101ClutchRetargeter`'s logic only.
 - **Do not run Hebbian RUA on a lab arm** (02 D). Its preflight wants P gain 32; LeRobot writes 16. Its setup writes registers and IDs. Borrow its fencing token only.
 - **Our own recording page: check LeLab again first** (01 §1, 02 C). LeLab is now "the official graphical interface for LeRobot" and shows every camera of an episode. Build a lab-os page only for Quest and phone demonstrations.
@@ -60,9 +59,9 @@ Most urgent single finding: **LeLab's Calibrate button writes the green arms' ca
 
 1. **"Say it, and the arm draws it"** (05 F1). Keep 10 ready drawings for "no internet".
 2. **The card trick** (05 M1). Tell the secret at the end: it teaches how robots see.
-3. **Tap the phone to move a page** (05 M3). No motion risk.
+3. ~~**Tap the phone to move a page** (05 M3).~~ *Builder: not wanted.*
 4. **The Raspbot brings the cube to the arm** (05 F3). It waits for the Raspbot accuracy work (#705, #706).
-5. **The arm stops for your hand** (05 P1). Only after the builder reviews the safety rule.
+5. ~~**The arm stops for your hand** (05 P1).~~ *Builder: removed; see palm delivery in `round2/12-sci-fi.md`.*
 
 05 §5 has a 10-minute show with these five. Two people: one presents, one stands at the arm with STOP. Setup: about 40 minutes.
 
@@ -73,7 +72,6 @@ Most urgent single finding: **LeLab's Calibrate button writes the green arms' ca
 3. **The NVIDIA driver on the lab desktop** (`nvidia-smi`): LeRobot 0.7 and MuJoCo Playground need 580.65 or later. Upgrade the driver, or stay on LeRobot 0.6.1?
 4. **A 3D printer:** does the lab have one? Which kind: OctoPrint, Klipper or Bambu? (07 §7)
 5. **A sticker tap from a phone without "May drive"** at a visitor event: (a) allow page moves only, or (b) no. (07 §2)
-6. **Small hardware budget:** which ones? WLED strip (~$50), NFC stickers (~$10), a printed pen holder, touch pads (under $130), Reachy Mini ($399–$499).
 7. **Glasses:** (a) the lab's Google Glass first, (b) a fake `/glasses` page, or (c) buy Even G2. (04 §1)
 
 ## The night's coverage
