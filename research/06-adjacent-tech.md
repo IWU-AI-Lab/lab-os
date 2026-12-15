@@ -119,7 +119,7 @@ Each item has six parts: **What** (the technology) → **Feature** (the lab-os f
 
 - **What:** phone apps make Gaussian splats or meshes of a room: Scaniverse (free, PLY/SPZ export), KIRI Engine (splat plus mesh, paid for splats), Polycam Pro (search only). Open viewers that lab-os can vendor for offline use: Spark (three.js, MIT, 4.1k stars, v2.4.0; verified, https://github.com/sparkjsdev/spark), SuperSplat (MIT, 10.8k stars; verified), Brush (Apache-2.0, 5.5k stars, no CUDA; verified). lab-os already vendors three.js.
 - **New angle (report 05 F2 already has "walk into the scan"):** scan the lab once, then click where each robot, camera and screen stands. The brain saves the positions in the place configuration. The System Map and the Quest then show the devices in their real places, and spatial sound (B2) and the radar zones (C1) use the same coordinates. This matches "a room model must distinguish earlier observations from what a camera can see now" (`builder-vision.md`): the scan is the earlier observation.
-- **Second angle (research grade):** photograph a part; Meta's SAM 3D Objects (7.8k stars, SAM License; verified, https://github.com/facebookresearch/sam-3d-objects) makes a 3D object from one photo. The mesh can go to the arm's 3D view or to a slicer. The scale is rough.
+- **Second angle:** photograph a part and get a 3D model: see D1. Meta's SAM 3D Objects (7.8k stars, SAM License) needs at least 32 GB of GPU memory (verified, https://github.com/facebookresearch/sam-3d-objects/blob/main/doc/setup.md): it does not fit the lab's 12 GB GPU.
 - **Cost:** $0. **Effort:** 2–4 days for the map. **First step:** Scan the lab with Scaniverse. Open the PLY in a vendored Spark test page.
 
 ### C4. UWB positions for the Raspbot and people (later)
@@ -133,6 +133,68 @@ Each item has six parts: **What** (the technology) → **Feature** (the lab-os f
 - **Thermal:** a Topdon TC001 (256×192, UVC on Linux, about $199; search only) with PyThermalCamera (Apache-2.0, 333 stars; verified) shows hot spots. But the Diagnostics page already shows the SO-101 servos' own temperatures (quick job 135, `ideas.md`). Use thermal only as a "thermal vision" demo in the Quest; low priority.
 - **Event camera:** the Prophesee GenX320 kit for Pi 5 has no public price (a quote form); the OpenMV GenX320 module is $400 (search only). OpenEB (318 stars; verified) lists only EVK3/EVK4. lab-os has no actuator fast enough to need it. Skip.
 - **Depth:** for a wrist or workspace depth camera, the Orbbec Gemini 335 ($264) now has better value than the OAK-D Lite ($169 → $269 from 2026-07-09, https://shop.luxonis.com/pages/pricing-change-oak-lite-oak-1) (search only). Intel spun RealSense out in 2025-07; librealsense moved to github.com/realsenseai (verified). A VL53L8CX 8×8 time-of-flight sensor ($24.95, Pololu; search only) can tell "something is in the gripper zone" on a Pi.
+
+## D. Making and new bodies
+
+### D1. Photo to 3D model on the lab GPU (Stable Fast 3D first)
+
+- **What:** single-image-to-3D models that fit 12 GB (all verified on the GitHub pages unless marked):
+  - **Stable Fast 3D** (Stability AI, 2.0k stars): about 6 GB, fast (https://github.com/Stability-AI/stable-fast-3d). Stability Community License (free below $1M revenue; license text not opened).
+  - **SPAR3D**: 10.5 GB, about 7 GB with `SPAR3D_LOW_VRAM=1` (https://github.com/Stability-AI/stable-point-aware-3d).
+  - **TRELLIS.2** (Microsoft, MIT): the README asks for 24 GB (https://github.com/microsoft/TRELLIS.2). One user ran it on an RTX 3060 12 GB through ComfyUI, 10.6 GB peak, about 5.5 minutes per object (search only).
+  - **Hunyuan3D 2.1**: shape about 10 GB, texture about 21 GB (https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1). Its license excludes the EU, the UK and South Korea (search only). Versions 2.5–3.1 are hosted only (search only).
+- **Feature:** "Lab Assistant, make a 3D model of this." The arm's camera or a phone takes a photo; the brain removes the background and runs Stable Fast 3D; the GLB file appears in the hub's 3D view and in the Quest; an STL goes to the printer tools of report 02. It is the "create something real" moment in `builder-vision.md`, with no CAD skills.
+- **Cost:** $0. **Effort:** 2–4 days. **Risk:** GPU memory: run it as a separate process, never while a policy or a VLA runs on the GPU.
+- **First step:** Run Stable Fast 3D in its own uv environment on one photo of the blue cube. Open the GLB in the hub's three.js view.
+- **For precise parts:** OpenScan Mini (open hardware, Raspberry Pi, about 9 cm scan volume, kit €112–232; search only) scans small parts better than one photo.
+
+### D2. Soft TPU fingers for so101-white, designed with the assistant
+
+- **What:** Fin Ray fingers bend around an object, so the grip is gentler and more forgiving. **ParaFlex** (Apache-2.0, 54 stars, alpha, 2026): a parallel jaw with TPU 95A Fin Ray fingers on the stock STS3215 servo, 5.9–8.8 N, 50 mm stroke, parts under $20 (verified, https://github.com/FrederikHasecke/paraflex-gripper). Simpler: the SO-ARM101 repo's optional TPU 95A jaw, and B.L.U.S.H (TPU fingers on stubs of the stock jaw; it says the calibration stays valid; search only). I found no open-source pneumatic gripper for LeRobot arms.
+- **New fact for text-to-CAD (report 02 E has build123d-mcp):** `build123d-mcp` 0.3.92 (2026-12-11, verified on PyPI) measures parts, checks printability and fit, and exports STEP/STL. The project says that on CADGenBench (2026-06) one model scored 0.360 without the server and 0.457 with it (its own claim; search only). Papers agree that Python CAD code (CadQuery, build123d) works best for LLMs (arXiv 2605.18430, 2505.06507; search only). Zoo's Design Studio is MIT, but its 3D view streams from Zoo's hosted engine (verified, https://github.com/KittyCAD/modeling-app): not offline.
+- **Feature:** softer fingers for visitor demos (a soft grip drops less and pinches less). Then the full loop: "Design a finger for this cup." The assistant measures the cup (photo or D1 model), writes build123d code, checks it, and a person presses Print. The visitor sees the printed finger on the arm.
+- **Rules:** a new gripper needs a new calibration, and policies trained with the stock gripper do not transfer. Use it **only on so101-white**, never on the green arms (their calibration is read-only).
+- **Cost:** under $20 in TPU and screws. **Effort:** one print and one calibration; 1–2 days to connect build123d-mcp. **First step:** Print one TPU Fin Ray finger pair. Fit it on so101-white. Test the blue-cube pick.
+
+### D3. ESP32 table robots tracked by a camera (a cheap swarm)
+
+- **What:** small ESP32 robots with ArUco tags on top, tracked by one camera above the table. Examples: kavin-jain/swarm-intelligence (phone as the overhead camera), Swarm-Autobots (MIT, ESP-NOW) (search only; no bill of materials checked). Parts about $15–25 per robot (speculation).
+- **Feature:** report 04 §14 proposes a table swarm. This item adds the cheap path: the brain gets a "table bots" plug-in, and the assistant moves them by name ("put the red bot next to the arm"). They are slow and light, so they are safe near visitors.
+- **Do not buy:** Sphero BOLT+ ($199 each, alpha Python library `sphero-unsw` 0.1.13; verified on PyPI), Anki Vector/Cozmo (cloud or frozen), DJI Tello (discontinued; search only).
+- **Effort:** 1–2 weeks (firmware, tracking). **First step:** Build one robot. Track its tag with the existing ArUco code (if any) or OpenCV.
+
+### D4. Other making tools (short)
+
+- **Pen plotter:** AxiDraw's Python API has direct XY control; GPL-2.0, 468 stars (verified, https://github.com/evil-mad/axidraw); MiniKit about $325–375 (old price, search only). A safe demo: "J.A.R.V.I.S., draw the plan." Report 05 F1 has "the arm draws it"; a plotter is the safe, precise version.
+- **Laser cutter:** LightBurn_MCP (MIT, 0 stars; verified) reads projects and changes cut settings through LightBurn 2.2's local API and cannot start a job, by design. Use it only if the lab has a laser; a person always starts the cut.
+- **Drone:** a Crazyflie 2.1+ ($240) with a Crazyradio and a Flow deck is about $350–400 (search only); `cflib` 0.1.34 (2026-09-30, GPL-3.0; verified on PyPI). `SAFETY.md` excludes drones from AI, voice and visitor control. Skip for now.
+
+## Searched and skipped
+
+- **DMX stage lights:** WLED covers it (A1).
+- **Event cameras, mid-air ultrasonic haptics, eye tracking, Meta Neural Band, SenseGlove, Pupil Labs:** too expensive, gated or with no clear use (B1, B6, C5).
+- **Hunyuan3D 3.x open weights, a low-memory SAM 3D Objects, a CadQuery or GRBL MCP server, an open pneumatic gripper for SO-101:** not found.
+- **Prices with no source found:** Prophesee GenX320 Pi kit, Seeed MR60BHA2, used shelf-label tags, a 2026 AxiDraw price.
+- **Quest Browser support for Web MIDI, WebHID and HRTF quality:** no document found. Read the desk controls on the brain (B4), not in the Quest.
+
+## Ranked top 10
+
+Score: value for visitors and daily use (V, 1–5), low cost (C, 1–5, 5 = cheapest), low effort (E, 1–5, 5 = easiest). Total = V×2 + C + E.
+
+| # | Item | V | C | E | Total | Cost | First step |
+|---|---|---|---|---|---|---|---|
+| 1 | Quest controller vibration in teleop (B1) | 4 | 5 | 5 | 18 | $0 | `pulse(0.5, 50)` on a button |
+| 2 | WLED room light shows the robots' state (A1) | 5 | 4 | 4 | 18 | ~$50 | one strip, one `curl` |
+| 3 | AI-made robot sound set, stored offline (B3) | 4 | 5 | 5 | 18 | $0 | 10 "done"/"error" candidates |
+| 4 | Spatial voice: the robot that acts speaks (B2) | 4 | 5 | 4 | 17 | $0 | one beep at the arm's place |
+| 5 | Soft TPU fingers + "design a finger" loop on so101-white (D2) | 5 | 5 | 3 | 18 → 5th (needs a calibration) | <$20 | print one finger pair |
+| 6 | mmWave radar zones beside each arm (C1) | 4 | 5 | 3 | 16 | ~$12/arm | plot one LD2450 |
+| 7 | Desk knobs, pedal, Stream Deck, SpaceMouse (B4) | 3 | 4 | 4 | 14 | $20–150 | MIDI knob → fake wrist |
+| 8 | E-paper sign on each robot (A2) | 3 | 3 | 4 | 13 | ~$50 + tags | AP + 2 tags |
+| 9 | Phone scan of the lab as the device map (C3) | 3 | 5 | 3 | 14 → 9th (needs a 3D page) | $0 | Scaniverse → Spark page |
+| 10 | Photo to 3D model with Stable Fast 3D (D1) | 4 | 5 | 2 | 15 → 10th (GPU contention) | $0 | one GLB of the cube |
+
+Next after the 10: the Raspberry Pi AI Camera on the Raspbot (C2), Home Assistant as a gateway (A3), the EMG grip (B5), the ESP32 table robots (D3), the watch (A5), UWB (C4).
 
 ## Method note
 
