@@ -6,7 +6,14 @@ Research only. Nothing here is a plan or a decision. Each section: (1) the check
 
 ## Top findings
 
-_(Filled in at the end.)_
+1. **LeRobot 0.7.1 breaks one lab-os file.** The motor setup in `plugins/so101/setup.py` calls helpers that 0.7 removed. The arm driver, LeRobot Control and the green rules keep working (read in the source; not run). Upgrade cost: about 1 session (A).
+2. **The upgrade's main gain is remote inference and local RTC for "Run the trained policy".** It also opens new VLAs with ready SO-101 checkpoints (NAT VLA 450M, G0.5, MolmoAct2). These need lab-os's own 0.7.1, not the conda env's 0.6.2 (A.4, F.3).
+3. **Isaac Capture 1.9 is not released yet.** `import isaacteleop` still works through 1.8. Its own SO-101 guide needs LeRobot v0.6.0. The RTX 5070 is still unconfirmed. Borrow `SO101ClutchRetargeter`'s logic; do not adopt the stack (B).
+4. **LeLab can write the green calibration.** Its Calibrate button saves files in LeRobot's calibration folder and writes homing values to the motors. Add a checklist line: never press Calibrate or Delete on `SO-101_Green`. Keep LeLab for leader-arm recording; build a lab-os page only for Quest/phone demonstrations (C).
+5. **Do not run RUA on any lab arm.** Its preflight wants P gain 32 on two joints, and LeRobot writes 16 at each connect. Its setup writes registers and IDs. Borrow its fencing token, and AMP1's `preview_both` issues and schedule for `preview_move` (D).
+6. **For two arms, build a clearance check in the brain that stops on stale feedback.** RUA skips the check when feedback is stale. It is a safety-rule change, so the pull request stays open for the builder (D.3, D.4).
+7. **CAD: connect the existing servers, do not build.** FreeCAD, KiCad, OpenSCAD and build123d work offline on Linux; Fusion's server needs Windows or macOS. An OctoPrint MCP exists (PrintMCP, with `confirm=true`), which corrects 01 (E).
+8. **New for the `xarm` plug-in:** UFACTORY has an official LeRobot plug-in for xArm6/7 (pins 0.6.1). It is only useful for xArm datasets (F.2).
 
 ---
 
@@ -128,13 +135,81 @@ _(Filled in at the end.)_
 3. Check that the camera names match the right pictures, that no training calibration file changed (`sha256sum` of `sheep.json` and `shepherd.json` before and after), and that the episodes replay.
 4. During one episode, send `curl -X POST http://127.0.0.1:8000/stop-recording` to see whether the REST path works for option 2.
 
-## D. Hebbian RUA and Apple's AMP1 code
+## D. Hebbian RUA and Apple's AMP1 code (AI arm control, two arms)
 
-_(In progress.)_
+### D.1 RUA: the check of today (verified by a helper agent with a shallow clone)
+- https://github.com/Hebbian-Robotics/rua — MIT, 155 stars, 441 commits, no release, very active (commits #454–#472 on 2026-12-14 and 12-15, for example "Check stationary sibling clearance before queuing coordinated moves (#456)").
+- **Install:** PyPI `hebbian-rua` 0.2.3 (2026-12-13) is only the client SDK (abi3, CPython ≥3.12, Linux glibc ≥2.39, macOS 14 ARM). The server, the controller and the compiler are Rust and must be built from source (toolchain 1.100.1). https://pypi.org/project/hebbian-rua/
+- **No MCP server.** It gives provider tool adapters (`hebbian_rua.client.llm.openai.OpenAIRobotTools`; examples for OpenAI, Claude, Gemini), a CLI and agent skills.
+- **Own Feetech driver, not LeRobot:** the Rust crate `hebbian-so101` (github.com/Hebbian-Robotics/so101, MIT).
+- **Calibration:** it can read a LeRobot calibration file, or one in a `calibration_directory`. **Its automatic mode "installs the registry calibration into LeRobot's calibration directory if absent"**, and its setup CLI `so101 setup` writes calibration, "the standard servo registers", and can program motor IDs.
+- **Preflight (the critical point):** RUA refuses to start unless homing offset and position limits equal the file, all motors are in position mode, and the **P/I/D gains equal 16/0/32, but 32/0/32 for `shoulder_lift` and `elbow_flex`** (`runtime/src/servo_registers.rs`). The server "verifies the gains but does not write them".
+- **I checked the other side in LeRobot 0.7.1's source:** `SOFollowerConfig.position_p_coefficient = 16` for every motor, and `configure()` writes it at each connect. **So an arm that LeRobot, LeLab or lab-os drives fails RUA's preflight, and each LeRobot connect undoes RUA's gains.** The two cannot share an arm without someone rewriting motor registers each time.
+- **Collision model:** convex hulls from the URDF, queried with Parry (parry3d); adjacent links excluded; swept paths bounded between samples. Two arms: the synchronized paths are checked before a grouped step (up to 3 mm of modeled overlap), and each cycle checks the next target against the measured sibling; a hold when penetration exceeds 3 mm. **With stale feedback it skips the check instead of stopping; the docs call the checks "best effort"** (`docs/control-invariants.md`). STOP advances a per-arm fencing token; grouped steps are admitted all or nothing.
+- **As a library:** not offered. The geometry crate, the compiler and the Python bindings are `publish = false`; `compile_job` and `preview_poses` need a running RUA server. MuJoCo mode has single-arm and bimanual (`server-bimanual.json`) setups.
+
+### D.2 AMP1: the check of today (verified by a helper agent with a shallow clone)
+- https://github.com/apple-aiml-research/ml-amp — 229 stars, 4 commits, last 2026-11-30 ("Update citation").
+- **Licence:** Apple's sample-code style licence: "use, reproduce, modify and redistribute … with or without modifications". The notice must stay only on unmodified copies; no use of Apple's name; no patent grant. Copying modified parts into lab-os is permitted (the helper's reading, not legal advice). Keep the header and LICENSE next to any copied file.
+- **Needs:** Linux x86_64 with NVIDIA GPUs (the paper: H100s) and API keys. Models: Claude 5.x/4.5, Gemini 4 Argon, open models through an OpenAI-compatible server. No separate VLM: the model sees images that its own code shows.
+- **Contract:** one tool, `python(code)`, in a persistent kernel inside a bubblewrap sandbox; plus `show()`, `view_image`, `finish_episode`, `submit_report`; each result ends with a budget line (`src/amp/agents/prompts/amp1.md`, 13.8 KB). The robot SDK `ep`: `observe`, `rgb`, `depth`, `objects`, `preview(waypoints)`, `execute(plan)`, `move_to`, `gripper`, `hold`, `home`, `stop`, `fk`, `ik`, `check_batch`, `render_plan`… The rule is "preview → check_batch → execute", and the docs warn that "a preview does not check the arm against objects".
+- **Two arms:** `preview_both({ee: waypoints})` returns `issues` and a schedule ("simultaneous" or "serial"); `execute_both`; `move_both` refuses when the preview has errors; `gripper_both`. Collision model: spheres.
+- **Results:** simulation benchmarks (RoboLab-120 86 %, robosuite 100 % one-arm and bimanual). Real-robot details not verified (arxiv.org and github.io did not open here).
+- **The SO-101 fork** omjambhale/ml-amp (0 stars, branch `so101-isaac`, last commit 2026-11-28): MuJoCo SO-101 tasks, "1 of 1" per task, simulation only, no hardware driver.
+
+### D.3 What lab-os would do
+- **Do not run RUA on any lab arm (speculation, but from verified facts).** Its preflight wants gains that LeRobot overwrites, its setup writes registers and IDs, and its automatic mode writes into LeRobot's calibration folder. On the greens, every one of these breaks a hard rule. On `so101-white` it would mean a second motor stack beside lab-os's driver.
+- **Borrow the design into lab-os's MCP tools** (`src/lab_os/tools/mcp_server.py`):
+  1. `preview_move` already exists. Extend it to return `issues` and, for two arms, a `schedule` ("simultaneous" or "serial"), as AMP1's `preview_both`. A move tool refuses when the preview has issues (AMP1's `move_both` rule).
+  2. A clearance check between two arms in the brain (a new module beside the soft limits): capsules or spheres per link from the existing 3D models (the System Map already loads them), checked before a grouped move and each tick. **Unlike RUA, stop on stale feedback** (lab-os's freeze rule already says "input stops → freeze").
+  3. RUA's fencing token on STOP is close to lab-os's #623/#652 design; read `docs/control-invariants.md` as a checklist for the planning session's "One safety design".
+  4. For `run_program` (RestrictedPython): borrow AMP1's prompt rules (persistent namespace, `show()`, errors first, clipped output, a budget line), not its bubblewrap sandbox.
+- Pages: the Command Center's AI Control panel shows the preview and the schedule before "Run" ("Say before moving").
+
+### D.4 Effort, risks, licences, safety
+- **Effort (speculation):** `preview_move` with issues and refusal: 1–2 sessions. Two-arm clearance (spheres/capsules, fake arms first): 3–4 sessions. AMP1 prompt rules in `run_program`: 1 session.
+- **Licences:** RUA MIT; AMP1 Apple sample-code licence (permissive, no patent grant).
+- **Safety:** a two-arm clearance check changes a safety rule, so the pull request stays open for the builder (AGENTS.md, from 2026-12-05). A model-based check is "best effort": STOP, the soft limits and the floor stay the real limits. Two SO-101s that can touch must be tested on two fake arms first, then at low speed caps.
+
+### D.5 First experiment (one day or less)
+1. On a computer with no arms, build RUA from source and run its bimanual MuJoCo setup with the OpenAI adapter. Note how often the 3 mm check fires and what the trace looks like.
+2. In the same day, read AMP1's `amp1.md` prompt and `client.py` lines 734–805 (`preview_both`). Write a one-page design for lab-os's `preview_move` issues and schedule.
+3. Do not connect RUA to a real arm.
 
 ## E. CAD/3D MCP servers and printers
 
-_(In progress.)_
+### E.1 The check of today (verified by a helper agent; Autodesk pages only from search snippets, because help.autodesk.com did not open)
+| Program | Server | Stars / licence / last push | Transport | Linux | Risky tool |
+|---|---|---|---|---|---|
+| Fusion | Autodesk's own, inside the Fusion app (Preferences → General → API) | official | streamable HTTP at `http://127.0.0.1:27182/mcp` (snippet) | **No** (Fusion is Windows/macOS only) | it runs commands in the open design; the cloud Fusion Compute MCP (beta) runs TypeScript and needs a paid licence and a Team hub (snippet) |
+| Blender | ahujasid/blender-mcp (now "mcp-for-blender") | 39.1k / **GPL-3.0 from v2.4.0** (MIT up to 2.3.4) / 2026-12-14 | stdio + an add-on TCP socket on localhost:9876, "no authentication or encryption" | Yes | `execute_blender_code` (any Python); telemetry on by default (`DISABLE_TELEMETRY=true`) |
+| FreeCAD | neka-nat/freecad-mcp | 3.7k / MIT / 2026-12-14 | RPC server in a FreeCAD add-on on localhost; a token is optional | Yes | `execute_code` |
+| KiCad | mixelpixx/KiCAD-MCP-Server | 3.9k / MIT / 2026-12-06 | Node/TypeScript + Python, stdio; KiCad 9 and 10 | Yes | 263 tools; a `readonly` mode exists |
+| OpenSCAD | quellant/openscad-mcp | 190 / MIT | stdio, local OpenSCAD CLI | Yes, offline | no OS sandbox |
+| build123d | pzfreo/build123d-mcp | 199 / Apache-2.0 | stdio or HTTP (HTTP has no auth) | Yes, offline | runs build123d code |
+| Bambu | DMontgomery40/bambu-printer-mcp | 450 / GPL-2.0 | LAN MQTT 8883 + FTPS 990 | Yes | `print_3mf` and heating start with no prompt; needs LAN Only + Developer Mode on firmware 01.08.05+ |
+| Bambu | schwarztim/bambu-mcp | 26 / MIT | — | — | signs commands with a leaked Bambu Connect certificate: **do not use** |
+| OctoPrint | PrintMCP 0.3.0 (PyPI, 2026-09-08) | Apache-2.0 | stdio | Yes | `octoprint_start_print` needs `confirm=true`, else a dry run. **Correction to 01:** an OctoPrint MCP exists. https://pypi.org/project/printmcp/ |
+| Several | DMontgomery40/mcp-3D-printer-server | 286 / GPL-2.0 | — | Yes | OctoPrint, Moonraker, PrusaLink, Duet, Repetier; starts prints after a G-code gate, "no confirmation prompt" |
+| Klipper | Charleslotto/klipper-mcp | 32 / MIT | HTTP on 0.0.0.0:8000 with an API key | Yes | an ARMED switch (off by default) and READ_ONLY mode |
+| Prusa | Prusa's own remote MCP (mcp.prusa3d.com) | official | remote, Prusa account | — | cloud only |
+
+- Bambu: the supported third-party path since the January 2025 firmware is Developer Mode (LAN only). https://wiki.bambulab.com/en/software/third-party-integration. One report of 2026-11-12 says Bambu also blocked starting prints from third-party software through its cloud (not verified).
+
+### E.2 What lab-os would do
+- **Connect, do not build.** lab-os's assistant is an MCP client already in the AI tasks path (Claude Code, Codex). The simplest step: list these servers in the lab's Claude Code/Codex config on the machine that runs the program, not inside the brain. The brain's own MCP server (`src/lab_os/tools/mcp_server.py`) stays robots-only.
+- **If the hub's voice assistant must use them:** a small "program tools" bridge in the brain that connects as an MCP client to one local server and exposes only **read and preview tools** (get scene, screenshot, export, render) to the voice assistant. Every tool that runs code or starts a printer needs a yes on a screen that may drive (the same as "Say before moving").
+- **Fit to the lab:** the lab desktop is Linux, so Fusion's server works only on a Windows/macOS computer with Fusion. Blender, FreeCAD, KiCad, OpenSCAD and build123d work on the desktop and offline. For printers, PrintMCP (OctoPrint, with `confirm=true`) is the safest pattern found.
+
+### E.3 Effort, risks, licences, safety
+- **Effort (speculation):** config only: under 1 session per program. A read-only bridge in the brain with one server: 2–3 sessions. A print tool with a confirmation: +1 session.
+- **Licences:** blender-mcp and the Bambu/multi-printer servers are GPL: run them as separate processes, do not copy their code into lab-os. FreeCAD, KiCad, OpenSCAD MCP: MIT; build123d MCP and PrintMCP: Apache-2.0.
+- **Risks and safety:** every CAD server has an any-code tool, and the Blender and FreeCAD sockets have no authentication on localhost. A printer is a heater and a moving machine: a voice slip must not start a print. Keep `confirm=true` style gates and a person in the room. These are not robots, so SAFETY.md's STOP does not cover them; say so on the page.
+
+### E.4 First experiment (one day or less)
+1. On the lab desktop, install FreeCAD and neka-nat/freecad-mcp (its add-on), and add it to Claude Code's MCP config.
+2. Ask Claude Code to make a 30 mm cube with a 5 mm hole and to export an STL. Note the tools it called (`execute_code` or the safe tools).
+3. If the lab has an OctoPrint printer, add PrintMCP and call the start tool **without** `confirm=true` only (the dry run).
 
 ## F. Big things 01 missed (last 3 months)
 
@@ -156,4 +231,6 @@ A helper agent checked these today with shallow clones (LeRobot `main` of 2026-1
 
 ## G. Method note
 - `gh api` was limited to the lab-os repository in this session, and the proxy refused the GitHub REST API. I read GitHub through `git clone --depth 1`, `raw.githubusercontent.com` and WebFetch of the github.com pages. huggingface.co was not reachable, so the LeRobot docs were read from the `.mdx` sources in the repository at tag v0.7.1.
+- Three helper agents researched B+C, D+E and F in parallel with shallow clones of the repos (Isaac Capture, LeLab, LeRobot `main`, RUA, the hb so101 driver, ml-amp and its fork, the CAD and printer servers) and PyPI. I did A myself and checked the RUA gain conflict against LeRobot 0.7.1's `config_so_follower.py`. arxiv.org, docs.nvidia.com, help.autodesk.com and `*.github.io` did not open; the facts from them come from search snippets and are marked.
+- Not run: no LeRobot, Isaac Capture, LeLab or RUA code was executed. Every "works" or "breaks" here comes from reading the source.
 - lab-os's Claude Code hook refused one `curl -o` command because its URL named LeRobot (it guards LeRobot's cache). I saved the files under another name. Nothing in LeRobot's cache or the `lerobot` env was touched.
