@@ -39,3 +39,108 @@ Research only. Nothing here is a plan or a decision. A cloud agent wrote it over
 **Magic 5 / Practical 3.** Builder's own example; the HUD is useful while the hands hold a leader arm.
 
 **First step.** Follow "fake robot first": build a **fake glasses page** (`/glasses`) that draws a 576×288 green HUD from the brain's existing state messages, and sends a webcam frame on "what am I looking at?" to the existing `camera_snapshot` / vision path. Add the message type to `docs/dev/protocol.md`. Port it to real glasses only after the page is useful. Never let the glasses send motion: STOP and status only (`SAFETY.md`).
+
+---
+
+## 2. J.A.R.V.I.S.'s holographic workshop (Iron Man 2) and Minority Report gestures → grab the arm's 3D model in the air
+
+**The inspiration.** Tony Stark pulls a 3D model out of a table, spins it with both hands, enlarges it, and throws a part into the bin. In Minority Report, Anderton moves video clips on a glass wall with gloved hands.
+
+**The real feature.** A "workshop" scene in the VR hub. The SO-101's 3D model (or a part that the assistant made in CAD) floats in passthrough. A pinch grabs it, two hands turn and scale it, a throw makes it fade out. The same gestures work on the desktop, the Newline and phones through a webcam. The ideas "Hand gestures for the hub" and "Hand gestures for the Command Center" already exist; this gives them a scene with a purpose.
+
+**What exists today.**
+- **MediaPipe** `@mediapipe/tasks-vision` 1.4.0 (2026-12-11, Apache-2.0). Verified on the npm registry. lab-os already uses the hand landmarker for webcam teleop, so the gestures cost no new library.
+- **Quest 3 WebXR:** `immersive-ar` passthrough, hand joints, planes and anchors (search only). The `iwer` emulator 2.9.2 (MIT) tests on a desktop (verified on npm).
+- **Reference code:** `AdaRoseCannon/handy-work` (WebXR hand poses, 107 stars, push 2025-12-15), `collidingScopes/3d-model-playground` (236 stars), `stas4000/minority-report-gesture-graph` (MIT, 4 stars: a pinch grabs, two hands zoom, a fist turns). Verified on GitHub.
+- **Ultraleap / Leap Motion: do not buy.** ROLI bought Ultraleap (about 2025-11); resellers list the Leap Motion Controller 2 as end of life (search only).
+
+**Cost and effort.** $0 (the Quests and webcams exist). 2–3 sessions for the VR scene; 2 more for the webcam version.
+
+**Magic 5 / Practical 3.** Very strong for visitors (`docs/plan/builder-vision.md`: "Start with a visitor"). Useful later for the CAD ideas ("look at the part before you print it").
+
+**First step.** In the VR hub, add one window with the SO-101's existing 3D model in passthrough: pinch to grab, two hands to scale and turn, throw to dismiss. Never connect this model to the real arm: it is a picture, not a controller (`builder-vision.md`: "A projection in a concept does not establish a live robot connection").
+
+---
+
+## 3. Holograms (J.A.R.V.I.S., Star Wars' R2-D2 projecting Leia) → a cheap real "hologram" of the persona
+
+**The inspiration.** A floating blue figure delivers a message; J.A.R.V.I.S. shows parts as glowing light. The builder wants to explore projectors and holograms (`builder-vision.md`).
+
+**The real feature.** The persona's core (or the arm's live 3D model, with its real joint angles) shown as a "hologram" next to the robot, for visitors.
+
+**What exists today.**
+
+| Option | Price | Driven by a web page? | Notes |
+|---|---|---|---|
+| **Pepper's ghost** (a tilted acrylic sheet or a pyramid over a tablet or a Pi screen) | under $30 (speculation) | Yes: a full-screen page with a black background; four mirrored three.js views for a pyramid | The cheapest. Works with the lab's Pi touch screens and old phones. |
+| **Projector + gauze/scrim** | used short-throw projector $150–300 (speculation) | Yes | Large and dramatic; needs a dark room. |
+| **Looking Glass Go** (6", light field) | $199 sale, $299 list, listed as sold out (search only) | Yes, through `Looking-Glass/looking-glass-webxr` (85 stars, verified) and the Bridge app | The company now aims at signage (86" and 43" displays in 2026, search only). |
+| **LED hologram fan** | about $100–150 for 16.5" (search only) | No live control: it plays uploaded videos (speculation) | A rendered clip only. Spinning blades: guard it. |
+| Voxon VX2 volumetric display | $6,800 (search only) | – | Too expensive. |
+
+**Cost and effort.** $30 and 1–2 sessions for Pepper's ghost (a `/hologram` page that renders the core or the arm model on black, mirrored).
+
+**Magic 4 / Practical 3.** Cheap, works in silence (`builder-vision.md`: the visitor may have no speakers), and runs on spare screens.
+
+**First step.** Make a `/hologram` page: the arm's 3D model with the live joint angles from the brain, on black, with a "pyramid" switch for four mirrored views. Put a Pi touch screen face-up under a 45° acrylic sheet.
+
+---
+
+## 4. The projected desk (Iron Man's workshop table, Dynamicland) → a projected table around the real arm
+
+**The inspiration.** Light on the work table shows plans, and the hand touches them.
+
+**The real feature.** A short-throw projector above the SO-101's table. It draws the arm's reach circle, its soft limits, the AI's next target ("Say before moving", already an idea) and the blue cube's found position, on the real table. A fingertip on the table is a touch (MediaPipe).
+
+**What exists today.**
+- **Folk Computer** (`FolkComputer/folk`): Apache-2.0, 326 stars, 4,542 commits, C + Tcl, a PC or Pi 5 + webcam + projector, AprilTag pages. Verified on GitHub. Newsletters run to 2026-11 (search only). A reference, not a part of lab-os.
+- **Lightform is closed** (hardware stopped 2022; search only).
+- Short-throw projectors under $500 (Epson EpiqVision Flex CO-FH02, NexiGo PJ40; search only).
+- lab-os already finds the cube with the stand camera and knows the arm's joint angles, so the projected overlay reuses existing data.
+
+**Cost and effort.** $150–500 for a projector; 3–5 sessions (a homography from the camera to the projector with AprilTags or ArUco, then one full-screen page).
+
+**Magic 5 / Practical 4.** It shows the AI's intent before the arm moves: a real safety and teaching gain, not only show.
+
+**First step.** Borrow or buy a used short-throw projector. Point it down at the arm's table. Make one full-screen page that draws the reach circle in the camera's coordinates after a 4-tag calibration.
+
+---
+
+## 5. Batman's sonar map (The Dark Knight) → a live 3D map of the room from phones and table cameras
+
+**The inspiration.** Every phone in Gotham sends sound echoes; Lucius Fox sees the city as a glowing 3D wireframe.
+
+**The real feature.** Phones (and the stand and wrist cameras) send pictures to the brain; the GPU builds a growing point cloud of the lab; the hub shows it with a "sonar sweep" look. It fits the existing idea "Hybrid 3D lab digital twin" and the rule "no ceiling camera" (`vision.md`). The ethics of the film (spying on everyone) is the warning: only lab-os's own cameras, only on request, with a visible "camera in use" sign.
+
+**What exists today** (verified on GitHub unless marked):
+
+| Repo | Stars | License | Note |
+|---|---|---|---|
+| MIT-SPARK/VGGT-SLAM | 1.2k | BSD-2 | v2.0 (2026-01), `main_realtime.py` (2026-06). **The best fit.** |
+| facebookresearch/vggt | 14.8k | code permissive; commercial weights need a form | VGGT-Omega 2026-05-18. |
+| facebookresearch/map-anything | 4.0k | Apache-2.0 (with Apache weights) | Not streaming. |
+| wzzheng/StreamVGGT, CUT3R | 1.0k, 1.5k | CC BY-NC-SA | Streaming; research licence. |
+
+Real phone echolocation exists only as research (BatMapper, MobiSys 2017; ELF-SLAM, arXiv 2210.08493; search only). A Web Audio "chirp and echo" distance demo is a fun 1-session toy (speculation).
+
+**Cost and effort.** $0; 4–6 sessions. The RTX card does the work.
+
+**Magic 4 / Practical 3.**
+
+**First step.** Record 30 s of phone video in the lab. Run VGGT-SLAM on the desktop offline. Show the point cloud on a hub page with three.js and a sweep shader. Make it live only after that looks good.
+
+---
+
+## 6. Ghost in the Shell and Tron's data space → the lab's devices as a living 3D network
+
+**The inspiration.** Hackers fly through a glowing 3D space where each machine is a shape and each message is a light pulse.
+
+**The real feature.** The System Map in 3D: the brain, the plug-ins, the Quests, the Raspbot, the cameras, the phones as glowing nodes; a link pulses on each message; a node turns red when the device is offline. The same view opens in the VR hub.
+
+**What exists today.** `vasturiano/3d-force-graph` (MIT, 6.7k stars, 1.80.3 on 2026-11-27) and `3d-force-graph-vr` 3.1.2 (MIT). Verified on GitHub and npm. One vendored file; it works offline.
+
+**Cost and effort.** $0; 1–2 sessions.
+
+**Magic 3 / Practical 3.** Cheap and visible; it also shows faults ("which link is dead?").
+
+**First step.** Feed the System Map's existing device list into 3d-force-graph on a test page; colour each node by its live state.
