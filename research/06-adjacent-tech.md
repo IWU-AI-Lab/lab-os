@@ -6,6 +6,99 @@ Draft. The sections come in the next commits.
 
 (Comes later.)
 
+## How to read this file
+
+Each item has six parts: **What** (the technology) → **Feature** (the lab-os feature it starts) → **Cost** → **Maturity** → **Effort** → **First step**. "Verified" means that a page was opened or PyPI was checked on 2026-12-15. "Search only" means that the fact comes from search results (the links are the search results). "Speculation" is my own opinion. Sections 4 (sci-fi) and 5 (demos) already cover the projector table, NFC stickers, Pepper's ghost, Looking Glass, a Muse EEG demo, Crazyflie swarms and the printer MCP servers. This file does not repeat them; it adds only new facts.
+
+## A. Room signals: the room shows the robots' state
+
+### A1. WLED light strips (red = STOP, amber = moving)
+
+- **What:** WLED is open firmware for an ESP32 that drives addressable LED strips. The stable release is v16.0.1 (2026-07-07); v16.1.0-rc1 came out on 2026-12-14. About 19.2k stars, EUPL-1.2 (verified, https://github.com/wled/WLED/releases). It takes JSON on `POST /json/state`, and realtime colour data over UDP (DDP, E1.31, Art-Net). No cloud is necessary (search only for the API page; the docs host was blocked). The Python client `wled` is 1.1.1 (2026-10-09; verified on PyPI).
+- **Feature:** a "room light" plug-in. One strip around each robot table, or one strip above the door, shows the brain's state: red after STOP, amber while an arm moves, blue during Quest teleop, green when idle, a slow pulse while the AI thinks. Visitors see the state from across the room. This fits the visitor demo in `builder-vision.md`: the people who do not wear the Quest see what happens.
+- **Cost:** a ready controller (Athom ESP32 about $24–34, GLEDOPTO about $25–35, QuinLED Dig-Uno v4 from $32.49) plus a 1–2 m strip (search only: https://quinled.shop/digital/, https://computingforgeeks.com/quinled-vs-gledopto-vs-athom/). Total about $40–60.
+- **Maturity:** high. WLED is one of the biggest maker firmware projects.
+- **Effort:** 1–2 days. One HTTP POST per state change. Test it with the fake arm.
+- **First step:** Buy one Athom or GLEDOPTO controller with a 1 m strip. Flash it from the WLED web installer. Send `curl -X POST http://<ip>/json/state -d '{"on":true,"seg":[{"col":[[255,0,0]]}]}'`.
+- **Safety:** the light is a sign, not a safety function. A light that shows "idle" never means "safe to touch".
+- **DMX (stage lights):** skip it. OLA (LGPL-2.1, 774 stars, no recent release; verified) and PyArtNet (GPL-3.0, v2.0 2025-11; verified) work, and an Enttec Open DMX USB costs about $70 (search only). WLED already takes Art-Net and E1.31, so lab-os can send Art-Net later if the lab gets stage lights.
+
+### A2. E-paper signs on each robot (OpenEPaperLink)
+
+- **What:** OpenEPaperLink (OEPL) is open firmware that turns cheap electronic shelf labels (the price tags in supermarkets) into Wi-Fi-controlled e-paper signs through one ESP32 access point. 1.9k stars, CC BY-NC-SA 4.0 (non-commercial, acceptable for a university lab) (verified, https://github.com/OpenEPaperLink/OpenEPaperLink). Local API: `POST http://<AP>/imgupload` with `mac`, `dither` and `file` (verified, https://github.com/OpenEPaperLink/OpenEPaperLink/wiki/Image-upload).
+- **Feature:** a small sign on each robot and each screen. It shows the device's name, its state ("Ready", "In use by the Quest", "Borrowed: training set"), the last error and a QR code to its page. E-paper keeps its picture with no power, so the sign also tells a visitor what the robot is when lab-os is off for weeks (the builder expects "off for long periods"). For `so101-green`, the sign can show "Borrowed — do not recalibrate", which supports the hard rules.
+- **Cost:** an access point (ESP32-S3 + ESP32-C6) about $39–55 ready-made (https://www.tindie.com/products/ismet/openepaperlink-ap/, https://github.com/nlimper/Mini-AP-v3; search only). Pre-flashed 2.9" tags were about $22 each and are sold out; used shelf labels are cheaper, but I found no reliable price.
+- **Other options (search only):** TRMNL 7.5" e-paper board ($139; Python self-hosted servers `byos_fastapi`, `byos_django`, https://github.com/usetrmnl, verified) for one big "lab status" board; Seeed reTerminal E1001/E1002 ($79 mono / $99 colour, ESP32-S3, ESPHome; https://www.cnx-software.com/2025/09/06/reterminal-e1001-e1002-esp32-s3-monochrome-color-epaper-displays/); Waveshare 7.5" HAT ($53–57) on a spare Pi.
+- **Maturity:** OEPL is mature in the Home Assistant community. Tag supply is the weak point.
+- **Effort:** 2–3 days: render a PNG per device on the brain (Pillow), upload it on change.
+- **First step:** Buy one access point and two pre-flashed tags. Upload a PNG with `curl -F mac=... -F file=@sign.png http://<AP>/imgupload`.
+
+### A3. Home Assistant as an optional gateway (not on the safety path)
+
+- **What:** Home Assistant (HA) 2026.12 (released 2026-12-02; `homeassistant` 2026.12.2 on PyPI 2026-12-10, verified). It has a built-in **MCP Server** integration: Streamable HTTP at `/api/mcp` (verified in the source: https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/components/mcp_server/http.py). It exposes only the entities that are exposed to Assist. HA talks to Zigbee, Matter/Thread, Shelly and ESPHome devices. `hass-mcp` (a separate MCP server for HA) is 0.6.3 (2026-12-04; verified on PyPI).
+- **Feature:** lab-os gets lights, plugs, buttons and room sensors with no own drivers: the brain reads and sets HA entities through HA's local REST/WebSocket API. The lab's AI tools can also connect to HA's MCP server next to lab-os's MCP server. Example: "Lab Assistant, turn on the lights by the arm table" works with no lab-os code.
+- **Cheap devices (search only):** IKEA BILRESA Matter-over-Thread remote with a scroll wheel, €5.99 / $6.99–9.99 (needs a Thread border router) (https://www.ikea.com/de/en/p/bilresa-remote-control-white-smart-scroll-wheel-70604172/); Shelly Plug S Gen3 about €21–24 with a local HTTP API (https://www.shelly.com/products/shelly-plug-s-gen3). `aioshelly` 14.8.1 (2026-12-11) and `python-kasa` 0.13.0 (2026-11-28) are active (verified on PyPI).
+- **Cost:** $0 for HA on the lab desktop or a Pi; $7–25 per device; a Zigbee or Thread USB radio if needed (price not checked).
+- **Maturity:** very high (HA is one of the biggest open-source projects).
+- **Effort:** 2–4 days for the gateway. The cost is one more service to run, and the portable demo kit gets more complex. Keep it optional.
+- **First step:** Run HA in a container on the lab desktop. Add one Shelly plug. Read its state from a 20-line Python script over the REST API.
+- **Safety warning:** a radio button or a smart plug **never replaces the hardware power cut or the STOP buttons**. Radio can be late or lost; batteries go flat. A wireless "Pause" button can send the same request as STOP, as an extra way, never as the only way.
+
+### A4. E-ink badges (operator badge)
+
+- **What:** Pimoroni Badger 2350: RP2350, Wi-Fi, Bluetooth 5.2, 2.7" greyscale e-ink, MicroPython, MIT (verified, https://github.com/pimoroni/badger2350; 42 stars). About $54–75 (search only, https://www.adafruit.com/product/6464). The Badger 2040 W is discontinued (search only).
+- **Feature:** an operator badge with a name, a role and a QR code that opens the hub with the operator's rights; it can show "You control: so101-white".
+- **Verdict:** niche. At $55 each, badges are too expensive for visitors; printed QR codes or the NFC stickers of report 04 do the same. Skip unless the builder wants one badge for the operator.
+
+### A5. A watch that buzzes when a robot needs a person
+
+- **What:** two open smartwatches. **Pebble Time 2** (Core Devices): 1.5" colour e-paper touch screen, four buttons, 3–4 weeks of battery, $225 list (search only: https://www.androidcentral.com/wearables/core-devices-core-2-duo-time-2-pebble-watches-launch, https://www.androguider.com/2026/08/pebble-time-2-review-225-e-paper.html). PebbleOS is open source (Apache-2.0), and Core Devices published the hardware designs on 2025-11-24 (search only, https://byteiota.com/pebble-watch-goes-100-open-source-hardware-designs-now-public/). Watch apps reach the network through PebbleKit JS on the phone (`XMLHttpRequest`; search only, https://developer.repebble.com/guides/communication/using-pebblekit-js). **Bangle.js 2** (Espruino): nRF52840, JavaScript, apps install over Web Bluetooth, about £99.60 (search only, https://thepihut.com/products/bangle-js-2).
+- **Feature:** the operator's watch buzzes when an AI task asks "Say before moving", when an arm reaches a soft limit, or when the Raspbot stops at an obstacle. A watch button sends STOP (an extra way, as in A3). The operator keeps the eyes on the robot, not on a screen.
+- **Maturity:** Pebble's new SDK is active (changelog entries to 2026-08, search only). Whether PebbleKit JS reaches a local (non-internet) server was not found: test it.
+- **Effort:** 3–5 days for a Bangle.js app with Web Bluetooth from a phone page, or a Pebble app with PebbleKit JS.
+- **Speculation:** the cheapest first test needs no watch: the phone's own `navigator.vibrate()` on the lab-os phone page (Chrome on Android) does the same for an operator who holds a phone.
+- **First step:** Add a vibration to the phone page when an AI task waits for a person. Buy a watch only if the operator wants the hands free.
+
+## B. Feedback to the operator: touch, sound, controls
+
+### B1. Quest controller vibration in teleop (free, 1 day) — new for lab-os
+
+- **What:** the WebXR Gamepad API `inputSource.gamepad.hapticActuators[0].pulse(intensity, ms)`. A Quest Browser engineer wrote on the W3C list that Quest "implemented pulse and it's widely used" (search only, https://lists.w3.org/Archives/Public/public-webapps-github/2022Oct/0540.html); a 2025-12 issue asks for better WebXR haptics (https://lists.w3.org/Archives/Public/public-webapps-github/2025Dec/0216.html). lab-os does not use it yet: `grep` finds no `hapticActuators` or `pulse(` in `src/` (checked on 2026-12-15).
+- **Feature:** the controller buzzes short when the gripper closes on an object (the gripper current rises), a longer pattern when a joint comes near a soft limit or the floor, and three pulses after STOP. Report 02 (section B) already found the same idea in Isaac Capture (`HapticSink`); this is the free WebXR version.
+- **Cost:** $0. **Maturity:** a web standard; Quest Browser supports it (search only). **Effort:** about 1 day.
+- **First step:** Call `pulse(0.5, 50)` on a button press in the XR teleop page. Test it on one Quest 3.
+- **Gloves (for later):** bHaptics TactGlove DK2 $269 needs Windows and the bHaptics Player for its Python SDK (search only, https://docs.bhaptics.com/sdk/python/): poor fit. SenseGlove Nova 2 about $7,299: out of budget. DOGlove (arXiv 2502.07730, 2025) is an open-source low-cost force-feedback glove for robot teleop: a good student project of several weeks, not a quick win (search only). Mid-air ultrasonic haptics (SonicSurface, MIT): skip; it is a big build with weak feedback, and it does not work under a headset.
+
+### B2. Spatial sound: each robot speaks from where it stands
+
+- **What:** Web Audio `PannerNode` with `panningModel: "HRTF"` puts a sound at a 3D position (standard in Chromium, search only, https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Web_audio_spatialization_basics). It needs no library and works offline. I found no Quest Browser page about its HRTF quality.
+- **Feature:** in the Quest, the assistant's voice comes from the robot that acts, and each robot's sounds come from its real place in the room. A visitor in the headset turns the head to the arm that speaks. On the Newline and the laptops, stereo panning does the same in a simpler way.
+- **Cost:** $0. **Effort:** 1–2 days. **First step:** Make a test page with one beep at the arm's position in the XR scene.
+
+### B3. A robot sound set made with AI (stored offline)
+
+- **What:** Stable Audio Open Small runs on a device; free commercial use under Stability's Community License below $1M revenue (search only, https://huggingface.co/stabilityai/stable-audio-open-small). `stable-audio-tools` 0.0.20 (2026-05-20; verified on PyPI). ElevenLabs Sound Effects API: $0.12 per minute of audio (search only, https://elevenlabs.io/pricing/api). Meta's `audiocraft` has had no PyPI release since 2024-06 (verified).
+- **Feature:** one consistent set of short sounds: "moving", "gripping", "done", "error", "STOP", "AI is thinking", "a person must confirm". The pages play them; each persona can have its own variant (J.A.R.V.I.S. clean tones, the Lab Assistant softer ones). Generate them once and keep the files in the repo, so they work offline.
+- **Guidance:** a 2025 study (N=41) compares consequential, functional and spatial robot sound in human–robot work (search only, https://arxiv.org/html/2511.15956v2); a 2022 paper gives design principles (https://link.springer.com/article/10.1007/s12369-022-00891-0).
+- **Cost:** $0–1. **Effort:** 1 day. **First step:** Generate ten candidates for "done" and "error" with Stable Audio Open Small on the lab GPU. Let the builder choose.
+
+### B4. Physical knobs, a foot pedal and a 3D mouse on the desk
+
+- **What:** cheap desk controls that the brain reads in Python: a MIDI controller with knobs (`mido` 1.3.3, verified on PyPI), an Elgato Stream Deck (`streamdeck` 0.10.0, 2026-08-30, MIT; verified on PyPI), a USB foot pedal (a HID keyboard), a 3Dconnexion SpaceMouse (`pyspacemouse` 2.2.0, 2026-12-14; verified on PyPI; also WebHID in Chrome, search only).
+- **Feature:** one knob per joint for fine jogging of the arm; Stream Deck keys for poses ("home", "rest", "hand me the tool") with live icons; a foot pedal that starts and stops a recording while both hands teleop; the SpaceMouse moves the arm's tip in six directions through the existing inverse kinematics and soft limits. These are a new way to drive an arm, so they go through the existing safety layer and the one-controller rule.
+- **Cost:** about $20 (pedal) to $150 (Stream Deck, SpaceMouse; prices search only). **Effort:** 1–3 days each.
+- **First step:** Plug a MIDI knob box into the lab desktop. Print its messages with `mido`. Map one knob to the fake arm's wrist.
+
+### B5. EMG grip: squeeze your hand, the gripper closes
+
+- **What:** surface EMG reads the forearm muscles. MyoWare 2.0 sensor $43.50–44.95 (search only, https://www.sparkfun.com/myoware-2-muscle-sensor.html). OpenBCI Ganglion $624.99 (search only). `brainflow` 5.24.0 (2026-11-08; verified on PyPI) reads many biosensor boards. Meta's Neural Band works only as gestures through the Meta Ray-Ban Display glasses (developer preview since 2026-05; search only) — no raw EMG, gated access: not usable.
+- **Feature:** in Quest teleop, the operator squeezes the hand, and the gripper closes in proportion. It is also more honest than "mind control" (report 05, F4).
+- **Effort:** 2–4 days, with a threshold, smoothing and a hold. **First step:** Buy one MyoWare, read it with an ESP32 over USB serial, and plot the signal on a test page.
+
+### B6. Eye tracking: skip
+
+- Quest 3 and 3S have no eye tracking, and Quest Pro sales ended in 2025-01 (search only, https://www.uploadvr.com/quest-pro-officially-discontinued/). Vision Pro gives gaze to WebXR only at the moment of a pinch (search only). Pupil Labs Neon costs from €5,515 (academic). WebGazer.js is no longer maintained (README note 2026-02-24). **Use instead:** a head ray or a controller ray plus a voice command ("pick that up"). Report 01 lists "Point and move there in the headset".
+
 ## Method note
 
 - This cloud session could not open most shop pages and could not read GitHub repository data (the network allowlist blocks them). PyPI was reachable. Thus most facts here are "search only": they come from search results with links, not from an opened page. A fact marked "verified" was checked on PyPI or an opened page.
