@@ -2,7 +2,7 @@
 
 Research only. Nothing here is a plan or a decision. A cloud agent wrote it overnight with no questions to the builder.
 
-**How to read the marks.** "Verified" means that I (or a helper agent in this session) saw the fact on the live page or in the GitHub API on 2026-12-15, and the link follows. "Search only" means that only search-result summaries gave the fact. "Speculation" is my own opinion. Some hosts were blocked in this session (for example `developer.chrome.com`).
+**How to read the marks.** "Verified" means that I (or a helper agent in this session) saw the fact on the live page or in the GitHub API on 2026-12-15, and the link follows. "Search only" means that only search-result summaries gave the fact. "Speculation" is my own opinion. Many hosts were blocked in this session (most vendor sites, arXiv, `developer.chrome.com`, `developer.apple.com`), and `gh api` was refused for repositories outside lab-os. So GitHub facts come from the GitHub web pages (stars and licences; last-commit dates are mostly missing), and most prices are "search only". Check prices again before you buy.
 
 **Form of each item:** the inspiration (what the scene shows) → the real feature for lab-os → what exists today → cost and effort (sessions of about 2 hours) → magic (1–5) and practical (1–5) → the first step.
 
