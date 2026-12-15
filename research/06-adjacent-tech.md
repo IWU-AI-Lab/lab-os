@@ -99,6 +99,41 @@ Each item has six parts: **What** (the technology) → **Feature** (the lab-os f
 
 - Quest 3 and 3S have no eye tracking, and Quest Pro sales ended in 2025-01 (search only, https://www.uploadvr.com/quest-pro-officially-discontinued/). Vision Pro gives gaze to WebXR only at the moment of a pinch (search only). Pupil Labs Neon costs from €5,515 (academic). WebGazer.js is no longer maintained (README note 2026-02-24). **Use instead:** a head ray or a controller ray plus a voice command ("pick that up"). Report 01 lists "Point and move there in the headset".
 
+## C. Sensing: the brain knows more about the room
+
+### C1. mmWave radar zones beside each arm (LD2450)
+
+- **What:** the HLK-LD2450 is a 24 GHz radar module. It tracks up to 3 people with X/Y in mm and speed, over a UART at 256000 baud. It costs about $5–8 (a 10-pack is about $79; search only). ESPHome has an LD2450 component with zones (search only, https://esphome.io/components/sensor/ld2450/). Python support is small: the Arduino library RBEGamer/HLK-LD2450 (39 stars, MIT, verified) documents the frame; a pyserial parser is about 50 lines. Aqara FP2 (about $55–110) needs a cloud app for setup: poor fit for offline use (search only).
+- **Feature:** one LD2450 on a USB-UART adapter beside each arm table. When a person is inside a polygon zone near the arm, the brain lowers that arm's speed cap and the Monitor shows the person as a dot. A second use: "a person entered the lab" wakes the assistant's greeting, or turns on the room light (A1).
+- **Safety warning:** this is an extra layer, never a safety function. The radar can miss a person who stands still, and it is not a certified device. The existing STOP, speed caps and the rule "the builder present when it moves" stay. Report 05 (P1, "The arm stops for your hand") uses the camera; the radar sees people outside the camera's view.
+- **Cost:** about $12 per arm with a USB-UART adapter. **Maturity:** the hardware is common in Home Assistant setups; the Python side is DIY. **Effort:** 3–5 days.
+- **First step:** Read one LD2450 with pyserial. Plot the targets on a test page. Mark one zone.
+
+### C2. Raspberry Pi AI Camera on the Raspbot (detection on the car)
+
+- **What:** the Raspberry Pi AI Camera (Sony IMX500) runs a detection network on the sensor itself. Launch price $70; SparkFun lists $90.15 now (search only, https://www.sparkfun.com/catalog/product/view/id/7712). It works through picamera2/rpicam; production is promised until at least January 2028 (search only). The AI HAT+ 2 (Hailo-10H, 8 GB, can run small LLMs) launched at $130 in 2026-01; some sources say $200 now (search only).
+- **Feature:** the Raspbot finds people and objects on board and sends only the boxes to the brain. Today `find_object` runs on the brain. With on-board detection, the "drive to the object" task keeps working when the Wi-Fi is weak or the desktop GPU is busy, which supports "The Raspbot works alone" (report 01) and the portable demo.
+- **Effort:** low; the examples are mature (search only). **First step:** Buy one AI Camera. Run `rpicam-hello` with the IMX500 object-detection post-process file on raspbot1 (keep a copy of each changed file, as `AGENTS.md` says).
+
+### C3. A phone scan of the lab as the device map
+
+- **What:** phone apps make Gaussian splats or meshes of a room: Scaniverse (free, PLY/SPZ export), KIRI Engine (splat plus mesh, paid for splats), Polycam Pro (search only). Open viewers that lab-os can vendor for offline use: Spark (three.js, MIT, 4.1k stars, v2.4.0; verified, https://github.com/sparkjsdev/spark), SuperSplat (MIT, 10.8k stars; verified), Brush (Apache-2.0, 5.5k stars, no CUDA; verified). lab-os already vendors three.js.
+- **New angle (report 05 F2 already has "walk into the scan"):** scan the lab once, then click where each robot, camera and screen stands. The brain saves the positions in the place configuration. The System Map and the Quest then show the devices in their real places, and spatial sound (B2) and the radar zones (C1) use the same coordinates. This matches "a room model must distinguish earlier observations from what a camera can see now" (`builder-vision.md`): the scan is the earlier observation.
+- **Second angle (research grade):** photograph a part; Meta's SAM 3D Objects (7.8k stars, SAM License; verified, https://github.com/facebookresearch/sam-3d-objects) makes a 3D object from one photo. The mesh can go to the arm's 3D view or to a slicer. The scale is rough.
+- **Cost:** $0. **Effort:** 2–4 days for the map. **First step:** Scan the lab with Scaniverse. Open the PLY in a vendored Spark test page.
+
+### C4. UWB positions for the Raspbot and people (later)
+
+- **What:** ultra-wideband radios measure distance to about 10–30 cm. Qorvo DWM3001CDK about $29.50 each (search only, https://rfmw.com/products/detail/dwm3001cdk-qorvo/692466/; one distributor shows a 37-week lead time). DIY setups use 3 anchors and 1 tag with least-squares trilateration in Python; antenna-delay calibration takes time (search only). Android 16 has a `RangingManager` for UWB, Bluetooth Channel Sounding and Wi-Fi RTT; Android 17 adds UWB DL-TDoA, so a phone can find its own place from fixed anchors (verified, https://developer.android.com/develop/connectivity/ranging). The Quest 3 has no UWB.
+- **Feature:** the System Map shows the Raspbot and a person's tag as live dots. The Raspbot gets a real position for "drive to the arm table" (report 05 F3), which its wheels cannot give (no encoders, `ideas.md`).
+- **Cost:** about $120 for 4 boards. **Effort:** 2–3 weeks (firmware and calibration). **First step:** Buy 4 DWM3001CDK and run Qorvo's two-way ranging demo into Python over USB serial.
+
+### C5. Thermal camera, event camera, depth: mostly skip
+
+- **Thermal:** a Topdon TC001 (256×192, UVC on Linux, about $199; search only) with PyThermalCamera (Apache-2.0, 333 stars; verified) shows hot spots. But the Diagnostics page already shows the SO-101 servos' own temperatures (quick job 135, `ideas.md`). Use thermal only as a "thermal vision" demo in the Quest; low priority.
+- **Event camera:** the Prophesee GenX320 kit for Pi 5 has no public price (a quote form); the OpenMV GenX320 module is $400 (search only). OpenEB (318 stars; verified) lists only EVK3/EVK4. lab-os has no actuator fast enough to need it. Skip.
+- **Depth:** for a wrist or workspace depth camera, the Orbbec Gemini 335 ($264) now has better value than the OAK-D Lite ($169 → $269 from 2026-07-09, https://shop.luxonis.com/pages/pricing-change-oak-lite-oak-1) (search only). Intel spun RealSense out in 2025-07; librealsense moved to github.com/realsenseai (verified). A VL53L8CX 8×8 time-of-flight sensor ($24.95, Pololu; search only) can tell "something is in the gripper zone" on a Pi.
+
 ## Method note
 
 - This cloud session could not open most shop pages and could not read GitHub repository data (the network allowlist blocks them). PyPI was reachable. Thus most facts here are "search only": they come from search results with links, not from an opened page. A fact marked "verified" was checked on PyPI or an opened page.
