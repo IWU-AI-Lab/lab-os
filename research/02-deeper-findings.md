@@ -13,7 +13,7 @@ _(Filled in at the end.)_
 ## A. LeRobot 0.6.1 → 0.7.1 (the most depth)
 
 ### A.1 The check of today (verified)
-- The tags `v0.7.0` and `v0.7.1` exist (`git ls-remote` on github.com/huggingface/lerobot). v0.7.1 is dated 10 Dec. https://github.com/huggingface/lerobot/releases/tag/v0.7.1
+- The tags `v0.7.0` and `v0.7.1` exist (`git ls-remote` on github.com/huggingface/lerobot). v0.7.1 is dated 10 Dec. `main` already says 0.7.2 (dev). https://github.com/huggingface/lerobot/releases/tag/v0.7.1
 - I read the v0.7.1 source (a shallow clone of the tag): `pyproject.toml`, `src/lerobot/motors/motors_bus.py`, `motors/feetech/feetech.py`, `robots/so_follower/`, `scripts/lerobot_teleoperate.py`, and the docs `remote_inference.mdx`, `phone_teleop.mdx`, `installation.mdx`.
 - LeRobot 0.7.1 needs Python >= 3.12 (lab-os: 3.12, OK) and `torch>=2.7,<2.16` from PyPI as CUDA 13 builds. These need NVIDIA driver 580.65 or newer on Linux (`installation.mdx`). lab-os's lock already has torch 2.11 with CUDA 13 (GOTCHAS, the `lerobot[feetech]` size entry), so the desktop driver is probably already new enough (speculation: check with `nvidia-smi`).
 
@@ -67,11 +67,66 @@ _(Filled in at the end.)_
 
 ## B. Isaac Teleop → Isaac Capture
 
-_(In progress.)_
+### B.1 The check of today (verified)
+- **Repo:** https://github.com/NVIDIA/IsaacCapture — 467 stars, not archived, commits on 2026-12-14 and 2026-12-15. Default licence Apache-2.0; the CloudXR SDK inside it is under the NVIDIA CloudXR EULA (`deps/cloudxr/CLOUDXR_LICENSE`).
+- **Releases:** v1.7.135 (2026-12-04), v1.6.152 (2026-11-04), v1.5.175 (2026-10-14). The repo's VERSION file says `1.9.x`: **1.9 is not released yet.** https://github.com/NVIDIA/IsaacCapture/releases
+- **Correction to 01:** "`import isaacteleop` stopped working in 1.9" is about a future release. PyPI `isaaccapture` has 1.6.152 and 1.7.135 (cp311–cp313, x86_64 and aarch64). PyPI `isaacteleop` is `1!1.7.135`, a pure-Python transition package. The migration doc: releases 1.6–1.8 keep the `import isaacteleop` alias, "the alias was removed in 1.9"; pin `isaaccapture<1.9` to keep it. https://pypi.org/pypi/isaaccapture/json, https://github.com/NVIDIA/IsaacCapture/blob/main/docs/source/development/migration.rst
+- **Requirements (unchanged):** x86_64, NVIDIA GPU, Ubuntu 22.04/24.04, Python 3.11–3.13, CUDA 12.8+, driver 580.95.05+. https://github.com/NVIDIA/IsaacCapture/blob/main/docs/source/references/requirements.rst
+- **The RTX 5070 is still not named.** The docs say "NVIDIA GPU required". A search summary of NVIDIA's CloudXR runtime page names the RTX 5090/5080 and asks for at least 2 NVENC sessions (not verified: docs.nvidia.com did not open here). One forum report: HEVC encoding fails on Linux with an RTX 5090 and CloudXR 6.2.x for Vision Pro; Pico with AV1 works. https://forums.developer.nvidia.com/t/apple-vision-pro-fails-at-hevc-video-encode-on-linux-rtx-5090-cloudxr-6-2-x-pico-av1-works/377769
+- **Offline (new):** `python -m isaaccapture.cloudxr.service start --accept-eula --host-client` serves the web client from the lab machine at `https://<ip>:48322/client/` ("air-gapped / proxy use"). The first run downloads the CloudXR Web Client SDK, so it needs the internet once. The client source is in `deps/cloudxr/webxr_client` (React, three.js; Apache-2.0), but it bundles `@nvidia/cloudxr` 6.4.1 under the EULA. https://github.com/NVIDIA/IsaacCapture/blob/main/docs/source/references/cloudxr.rst
+- **Quest:** "Meta Quest 2 / 3 / 3S", motion controllers and hand tracking, in the headset browser. https://github.com/NVIDIA/IsaacCapture/blob/main/docs/source/_data/devices.yaml
+- **What it outputs:** sources for head, hands (26 joints each), controllers (grip pose, trigger, stick), pedals, full body. Retargeters: `Se3Abs` (7-D pose), `Se3Rel` (6-D delta), `GripperRetargeter`, and **`SO101ClutchRetargeter` + `SO101GripperRetargeter`** (8-D action: xyz, quaternion, gripper; the clutch re-latches home on each squeeze; it engages only in RUNNING with the squeeze). Standalone graphs work with no Isaac Sim/Lab, but they need the CloudXR runtime and an OpenXR session on the NVIDIA GPU: it is not a plain WebSocket stream. https://github.com/NVIDIA/IsaacCapture/blob/main/docs/source/references/retargeting/so101.rst
+- **More than a WebXR page:** CloudXR video streaming with fixed foveation, controller haptics (`HapticSink`), camera feeds into the headset ("Televiz"), MCAP record and replay, an `so101_leader` device plugin. No latency numbers found for a setup like lab-os's.
+- **The LeRobot example is not migrated.** LeRobot `main` (2026-12-14, version 0.7.2 in its pyproject) still pins `isaacteleop[cloudxr,retargeters-lite]~=1.3.131` in `examples/isaac_teleop_to_so101`. **Isaac Capture's own SO-101 guide says to clone LeRobot v0.6.0**, because "later LeRobot releases require draccus 0.11, which makes these scripts reject `--teleop.type`". The guide downloads the SO-101 URDF from the Hub bucket `lerobot/robot-urdfs` on the first run. https://github.com/NVIDIA/IsaacCapture/blob/main/docs/source/integrations/lerobot/data_collection_real.rst
+
+### B.2 What lab-os would do
+- **Best use (speculation): borrow, do not adopt.** lab-os already has its own WebXR teleop page with the clutch, the soft limits, STOP and the dead-man rule, and it shows lab-os's own VR hub. Isaac Capture would replace that view with CloudXR's stream.
+- If adopted: a new input source in the teleop code (`src/lab_os/teleop/`), "Isaac Capture" beside the Quest's own WebXR. It feeds `SO101ClutchRetargeter`'s 8-D target into lab-os's existing IK, mapper and soft limits. Only `so101-white` at first (ideas.md says so). No new MCP tool.
+- **What to borrow now:** the `SO101ClutchRetargeter` logic (re-latch on each squeeze; engage only when RUNNING) for the one-handed clutch and "grab from the measured pose"; the haptic pattern for "the arm is at a soft limit".
+
+### B.3 Effort, risks, licences, safety
+- **Effort (speculation):** borrow the clutch logic: 1 session. A full input source: 4–6 sessions plus a lab day, because of the CloudXR setup, the EULA prompt and the GPU check.
+- **Risks:** (1) The RTX 5070 is not confirmed, and NVENC session limits on GeForce cards may matter. (2) The working LeRobot path today is v0.6.0 plus `isaacteleop`; LeRobot 0.7.x scripts fail with draccus. lab-os would call the retargeter itself and not use LeRobot's script. (3) The offline rule: `--host-client` solves it after one download, but the CloudXR SDK cannot go into lab-os's git (EULA). (4) The 1.9 rename: pin `isaaccapture>=1.7,<2` and import `isaaccapture`.
+- **Safety:** the Isaac stream must pass through lab-os's mapper, so that the dead-man rule, the soft limits and STOP stay. Lost OpenXR tracking must count as "tracking lost" (SAFETY.md). Never on the greens until it works on `so101-white`.
+
+### B.4 First experiment (one day or less)
+1. Check the desktop's driver (`nvidia-smi`, 580.95+).
+2. In a separate folder (not lab-os's `.venv`), create a Python 3.12 venv and install `isaaccapture` 1.7.135 with its CloudXR extra (check the extra's name in the quick start).
+3. Run the CloudXR service with `--host-client`, open `https://<desktop-ip>:48322/client/` on one Quest 3, and print the controller poses with the standalone `ControllersSource` example. No arm.
+4. Write down the GPU load, the NVENC sessions (`nvidia-smi`), the delay you feel, and whether the 5070 works. Stop there.
 
 ## C. LeLab versus a lab-os recording page
 
-_(In progress.)_
+### C.1 The check of today (verified)
+- **Repo:** https://github.com/huggingface/leLab — 217 stars, Apache-2.0, no releases. Recent commits: 2026-12-10 "fix(cameras): name Linux cameras the way Chrome labels them (#168)" and "fix(datasets): upload local recordings to the active Hub account (#155)"; 2026-12-04 an SO-101 URDF fix; 2026-11-05 the pin to LeRobot v0.7.0, "home the motors through LeRobot's serial bus", "write the calibration with the torque off", Trackio. October: camera rotation, ghost overlay, episode replay, episode move and edit.
+- **Open issues (9):** #152 (binds 0.0.0.0 instead of 127.0.0.1), #119 ("Linux: identical camera names can map a preview to the wrong recording device"), #78 ("Recording randomly stops with no error"). https://github.com/huggingface/leLab/issues
+- **Install:** pip; Python >= 3.12; it pins `lerobot[core_scripts,feetech,training] @ git+…@v0.7.0`, so it needs its own environment (from git because the wheels lack `lerobot-rollout`, per its CLAUDE.md).
+- **Server:** FastAPI/uvicorn on 127.0.0.1:8000, hard-coded. Flags: `--dev`, `--rebuild`, `--no-open`, `--stop`. The React bundle is built at install time and served locally (no CDN found). An update check calls the GitHub API and fails silently offline. https://github.com/huggingface/leLab/blob/main/lelab/scripts/lelab.py
+- **REST API:** about 79 endpoints, for example `/start-recording` (ports, configs, `dataset_repo_id`, `single_task`, `num_episodes`, `episode_time_s`, `reset_time_s`, `fps`, `push_to_hub` default false, `resume`, `streaming_encoding` default true, cameras), `/stop-recording`, `/recording-exit-early`, `/recording-rerecord-episode`, `/camera-feed/{cam}`, `/jobs/training`, `/start-inference`, `/start-replay`, `/ws/joint-data`. No API docs or stability promise. https://github.com/huggingface/leLab/blob/main/lelab/server.py
+- **`lerobot-record` (0.7.x):** `--resume`, `--dataset.streaming_encoding` (default false), `--display_mode` rerun|foxglove. **`--dataset.push_to_hub` defaults to true**; LeLab's default is false.
+
+### C.2 The calibration finding (important for the green rules)
+- LeLab keeps its calibration files in LeRobot's calibration folder, under `robots/so_follower/` and `teleoperators/so_leader/` (`lelab/utils/config.py`). That is the folder of the greens' training files.
+- Its web Calibrate flow **saves `<name>.json` there and writes homing values to the motors**. It has a DELETE endpoint for calibration configs. Before record, teleop and replay, it copies the selected config into LeRobot's location (`setup_calibration_files`). No motor-ID or baud code was found.
+- lab-os's decision of 2026-11-17 gave LeLab one entry, `SO-101_Green`, with its own copy `lelab_green.json` (`docs/plan/log.md`). That keeps the training files safe **only while nobody presses Calibrate or Delete on the green entry in LeLab**. A Calibrate would also write homing values into the green motors, which the rules forbid. LeLab's own lock does not cover calibration (its CLAUDE.md).
+- Speculation: this is a known gap, not a new bug. A lab checklist line ("Never press Calibrate or Delete on SO-101_Green in LeLab") costs nothing.
+
+### C.3 What lab-os would do
+- **Option 1, keep LeLab (recommended, speculation):** the Training page keeps opening LeLab for recording and training. lab-os adds only the checklist line above; it already has the port check.
+- **Option 2, drive LeLab's REST API from lab-os:** a "Record" card on the Training page that calls `/start-recording`, `/stop-recording` and `/recording-rerecord-episode` on 127.0.0.1:8000, and an MCP tool `record_episode`. It is cheap (2 sessions), but the API has no stability promise.
+- **Option 3, a lab-os recording page:** lab-os's own page records through `lerobot-record` (lab-os's 0.7.1 after the upgrade in A) or its own writer. It would use lab-os's cameras, STOP and the **Quest teleop as the leader**, which LeLab cannot do (LeLab records leader arm → follower). 6–10 sessions (speculation).
+- The real reason for option 3 is Quest or phone teleop as the source of the demonstrations. If the lab records only with the green leader arm, LeLab is enough.
+
+### C.4 Effort, risks, licences, safety
+- LeLab: Apache-2.0. Its own env (LeRobot 0.7.0 from git); never the `lerobot` conda env.
+- Risks: LeLab's calibration and DELETE paths (C.2); camera-name mix-ups on Linux (#119, partly fixed on 12-10); random stops (#78).
+- Safety: LeLab has its own stop; lab-os's STOP does not end LeLab (SAFETY.md). With option 2, lab-os's STOP could call `/stop-recording`, but that does not make the arm limp or hold; it is not a safety stop.
+
+### C.5 First experiment (one day or less)
+1. Update LeLab in its own env to the commit of 2026-12-10.
+2. With the greens and both training cameras, record 3 short episodes with `push_to_hub` off.
+3. Check that the camera names match the right pictures, that no training calibration file changed (`sha256sum` of `sheep.json` and `shepherd.json` before and after), and that the episodes replay.
+4. During one episode, send `curl -X POST http://127.0.0.1:8000/stop-recording` to see whether the REST path works for option 2.
 
 ## D. Hebbian RUA and Apple's AMP1 code
 
@@ -81,9 +136,23 @@ _(In progress.)_
 
 _(In progress.)_
 
-## F. Big things 01 missed
+## F. Big things 01 missed (last 3 months)
 
-_(In progress.)_
+A helper agent checked these today with shallow clones (LeRobot `main` of 2026-12-14) and the GitHub pages. Star counts that are not given were not verified.
+
+1. **LeRobot `main` is already 0.7.2 (dev)**; PyPI is 0.7.1. Robot folders on `main`: `so_follower`, `bi_so_follower`, `koch`, `lekiwi`, `hope_jr`, `omx_follower`, `openarm_follower`, `rebot_b601_follower`, `yam_follower`, `unitree_g1`, `earthrover_mini_plus`, `sim_robot` (plus the `bi_` versions). Teleoperators add `phone`, `gamepad`, `homunculus`, `openarm_mini`. No xArm and no Reachy Mini folder. https://github.com/huggingface/lerobot/tree/main/src/lerobot/robots
+2. **xArm has LeRobot plug-ins (new for lab-os).** `xArm-Developer/lerobot_robot_ufactory` is UFACTORY's own: Apache-2.0, 9 stars, last commit 2026-09-01, pins `lerobot==0.6.1`, examples for xArm6 and xArm7, GELLO/Pika/UMI/SpaceMouse teleop and a mock mode. `SpesRobotics/lerobot-robot-xarm` is a drop-in plug-in (Apache-2.0, last commit 2026-05-04). Both are in LeRobot's `third_party_robots.mdx`. **lab-os use:** the `xarm` plug-in (`src/lab_os/plugins/xarm/`) keeps its own driver; these matter only to record xArm datasets. Check which xArm model the lab has first.
+3. **Open VLAs with ready SO-101 checkpoints in LeRobot** (no training first):
+   - **NAT VLA** (arXiv 2611.28873; LeRobot 0.7.1, PR #5416): 450M, on LFM2-VL-450M, streams action tokens. Code Apache-2.0; **weights under the LFM Open License v1.0** (commercial use only below $10M revenue). Fine-tuning at batch 16 needs ~18 GB (too big for 12 GB); inference should fit (speculation). Community SO-101 checkpoint `OpenRAL/rskill-nat_vla-so101-pretrained-bf16` (not verified). https://github.com/huggingface/lerobot/blob/main/docs/source/nat_vla.mdx
+   - **G0.5** (OpenGalaxea; LeRobot 0.7.0): Qwen3.5-2B base, checkpoint `lerobot/g05_so101`. **Non-commercial licence** (research allowed). Probably fits 12 GB (speculation). https://github.com/OpenGalaxea/GalaxeaVLA
+   - **MolmoAct2** (Ai2, Apache-2.0): `lerobot/MolmoAct2-SO100_101-LeRobot`, zero-shot. bf16 under 16 GB; a Mac port uses ~11 GB: tight on 12 GB. https://github.com/allenai/molmoact2
+   - **Praxis-1** (Runway, 2026-11; LeRobot 0.7.1): 27B MoE (~3B active), Apache-2.0, a `praxis-1-so101` checkpoint, but it needs an 80 GB GPU. Only through hosted or remote inference. https://github.com/runwayml/praxis-1-oss
+   - **lab-os use:** "Run the trained policy" (the Training page) or remote inference (A.4). They need LeRobot 0.7.x, so **not** the conda env's 0.6.2. One more reason for the upgrade in A.
+4. **SO-101 Bench** (arXiv 2610.36420, Oct 2026): an Isaac Lab copy of a real SO-101 setup; 9 VLA/world-action models; the best ≈61 %; the simulation is more optimistic than the real arm. https://arxiv.org/pdf/2610.36420 — a reference to compare models before the greens.
+5. **Quest teleop:** `Matlex2831/vr-teleop-kit` (a fork of Dream Machines' kit, Apache-2.0, last commit 2026-09-14) adds a 5-DoF SO-101 IK port and a LeRobot teleoperator. Compare its clutch and reach limit with lab-os's XR page. https://github.com/Matlex2831/vr-teleop-kit
+6. **Robot MCP:** still no official LeRobot MCP server (no MCP code in the LeRobot repo). `ros-mcp` 3.1.2 (2026-09-23, Apache-2.0) puts read-only and destructive hints on its tools. `arcadeai-labs/safe-hands` (last commit 2026-07-09) is a policy-based permission layer for an SO-101 over MCP: an idea source for "One safety design". https://github.com/arcadeai-labs/safe-hands
+7. **Policies on LeRobot's third-party page:** `act-smooth` (ACT without stalls between chunks) and `ravediamond/lerobot-policy-turbovla-so101` (Apache-2.0, tested on a real SO-101, last commit 2026-10-29). https://github.com/huggingface/lerobot/blob/main/docs/source/third_party_policies.mdx
+8. **Not found:** a 7-DoF or force-sensing SO-101 release, SmolVLA 2, GR00T N2 weights (N1.7 is in LeRobot), late-2026 hackathon winners.
 
 ## G. Method note
 - `gh api` was limited to the lab-os repository in this session, and the proxy refused the GitHub REST API. I read GitHub through `git clone --depth 1`, `raw.githubusercontent.com` and WebFetch of the github.com pages. huggingface.co was not reachable, so the LeRobot docs were read from the `.mdx` sources in the repository at tag v0.7.1.
