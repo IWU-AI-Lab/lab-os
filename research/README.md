@@ -27,3 +27,8 @@ Start with `round2/00-digest.md`. Six reports: `round2/11-conversation.md`, `12-
 ## Round 4 (2026-12-15): the live mode design
 - `round4/40-design.md`: the design (start here). `41-note-for-planning.md`: the note for the planning session.
 - `31-vision.md` (pointing models, 3D, object list, grasp check), `32-proof.md` (zero-shot evidence on real arms), `33-executor.md` (the motion executor, servo bus, Ruckig).
+
+## Round 5 (2026-12-15): three big ideas on top of the live mode
+- `round5/51-tab-complete.md`: you start a task with your hands; the arm finishes it after you say "yes".
+- `round5/52-scrub-nurse.md`: the arm has the next part ready and drops it into your open palm.
+- `round5/53-skills-on-demand.md`: a missing skill is written by Claude Code, checked, and kept.
