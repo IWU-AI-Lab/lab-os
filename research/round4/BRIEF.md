@@ -1,0 +1,11 @@
+# Round 4 brief: research for the lab-os "live mode" (Skydive-style)
+
+Read first: /private/tmp/claude-501/s/651435731115/scratchpad/round3/BRIEF.md (the project, the rules: ASD-STE100, verified/unverified with links, privacy, no repo changes, no robots or servers or tests, Method section at the end). Also skim round3/21-skydive-assistant.md and round3/22-realtime-robots.md in the same folder; do not repeat them.
+
+## The design the builder agreed (2026-12-15)
+- **One live session, streaming.** Frames and audio flow in all the time; the model sends actions as events; actions run in the background (non-blocking) while it keeps watching and listening; speech cancels or redirects a running action. Not a picture → think → act loop.
+- **The model that sees also acts.** The VLM is the eye. The builder's lab tests: sending pictures straight to a VLM (Opus 5.5) understood scenes far better than the object detector (YOLOE missed a chair right in front of the Raspbot, missed a 25 px blue cube in the stand camera, called it "green cube", finds only words built into its model file; `docs/dev/GOTCHAS.md` on origin/main, entries 2026-12-08 and the chair entry near the top). The detector may stay as a hint only.
+- **Model is swappable, not Opus by default.** Candidates: Gemini 4 Live (free key, 1 fps video, non-blocking tools, ~1.3 s speech→tool), gpt-realtime-2.1 (OpenAI key, still images), a smaller GPT model.
+- **Local layers around the model:** layer 0 live world state (joints, servo load, gripper, object memory with IDs, depth for 3D); layer 1 reflexes ("stop", "wait", slip → brake, ≤300 ms); layer 2 motion executor (targets that change at the next control tick, re-planned from current position and speed, ≤50 ms intent→first motion); layer 3 the live model. The model is never in the motion or safety path. Every move still goes through the safety layer.
+- **Robots:** SO-101 arms first, then the Raspbot car and later TonyBot v1 (Arduino, not a plug-in yet). Built once for the non-robot assistant (hub tools), then robot tools added to the same session. The current slow task loop stays.
+- **Goal:** fast moves and 80–90 % zero-shot success on a set of demo tasks (pick the pen, put it in the cup, stack Duplos). Below that, a trained VLA does as well.

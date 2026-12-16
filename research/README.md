@@ -23,3 +23,7 @@ Start with `round2/00-digest.md`. Six reports: `round2/11-conversation.md`, `12-
 - `round3/21-skydive-assistant.md`: what Skydive is (launch diagram, safety), the open-source copies (Freefall, Opensky), the models that can stand in (Gemini 4 Live), and a live mode for the lab-os assistant.
 - `round3/22-realtime-robots.md`: robots that you steer while they work (Hi Robot, Helix, real-time chunking, LeRobot 0.7 `/subtask`), the soft cancel that lab-os needs, and the "coffee" test.
 - `round2/00-digest.md`: the best list now has the builder's review (8 items).
+
+## Round 4 (2026-12-15): the live mode design
+- `round4/40-design.md`: the design (start here). `41-note-for-planning.md`: the note for the planning session.
+- `31-vision.md` (pointing models, 3D, object list, grasp check), `32-proof.md` (zero-shot evidence on real arms), `33-executor.md` (the motion executor, servo bus, Ruckig).
