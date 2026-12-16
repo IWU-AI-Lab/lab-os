@@ -44,6 +44,30 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 
 ---
 
+## Recent ideas (2026-12-15)
+
+Both ideas use the **live mode** (one streaming session that sees, hears and acts at the same time, like OpenAI's Skydive). Its design and the research are on the `impromptu-research` branch: `research/round4/40-design.md`, and for these two ideas `research/round5/51-tab-complete.md` and `52-scrub-nurse.md`. Research only; nothing is decided.
+
+### Tab-complete for the real world
+- **What (the builder, 2026-12-15):** a person starts a task with their hands, for example sorts two blocks by colour or lays the first pieces of a pattern. The model sees the pattern and shows a ghost of the next steps on a screen or in the Quest. The person says "yes" (or "just the next one", or "no"), and the arm finishes. No command: the action is the command.
+- **Why:** a strong demo of shared intent ("it knows what I am doing"). It does not save time: sorting by hand is faster.
+- **Evidence:** no system combines inference from the hands, a ghost on the real arm and accept or reject. The closest study (a low-cost arm, 2026) reasoned right in 20 of 20 cases and placed the right block in 19 of 20. Estimate for lab-os: the right goal in 50–70 % of cases after one step, 80–95 % after two.
+- **How:** a local step watcher waits for the hand to leave and the scene to go still. A strong model gets the pictures from before and after the step and returns the goal, its confidence and the moves. `preview_move` checks the moves. The ghost shows on the stand camera's picture or as a faint second arm in the Quest. An offline rule set for a few fixed patterns works with no internet.
+- **Cut version:** screen only, sort by colour, one move for each accept, and the buttons Do It, Next One and No.
+- **First step:** pictures only, no arm: 6 task kinds × 5 layouts, before and after steps 1–3. Compare 3–4 models and the rule set. Pass: the right goal in 85 % or more after 2 steps, and 5 % or fewer wrong guesses with high confidence.
+- **Watch out (safety rules; these pull requests stay open for the builder):** the arm does not start while a hand is in the work area, and it pauses when a hand comes in. A "yes", a button or a nod allows a move with no task spoken or typed.
+- **Related:** Point and "move there" in the headset, "Say before moving", `tools/tic_tac_toe.py` (the nearest example).
+
+### The scrub nurse: the next part, ready in your palm
+- **What (the builder, 2026-12-15):** while a person builds at the bench (a Duplo model from a plan, a kit), the arm has the next part ready. When the person holds out an open palm, the arm lowers the part over the palm and drops it from about 2 cm.
+- **Why:** inspired by surgical scrub nurses, who hand over the next tool before the surgeon asks. In a study with a Duplo-like tower, people were not faster with a robot helper, but 67 % preferred it. The message is "it knows what you need", not "it is faster".
+- **Evidence:** unwanted early handovers are the main failure in the research. Models guess the next step from pictures badly (about 43 %), so the model gets the build plan and answers only "is step k done?" with a reference photo. Getting ready early helps even when the guess is often wrong. No project drops a part into an open palm on a low-cost arm.
+- **How:** the arm takes parts from taught places on a tray (the vision pick of a small brick works about 10 % of the time on the first try). It holds the next part above a marked palm zone. It delivers only when both are true: the step is done (MediaPipe sees the hand leave the build, and a model confirms it), and MediaPipe sees an open palm, held still in the zone.
+- **Cut version, "next part on deck":** the arm puts the next part on a marked spot when no hand is there, with no motion toward a hand. It does not need the live mode.
+- **First step:** no arm motion: record 5 builds of a 6-step Duplo model and 3 minutes of normal building. Pass: 95 % or more of the step checks right, a delay of 1.5 s or less, and no false palm triggers.
+- **Watch out (safety rules; these pull requests stay open for the builder):** motion toward a hand (`SAFETY.md` → Visitors), a second floor over the palm zone, the stop by camera, and free AI motion near visitors.
+- **Related:** palm delivery (research round 2, `research/round2/12-sci-fi.md` §1), `arm_desk.HandOver`, the `handover` pose.
+
 ## Recent ideas (2026-12-09)
 
 ### One safety design: STOP, the speed limits and the permissions (the winter break)
