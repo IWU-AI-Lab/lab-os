@@ -4,18 +4,20 @@ Research only. Nothing here is a plan or a decision. The builder decides what go
 
 **How round 2 differs from round 1.** Six agents ran on the builder's laptop, where web pages open. Each agent read the round-1 files, `docs/plan/ideas.md`, `FEATURES.md` and the code that its topic touches. Each agent had to cut ideas that were obvious, gadgets, or already in the backlog. Each report ends with a cut list. "Better approach to" marks an idea that improves an existing one; everything else is new.
 
-## The 10 best ideas, ranked
+## The best ideas, ranked (8 after the builder's review)
 
-1. **Palm delivery.** Hold out an open hand; the arm stops 3 cm short and lets go when it feels you pull (servo load, already read). A 2026 paper got 97.5 % with this release. Better approach to: the fixed `handover` pose and "let go". `12` §1.
+*The builder's review (2026-12-15): item 1 changed (the arm drops the object onto the open palm); item 4 got the builder's own approach; items 5 (Gemini Robotics-ER 2: seems out of date) and 10 (already in `ideas.md`: the digital twin's collision boxes and scene graph) are removed. Item 8 is useful only when the robot plans ahead. The rest stay. The backlog (`ideas.md`) stays as it is for now.*
+
+1. **Palm delivery.** Hold out an open hand, palm up. The arm brings the object over the palm, lowers it until it is just above, and opens the gripper: the object drops onto the palm. (The first version here had the person pull the object out; the builder prefers the drop.) Better approach to: the fixed `handover` pose and "let go". `12` §1.
 2. **The reflex layer for talk.** A local turn predictor plays the persona's "mm-hm" and "go on" in under 300 ms, and "wait" holds a moving arm in under 300 ms with no model in the path. Today the wait is about 4 s. `11` ideas 2–3.
 3. **The lab's own world model.** LeWorldModel (15M parameters, MIT licence, a few hours on one GPU) trained on the lab's own arm and Raspbot video. First use: a live "surprise" signal (a slip, a hand, a bumped camera) and "the Raspbot is stuck". `13` §1.
-4. **The lab teaches itself.** Each successful AI task becomes a demonstration, a small local policy (ACT) learns the skill at night, and the Quest's clutch gives "coach mode" corrections. The skill then runs with no internet and no cost for each call. `13` §4–5.
-5. **"Look, then reach" with Gemini Robotics-ER 2.** It is free on the lab's Gemini key, and a new live version takes camera, sound and function calls. One `point_at` tool plus the existing `table_point` and `pick_at`. Better approach to: the "Gemini 4 Hydrogen" entry (its facts are wrong). `16` §2.
-6. **Feel without sensors.** A learned model of what the servos read in free air. The difference is touch: touch-down on an object's top, its weight, a bump, a slip. A blind test on another SO-101 got 10/10. Better approach to: the servo-load entries. `13` §2.
-7. **The robot Turing test (demo).** One task, three runs: a hidden person, a trained policy, an AI with tools. Visitors vote; the reveal teaches the difference. A NeurIPS 2026 "Puppet Test" fooled judges 8 of 30 times. `14` §1.
-8. **See it now, not 0.4 s ago.** Game netcode and space telerobotics: the page draws where the arm or the Raspbot is going to be, over the late video. Driving over a phone hotspot becomes usable. Better approach to: the remote driving entries. `15` §2.
-9. **Show me once.** Do the task once with your own hands in front of the stand camera. The AI writes a program from the existing pick and place tools, says it back and repeats it on new positions. `12` §2.
-10. **The Quest measures the room.** WebXR gives the room's tables and walls as labeled boxes in metres, in the same frame as the arm that is already lined up in the headset. Better approach to: the hand-written boxes of the digital twin. `16` §2.
+4. **The lab teaches itself.** Each successful AI task becomes a demonstration, a small local policy (ACT) learns the skill at night, and the Quest's clutch gives "coach mode" corrections. The skill then runs with no internet and no cost for each call. **The builder's approach:** feed the recorded videos of the tasks back into a vision-language model (ChatGPT, Claude, Gemini), so that it learns from what happened. `13` §4–5.
+5. **Feel without sensors.** A learned model of what the servos read in free air. The difference is touch: touch-down on an object's top, its weight, a bump, a slip. A blind test on another SO-101 got 10/10. Better approach to: the servo-load entries. `13` §2. *The builder: worth exploring.*
+6. **The robot Turing test (demo).** One task, three runs: a hidden person, a trained policy, an AI with tools. Visitors vote; the reveal teaches the difference. A NeurIPS 2026 "Puppet Test" fooled judges 8 of 30 times. `14` §1.
+7. **See it now, not 0.4 s ago.** Game netcode and space telerobotics: the page draws where the arm or the Raspbot is going to be, over the late video. Driving over a phone hotspot becomes usable. Only when the robot has a plan ahead (a program or a planned path); live driving has nothing to draw ahead. Better approach to: the remote driving entries. `15` §2.
+8. **Show me once.** Do the task once with your own hands in front of the stand camera. The AI writes a program from the existing pick and place tools, says it back and repeats it on new positions. `12` §2.
+
+Removed by the builder: ~~"Look, then reach" with Gemini Robotics-ER 2~~ (`16` §2); ~~The Quest measures the room~~ (already in `ideas.md`).
 
 ## By theme
 

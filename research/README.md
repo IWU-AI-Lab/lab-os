@@ -18,3 +18,8 @@ Extra branches (`impromptu-research-NN`): none on 2026-12-15 at 12:30 UTC.
 ## Round 2 (2026-12-15, on the builder's laptop with web access)
 
 Start with `round2/00-digest.md`. Six reports: `round2/11-conversation.md`, `12-sci-fi.md`, `13-robot-abilities.md`, `14-demos.md`, `15-adjacent.md`, `16-rethink.md`. `round2/BRIEF.md` has the instructions the agents followed.
+
+## Round 3 (2026-12-15): Skydive-style real-time control
+- `round3/21-skydive-assistant.md`: what Skydive is (launch diagram, safety), the open-source copies (Freefall, Opensky), the models that can stand in (Gemini 4 Live), and a live mode for the lab-os assistant.
+- `round3/22-realtime-robots.md`: robots that you steer while they work (Hi Robot, Helix, real-time chunking, LeRobot 0.7 `/subtask`), the soft cancel that lab-os needs, and the "coffee" test.
+- `round2/00-digest.md`: the best list now has the builder's review (8 items).
