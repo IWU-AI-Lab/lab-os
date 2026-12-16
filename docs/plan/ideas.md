@@ -58,14 +58,14 @@ Both ideas use the **live mode** (one streaming session that sees, hears and act
 - **Watch out (safety rules; these pull requests stay open for the builder):** the arm does not start while a hand is in the work area, and it pauses when a hand comes in. A "yes", a button or a nod allows a move with no task spoken or typed.
 - **Related:** Point and "move there" in the headset, "Say before moving", `tools/tic_tac_toe.py` (the nearest example).
 
-### The scrub nurse: the next part, ready in your palm
-- **What (the builder, 2026-12-15):** while a person builds at the bench (a Duplo model from a plan, a kit), the arm has the next part ready. When the person holds out an open palm, the arm lowers the part over the palm and drops it from about 2 cm.
+### The scrub nurse: the next part, ready where you want it
+- **What (the builder, 2026-12-15):** while a person builds at the bench (a Duplo model from a plan, a kit), the arm has the next part ready and brings it where the person wants it: to an area (a marked spot, or a place the person points at or names: "put it here"), or into an open palm (the arm lowers the part over the palm and drops it from about 2 cm). The person chooses, and can change it during the build.
 - **Why:** inspired by surgical scrub nurses, who hand over the next tool before the surgeon asks. In a study with a Duplo-like tower, people were not faster with a robot helper, but 67 % preferred it. The message is "it knows what you need", not "it is faster".
 - **Evidence:** unwanted early handovers are the main failure in the research. Models guess the next step from pictures badly (about 43 %), so the model gets the build plan and answers only "is step k done?" with a reference photo. Getting ready early helps even when the guess is often wrong. No project drops a part into an open palm on a low-cost arm.
-- **How:** the arm takes parts from taught places on a tray (the vision pick of a small brick works about 10 % of the time on the first try). It holds the next part above a marked palm zone. It delivers only when both are true: the step is done (MediaPipe sees the hand leave the build, and a model confirms it), and MediaPipe sees an open palm, held still in the zone.
-- **Cut version, "next part on deck":** the arm puts the next part on a marked spot when no hand is there, with no motion toward a hand. It does not need the live mode.
+- **How:** the arm takes parts from taught places on a tray (the vision pick of a small brick works about 10 % of the time on the first try). It holds the next part ready. To an area: it puts the part down when the step is done and no hand is in that area. Into the palm: it delivers only when both are true: the step is done (MediaPipe sees the hand leave the build, and a model confirms it), and MediaPipe sees an open palm, held still in the palm zone.
+- **Cut version, "next part on deck":** only the area delivery, to a marked spot, when no hand is there. No motion toward a hand. It does not need the live mode.
 - **First step:** no arm motion: record 5 builds of a 6-step Duplo model and 3 minutes of normal building. Pass: 95 % or more of the step checks right, a delay of 1.5 s or less, and no false palm triggers.
-- **Watch out (safety rules; these pull requests stay open for the builder):** motion toward a hand (`SAFETY.md` → Visitors), a second floor over the palm zone, the stop by camera, and free AI motion near visitors.
+- **Watch out (safety rules; these pull requests stay open for the builder):** for the palm delivery: motion toward a hand (`SAFETY.md` → Visitors), a second floor over the palm zone, the stop by camera, and free AI motion near visitors.
 - **Related:** palm delivery (research round 2, `research/round2/12-sci-fi.md` §1), `arm_desk.HandOver`, the `handover` pose.
 
 ## Recent ideas (2026-12-09)
