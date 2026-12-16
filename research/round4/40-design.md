@@ -28,7 +28,7 @@ Today each step is a new model request: send a picture, wait for the answer, run
 - The builder's lab tests: a VLM that sees the pictures understands the scene far better than the object detector. The detector (YOLOE) stays as a hint only.
 - Large models now point well (PixMo-Points2 F1: Gemini 4 Argon 89.0, GPT-6 Astra 83.4, Opus 5.5 82.6). **Molmo3-4B** (open, Apache-2.0) gets 86.4; it needs an 8-bit copy on the RTX 5070 and cannot run during training.
 - The live model's frames are small (1 fps, about 70 tokens). So it decides from the stream, and a separate `point()` tool looks at the full corrected still picture, cropped to the table. Back ends: Molmo3 on the lab desktop, or a cloud model.
-- **3D:** the existing table maps (about 0.5 cm on the table). Above the table: point in the stand and the wrist picture and intersect the rays (estimate 0.5–1 cm); Duplo height is known. One-camera depth models are about 12 % wrong: good enough for the Raspbot, not for a grasp. The Kinect does not work this near. A wrist RealSense D405 is the only purchase that helps.
+- **3D:** the existing table maps (about 0.5 cm on the table). Above the table: point in the stand and the wrist picture and intersect the rays (estimate 0.5–1 cm); Duplo height is known. One-camera depth models are about 12 % wrong: good enough for the Raspbot, not for a grasp. The Kinect does not work this near. No depth camera (the builder: too expensive).
 - **Object list, not a tracker, first:** IDs drawn on the frames (numbered marks), filled and checked by `point()` before each grasp and after each place. Add a tracker (EdgeTAM) later, for identical Duplos, objects that people move, and moving targets.
 - **Grasp check, in order:** gripper closed position, gripper servo load, the stand camera (the object left its place), a wrist picture. The servo reading decides; vision can only veto (a false "missing" caused extra grasps in another SO-101 project).
 
@@ -60,11 +60,11 @@ Today each step is a new model request: send a picture, wait for the answer, run
 3. **The executor** on the fake arm with a servo model: 1,000 random new targets and 200 brakes; jerk, times, and limit breaks (must be 0).
 4. **Robot tools in the same session**, then `so101-white` with the builder present. Then the Raspbot. TonyBot after it becomes a plug-in.
 
-## Choices for the builder
-- How the per-call limit (30° per joint, 10 cm per call) works when the target changes all the time.
-- Whether to move LeRobot from 0.6.1 to 0.7.x: its servo library releases the Python lock during each bus exchange; its task change for trained policies stops the arm during the change.
-- Free key (data may be used) or a paid key (about $0.42 an hour plus output).
-- A wrist depth camera (RealSense D405) or the two-camera method only.
+## Decisions of the builder (2026-12-15)
+- **No limit on each move in the live mode.** Today each AI move call may change a joint by at most 30° (`max_joint_change_deg`) and move at most 10 cm (`max_move_cm`). The live mode does not use these limits, because they can make its results worse. STOP, the soft limits, the floor, the speed caps, one controller at a time and the reflexes still apply to every move. This changes a safety rule, so the pull request stays open for the builder.
+- **LeRobot stays at 0.6.1 for now.** The executor owns the bus in its own thread, so it does not need 0.7's servo library. Move to 0.7 when the lab trains policies on several tasks; check first that 0.7 loads the lab's checkpoint.
+- **The free Gemini key first.** A paid key only when the free tier's limits or its data use become a problem.
+- **No depth camera.** Good robot depth cameras cost about $150 or more; the limit is about $70. The stand and wrist cameras together give about 0.5–1 cm.
 
 ## Open projects to copy from
 - Freefall (Skydive copy, MIT): the Live session code; each tool call is a task that can be cancelled.
