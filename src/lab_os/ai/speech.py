@@ -8,7 +8,8 @@ Audio in is what the hub page sends: 16-bit PCM, 16 kHz, mono (`RATE`). Audio ou
   OpenAI hears the whole recording after the release. A Gemini hearing can be started before
   anyone talks (`VoiceDesk` keeps one warm while a screen listens for the wake word), and it calls
   `on_pause` when the service hears a pause after words (the wake word's question can end there).
-- `speak()` turns a piece of text into a WAV.
+- `speak()` turns a piece of text into a WAV. `speak_any()` tries the setup's models in turn, then
+  its local backup voice (`speak_backup:`, issue #675).
 """
 
 import asyncio
@@ -28,6 +29,7 @@ from urllib.parse import urlparse
 
 import aiohttp
 
+from lab_os.ai import local_voice
 from lab_os.ai.voices import VoiceSetup
 
 log = logging.getLogger(__name__)
@@ -483,6 +485,8 @@ class RecordedHearing(Hearing):
 def hearing_for(
     session: aiohttp.ClientSession, setup: VoiceSetup, on_words: Words, language: str | None = None
 ) -> Hearing:
+    if setup.service == "local":
+        raise VoiceError("The local voice only speaks. Choose a voice setup that hears too.")
     cls = GeminiHearing if setup.service == "gemini" else RecordedHearing
     h = cls(session, setup, on_words)
     h.language = language
@@ -527,7 +531,50 @@ async def speak_any(
     Gemini's free key allows 3 requests a minute and 10 a day per model (GOTCHAS).
     Another model can sound like another person with the same voice name (quick job 47), so
     `prefer` is tried first (the model that spoke the answer so far), and `used` gets the model
-    that spoke."""
+    that spoke.
+
+    When none of them speaks (any VoiceError: a limit, a refused or removed model, no internet),
+    the setup's local backup voice speaks, if it has one (issue #675). Its name in `used` is
+    `backup_name()`; an answer that began with the backup keeps it (one voice per answer)."""
+    backup = setup.backup
+    if backup is not None and prefer == backup_name(setup):
+        return await _speak_backup(setup, text, used)
+    try:
+        return await _speak_models(session, setup, text, resting, prefer, used)
+    except VoiceError as e:
+        if backup is None:
+            raise
+        log.warning(
+            "%s voice didn't speak (%s): the local voice %s speaks", setup.name, e, backup.speak
+        )
+        try:
+            return await _speak_backup(setup, text, used)
+        except VoiceError as b:
+            log.warning("%s voice: the local voice didn't speak either (%s)", setup.name, b)
+            raise e from None
+
+
+def backup_name(setup: VoiceSetup) -> str:
+    """How the backup voice appears among the models that spoke (`used`, the log)."""
+    return f"{setup.backup.name}:{setup.backup.speak}" if setup.backup else ""
+
+
+async def _speak_backup(setup: VoiceSetup, text: str, used: list[str] | None) -> bytes:
+    assert setup.backup is not None
+    wav = await speak(None, setup.backup, text)  # a local voice: no HTTP
+    if used is not None:
+        used.append(backup_name(setup))
+    return wav
+
+
+async def _speak_models(
+    session: aiohttp.ClientSession,
+    setup: VoiceSetup,
+    text: str,
+    resting: dict[str, float],
+    prefer: str | None,
+    used: list[str] | None,
+) -> bytes:
     last: VoiceError | None = None
     models = list(setup.speak_models)
     if prefer in models:
@@ -551,8 +598,17 @@ async def speak_any(
     raise last or _http_error(setup, 429, "")
 
 
-async def speak(session: aiohttp.ClientSession, setup: VoiceSetup, text: str) -> bytes:
-    """`text` spoken, as a WAV file (with the setup's first TTS model)."""
+async def speak(session: aiohttp.ClientSession | None, setup: VoiceSetup, text: str) -> bytes:
+    """`text` spoken, as a WAV file (with the setup's first TTS model). A `local` setup speaks
+    on this computer (in a thread) and needs no session."""
+    if setup.service == "local":
+        try:
+            wav = await asyncio.to_thread(
+                local_voice.speak, setup.speak, setup.speaker, text, setup.speed
+            )
+        except local_voice.LocalVoiceError as e:
+            raise VoiceError(str(e)) from None
+        return pad_wav(wav)
     timeout = aiohttp.ClientTimeout(sock_connect=CONNECT_TIMEOUT_S, total=SPEAK_TIMEOUT_S)
     try:
         if setup.service == "gemini":

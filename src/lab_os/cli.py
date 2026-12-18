@@ -315,6 +315,14 @@ def main(argv: list[str] | None = None) -> None:
     )
     lb.add_argument("action", choices=["build"])
     lb.add_argument("--config", help="the place's config folder (docs/dev/places.md)")
+    vo = sub.add_parser(
+        "voice",
+        help="get: download a local voice's model files once (the backup voice; config/models.yaml"
+        " → voices → local)",
+    )
+    vo.add_argument("action", choices=["get"])
+    vo.add_argument("engine", nargs="?", default="kokoro", help="kokoro (default) or piper")
+    vo.add_argument("voice", nargs="?", default="", help="piper: the voice, e.g. en_GB-alan-medium")
     us = sub.add_parser(
         "usb",
         help="list every USB device under its USB controller, with its lab-os name (Linux; "
@@ -371,6 +379,14 @@ def main(argv: list[str] | None = None) -> None:
 
         use_config(args)
         raise SystemExit(build())
+    if args.command == "voice":
+        from lab_os.ai import local_voice
+
+        try:
+            print(local_voice.get(args.engine, args.voice))
+        except (local_voice.LocalVoiceError, OSError) as e:
+            raise SystemExit(str(e)) from None
+        return
     if args.command == "logs":
         return _logs(args)
     if args.command == "room":

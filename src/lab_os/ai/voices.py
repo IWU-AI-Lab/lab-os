@@ -4,12 +4,14 @@
 isn't in the environment (.env), like the chat's setups (lab_os.ai.models).
 
 Services (`service:`): `gemini` (streamed hearing over Gemini's Live API, speech from a TTS model),
-`openai` (/audio/transcriptions after the release, /audio/speech). Switching = a config edit.
+`openai` (/audio/transcriptions after the release, /audio/speech), `local` (speaks only, on this
+computer: lab_os.ai.local_voice). Switching = a config edit. `speak_backup:` names a `local` setup
+that speaks when the setup's own models don't (issue #675).
 """
 
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -17,7 +19,7 @@ from lab_os import config
 
 log = logging.getLogger(__name__)
 
-SERVICES = ("gemini", "openai")
+SERVICES = ("gemini", "openai", "local")
 VOICE_FIELDS = {
     "where",
     "service",
@@ -30,13 +32,14 @@ VOICE_FIELDS = {
     "key_env",
     "price_per_min",
     "fallback",
+    "speak_backup",
 }
 
 
 @dataclass(frozen=True)
 class VoiceSetup:
     name: str
-    service: str  # gemini | openai
+    service: str  # gemini | openai | local
     base_url: str
     hear: str  # the speech-to-text model
     speak: str  # the text-to-speech model (the first of `speak:` in models.yaml)
@@ -49,6 +52,8 @@ class VoiceSetup:
     speak_more: tuple[str, ...] = ()  # more TTS models, tried when one is over its limit
     style: str = ""  # how to speak (accent, mood), sent with each request (OpenAI's `instructions`)
     speed: float | None = None  # OpenAI: 0.25–4 (1 = normal)
+    # a `local` setup that speaks when this one's models don't (an error, a limit, no internet)
+    backup: "VoiceSetup | None" = None
 
     @property
     def speak_models(self) -> tuple[str, ...]:
@@ -64,6 +69,8 @@ class VoiceSetup:
 
     @property
     def local(self) -> bool:
+        if self.service == "local":
+            return True
         host = urlparse(self.base_url).hostname or ""
         return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local")
 
@@ -97,8 +104,8 @@ def load_voices(path: Path | None = None) -> dict[str, VoiceSetup]:
         voices[name] = VoiceSetup(
             name=name,
             service=service,
-            base_url=str(spec["base_url"]).rstrip("/"),
-            hear=str(spec["hear"]),
+            base_url=str(spec.get("base_url") or "").rstrip("/"),
+            hear=str(spec.get("hear") or ""),
             speak=str(speak[0]),
             speak_more=tuple(str(m) for m in speak[1:]),
             style=" ".join(str(spec.get("style") or "").split()),
@@ -110,6 +117,14 @@ def load_voices(path: Path | None = None) -> dict[str, VoiceSetup]:
             price_spoken=float(price.get("spoken", 0)),
             fallback=spec.get("fallback"),
         )
+    for name, spec in (raw.get("voices") or {}).items():
+        backup = spec.get("speak_backup")
+        if name not in voices or not backup:
+            continue
+        if voices.get(backup) is None or voices[backup].service != "local":
+            log.warning("%s: voice %s: speak_backup %r isn't a local voice", path, name, backup)
+            continue
+        voices[name] = replace(voices[name], backup=voices[backup])
     return voices
 
 
@@ -124,6 +139,11 @@ def pick_voice(name: str, voices: dict[str, VoiceSetup] | None = None) -> VoiceS
         setup = voices.get(current)
         if setup is None:
             raise NoVoice(f"There's no voice setup called {current!r} in models.yaml.")
+        if setup.service == "local":  # it can't hear (lab_os.ai.local_voice)
+            raise NoVoice(
+                f"The voice setup {current!r} only speaks. Use it as a `speak_backup:`, not as a "
+                "persona's voice."
+            )
         if setup.usable:
             return setup
         tried.append(setup)
