@@ -34,3 +34,7 @@ Start with `round2/00-digest.md`. Six reports: `round2/11-conversation.md`, `12-
 - `round5/51-tab-complete.md`: you start a task with your hands; the arm finishes it after you say "yes".
 - `round5/52-scrub-nurse.md`: the arm has the next part ready and drops it into your open palm.
 - `round5/53-skills-on-demand.md`: a missing skill is written by Claude Code, checked, and kept.
+
+## Round 6 (2026-12-17): the voice, and a fact check
+- `round6/61-voice.md`: `tts-1-hd` ends 2027-01-06; accents; one voice for all answers; better British voices.
+- `round6/62-fact-check.md`: the key claims of rounds 3–6, checked against their sources.
