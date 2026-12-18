@@ -68,7 +68,7 @@ from lab_os import config
 from lab_os.ai.assistant import Assistant
 from lab_os.ai.chat import Conversation
 from lab_os.ai.languages import LANGUAGES, clean_language, expected_language
-from lab_os.ai.speech import Hearing, VoiceError, hearing_for, speak_any, wav_seconds
+from lab_os.ai.speech import Hearing, VoiceError, backup_name, hearing_for, speak_any, wav_seconds
 from lab_os.ai.turn import FINISHED, TurnModel, TurnWatch
 from lab_os.ai.voices import NoVoice, VoiceSetup, load_voices, pick_voice
 from lab_os.ai.wake import (
@@ -180,6 +180,23 @@ def greeting_file(folder: Path, setup: VoiceSetup, text: str, persona: str = "")
     key = ["v3", voice, text] + ([persona] if persona else [])
     digest = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:16]
     return folder / f"{setup.name}-{digest}.wav"
+
+
+def with_speaker(setup: VoiceSetup, persona: Persona) -> VoiceSetup:
+    """`setup` with the persona's speaker: for a local voice, by its engine (`kokoro:`), else by its
+    service (`openai: fable`)."""
+    speaker = (setup.service == "local" and persona.speakers.get(setup.speak)) or (
+        persona.speakers.get(setup.service)
+    )
+    return dataclasses.replace(setup, speaker=speaker) if speaker else setup
+
+
+def paid_seconds(setup: VoiceSetup, used: list[str], wav: bytes) -> float:
+    """The seconds of `wav` that the service charges for: none when the local backup voice spoke
+    it (the last of `used`)."""
+    if used and setup.backup and used[-1] == backup_name(setup):
+        return 0.0
+    return wav_seconds(wav)
 
 
 def voice_words(setup: VoiceSetup, models: list[str]) -> str:
@@ -369,11 +386,13 @@ class VoiceDesk:
     def setup(self, persona: Persona | None = None) -> VoiceSetup:
         """The persona's voice setup (the active one, else `persona`), with the persona's own
         speaker for that service (quick job 100: J.A.R.V.I.S. a male voice, the Lab Assistant a
-        female one)."""
+        female one). The same for its local backup voice: the persona's speaker for that engine
+        (`kokoro: bm_fable`), else for `local`."""
         persona = persona or self.persona()
-        setup = pick_voice(persona.voice, self.voices())
-        speaker = persona.speakers.get(setup.service)
-        return dataclasses.replace(setup, speaker=speaker) if speaker else setup
+        setup = with_speaker(pick_voice(persona.voice, self.voices()), persona)
+        if setup.backup:
+            setup = dataclasses.replace(setup, backup=with_speaker(setup.backup, persona))
+        return setup
 
     async def preview(self, persona: Persona, now: datetime | None = None) -> tuple[str, bytes]:
         """The persona's greeting in its own voice, for the persona chooser (quick job 151): the
@@ -391,7 +410,7 @@ class VoiceDesk:
             raise VoiceError(why)
         used: list[str] = []
         wav = await speak_any(self.session(), setup, text, self.resting, used=used)
-        self.log_spend(setup, 0, wav_seconds(wav), "greeting")
+        self.log_spend(setup, 0, paid_seconds(setup, used, wav), "greeting")
         log.info("voice: the %s preview, spoken by %s", persona.id, voice_words(setup, used))
         # kept only when the first model spoke it: another can sound like another person (47)
         if saved and used[:1] == list(setup.speak_models[:1]):
@@ -895,7 +914,7 @@ class Speaker:
                 await self.link.converse_off(f"the voice service didn't answer ({e})")
             return
         self.said_chars += len(text)
-        self.seconds += wav_seconds(wav)
+        self.seconds += paid_seconds(self.setup, self.models, wav)
         if self.link.timing:
             self.link.timing.mark("first_audio")
         for out in self.outs:
@@ -1810,7 +1829,7 @@ class VoiceLink:
         for out in outs:
             out.send_audio_for(self, 0, text, wav)
         self.audio_end(outs, 1, greeting=True)
-        self.desk.log_spend(setup, 0, wav_seconds(wav), "greeting")
+        self.desk.log_spend(setup, 0, paid_seconds(setup, used, wav), "greeting")
 
     async def close(self) -> None:
         self.converse = False

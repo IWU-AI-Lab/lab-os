@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-18 — The local voices: Piper's package has a new name, and Kokoro's word library warns on each sentence
+**What:** for the local backup voice (issue #675). (1) `piper-tts` 1.9 installs the package `piper_tts`. `import piper` still works but warns that it stops in piper 2.0. (2) `kokoro-onnx` uses `phonemizer`, which logs "words count mismatch" for each sentence. (3) Kokoro says "Jarvis" correctly ("JAR-vis"); Phonon, tested in its demo, said "Jayrvis".
+**Fix:** `src/lab_os/ai/local_voice.py` imports `piper_tts`, and it sets the `phonemizer` log to errors only.
+
 ### 2026-12-14 — OpenAI's new speaking model has no `fable`, and a Gemini style text is read aloud
 **What:** the test for issue #675 (`docs/dev/voice-models.md`). (1) `gpt-realtime-2.1-mini`, OpenAI's replacement for `tts-1-hd`, refuses `voice: fable` ("Invalid value: 'fable'"). It has no `nova` either. Its voices: `alloy`, `ash`, `ballad`, `coral`, `echo`, `sage`, `shimmer`, `verse`, `marin`, `cedar`. (2) A Gemini TTS request with "Read this aloud in a refined British accent, calm and dry: " before the text spoke that sentence too. (3) The AI spend prices a minute of `tts-1-hd` at $0.015 (`config/models.yaml`). It costs about $0.028 ($30 for 1 million characters).
 **Fix:** none yet. Part 2 of issue #675 changes the voice and the prices after the builder's choice.

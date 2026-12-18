@@ -8,6 +8,15 @@ Tested on 2026-12-14 on the lab desktop. OpenAI stops `tts-1-hd`, `tts-1` and `g
 - **Hearing: `gpt-transcribe`.** It is the same kind of request as today: change the model name only. It heard as well as `gpt-4o-mini-transcribe` and costs $0.0045 for a minute (before: $0.003).
 - **Listen first.** The voice quality is the builder's choice. This test did not judge how the voices sound.
 
+## Part 2 so far: the local backup voice (2026-12-18)
+The builder's choice (2026-12-18): a service stays the main voice, because it is the most robust. A local voice is the backup, and the local engines can be swapped.
+
+- **When it speaks:** when the voice setup's own speech models do not speak: an error, a limit, a refused or removed model, a refused key, or no connection. Then the rest of that answer stays in the local voice (one voice for each answer). A greeting that the backup spoke is not saved as the voice's recording. The AI spend counts no cost for it.
+- **The config:** `config/models.yaml` → `voices` → `local` (`service: local`, `speak:` the engine, `speaker:` its voice). `main` and `backup` name it with `speak_backup: local`. A persona's `speakers:` names its voice for each engine (`kokoro: bm_fable`). The local setup only speaks, so a persona cannot use it as its `voice:`.
+- **The engines:** `src/lab_os/ai/local_voice.py`. Kokoro (`kokoro-onnx`, the default) and Piper (`piper-tts`). To add an engine (for example Phonon or Ming), write one class with `files()` and `_speak()`, and add it to `ENGINES`.
+- **The model files:** `uv run lab-os voice get kokoro` (about 350 MB, checked with SHA-256) or `uv run lab-os voice get piper en_GB-alan-medium`, into `downloads/voices/` (not in git). Without them, the backup is silent and the log gives the command.
+- **Still open:** the main voice after 2027-01-06, when `tts-1-hd` stops. A local voice is not the main voice.
+
 ## Speaking: the comparison
 The same 3 sentences with each voice. The prices are for one minute of speech, about 930 characters.
 
