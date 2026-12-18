@@ -1,5 +1,7 @@
 # Morning digest: the night of research on 2026-12-15
 
+The deduplicated list of all ideas is `research/IDEAS.md`.
+
 Research only. Nothing here is a plan or a decision. The builder decides what goes into `docs/plan/ideas.md`.
 
 "New" means that `docs/plan/ideas.md` on `main` does not have the idea (checked with `grep` at 12:30 UTC). "In ideas" means that it has the idea or a close version. "Near" means that it has a related idea only.

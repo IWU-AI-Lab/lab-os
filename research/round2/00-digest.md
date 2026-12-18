@@ -1,5 +1,7 @@
 # Round 2 digest (2026-12-15)
 
+The deduplicated list of all ideas is `research/IDEAS.md`.
+
 Research only. Nothing here is a plan or a decision. The builder decides what goes into `docs/plan/ideas.md`.
 
 **How round 2 differs from round 1.** Six agents ran on the builder's laptop, where web pages open. Each agent read the round-1 files, `docs/plan/ideas.md`, `FEATURES.md` and the code that its topic touches. Each agent had to cut ideas that were obvious, gadgets, or already in the backlog. Each report ends with a cut list. "Better approach to" marks an idea that improves an existing one; everything else is new.

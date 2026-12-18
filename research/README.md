@@ -1,5 +1,7 @@
 # Impromptu research (night of 2026-12-15)
 
+**Start with `IDEAS.md`: the one deduplicated list of all ideas. The reports below are the evidence.**
+
 Research reports only. Nothing here is a plan or a decision. This branch never merges into `main`.
 
 | File | Track | Status |
