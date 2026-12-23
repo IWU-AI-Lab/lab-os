@@ -346,8 +346,8 @@ export class ArmHologram {
     this.stop.mesh.visible = !!mine.length;
     this.stop.hover = hits.some((h) => h.what.kind === "stop");
     this.stop.paint(stopState(mine).name);
-    // Resume beside STOP; with two arms their names are there, so it goes under the grab bar
-    this.resume.position.set(two ? 0 : 0.48, two ? -0.5 : -0.14, 0.05);
+    // Resume beside STOP; with two arms their names are there, so it goes over STOP, between the arms
+    this.resume.position.set(two ? 0 : 0.48, two ? -0.015 : -0.14, 0.05);
     this.resume.userData.hover = hits.some((h) => h.what.kind === "resume");
     this.resume.userData.show(); this.line.userData.show();
     this.grabBar.hover = hits.some((h) => h.obj === this.grabBar.mesh);

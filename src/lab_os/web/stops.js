@@ -9,9 +9,9 @@
 //   stopButton(btn, targets, how)  a STOP button of the page: its words, its Resume beside it, and the line under it
 //   unsentStops()                  {notSent, closable, dismiss()}: "STOP not sent", for the headset's windows
 //   armNames(status)               the arms of a `status` message: one button stops both of two arms
-//   stopAll({others})              Stop All with its Resume, for the page's top left corner (kit.js and the hub). Its
-//                                  words also say each other STOP that is on (Stop raspbot1, Stop AI), if the page
-//                                  has no button of its own for it; `others()`: false hides these
+//   stopAll({quiet})               Stop All with its Resume, for the page's top left corner (kit.js and the hub). Its
+//                                  words say each STOP that is on (also Stop raspbot1, Stop AI), but not on a page
+//                                  with a STOP button of its own (`quiet()`: the hub's open page has one)
 import { anyLink, getLink } from "/static/link.js";
 import { deviceName } from "/web/device.js";
 import { STOP_FAILED } from "/web/words.js";
@@ -21,7 +21,7 @@ export const NO_RESUME = "Only a screen that may drive can press Resume.";
 
 let link = null, state = null;
 const listeners = new Set();
-const mine = []; // what the page's own STOP buttons stop: their words are under them
+let ownStop = false; // the page has a STOP button of its own: what is stopped is under that one
 
 /** The page's link, or a watcher's link when the page has none. */
 function use() {
@@ -76,8 +76,8 @@ export function stopState(targets) {
 }
 
 /** Give a STOP button its words and its Resume. `targets()`: what it stops now ([]: no robot, and no button). `line`: the page's own element for the words, else a box that hangs under the bar. */
-export function stopButton(btn, targets, { line = null, resume = null, extra = null } = {}) {
-  if (!extra) mine.push(targets);
+export function stopButton(btn, targets, { line = null, resume = null, said = null } = {}) {
+  if (!said) ownStop = true;
   const words = document.createElement("span");
   const key = btn.querySelector(".key");
   btn.replaceChildren(words, ...(key ? [key] : []));
@@ -104,9 +104,9 @@ export function stopButton(btn, targets, { line = null, resume = null, extra = n
     set(resume, `Resume ${s.name}`);
     resume.hidden = !s.stopped;
     resume.disabled = !s.mayResume;
-    resume.title = s.mayResume ? `Let ${s.name} move again. Nothing moves until someone drives it.` : NO_RESUME;
+    resume.title = s.mayResume ? `${s.name === "All" ? "Every robot" : s.name[0].toUpperCase() + s.name.slice(1)} can move again. Nothing moves now.` : NO_RESUME;
     // "STOP not confirmed" first: the robot can still move
-    const text = [s.failed, s.said, ...(extra?.() || []), s.warning].filter(Boolean).join(". ").replace(/([.:?!])\. /g, "$1 ");
+    const text = [s.failed, said ? said() : s.said, s.warning].filter(Boolean).join(". ").replace(/([.:?!])\. /g, "$1 ");
     set(line, text);
     line.hidden = !text;
     line.classList.toggle("bad", !!s.failed);
@@ -117,20 +117,17 @@ export function stopButton(btn, targets, { line = null, resume = null, extra = n
 
 const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 
-/** The other STOPs that are on, for a page with no button for them: "Stop raspbot1 is on (pi7, 14:02)". */
-function elsewhere() {
-  const here = new Set(mine.flatMap((targets) => targets()));
-  const said = [AI, ...Object.keys(state?.robots || {})].filter((t) => !here.has(t)).flatMap((t) => (one(t).said || "").split(". "));
-  return [...new Set(said)].filter((text) => text && !text.startsWith("Stop All "));
-}
+/** Every STOP that is on, once: "Stop All is on (pi7, 14:02). Stop raspbot1 is on (pi7, 14:02)". */
+const everyStop = () => [...new Set([ALL, AI, ...Object.keys(state?.robots || {})].flatMap((t) => (one(t).said || "").split(". ")))].filter(Boolean).join(". ");
 
 /** Stop All, with its Resume and its words, for the corner of a page. */
-export function stopAll({ others = () => true } = {}) {
+export function stopAll({ quiet = () => false } = {}) {
   const box = document.createElement("div");
   box.className = "stop-all-box";
   box.innerHTML = `<button class="stop-all" type="button" title="Stop every robot">Stop All</button>
     <button class="btn small resume" type="button" hidden></button><div class="stop-all-line" hidden></div>`;
   const [btn, resume, line] = box.children;
-  stopButton(btn, () => [ALL], { line, resume, extra: () => (others() ? elsewhere() : []) });
+  const { show } = stopButton(btn, () => [ALL], { line, resume, said: () => (ownStop || quiet() ? "" : everyStop()) });
+  box.show = show;
   return box;
 }

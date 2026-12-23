@@ -609,7 +609,7 @@ body[data-mod="chat"] #mod-slot { left: calc(9vw + min(58vh, 34vw) - 5vw + 3vw);
 #mod-empty .ico { stroke-width: 0.6; }
 body[data-mod="empty"] #mod-empty { display: grid; }
 /* the title, then "Open on…" with its drop-down; × alone at the top right (choice 2) */
-#module .mod-head { position: absolute; left: calc(var(--stop-all-w, 6rem) + 2.2rem); top: 0.8rem; right: calc(2.4rem + max(2.6rem, 44px)); height: max(2.6rem, 44px); display: flex; align-items: center; gap: 1.4rem; min-width: 0; }
+#module .mod-head { position: absolute; left: 1.7rem; top: 0.8rem; right: calc(2.4rem + max(2.6rem, 44px)); height: max(2.6rem, 44px); display: flex; align-items: center; gap: 1.4rem; min-width: 0; }
 #module .tab { min-width: 0; display: flex; align-items: center; gap: 0.7rem; font: 700 1.1rem/1 var(--f-title); letter-spacing: 0.18em; color: var(--hot); text-transform: uppercase; }
 #module .tab .ico { color: var(--c); font-size: 1.25rem; }
 #module .back { position: absolute; right: 1.2rem; top: 0.8rem; display: flex; align-items: center; justify-content: center; width: max(2.6rem, 44px); height: max(2.6rem, 44px); font-size: 1.3rem; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 0; cursor: pointer; }
@@ -892,10 +892,11 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
 /* beside it: the page's Resume, and the page's words (what is stopped, STOP not confirmed, the green arm goes limp) */
 #module .mod-resume { flex: none; height: max(2.6rem, 44px); padding: 0 1.1rem; font: 600 max(11px, 0.85rem)/1 var(--f-ui); border: 0; cursor: pointer; }
 #module .mod-warn.bad { color: var(--danger); }
-/* Stop All, in the same corner on the hub, the start screen and over an open window; the place's name and the
-   window's title are beside it (--stop-all-w: its width with Resume All) */
-#stop-all { position: fixed; z-index: 11; left: 1.2rem; top: 0.95rem; }
-.brand { margin-left: calc(var(--stop-all-w, 6rem) - 0.4rem); }
+/* Stop All, in the same corner on the hub, the start screen and over an open window: in the free space at the top,
+   its words beside it. On a small screen that space is not there: the place's name and the window's title are
+   beside the button (--stop-all-w: its width with Resume All), and the words are under it */
+#stop-all { position: fixed; z-index: 11; left: max(2.6rem, env(safe-area-inset-left, 0px)); top: calc(0.8rem + env(safe-area-inset-top, 0px)); }
+#stop-all .stop-all-line { left: calc(100% + 0.5rem); top: 50%; transform: translateY(-50%); max-width: 62vw; }
 #module .mod-warn { flex: 0 1 auto; min-width: 0; font: 600 max(12px, 0.9rem)/1.2 var(--f-ui); color: var(--accent); }
 #module .mod-warn[hidden] { display: none; }
 #module .mod-stop:hover, #module .mod-stop:focus-visible { background: var(--danger); outline: none; }
@@ -965,6 +966,11 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   #module > .cut { inset: 0.6rem; }
   #mod-slot { inset: 3.8rem 1rem 0.8rem; }
   #module .mod-head { left: calc(var(--stop-all-w, 6rem) + 1.8rem); gap: 0.8rem; }
+  #module .mod-head:has(.mod-resume:not([hidden])) .tab { display: none; }  /* Resume and its words take the title's space */
+  #module .mod-warn { font-size: max(10px, 0.7rem); }
+  .brand { margin-left: calc(var(--stop-all-w, 6rem) + 0.8rem); }
+  #stop-all { left: max(1.4rem, env(safe-area-inset-left, 0px)); top: calc(0.75rem + env(safe-area-inset-top, 0px)); }
+  #stop-all .stop-all-line { left: 0; top: calc(100% + 0.35rem); transform: none; max-width: min(24rem, 90vw); }
   #module .tab { overflow: hidden; }
   #mod-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body[data-mod]:not([data-mod="chat"]) #orb-dock { right: 1.2rem; bottom: 1.2rem; width: max(4.4rem, 52px); }
@@ -1002,7 +1008,7 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   body[data-layout] #hub { grid-template-rows: auto calc(var(--orb) + 12.5rem) auto auto auto auto; padding: 2.6rem max(26px, env(safe-area-inset-right, 0px)) 1.4rem max(26px, env(safe-area-inset-left, 0px)); }
   /* the strip in two rows (quick job 154: it took four): the title, the clock and the tools, then the facts */
   .strip { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.5rem 0.8rem; }
-  .brand { grid-row: 1; grid-column: 1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; letter-spacing: 0.1em; }
+  .brand { grid-row: 1; grid-column: 1; margin-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; letter-spacing: 0.1em; }
   #f-clock { grid-row: 1; grid-column: 2; }
   .tools { grid-row: 1; grid-column: 3; margin: 0; }
   .facts { grid-row: 2; grid-column: 1 / -1; display: flex; gap: 0.4rem 1rem; min-width: 0; overflow: hidden; }
@@ -3085,6 +3091,7 @@ function closeModule() {
   // removing the page closes its connection at once: the arm freezes (dead-man) and control is free
   $("#mod-slot iframe")?.remove();
   watchPageStop(null);
+  showStopAll();
   $("#mod-pback").hidden = true; pageBack = null;
   closeOpenOn();
   const flat = S.quality === "minimal", ms = flat ? 160 : 700;
@@ -4215,7 +4222,7 @@ for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, (e) => {
 // module pages (teleop, monitor) open inside the hub: no page load, so full screen stays
 // the open page's Stop <robot> with its Resume and its words (/web/stops.js), shown in this strip: the hub copies
 // them from the page and presses the page's own buttons
-let pageStop = null, pageStopWatch = null;
+let pageStop = null, pageStopWatch = null, showStopAll = () => {};
 const pageResume = () => pageStop?.parentElement.querySelector(".resume"), pageWarn = () => pageStop?.parentElement.querySelector(".stop-warn");
 $("#mod-stop").addEventListener("click", (e) => { e.stopPropagation(); pageStop?.click(); });
 $("#mod-resume").addEventListener("click", (e) => { e.stopPropagation(); pageResume()?.click(); });
@@ -4236,9 +4243,10 @@ function watchPageStop(button) {
 }
 // Stop All (issue #750), in the corner of the hub in every state, with its Resume
 import("/web/stops.js").then(({ stopAll }) => {
-  // the open page says its own STOP; the corner says the others, if that page has no STOP button
-  const box = stopAll({ others: () => { try { return !$("#mod-slot iframe")?.contentDocument?.querySelector("button.stop"); } catch { return true; } } });
+  // an open page with a STOP button of its own says what is stopped: the corner does not say it again
+  const box = stopAll({ quiet: () => { try { return !!$("#mod-slot iframe")?.contentDocument?.querySelector("button.stop"); } catch { return false; } } });
   box.id = "stop-all";
+  showStopAll = box.show;
   document.body.append(box);
   new ResizeObserver(() => document.documentElement.style.setProperty("--stop-all-w", `${Math.ceil(box.getBoundingClientRect().width)}px`)).observe(box);
 }).catch((e) => console.warn(`hub: no Stop All (${e.message})`));
@@ -4264,6 +4272,7 @@ function watchFrame(frame) {
     pageStop = w.document.querySelector("[data-hub-stop]");
     if (pageStop) w.document.body.classList.add("stop-in-hub");
     watchPageStop(pageStop);
+    showStopAll(); // the page has its own words for its STOP, or not
     pageBack = w.document.querySelector("[data-hub-back]");
     if (pageBack) w.document.body.classList.add("back-in-hub");
     $("#mod-pback").hidden = !pageBack;

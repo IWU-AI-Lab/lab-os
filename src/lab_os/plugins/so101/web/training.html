@@ -11,6 +11,9 @@
     main.one { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; max-width: 96rem; width: 100%; margin: 0 auto; padding: 1rem; align-items: start;
       min-height: 0; overflow-y: auto; scrollbar-width: thin; }  /* it scrolls by itself: the cards never overlap (quick job 155) */
     main.one > .card > .in { height: auto; }
+    /* the chips take two rows, so Stop so101-green stays in the bar */
+    .training .bar .chips { flex: 1 1 14rem; min-width: 0; }
+    .training .bar .grow { display: none; }
     .lines { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
     .lines li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: 0.6rem; align-items: start; font: var(--w-lines) 0.92rem/1.45 var(--f-lines); color: var(--text); }
     .lines li > span { overflow-wrap: anywhere; }

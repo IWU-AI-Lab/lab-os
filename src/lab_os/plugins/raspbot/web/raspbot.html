@@ -116,6 +116,8 @@
     .raspbot-phone .bar { gap: 0.5rem; }
     .raspbot-phone .bar .place, .raspbot-phone .bar .clock { display: none; }
     .raspbot-phone .bar .stop { min-height: 40px; padding-inline: 1.2rem; }
+    .raspbot-phone .bar .key { display: none; }
+    .raspbot-phone .bar:has(> .resume:not([hidden])) .turn-phone { display: none !important; }
     /* the side columns wide enough for three 44 px buttons in a row (quick job 155) */
     .raspbot-phone .controller { grid-template-columns: clamp(150px, 24%, 13rem) minmax(0, 1fr) clamp(150px, 24%, 13rem); }
     .raspbot-phone .controller .in { padding: 0.5rem; }

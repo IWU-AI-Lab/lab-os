@@ -1,7 +1,7 @@
 /* Stop All and the Resume buttons (issue #750; /web/stops.js makes them). kit.css and the hub both use this file. */
 /* a Resume, only while something is stopped */
-.btn.resume { min-height: 3rem; white-space: nowrap; color: var(--hot); background: color-mix(in srgb, var(--ok) 26%, transparent); box-shadow: inset 0 0 0 1px var(--ok); }
-.btn.resume:hover:not(:disabled), .btn.resume:focus-visible { background: color-mix(in srgb, var(--ok) 50%, transparent); }
+.btn.resume { min-height: 3rem; white-space: nowrap; color: var(--hot); background: color-mix(in srgb, var(--ok, #3ee07f) 26%, transparent); box-shadow: inset 0 0 0 1px var(--ok, #3ee07f); }
+.btn.resume:hover:not(:disabled), .btn.resume:focus-visible { background: color-mix(in srgb, var(--ok, #3ee07f) 50%, transparent); }
 .btn.resume:disabled { color: var(--offline); background: none; box-shadow: inset 0 0 0 1px var(--line); }
 /* Stop All: smaller than a page's own STOP, and at the other end of the bar */
 .stop-all-box { position: relative; flex: none; display: flex; align-items: center; gap: 0.5rem; }

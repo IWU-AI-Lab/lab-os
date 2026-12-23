@@ -102,6 +102,10 @@ dl.facts dd { margin: 0; font: 500 0.95rem/1.4 var(--f-ui); color: var(--text); 
   background: color-mix(in srgb, var(--danger) 78%, transparent); box-shadow: inset 0 0 0 1px var(--danger), 0 0 18px color-mix(in srgb, var(--danger) 45%, transparent); }
 .stop:hover, .stop:focus-visible { background: var(--danger); outline: none; }
 .stop:active { transform: translateY(1px); }
+/* Resume beside it takes the space of the place's name and the clock, on a small screen also of the chips */
+.bar > :is(.stop, .btn.resume) { flex: none; }
+.bar:has(> .btn.resume:not([hidden])) > :is(.place, .clock) { display: none; }
+@media (max-width: 900px) { .bar:has(> .btn.resume:not([hidden])) > .chips { display: none; } }
 /* the words under STOP: what is stopped and by which button, STOP not confirmed, and that the green arm goes limp
    (/web/stops.js). They hang over the page, so STOP never moves. Presses go through them. */
 .stop-warn { position: absolute; z-index: 25; top: calc(100% + 0.35rem); right: 0; max-width: 100%; padding: 0.5rem 0.8rem; pointer-events: none;
