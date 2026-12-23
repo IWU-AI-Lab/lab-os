@@ -145,7 +145,7 @@ class LabServer(MCPServer):
     def __init__(self, *args, calls: CallLog, ai_stop: AiStop | None = None, **kw) -> None:
         super().__init__(*args, **kw)
         self.calls, self.ai_stop = calls, ai_stop or AiStop()
-        self.ai_tools: set[str] = set()  # the MCP sessions that called a tool so far
+        self.mcp_sessions: set[str] = set()  # the MCP sessions that called a tool so far
 
     def waits_for_resume(self, ctx: Context | None) -> bool:
         """This call is an MCP client's, and a person's STOP holds."""
@@ -169,7 +169,7 @@ class LabServer(MCPServer):
         if ann and ann.destructive_hint and ann.open_world_hint:  # MOVE
             self.check_resume(context, name, arguments)
         if context is not None and (session := mark_ai_tool(context)):
-            self.ai_tools.add(session)
+            self.mcp_sessions.add(session)
         return await super().call_tool(name, arguments, context)
 
 
@@ -192,7 +192,7 @@ def create_mcp_server(
     # each robot plug-in that is on adds its lines (`RobotPlugin.instructions`, issue #477)
     text = "\n\n".join([INSTRUCTIONS.rstrip(), *more_instructions]) + "\n"
     server = LabServer(name="lab-os", instructions=text, ai_stop=ai_stop, calls=tools.calls)
-    server.ai_tools = tools.ai_tools  # they hear about an arm plugged in later (issue #728)
+    server.mcp_sessions = tools.mcp_sessions  # they hear about an arm plugged in later (issue #728)
     if project:
         add_project_tools(server, project, tools.calls)
     sessions = sessions if sessions is not None else ProgramSessions()

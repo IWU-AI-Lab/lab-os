@@ -136,7 +136,7 @@ class RobotTools(PickTools, FindTools):
         self.moving = 0  # the move tools' calls that run now, also between two moves
         # the AI tools (AI_TOOL) that used the brain, and those that must still hear that a real
         # arm took the fake one's place: their next move is refused once (issue #728)
-        self.ai_tools: set[str] = set()
+        self.mcp_sessions: set[str] = set()
         self._not_told: set[str] = set()
         self.use_arm(table_z_cm)
         self.calls = calls or CallLog()
@@ -157,7 +157,7 @@ class RobotTools(PickTools, FindTools):
         """Take the loop's arm: its height above the table, kinematics, poses and gestures. At
         the start, and when the brain takes an arm plugged in after the start (quick job 73)."""
         self.arm = self.loop.arm
-        self._not_told = set(self.ai_tools)
+        self._not_told = set(self.mcp_sessions)
         if table_z_cm is None:  # the arm's setting in devices.yaml (0 for the software arms)
             from lab_os.devices import table_z_cm as setting
 
