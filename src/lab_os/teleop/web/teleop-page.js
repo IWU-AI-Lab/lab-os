@@ -7,6 +7,7 @@ import { initDesktop } from "./desktop-input.js";
 import { gate } from "./control-gate.js";
 import { initCams, pauseCams } from "./cams.js";
 import { deviceName } from "/web/device.js";
+import { armNames, stopButton } from "/web/stops.js";
 import { heldState } from "/web/words.js";
 import { setPill } from "./pill.js";
 
@@ -22,7 +23,10 @@ link.on("open", () => {
 });
 link.on("close", () => setPill($("conn"), "Disconnected", "off"));
 link.on("error", (m) => ($("xr-msg").textContent = m.message));
-$("stop").onclick = () => link.stop();
+let status = null;
+link.on("status", (s) => { status = s; });
+const stop = stopButton($("stop"), () => armNames(status)); // two arms: one button stops both
+link.on("status", stop.show);
 
 // Only one page drives at a time; the driver hands control over by leaving (Esc / exit XR).
 const CONTROL = {

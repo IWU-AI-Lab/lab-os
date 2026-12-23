@@ -11,6 +11,7 @@
 function leftText(l) {
   return l.connected === false ? ["Left disconnected", "offline"]
     : l.stop_failed ? ["Left: STOP not confirmed", "problem"]
+    : l.stopped ? ["Left stopped", "held"] // a STOP is on (issue #750)
     : l.frozen ? [l.needs_release ? "Left stopped: let go" : "Left stopped", "held"]
     : l.clutch ? [l.one_to_one ? "Left following 1:1" : "Left following", "following"]
     : l.mode === "one_to_one" && l.hand_gap_cm != null && l.hand_gap_cm > l.capture_cm
@@ -48,11 +49,12 @@ export function panelText(feed, noController, source, moving = false, off = null
   const free = may !== false && control !== "ai" && control !== "other";
   const letGo = one.release || (!hands && free && l.connected !== false && l.frozen && l.needs_release);
   const hint = one.level === "problem" || level === "problem" ? stopAgain(hands)
+    : feed.status.stopped || l.stopped ? stopOn(feed.status.stopped || l.stopped)
     : letGo && !moving ? letGoHint(hands)
     : hands ? ["Two arms: controllers only", "now: right arm", "left pinch = move"]
     : moving ? ["Y held: a grip moves its 3D arm", "the arms hold", "tap Y = in front of you"]
-      : oneToOne ? ["1:1: each hand in its ball", "hold grip = move", "Y + grip = move 3D arm", "A/X = stop both"]
-        : ["Grip = move its arm", "trigger = gripper", "Y + grip = move 3D arm", "A/X = stop both"];
+      : oneToOne ? ["1:1: each hand in its ball", "hold grip = move", "Y + grip = move 3D arm", "A or X = stop both"]
+        : ["Grip = move its arm", "trigger = gripper", "Y + grip = move 3D arm", "A or X = stop both"];
   const right = one.release ? "Stopped: let go" : one.state;
   const words = right.startsWith("Reach the gripper: ")
     ? `Right: reach the gripper ${right.slice("Reach the gripper: ".length)}`
@@ -64,6 +66,9 @@ export function panelText(feed, noController, source, moving = false, off = null
 
 /** The hint while a STOP is not confirmed. */
 const stopAgain = (hands) => (hands ? ["Press STOP again"] : ["Press A or X again", "or press STOP"]);
+
+/** The hint while a STOP is on: the brain's two sentences, which STOP and which Resume. */
+const stopOn = (words) => words.split(/\. ?/).filter(Boolean);
 
 /** The hint while a stopped arm waits for the grip (or the pinch) to be let go. */
 const letGoHint = (hands) => (hands ? ["Let go of the pinch", "then pinch again"] : ["Let go of the grip", "then grab again"]);
@@ -79,6 +84,7 @@ function oneArmText(feed, noController, source) {
     // one page drives at a time (quick jobs 76, 97): this one can't now, so it says who can
     : s.may_drive === false ? ["View only", "warning"]
     : s.motion_allowed === false ? ["No motion in this venue", "warning"] // issue #624
+    : s.stopped ? ["Stopped", "held"] // a STOP is on (issue #750)
     : s.control === "ai" ? ["The AI tools have control", "warning"]
     : s.control === "other" ? [s.driver ? `${s.driver} has control` : "Another page has control", "warning"]
     : feed.frozen ? ["Stopped", "held"] // what happened; what to do is the hint (quick job 66)
@@ -99,14 +105,15 @@ function oneArmText(feed, noController, source) {
   // stopped, and it waits for the grip (or the pinch) to be let go: say what to do (quick job 66; it
   // said "frozen: release grip", which didn't say either)
   const release = !failed && !noController && !!s && s.arm?.connected !== false && feed.frozen && !!s.needs_release;
-  const taken = !noController && !!s && s.arm?.connected !== false && (s.may_drive === false || s.motion_allowed === false || s.control === "ai" || s.control === "other");
-  const hint = failed ? stopAgain(hands) : taken ? s.may_drive === false ? ["Driven from the brain's computer", "The Command Center can allow it"] : s.motion_allowed === false ? ["This venue does not permit motion"] : ["It must stop first"]
+  const stopped = !failed && !noController && !!s?.stopped && s.arm?.connected !== false && s.may_drive !== false;
+  const taken = !stopped && !noController && !!s && s.arm?.connected !== false && (s.may_drive === false || s.motion_allowed === false || s.control === "ai" || s.control === "other");
+  const hint = failed ? stopAgain(hands) : stopped ? stopOn(s.stopped) : taken ? s.may_drive === false ? ["Driven from the brain's computer", "The Command Center can allow it"] : s.motion_allowed === false ? ["This venue does not permit motion"] : ["It must stop first"]
     : release ? letGoHint(hands)
     : oneToOne && !noController
-    ? hands ? ["1:1: right wrist in the ball", "left pinch = move"] : ["1:1: hand in the ball", "hold grip = move", "A/X = stop"]
+    ? hands ? ["1:1: right wrist in the ball", "left pinch = move"] : ["1:1: hand in the ball", "hold grip = move", "A or X = stop"]
     : hands ? ["Hold left pinch = move", "right pinch = gripper"]
       : noController ? ["Pick up the controllers", "leave: palm up + pinch"]
-        : ["Hold grip = move", "trigger = gripper", "A/X = stop"];
-  return { state, level, gripper, speed, hint, release: release && !taken };
+        : ["Hold grip = move", "trigger = gripper", "A or X = stop"];
+  return { state, level, gripper, speed, hint, release: release && !taken && !stopped };
 }
 

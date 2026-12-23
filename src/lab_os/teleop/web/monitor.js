@@ -9,7 +9,7 @@ import { KINDS, pageKind } from "/static/arm/kinds.js";
 import { heldState, jointLabel } from "/web/words.js";
 import { setPill } from "/static/pill.js";
 import { showOff } from "/web/off.js";
-import { createStop } from "/web/stop.js";
+import { stopButton } from "/web/stops.js";
 
 const $ = (id) => document.getElementById(id);
 const KIND = pageKind(location.pathname);
@@ -52,7 +52,13 @@ function bars(joints, limits, box) {
 /** An arm's status with its name and USB state at the top, as armState reads them. */
 const plain = (s) => ({ ...s, connected: s.arm?.connected, name: s.arm?.name });
 
+let status = null;
+const names = () => ["right", "left"].map((side) => status && armView(status, side, KIND)?.arm?.name).filter(Boolean);
+const stop = stopButton($("stop"), names); // the arms that this page shows
+
 function show(raw) {
+  status = raw;
+  stop.show();
   setPill($("input"), raw.connected ? "Live" : "None", raw.connected ? "on" : "off");
   const who = { free: "Free", ai: "The AI tools" }[raw.control] || "An input page";
   setPill($("control"), who, raw.control === "free" ? "off" : "on");
@@ -85,23 +91,13 @@ function show(raw) {
   bars(l.joints, l.limits, "joints-left");
 }
 
-let socket = null;
-const stops = createStop((msg) => {
-  if (socket?.readyState !== WebSocket.OPEN) return false;
-  socket.send(JSON.stringify(msg));
-  return true;
-});
-$("stop").onclick = () => stops.send();
 
 function connect() {
   const ws = new WebSocket(WS_URL);
-  socket = ws;
   ws.onopen = () => {
-    stops.opened();
     setPill($("conn"), "Connected", "on");
   };
   ws.onclose = () => {
-    stops.closed();
     setPill($("conn"), "Disconnected", "off");
     setTimeout(connect, 1000);
   };

@@ -8,6 +8,7 @@
 import { getLink } from "./link.js";
 import { gate } from "./control-gate.js";
 import { deviceName } from "/web/device.js";
+import { armNames, pressStop, stopButton } from "/web/stops.js";
 import { heldState } from "/web/words.js";
 import { setPill } from "./pill.js";
 import { FilesetResolver, HandLandmarker } from "/web/vendor/mediapipe/vision_bundle.mjs";
@@ -91,7 +92,10 @@ link.on("status", (s) => {
   if (s.mode && s.mode !== "relative" && running) link.send({ type: "set_mode", mode: "relative" });
 });
 $("speed-set").oninput = (e) => link.send({ type: "set_speed", speed_scale: e.target.value / 100 });
-$("stop").onclick = () => link.stop();
+let status = null;
+link.on("status", (s) => { status = s; });
+const stop = stopButton($("stop"), () => armNames(status));
+link.on("status", stop.show);
 
 // ---- choices kept in this browser -----------------------------------------------------------------
 $("swap").checked = stored(SWAP_KEY) === "1";
@@ -303,7 +307,7 @@ document.addEventListener("keydown", (e) => {
     space = true;
   } else if (e.code === "KeyX" && !e.repeat) {
     e.preventDefault();
-    link.stop();
+    pressStop(armNames(status));
   } else if (e.code === "Backquote") {
     e.preventDefault();
     stopControl("Webcam control stopped. The arm holds.");

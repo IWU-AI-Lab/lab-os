@@ -8,7 +8,7 @@ import { STOP_FAILED } from "/web/words.js";
 import { PLUGINS } from "/plugins.js";
 
 const $ = (id) => document.getElementById(id);
-const link = getLink("monitor"); // a watcher: it can only stop
+const link = getLink("monitor");
 
 let inHub = false;
 try { inHub = parent !== window && parent.location.origin === location.origin && parent.location.pathname === "/"; } catch {}
@@ -67,4 +67,3 @@ link.on("status", (s) => {
 const setConn = (text, cls) => { $("conn").textContent = text; $("conn").className = `pill ${cls}`; };
 link.on("open", () => setConn("Connected", "on"));
 link.on("close", () => setConn("Disconnected", "off"));
-$("stop").onclick = () => link.stop();

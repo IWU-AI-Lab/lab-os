@@ -37,6 +37,7 @@ import { FAR, Sky, Stars } from "./xr/stars.js";
 import { loadLook, minimal } from "./xr/look.js";
 import { getLink } from "/static/link.js";
 import { deviceName } from "/web/device.js";
+import { HeadsetStops } from "/web/stops-xr.js";
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -102,6 +103,7 @@ class Show {
     this.stage.add(this.sky.mesh, this.stars.group, this.place);
     this.place.add(this.net.group, this.ign.group, this.core.group, this.title.mesh, this.greet.mesh, this.checks.mesh, this.hub.tab.mesh, this.hub.menu.mesh);
     this.pointer = new Pointer(this.scene);
+    this.stops = new HeadsetStops();
     // the way out (quick job 157): ⏻, EXIT and × (while a page is open) under the core and the ask line, on
     // the hub, a details page and Settings; an open module has the same buttons on its tab, Arm Control on its bar
     this.exit = new WayOut(0.13);
@@ -459,6 +461,9 @@ function xrPointers(show, frame, r, now) {
   // 102), its beam drawn only while it is on one, so it isn't in the way (its trigger or pinch only grips while
   // the clutch is held)
   if (teleop) show.hub.module.view.frame(performance.now(), frame, ref);
+  // A or X stops the open window's robot, A and X together every robot, also with no window (issue #750). Arm
+  // Control's frames tell the brain themselves
+  else show.stops.step(frame.session.inputSources, (on && show.hub.module?.view.stopTargets?.()) || []);
   show.rays = {};
   for (const src of frame.session.inputSources) {
     const key = src.handedness;

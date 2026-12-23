@@ -191,6 +191,7 @@ from lab_os.quest_view import (
     QuestView,
 )
 from lab_os.quest_view import wifi_results as quest_wifi_results
+from lab_os.stops import MARKS
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.recording import Recorder
 from lab_os.teleop.server import (
@@ -712,6 +713,7 @@ async def api_arm(request: web.Request) -> web.Response:
             "connected": True,
             "joints": joints,
             "held": loop.frozen,
+            "stopped": MARKS.stopped(loop.arm.name),  # a STOP is on (issue #750)
             # issue #623: this arm's STOP, or the left arm's (two arms), is not confirmed
             "stop_failed": loop.stop_failed or bool(loop.left and loop.left.stop_failed),
             "control": control,

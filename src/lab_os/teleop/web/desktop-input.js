@@ -9,6 +9,7 @@
 // to start (the page captures the pointer), ` (backtick) or Esc to leave: leaving freezes the arm
 // and hands control over. Messages are sent at 60 Hz while active, even when nothing is pressed: if they
 // stop (tab hidden, page closed), the arm freezes (dead-man). Format: docs/dev/protocol.md.
+import { armNames, pressStop } from "/web/stops.js";
 import { jointLabel } from "/web/words.js";
 
 const SHARED_JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"];
@@ -190,6 +191,8 @@ export function initDesktop(link, ui) {
   const keys = new Set();
   const buttons = new Set();
   let joints = SHARED_JOINTS; // replaced by the connected arm's joints (status), so switching arms works
+  let status = null;
+  link.on("status", (s) => { status = s; });
   let active = false;
   let last = 0;
   let timer = null;
@@ -307,7 +310,7 @@ export function initDesktop(link, ui) {
     }
     if (e.code === "KeyX") {
       e.preventDefault();
-      if (!e.repeat) link.stop(); // X = STOP in every mode
+      if (!e.repeat) pressStop(armNames(status)); // X = the page's Stop in every mode
       return;
     }
     const shift = e.code === "ShiftLeft" || e.code === "ShiftRight";

@@ -1,6 +1,7 @@
 // AI Control: the arm from its side (real geometry, /api/arm 5×/s), where the last move aimed, and every
-// robot-tool call as it happens (/api/ai-calls 1×/s). STOP goes over the same WebSocket as every page's.
+// robot-tool call as it happens (/api/ai-calls 1×/s). Stop AI: /web/stops.js.
 import { getLink } from "/static/link.js";
+import { AI, stopButton, stopState } from "/web/stops.js";
 import { drawRes } from "/web/screen.js";
 import { STOP_FAILED_PILL, cap, jointLabel } from "/web/words.js";
 import { numberBox } from "/web/number-box.js";
@@ -9,7 +10,7 @@ import { PLUGINS } from "/plugins.js";
 
 const $ = (s) => document.querySelector(s);
 const link = getLink("monitor");  // a watcher: it can only stop
-for (const id of ["#stop", "#task-stop"]) $(id).addEventListener("click", () => link.stop());
+stopButton($("#stop"), () => [AI]);
 
 const TOOL = {
   arm_status: "Read the arm", list_poses: "Listed the poses", move_joints: "Move joints", gripper: "Gripper",
@@ -97,9 +98,8 @@ async function pollCalls() {
     forget.disabled = !d.may_forget;
     forget.dataset.tip ??= forget.title;
     forget.title = d.may_forget ? forget.dataset.tip : "Only a screen that may drive can forget the program memory.";
-    showStopped(d.ai_stop, d.may_resume);
     if (d.mcp) {
-      setPill("#c-tools", ...(d.ai_stop.stopped ? ["Stopped", "bad"] : [`On, port ${new URL(d.mcp).port}`, "on"]));
+      setPill("#c-tools", ...(stopState([AI]).stopped ? ["Stopped", "bad"] : [`On, port ${new URL(d.mcp).port}`, "on"]));
       $("#add-cmd").textContent = `claude mcp add --transport http lab-os ${d.mcp}`;
     } else setPill("#c-tools", "Off", "off");
     const moves = movesStatus(d.motion_allowed, d.may_drive);  // issue #695: two facts, two chips
@@ -112,29 +112,6 @@ async function pollCalls() {
     setPill("#c-tools", "Brain not reachable", "bad");
   }
 }
-
-/* ---------- a person's STOP holds for the AI tools until Resume (issue #652) ---------- */
-function showStopped(s, mayResume) {
-  $("#ai-stopped").hidden = !s.stopped;
-  if (!s.stopped) return;
-  const at = new Date(s.at * 1000).toLocaleTimeString([], { hour12: false });
-  $("#ai-stopped-text").textContent = `STOP was pressed${s.by ? ` on ${s.by}` : ""} at ${at}. Claude Code, Codex and the other AI tools cannot move a robot until `
-    + (mayResume ? "you press Resume. Resume moves nothing." : "someone presses Resume on a screen that may drive.");
-  const b = $("#resume");
-  b.disabled = !mayResume;
-  b.dataset.tip ??= b.title;
-  b.title = mayResume ? b.dataset.tip : "Only a screen that may drive can press Resume.";
-}
-$("#resume").addEventListener("click", async () => {
-  try {
-    const r = await fetch("/api/ai-resume", { method: "POST" });
-    const d = await r.json();
-    if (r.ok) showStopped(d.ai_stop, true);
-    else $("#ai-stopped-text").textContent = d.message;
-  } catch {
-    setPill("#c-tools", "Brain not reachable", "bad");
-  }
-});
 
 /* ---------- what the programs keep (issue #566) ---------- */
 let memory = null;
@@ -325,7 +302,9 @@ async function pollArm() {
   if (!arm) return setPill("#c-arm", "Brain not reachable", "bad");
   $("#arm-name").textContent = arm.name;
   const failed = arm.connected && arm.stop_failed; // issue #623
-  setPill("#c-arm", failed ? STOP_FAILED_PILL : arm.connected ? "Answering" : "Disconnected", arm.connected && !failed ? "on" : "bad");
+  const stop = stopState([arm.name]);
+  setPill("#c-arm", failed ? STOP_FAILED_PILL : !arm.connected ? "Disconnected" : stop.stopped ? "Stopped" : "Answering", arm.connected && !failed && !stop.stopped ? "on" : "bad");
+  $("#c-arm").title = stop.said; // which button stopped it
   const p = arm.gripper_point_cm;
   $("#gx").textContent = p ? p.x.toFixed(1) : "—";
   $("#gy").textContent = p ? p.y.toFixed(1) : "—";

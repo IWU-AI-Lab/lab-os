@@ -692,6 +692,8 @@ class TeleopLoop:
             "connected": self.inputs.connected,
             "frozen": self.frozen,
             "stop_failed": self.stop_failed,
+            # the STOP that is on for this arm, and the Resume to press; "" for none (issue #750)
+            "stopped": MARKS.why_not(self.arm.name, ai=False),
             "clutch": self.mapper.engaged or self.jog.active,
             "needs_release": self._needs_release(),
             "input_kind": self.input_kind,
@@ -742,6 +744,8 @@ class TeleopLoop:
             "problem": self.arm_problem,
             "frozen": self.frozen,
             "stop_failed": self.stop_failed,
+            # the STOP that is on for this arm, and the Resume to press; "" for none (issue #750)
+            "stopped": MARKS.why_not(self.arm.name, ai=False),
             "clutch": self.mapper.engaged,
             "needs_release": self.mapper.needs_release,
             "mode": self.mapper.config.mode,
