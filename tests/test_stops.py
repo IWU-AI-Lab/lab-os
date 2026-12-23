@@ -473,16 +473,16 @@ async def test_a_stop_does_not_wait_for_a_tasks_running_tool(aiohttp_server, aio
 async def test_the_assistant_still_answers_and_opens_a_page(brain, button):
     brain.app[STOP_DESK].stop([button], "pi7")
     brain.script.append(("tool", "raspbot_drive", {"direction": "back", "cm": 5}))
-    brain.script.append(("tool", "open_page", {"page": "ai"}))
     brain.script.append(("words", "I can't move it."))
-    r = await brain.client.post("/api/chat", json={"text": "drive back", "device": "desk"})
-    events = [json.loads(line) for line in (await r.text()).splitlines() if line]
-    assert "".join(e["text"] for e in events if e["type"] == "text") == "I can't move it."
-    assert any(e["type"] == "open" for e in events)
+    assert await brain.ask("drive back") == "I can't move it."
     told = [m["content"] for m in brain.seen[-1]["messages"] if m["role"] == "tool"]
     assert f"{MARKS.stop_name(button)} is on" in told[0]
     assert f"Press {MARKS.resume_name(button)} first." in told[0]
     assert not brain.drove()
+    brain.script.append(("tool", "open_page", {"page": "ai"}))
+    said = {"text": "open AI Control", "device": "desk", "pages": {"ai": "AI Control"}}
+    r = await brain.client.post("/api/chat", json=said)
+    assert '"type": "open"' in await r.text()
     # a goal: no task starts, and the assistant hears why
     assert f"Press {MARKS.resume_name(button)} first." in await brain.refused()
     brain.app[STOP_DESK].resume([button], "pi7")
