@@ -25,6 +25,8 @@ MEASURE = """(() => {
   window.drawn = {};
   const fill = CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...max) {
+    // the commit stream behind the windows: a commit's title can have any words, also "STOP"
+    if (/^git [0-9a-f]+ /.test(text)) return fill.call(this, text, x, y, ...max);
     const m = this.measureText(text), t = this.getTransform(), c = this.canvas;
     const left = t.a * (x - m.actualBoundingBoxLeft) + t.e;
     const right = t.a * (x + m.actualBoundingBoxRight) + t.e;
