@@ -75,6 +75,7 @@ from lab_os.ai.spend import SpendLog
 from lab_os.ai.task_history import TaskHistory
 from lab_os.ai.tools import ChatTools
 from lab_os.asker import DRIVE_TAKEN, drive_taken
+from lab_os.new_arm import NEW_ARM, StartArm, arm_replaced, started_on
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramSessions
 
@@ -92,6 +93,7 @@ QUIET_S = 90.0  # a model that thinks before it answers is quiet for a while
 NOTE = "Now:"  # how the note after each step begins (a robot that roams)
 SEEN = "The picture comes after the tool answers."  # a camera's answer has no words
 TAKEN = "May drive taken away"  # why a task ended; the page gets "stopped" and the sentence
+REPLACED = "a real arm was plugged in"  # the same (issue #728)
 NOT_SAID = "not started"  # the sentence before the first move was cut off (issue #659)
 NOT_STARTED = "The task did not start, because something interrupted its first sentence."
 NUDGES = 2  # answers with no tool call before the task ends
@@ -445,9 +447,10 @@ class TaskLoop:
             "started": time.time(),
             "_t0": time.monotonic(),
         }
-        self._task = asyncio.create_task(
-            self._run(text, queue, robot, settings, self.stops(), said, ended, news, before)
-        )
+        with started_on(StartArm(robot)):  # a real arm in its place ends the task (issue #728)
+            self._task = asyncio.create_task(
+                self._run(text, queue, robot, settings, self.stops(), said, ended, news, before)
+            )
         return self.status()
 
     def _before(self, robot: str) -> dict | None:
@@ -473,11 +476,16 @@ class TaskLoop:
             self._http = aiohttp.ClientSession()
         return self._http
 
-    def _why_end(self, stops0: int, deadline: float, limit_usd: float) -> str | None:
+    def _cut(self, stops0: int) -> str | None:
+        """What ends the task at once, also while an AI thinks or a program runs: STOP, May drive
+        taken away, or a real arm in the fake one's place."""
         if self.stops() != stops0:
             return "stopped"
-        if drive_taken():
-            return TAKEN
+        return TAKEN if drive_taken() else REPLACED if arm_replaced() else None
+
+    def _why_end(self, stops0: int, deadline: float, limit_usd: float) -> str | None:
+        if why := self._cut(stops0):
+            return why
         if time.monotonic() >= deadline:
             return "time limit"
         if self.state["cost_usd"] + self.state["api_equivalent_usd"] >= limit_usd:
@@ -662,7 +670,7 @@ class TaskLoop:
             run.result, run.message = "failed", f"The loop failed: {e!r}"
         finally:
             await self._end(robot, args, run.result, run.message, settings)
-            self._learn(robot.name, text, run.result or "failed", run.message, run.learned)
+            self._learn(self.state["robot"], text, run.result or "failed", run.message, run.learned)
             self._keep_last(run)
         if ended is not None:
             ended(dict(self.state))
@@ -808,8 +816,8 @@ class TaskLoop:
             self._compare(setup, self.state["api_equivalent_usd"] - before, session)
 
     async def _watch(self, run: _Run, session: outside.Session) -> None:
-        """STOP (or May drive taken away) ends the program at once, also while a call runs."""
-        while self.stops() == run.stops0 and not drive_taken():
+        """STOP (or another reason in `_cut`) ends the program at once, also while a call runs."""
+        while self._cut(run.stops0) is None:
             await asyncio.sleep(TICK_S)
         session.kill()
 
@@ -836,7 +844,7 @@ class TaskLoop:
     async def _one_call(self, run: _Run, call: ToolCall) -> str:
         if run.result:  # finish came first, or a limit: the rest doesn't run
             return "Error: not run: the task ended."
-        if call.name == FINISH and self.stops() == run.stops0 and not drive_taken():
+        if call.name == FINISH and self._cut(run.stops0) is None:
             run.result, run.message = _finish(call.arguments)
             run.learned |= _lesson(call.arguments)
             return "The task ended."
@@ -905,7 +913,7 @@ class TaskLoop:
         goal = run.text
         if run.before:
             goal = f"{run.before['goal']} {REPLIED} {run.text}"[:GOAL_CHARS]
-        self._last[run.robot.name] = {
+        self._last[self.state["robot"]] = {  # the name it began with: the arm can be replaced
             "goal": goal,
             "steps": [" ".join(s.split())[:CARRIED_CHARS] for s in run.steps[-CARRIED_STEPS:]],
             "left_out": max(0, len(run.steps) - CARRIED_STEPS),
@@ -927,7 +935,7 @@ class TaskLoop:
         """Keep what the task learned in the robot's memory: the last program that worked (when
         the model asked to keep it and the task is done), else the model's note. The brain writes
         none by itself: a STOP, an error or a failed try is no fact about the robot (issue #706)."""
-        if result in ("stopped", TAKEN, NOT_SAID, "AI error"):
+        if result in ("stopped", TAKEN, REPLACED, NOT_SAID, "AI error"):
             return
         note = learned.get("note") or ""
         try:
@@ -958,15 +966,7 @@ class TaskLoop:
             await asyncio.wait({ask}, timeout=TICK_S)
             if ask.done():
                 break
-            why = (
-                "stopped"
-                if self.stops() != stops0
-                else TAKEN
-                if drive_taken()
-                else "time limit"
-                if time.monotonic() >= deadline
-                else None
-            )
+            why = self._cut(stops0) or ("time limit" if time.monotonic() >= deadline else None)
             if why:
                 ask.cancel()
                 with contextlib.suppress(asyncio.CancelledError, AiError):
@@ -1015,6 +1015,8 @@ class TaskLoop:
                 log.warning("AI task: stopping %s: %r", robot.name, e)
         elif result == TAKEN:  # its move ended by itself; a stop here would end other requests
             result, message = "stopped", DRIVE_TAKEN
+        elif result == REPLACED:  # the fake arm is gone; a stop here would go to the real one
+            result, message = "stopped", NEW_ARM
         elif result == NOT_SAID:  # nothing moved, and a stop here would end the new question
             result, message = "stopped", NOT_STARTED
         elif result == "time limit":

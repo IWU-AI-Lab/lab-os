@@ -22,7 +22,8 @@ refuses; it never trusts the numbers it's given:
 - **stop**: always allowed. STOP on any page also ends a move ("stopped"), and the whole request
   that the move is part of (`request`, issue #625): after a STOP between two moves, for example
   while a picture is taken, no later move of the request starts. The same when May drive is taken
-  away from the screen that started the request (lab_os.asker, issue #653).
+  away from the screen that started the request (lab_os.asker, issue #653), and when a real arm
+  took the place of the fake arm that the request began on (lab_os.new_arm, issue #728).
 - **preview_move** (issue #566): the same checks for a move or a path of moves, with nothing
   moved: each move is planned from where the one before would end, and the answer says what
   would be refused or clipped, where the arm would end, how low it would go and the biggest
@@ -63,8 +64,9 @@ import logging
 import math
 from collections.abc import Awaitable, Callable
 
-from lab_os.asker import ASKER, DRIVE_TAKEN, drive_taken
+from lab_os.asker import AI_TOOL, ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
+from lab_os.new_arm import NEW_ARM, START_ARM, StartArm
 from lab_os.object_labels import shared_detector
 from lab_os.robots.base import JointLimit
 from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
@@ -131,6 +133,11 @@ class RobotTools(PickTools, FindTools):
         self.limits = AiLimits.from_venue(venue)
         self.control = control
         self._poses, self._gestures = poses, gestures
+        self.moving = 0  # the move tools' calls that run now, also between two moves
+        # the AI tools (AI_TOOL) that used the brain, and those that must still hear that a real
+        # arm took the fake one's place: their next move is refused once (issue #728)
+        self.ai_tools: set[str] = set()
+        self._not_told: set[str] = set()
         self.use_arm(table_z_cm)
         self.calls = calls or CallLog()
         # the before and after pictures: {camera: JPEG} from these cameras (tests replace it)
@@ -150,6 +157,7 @@ class RobotTools(PickTools, FindTools):
         """Take the loop's arm: its height above the table, kinematics, poses and gestures. At
         the start, and when the brain takes an arm plugged in after the start (quick job 73)."""
         self.arm = self.loop.arm
+        self._not_told = set(self.ai_tools)
         if table_z_cm is None:  # the arm's setting in devices.yaml (0 for the software arms)
             from lab_os.devices import table_z_cm as setting
 
@@ -498,26 +506,41 @@ class RobotTools(PickTools, FindTools):
     @contextlib.contextmanager
     def request(self):
         """Everything in this block, and every task started in it, is one request: after a STOP,
-        none of its later moves starts (issue #625). Inside another request: part of that one."""
+        none of its later moves starts (issue #625). Inside another request: part of that one.
+        The same after another arm took this one's place (issue #728)."""
         if STOPS_BEFORE.get() is not None:
             yield
             return
         token = STOPS_BEFORE.set(self.loop.stops)
+        start = START_ARM.get()  # an AI task on this arm began before this request
+        if start is None or start.robot is not self:
+            start = StartArm(self)
+        arm_token = START_ARM.set(start)
         try:
             yield
         finally:
+            START_ARM.reset(arm_token)
             STOPS_BEFORE.reset(token)
 
     def stopped(self) -> bool:
         """STOP came since this request began, also when nothing moved at that moment; or its
-        screen lost May drive."""
-        if drive_taken():
+        screen lost May drive, or a real arm took the fake one's place."""
+        if drive_taken() or self.arm_replaced():
             return True
         before = STOPS_BEFORE.get()
         return before is not None and self.loop.stops != before
 
+    def arm_replaced(self) -> bool:
+        """This request began on the arm that this one replaced (issue #728)."""
+        start = START_ARM.get()
+        return start is not None and start.robot is self and start.replaced
+
+    def _why_ended(self) -> str:
+        """Why this request ended, when it was no STOP; or ""."""
+        return DRIVE_TAKEN if drive_taken() else NEW_ARM if self.arm_replaced() else ""
+
     def _stopped_note(self) -> str:
-        return TAKEN_NOTE if drive_taken() else STOPPED_NOTE
+        return TAKEN_NOTE if drive_taken() else NEW_ARM if self.arm_replaced() else STOPPED_NOTE
 
     # ---------- checks shared by every move ----------
 
@@ -550,6 +573,11 @@ class RobotTools(PickTools, FindTools):
             )
         if who == "ai":
             raise Refused("another move is still running; wait for it to finish")
+        # last: the AI tool hears it only for a move that would run now
+        if (tool := AI_TOOL.get()) in self._not_told and not self.arm_replaced():
+            if PREVIEW.get() is None:
+                self._not_told.discard(tool)
+            raise Refused(f"{NEW_ARM} Nothing moved. The arm is {self.arm.name} now")
 
     def _clip_to_limits(self, current: dict, target: dict, notes: list[str]) -> dict:
         bounds = soft_bounds(self.arm.limits, current, LIMIT_MARGIN_DEG)
@@ -1062,8 +1090,13 @@ class RobotTools(PickTools, FindTools):
         takes a picture from each of the robot's cameras before and after (in the log)."""
         if PREVIEW.get() is not None:  # a preview's own steps (pick_at): no log, no pictures
             return await getattr(self, tool)(**args)
+        moves = tool in MOVE_TOOLS or tool == SEARCH
         with self.request():
-            return await self._call(tool, args)
+            self.moving += moves
+            try:
+                return await self._call(tool, args)
+            finally:
+                self.moving -= moves
 
     async def _call(self, tool: str, args: dict) -> dict:
         pictures: dict = {}
@@ -1099,8 +1132,8 @@ class RobotTools(PickTools, FindTools):
             # STOP after the move, while it settled or its pictures were taken
             notes = [*result.get("clipped", []), f"the move ended, then {self._stopped_note()}"]
             result = result | {"result": "stopped", "clipped": notes}
-        if tool != "stop" and result.get("result") == "stopped" and drive_taken():
-            result = result | {"message": f"{result.get('message', '')} {DRIVE_TAKEN}".strip()}
+        if tool != "stop" and result.get("result") == "stopped" and (why := self._why_ended()):
+            result = result | {"message": f"{result.get('message', '')} {why}".strip()}
         outcome = (
             "stopped"
             if result.get("result") == "stopped" and tool != "stop"
