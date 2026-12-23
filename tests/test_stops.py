@@ -471,6 +471,7 @@ async def test_a_stop_does_not_wait_for_a_tasks_running_tool(aiohttp_server, aio
 
 @pytest.mark.parametrize("button", [ALL, AI])
 async def test_the_assistant_still_answers_and_opens_a_page(brain, button):
+    brain.chat.tools.full_access = lambda: True  # only then it has the robots' move tools
     brain.app[STOP_DESK].stop([button], "pi7")
     brain.script.append(("tool", "raspbot_drive", {"direction": "back", "cm": 5}))
     brain.script.append(("words", "I can't move it."))
