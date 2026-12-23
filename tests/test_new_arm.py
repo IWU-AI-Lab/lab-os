@@ -130,7 +130,9 @@ async def test_an_ai_tools_next_move_is_refused_once(aiohttp_client):
     app, new, _ = _app_with_a_new_arm()
     await aiohttp_client(app)
     tools, before = app[TOOLS], dict(new.joints)
-    assert app[BRAIN].chat.tools.server.mcp_sessions is tools.mcp_sessions  # the MCP server fills it
+    assert (
+        app[BRAIN].chat.tools.server.mcp_sessions is tools.mcp_sessions
+    )  # the MCP server fills it
     tools.mcp_sessions.update({"claude", "codex"})
     assert await take_new_arm(app)
     for session in ("claude", "codex"):

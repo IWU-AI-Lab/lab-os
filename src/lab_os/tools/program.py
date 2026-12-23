@@ -14,6 +14,9 @@ time) and shows on the AI Control page. The program ends:
 - when a real arm takes the place of the fake arm that it used (lab_os.new_arm, issue #728);
 - at a refusal, or at any error (the line is reported).
 
+Which robot a call goes to (issue #752): in an AI task, a move goes only to the task's robot.
+Outside a task, a call with no name is refused when more than one connected robot can do it.
+
 A program session (issue #566) keeps the program's variables, functions and pictures for the next
 program, until the AI ends it (`end_session`) or the AI Control page's Forget button does. The
 functions come from the robots' profiles (config/robots/): each skill some robot has gives its
@@ -45,7 +48,7 @@ from RestrictedPython.Guards import (
     safer_getattr,
 )
 
-from lab_os.asker import ASKER, DRIVE_TAKEN, asked_by
+from lab_os.asker import ASKER, DRIVE_TAKEN, TASK_ROBOT, asked_by
 from lab_os.new_arm import NEW_ARM, START_ARM, StartArm
 from lab_os.robots.profiles import Profile
 from lab_os.tools.calllog import PROGRAM
@@ -64,6 +67,9 @@ KEEP_PICTURES = 30  # pictures a session keeps (the newest), for crop
 SHOW_PICTURES = 4  # pictures a run sends back to the AI (its newest)
 SESSION = "main"  # the session a program uses when it names none
 MOVE_SKILLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at", "place_at")
+# The calls that move nothing; every other call is a move. CAMERA_READS always name a camera.
+CAMERA_READS = ("camera_snapshot", "table_point")
+READS = (*CAMERA_READS, "arm_status", "list_poses", "find_object", "preview_move")
 # what a result keeps of a robot call's answer (the rest is long: joints, limits)
 KEEP = (
     "result",
@@ -157,6 +163,15 @@ class TimeUp(Exception):
 
 class ProgramError(Exception):
     """A robot call was refused or failed: the message says why."""
+
+
+class WrongRobot(ProgramError):
+    """The call names another robot than the task's, or no robot when there is more than one."""
+
+
+def not_the_tasks(task: str, name: str) -> str:
+    """Why an AI task for the robot `task` does not move the robot `name`: a sentence."""
+    return f"this task is for {task} and moves no other robot, so {name} did not move"
 
 
 class _Printed:
@@ -292,8 +307,9 @@ class ProgramRobot(Protocol):
     """A robot a program drives: an arm's RobotTools, a car's RaspbotTools, a later robot's own.
     `call(tool, **args)` runs one of its tools with every check, and logs it."""
 
-    name: str
+    name: str  # its name in devices.yaml
     profile: Profile
+    connected: bool
 
     async def call(self, tool: str, **args) -> dict: ...
 
@@ -413,6 +429,7 @@ class ProgramRunner:
         # AI task's that runs it, and each arm that the program used
         self.arms = [StartArm(r) for r in robots()]
         self.used = [s for s in (START_ARM.get(),) if s is not None]
+        self.task = TASK_ROBOT.get()  # the robot of the AI task that runs it, or "" (issue #752)
         self.session = session or ProgramSession("once")
         self.number = number
 
@@ -445,6 +462,8 @@ class ProgramRunner:
             def find_cube(arm=None, robot=None) -> dict | None:
                 try:
                     return _surest_cube(find("blue cube", arm=arm, robot=robot))
+                except WrongRobot:
+                    raise
                 except ProgramError:  # no picture, no model: as "not found" (the call says why)
                     return None
 
@@ -555,7 +574,10 @@ class ProgramRunner:
             stop = stopped.is_set() or self.stops() != self.start_stops
             return "STOP was pressed" if stop else ""
 
-        def which(name: str | None, skill: str) -> ProgramRobot:
+        def which(name: str | None, skill: str, tool: str, camera: str = "") -> ProgramRobot:
+            moves = tool not in READS
+            if self.task and moves and name and name != self.task:
+                raise WrongRobot(not_the_tasks(self.task, name))
             robots = self.robots()
             if not robots:
                 raise ProgramError("no robot is connected")
@@ -565,10 +587,35 @@ class ProgramRunner:
                         return r
                 names = ", ".join(r.name for r in robots)
                 raise ProgramError(f"no robot called {name!r}; the robots now: {names}")
-            for r in robots:  # the first robot with the skill (an arm, for the arm's reads)
-                if r.profile.has(skill) or (skill == "arm" and r.profile.kind == "arm"):
+            able = [  # the robots with the skill (the arms, for the arm's reads)
+                r
+                for r in robots
+                if r.profile.has(skill) or (skill == "arm" and r.profile.kind == "arm")
+            ]
+            for r in able:  # a robot's camera has the robot's name in its own name
+                if camera.startswith(f"{r.name}-cam-"):
                     return r
-            return robots[0]  # it refuses with its own sentence (it has no such skill)
+            if self.task:
+                own = next((r for r in robots if r.name == self.task), None)
+                if own is None and (moves or tool == "find_object"):
+                    raise WrongRobot(f"{self.task}, the robot of this task, is not here now")
+                if moves and own not in able:
+                    raise WrongRobot(f"this task is for {self.task}, and it has no {skill} skill")
+                if own in able or tool == "find_object":  # a car has its own find_object
+                    return own
+            elif tool not in CAMERA_READS:
+                here = [r for r in able if r.connected]
+                if len(here) > 1:
+                    names = " or ".join(
+                        f'{"arm" if r.profile.kind == "arm" else "robot"}="{r.name}"' for r in here
+                    )
+                    raise WrongRobot(
+                        f"{tool} needs a robot's name, because {len(here)} connected robots can do "
+                        f"it: give {names}"
+                    )
+                if here:
+                    return here[0]
+            return (able or robots)[0]  # none can: it refuses with its own sentence
 
         def go(r: ProgramRobot, tool: str, args: dict) -> dict:
             if why := why_stop():
@@ -597,7 +644,7 @@ class ProgramRunner:
             return out
 
         def use(tool: str, who: str | None, skill: str, /, **args) -> dict:
-            r = go(which(who, skill), tool, args)
+            r = go(which(who, skill, tool, str(args.get("camera") or "")), tool, args)
             brief = {k: r[k] for k in KEEP if k in r}
             if len(calls) < MAX_CALLS_KEPT:
                 calls.append({"call": tool, "args": args, "result": brief})
@@ -616,7 +663,7 @@ class ProgramRunner:
                 about = {"camera": camera}
             else:
                 r = go(
-                    which(None, "arm"),
+                    which(None, "arm", "camera_snapshot", str(camera)),
                     "camera_snapshot",
                     {"camera": camera, "width_px": width_px, "grid": grid},
                 )

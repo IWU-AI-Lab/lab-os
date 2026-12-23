@@ -10,7 +10,8 @@ Swappable parts, so nothing here names a robot or a model:
 - **The robot:** any robot object with `name`, `profile` (config/robots/), `ai_tools()` (the MCP
   tools that drive or read it) and `robot_arg` (the tools' argument that names it, or None). The
   loop offers only those tools, plus `run_program` and `finish`, and tells the model the robot's
-  skills: a task that needs another skill ends with "cannot". A robot may also have `start_task()`
+  skills: a task that needs another skill ends with "cannot". A task moves only its robot (issue
+  #752): a move or a program that names another one is refused. A robot may also have `start_task()`
   (called before a task's first model request) and `max_speed_api` (the address of its Max Speed,
   for the Task panel's box; issue #665).
 - **A robot that roams** (`roams`, a car; issue #658): its goal may have an end ("drive to the
@@ -74,10 +75,10 @@ from lab_os.ai.robot_memory import RobotMemory
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.task_history import TaskHistory
 from lab_os.ai.tools import ChatTools
-from lab_os.asker import DRIVE_TAKEN, drive_taken
+from lab_os.asker import DRIVE_TAKEN, drive_taken, for_task_robot
 from lab_os.new_arm import NEW_ARM, StartArm, arm_replaced, started_on
 from lab_os.tools.calllog import CallLog
-from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramSessions
+from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramSessions, not_the_tasks
 
 log = logging.getLogger(__name__)
 
@@ -140,7 +141,8 @@ You control one robot in a lab through tools, to do one task. You work alone: no
 questions while you work.
 
 The robot: {name} ({title}). Its skills: {skills}. The tools act on it.
-In a run_program program, name it in each robot call: {program_arg}="{name}".
+This task moves only this robot. In a run_program program, a call with no name goes to it, as \
+{program_arg}="{name}" does. A move that names another robot is refused and ends the program.
 
 Work in a loop: look first (the status, camera pictures), then move with one tool or write one \
 short program (run_program), then check the result. Go on until the task is done.{goal}
@@ -868,7 +870,15 @@ class TaskLoop:
         else:
             remaining = run.last - time.monotonic()
             arguments = _arguments(call, run.robot, run.params, remaining)
-            answer = await self.tools.call(call.name, arguments)
+            robot = self.state["robot"]
+            other = _other_robot(call, robot) if call.name in self.tools.moves else ""
+            if other:
+                why = not_the_tasks(robot, other)
+                self.calls.write(call.name, _object(call.arguments), "refused", why)
+                answer = f"Error: Refused: {why}."
+            else:
+                with for_task_robot(robot):  # a program moves only this robot (issue #752)
+                    answer = await self.tools.call(call.name, arguments)
             if images := self.tools.take_images():
                 run.shown.add(images)
                 answer = answer or SEEN
@@ -1137,6 +1147,12 @@ def _program_that_ran(arguments: str, answer: str) -> str:
     except (ValueError, AttributeError):
         return ""
     return code if done and isinstance(code, str) else ""
+
+
+def _other_robot(call: ToolCall, robot: str) -> str:
+    """The name of another robot that the call gives, or ""."""
+    args = _object(call.arguments)
+    return next((str(n) for k in ("arm", "robot") if (n := args.get(k)) and n != robot), "")
 
 
 def _arguments(call, robot, params: dict, remaining_s: float) -> str:

@@ -153,6 +153,10 @@ class RobotTools(PickTools, FindTools):
         """The robot's lab-os name (a program picks a robot by it)."""
         return self.arm.name
 
+    @property
+    def connected(self) -> bool:
+        return self.loop.arm_connected
+
     def use_arm(self, table_z_cm: float | None = None) -> None:
         """Take the loop's arm: its height above the table, kinematics, poses and gestures. At
         the start, and when the brain takes an arm plugged in after the start (quick job 73)."""
