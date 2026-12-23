@@ -109,7 +109,7 @@ Each sentence of the sound files above (48 sentences) went to both models, with 
 - The Gemini fallback hears with `gemini-3.5-transcribe-live`. No change there.
 
 ## Found on the way
-- **The AI spend's price for speaking is too low.** `config/models.yaml` gives `spoken: 0.015` for a minute. `tts-1-hd` costs $30 for 1 million characters, about $0.028 for a minute. Part 2 changes the prices anyway.
+- **The AI spend's price for speaking is too low.** `config/models.yaml` gives `spoken: 0.015` for a minute. `tts-1-hd` costs $30 for 1 million characters, about $0.028 for a minute. Fixed on 2026-12-23: `gpt-live-1.2` replaced it, with `spoken: 0.05`.
 
 ## The sound files
 On the lab desktop, not in git: `config/local/voice-compare/` of the worktree of issue #675. Each file has the 3 sentences:
