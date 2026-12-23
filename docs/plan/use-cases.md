@@ -90,5 +90,5 @@ Concrete situations lab-os should handle, used to decide which features matter. 
 | Harness toggle + lab-paid agent + cost display | 5 | after this focus |
 | GPU-busy indicator | 1, 7 | idea |
 | Find me | 6 | idea |
-| Projects module (locks) | 7 | idea |
+| Projects (locks) | 7 | idea |
 | Voice | 3 | built (focus step 7) |

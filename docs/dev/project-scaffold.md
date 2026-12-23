@@ -20,7 +20,7 @@ What the repo should contain. Solo project → keep everything **short and usefu
 | `scripts/install.sh` | One command that sets everything up on a fresh Linux machine (and is tested on a laptop too). |
 | `tests/` + fake robots | Automatic checks that run **without hardware**, using the fake/mock robots. Start with a few; add one whenever a bug is fixed. |
 | Formatter / linter | e.g. `ruff` for Python (and Prettier for web code), run automatically, so style never needs thinking about. |
-| `LICENSE` | **Ask the professor first** — university projects may have rules about ownership. If free to choose, MIT is the simple default. Until then, keep the repo **private**. |
+| `LICENSE` | The builder chooses it (2026-12-23). MIT is the simple default. The repository is public. |
 
 ## Soon (first few weeks)
 | File / folder | What it's for |

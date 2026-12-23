@@ -2,7 +2,7 @@
 
 Thursday 2026-12-03 showed Part 0, the start, the wake word on the Newline, the Raspbot (VR and desktop) and two-arm VR (`docs/plan/log.md`). Friday shows the rest.
 
-When a step fails, do its **If it fails**, or skip it. 💬 = what you say. Reasons: `docs/plan/demo-plan-reasons.md`.
+When a step fails, do its **If it fails**, or skip it. 💬 = what you say. Reasons: `docs/archive/demo-2026-12-04/demo-plan-reasons.md`.
 
 - **Back:** behind the central wall: the brain (east Ubuntu desktop, monitors 1 to 3), the other Ubuntu desktop (west), the SO-101 table, the east-wall screens.
 - **Front:** the projector (driven by a Windows desktop), the Newline, the Windows desktops, the ThinkStations.

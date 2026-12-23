@@ -5,7 +5,12 @@
 ## The goal
 One AI brain, today's `lab-os serve`, that understands the place it's in, works the computers and devices around it, helps design and build things, keeps track of projects, and coordinates everything. It's the Iron Man workshop as far as today's technology allows. It grows out of the existing brain, hub, MCP tools and config. It is never a second system next to it.
 
+**The builder confirmed the purpose on 2026-12-21:** a real-world JARVIS that helps people learn, design, build and work with robots. If other software or another kind of AI replaces every line of lab-os one day, keep its principles: human flourishing, modularity, safety and human control. Keep the ambition high, and keep the everyday use and the code simple.
+
+**In five years, all three:** it surprises an expert; the builder chooses it daily for real work; and it comes close to working with J.A.R.V.I.S. (it helps to make something real, and the result shows what it contributed).
+
 ## Things that shape it
+- **Visitors come first today.** The design check: can the builder still give the demo in another room, with no internet, no speakers and one device missing? Physical work keeps a person involved.
 - **The builder graduates in May 2027.** After that, lab-os goes home with the builder and runs there (another place's config folder, `docs/dev/places.md`). It has to run at home as well as in the lab (the builder will probably use it there).
 - **The lab must be able to unplug it cleanly.** When lab-os leaves, nothing tangled stays behind for other students and projects. In practice:
   - everything lab-specific lives in the lab's config folder;

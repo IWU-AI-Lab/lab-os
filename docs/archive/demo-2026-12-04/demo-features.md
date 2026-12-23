@@ -1,6 +1,6 @@
 # The demo: the feature list
 
-This page lists the things to show at the demo (2026-12-03), grouped by feature. It has no order and no steps: choose from it. One possible run, with the setup and the fallbacks, is in `docs/plan/demo-plan.md`. The status of each feature is in `FEATURES.md`.
+This page lists the things to show at the demo (2026-12-03), grouped by feature. It has no order and no steps: choose from it. One possible run, with the setup and the fallbacks, is in `docs/archive/demo-2026-12-04/demo-plan.md`. The status of each feature is in `FEATURES.md`.
 
 **Marks:** 🎬 for show · 🧪 an experiment (it can fail; skip it) · ⚠ a quirk to know before you show it
 

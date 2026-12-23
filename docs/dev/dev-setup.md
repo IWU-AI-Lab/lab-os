@@ -18,7 +18,7 @@ So: **all the heavy stuff lives on the Linux lab desktop** (or your laptop). Rob
  You ──► VS Code + Claude Code extension   (or Claude desktop app, "Local" session)
             │        running on the LINUX LAB DESKTOP ("brain"/dev machine) — or your laptop
             │
-            ├── code lives here, in one git repository (also pushed to a private GitHub repo)
+            ├── code lives here, in one git repository (also pushed to a public GitHub repo)
             │
             └── plain ssh / rsync ──► raspbot1, raspbot2, pi5-1, jetson1, …
                                       (robots only run small programs)
@@ -121,7 +121,7 @@ When one part takes much longer than the others, measure the times again: run `u
 Real robots (calibration, real motion, delays), the Quest with the real arm, the network/router, the device census.
 
 ### How code moves between home and lab
-- Keep the repository on **GitHub (private)**. Push from home, pull on the lab desktop (and the reverse).
+- Keep the repository on **GitHub** (public: no secrets, no private data). Push from home, pull on the lab desktop (and the reverse).
 - **Secrets never go in git** — each machine has its own local secrets file.
 - Write code that runs on both your laptop and the lab desktop (Python works on Windows/macOS/Linux; on Windows, WSL gives you a Linux environment).
 - **Optional:** if the professor allows, borrowing a small arm (the xArm) and a Quest lets you test real Arm Control at home.
