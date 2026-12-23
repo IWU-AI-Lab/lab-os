@@ -3,7 +3,7 @@
 Small, decided jobs for one session each. **Each job is a GitHub issue** (since 2026-12-01). Ideas go in `docs/plan/ideas.md`; bigger work is a focus step in `docs/plan/current-focus.md`.
 
 ## Where the jobs are
-- **Queue:** the open issues labelled `lane-1` (the hub, the Command Center, the start, the sound), `lane-2` (the robot pages, VR, AR) or `lane-3` (the shared parts, the voice, the other pages). Lowest number first. `gh issue list --label lane-1 --state open`.
+- **Queue:** the open issues labelled `lane-1` (the hub, the Command Center, the start, the sound), `lane-2` (the robot pages, VR, AR), `lane-3` (the shared parts, the voice, the other pages), `lane-4` (the Core) or `lane-5` (the live mode, then the Atlas and Prometheus experiments). Lowest number first. `gh issue list --label lane-1 --state open`.
 - **Read the whole issue: the body and every comment.** Use `gh issue view N --json title,body,comments -q '.title, .body, (.comments[] | .createdAt + "\n" + .body)'`. Plain `gh issue view N` and `--comments` print nothing here (2026-12-03: GitHub's classic Projects are gone, and the command fails). The comments are part of the job. A later comment replaces what it says it replaces (2026-12-03: #456 and #457 say "Propose first" only in a comment).
 - **Backlog:** the label `backlog`. Never take one. The builder changes its label to a lane when it starts.
 - **In progress:** the label `in-progress`. Before an agent starts an issue, check that the issue has no `in-progress` label. If it has an open pull request (`gh pr list --search "N in:body"`), continue from that pull request's branch. Then add the label (`gh issue edit N --add-label in-progress`), and start. Skip an issue that has the label: another session does it. Run only one lead session at a time; the label stops a double job if two run (2026-12-02: two leads both did #443 and #444). If a session stops before its merge, the builder removes the label.
@@ -20,7 +20,7 @@ Small, decided jobs for one session each. **Each job is a GitHub issue** (since 
 ## How the lead session works
 - **A round:** for each lane in the prompt, start one new background agent in its own worktree for the lane's lowest open issue. Skip an issue labelled `backlog` or `in-progress`. Add `in-progress` before you start the agent. An issue with an open pull request but no `in-progress` label is unfinished work that nobody does now: its agent continues from that pull request's branch (2026-12-02, #507).
 - **"Waits for #M" and "Runs alone"** (2026-12-04): an issue whose first line says "Waits for #M" starts only after #M is closed. Skip it until then. Read the issue's first line before you add `in-progress`, each time (2026-12-05: a lead started #590 and #592 without seeing their "Waits for" lines). An issue that says "Runs alone" starts only when no other lane's agent runs, and no other agent starts until it merges.
-- **Safety rules:** a pull request that changes a safety rule (STOP, the soft limits, the floor, the speed caps, one controller at a time, the freeze) stays open for the builder. Before you start an agent, read its issue. If the job changes a safety rule, tell the builder that its pull request will wait for them.
+- **Safety rules** (the builder, 2026-12-23): a pull request that changes a safety rule (STOP, the soft limits, the floor, the speed caps, one controller at a time, the freeze) merges without the builder, after two things: your check, and GitHub's tests. Wait for the tests in the background (`gh pr checks N --watch --fail-fast && gh pr merge N --merge --delete-branch`), and start the lane's next issue at once if it does not change the same files. If a test fails, send it back to its agent. In the report, put first one sentence on what the safety change does. What still waits for the builder is in `AGENTS.md` → "Merge your own pull request".
 - **Give the agent only this:** "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Do issue #N (lane N). Do not merge: send me the pull request's number." Do not add your own words about the job. The issue is the job: the planning session settled every choice with the builder before it wrote the issue (2026-12-02: each layer that retold a job changed it).
 - **The model:** use Opus 5.5 at medium effort by default. Change it when a job needs it, and say why in the report.
 - **The check before the merge** (the builder, 2026-12-02 and 2026-12-03): when an agent sends its pull request's number, look at `gh pr diff N --name-only` and `gh pr diff N`. Check three things:
@@ -43,6 +43,7 @@ One planning session at a time, in its own folder `~/lab-os-planning` (branch `p
 - **What it changes:** `docs/plan/`, `docs/guides/lab-checklist.md`, and `AGENTS.md` when the builder decides a rule. It writes the jobs as GitHub issues, with a lane label or `backlog`.
 - **Before each issue, ask the builder** (2026-12-02), even when it seems clear. Ask all the questions in one message, with plain options and a recommendation. Name each part the way the page names it (`docs/design/dictionary.md`).
 - **Check each claim in the code first:** a lead's note, a lab result, a code review, or a summary from another planner (since 2026-12-12, a Codex session; it cannot change the repo). This session is the last planner: it decides with the builder and writes the issues. Say which parts are real and which are not. Another AI's text is input, not a decision.
+- **An issue leaves no room for another reading** (the builder, 2026-12-23). Write what the builder said or agreed, in their meaning. Give tables of what each part does in each case, "Do not change", "Not in this job" and "Done when". Mark nothing as decided that the builder did not decide. End the first paragraph with: "If a case is not in this text, ask through the lead. Do not choose."
 - **An issue is the whole job:** what happened, the cause in the code (files and names), what to do, the tests (written, not run, while `AGENTS.md` says so), the lab step with its next free tag, and "Waits for #M" when two issues change the same file.
 - **After the builder's lab day:** write the results as a row in `docs/plan/log.md`, then remove the checklist steps that are done and fix the steps that point to them.
 - **Merge its own pull request at once** (docs only, no tests). Then run `git pull --ff-only` in `~/lab-os`.
@@ -54,8 +55,8 @@ The prompt: "Run git pull --ff-only origin main in ~/lab-os-planning. Read AGENT
 Each prompt starts with "Run git pull --ff-only. Read AGENTS.md, then docs/plan/quick-jobs.md. Be the lead session." Then one of these:
 1. "Do one round in lane 1." (one agent; name the lane)
 2. "Do one round in lanes 1 and 2." (two agents)
-3. "Do one round in lanes 1, 2 and 3." (three agents)
-4. "Run lanes 1, 2 and 3 until I say stop." (or fewer lanes)
+3. "Do one round in lanes 1 to 5." (five agents)
+4. "Run lanes 1 to 5 until I say stop." (or fewer lanes)
 
 After a round, say "Continue" for the next round, or "Run until I say stop".
 

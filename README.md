@@ -54,4 +54,4 @@ The docs are in folders by who reads them:
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the linter and the tests once for each push to `main` and once for each push to a pull request's branch. A branch without a pull request gets no run. The tests run in three parts at the same time, and a change of only documents runs fewer (`docs/dev/dev-setup.md` → "The tests on GitHub").
 
-The repository is public. It has no license yet: the builder chooses it.
+The repository is public. It has no license for now.
