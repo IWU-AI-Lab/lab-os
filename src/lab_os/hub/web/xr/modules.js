@@ -33,7 +33,7 @@ import { STOP_FAILED, jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
 import { GrabBar } from "./grab.js";
-import { fitSize } from "./fit.js";
+import { fitSize, lineBreak } from "./fit.js";
 import { cutRect, drawWay, wayAt, wayWidth } from "./way.js";
 import { wrap } from "./panels.js";
 import { TeleopBar, TeleopOptions } from "./teleop-panel.js";
@@ -126,10 +126,15 @@ export class ModuleTab {
       cutRect(g, 0, 0, w, h, c); g.fillStyle = rgba(C.bg, 0.85); g.fill();
       g.fillStyle = C.primary; g.fillRect(0, c, 3, h * 0.4); g.fillRect(c, 0, h * 0.4, 3);
       icon(g, this.ico, h * 0.42, h / 2, h * 0.42, C.primary, 1.6);
-      g.font = `700 ${h * 0.3}px ${FONT.title}`; spaced(g, 0.18); g.fillStyle = C.hot; g.textBaseline = "middle"; g.textAlign = "left";
-      g.fillText(this.title.toUpperCase(), h * 0.85, h / 2); spaced(g, 0);
-      const bh = h * 0.86;
-      drawWay(g, w - (wayWidth(TAB_H * 0.86) / TAB_W) * w - h * 0.07, h * 0.07, bh, over);
+      const bh = h * 0.86, x0 = w - (wayWidth(TAB_H * 0.86) / TAB_W) * w - h * 0.07;
+      // the title ends before ⏻: on two lines at the same size when one is too long (issue #729)
+      const tx = h * 0.85, maxW = x0 - h * 0.12 - tx, name = this.title.toUpperCase();
+      const font = (s) => { g.font = `700 ${s}px ${FONT.title}`; spaced(g, 0.18); };
+      const fs = fitSize(g, name, maxW, font, h * 0.3), lines = lineBreak(g, name, maxW);
+      g.fillStyle = C.hot; g.textBaseline = "middle"; g.textAlign = "left";
+      lines.forEach((l, i) => g.fillText(l, tx, h / 2 + (i - (lines.length - 1) / 2) * fs * 1.2));
+      spaced(g, 0);
+      drawWay(g, x0, h * 0.07, bh, over);
     }, `${this.title}|${over}`);
   }
 }
