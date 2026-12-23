@@ -75,11 +75,8 @@ STATUS_HZ = 10
 STOPS_S = 0.25  # how often the `stops` message is made; at once after a press
 WATCH_HZ = 25  # arm_command to a page that doesn't drive: at most this many a second (454)
 MAX_WAITING = 100  # one page's queued messages, at most (a page that reads nothing)
-NEWEST_ONLY = (
-    "status",
-    "arm_command",
-    "stops",
-)  # a queued one is replaced by a newer one of its arm
+# a queued one is replaced by a newer one of its arm
+NEWEST_ONLY = ("status", "arm_command", "stops")
 ARM_MESSAGES = ("arm_command", "arm_stop", "arm_resume")  # a page with `"arm": false` gets none
 CLOSE_WAIT_S = 1.0  # at most this long for the pages to answer the close, when the server stops
 
