@@ -2557,7 +2557,7 @@ function syncWake() {
   const w = S.status?.voice?.wake;
   // with a module or page open too (2026-11-14, the builder): the wake word, then "go back to the hub", works hands-free
   // the Command Center's microphone off (quick job 174): the page closes its microphone
-  const want = WAY() === "wake_word" && V.can().ok && !!w?.available && screenPrefs().mic !== false && !liveHere() && S.booted && !S.sleeping && document.visibilityState === "visible";
+  const want = WAY() === "wake_word" && V.can().ok && !!w?.available && !liveHere() && screenPrefs().mic !== false && S.booted && !S.sleeping && document.visibilityState === "visible";
   V.wake(want);
   if (WAY() === "wake_word" && w && !w.available && w.why !== wakeNoted && S.booted) { wakeNoted = w.why; voiceNote(w.why); }
   renderWakeDot();
