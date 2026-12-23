@@ -8,6 +8,7 @@
 // After a save, the hub around this page (if any) re-reads the theme.
 import { deviceName, displayName, prefs, renameDevice, setPref } from "/web/device.js";
 import { theme } from "/web/theme.js";
+import { CORES, whyNot } from "/hub/cores/cores.js";
 import { screenPreview } from "./screen-preview.js";
 import { currentLook, personaTable } from "./persona-table.js";
 
@@ -19,7 +20,7 @@ const ico = (id) => `<svg class="ico" aria-hidden="true"><use href="${ICONS}#${i
 
 /* ---------- words: Title Case for what the page shows (the values saved stay as they are) ---------- */
 function showQuality(q) { return q[0].toUpperCase() + q.slice(1); }
-const NAMES = { theme: `Theme (${showQuality(theme.quality?.default || "full")})`, ai: "AI Control", design: "Designed Hub", plain: "Plain Hub", jarvis: "J.A.R.V.I.S.", "24h": "24-Hour", "12h": "12-Hour", "push-to-talk": "Push-to-Talk",
+const NAMES = { ...Object.fromEntries(CORES.map((c) => [c.id, c.title])), theme: `Theme (${showQuality(theme.quality?.default || "full")})`, ai: "AI Control", design: "Designed Hub", plain: "Plain Hub", jarvis: "J.A.R.V.I.S.", "24h": "24-Hour", "12h": "12-Hour", "push-to-talk": "Push-to-Talk",
   hey_jarvis: "Hey Jarvis", ok_computer: "OK Computer", tars: "TARS", hey_friday: "Hey Friday", none: "None",  // the wake words (quick job 90)
   en: "English", any: "Any" };  // the languages (lab_os/ai/languages.py)
 const SMALL = new Set(["a", "an", "and", "of", "the", "to", "on", "in", "for"]);
@@ -37,10 +38,24 @@ async function screenSet(k, v) {
   tellHub();
   return r;
 }
+const coreGet = () => CORES.find((c) => c.id === screenGet().core)?.id || CORES[0].id;
+/** Under the setting: why this device shows the first Core and not the chosen one. The hub around this page knows,
+ * else this browser. */
+async function coreProblem() {
+  const hub = window.parent !== window ? window.parent.document.body.dataset : {};
+  const why = hub.coreWhy ?? (await whyNot(coreGet()));
+  const line = document.querySelector('#list .row[data-key="core"] .err');
+  if (line) line.textContent = why;
+}
+addEventListener("message", (e) => e.origin === location.origin && e.data?.type === "lab-os:core" && coreProblem());
 const LOCAL = [
   { key: "quality", label: "Level of Detail", help: "Maximal adds rings and verses; Minimal suits slow screens. Theme: the lab's default.",
     kind: "choice", choices: ["theme", "maximal", "full", "reduced", "minimal"], def: "theme", value: () => screenGet().quality || "theme",
     save: (v) => screenSet("quality", v === "theme" ? "" : v) },
+  // the assistant's picture (issue #755): the Cores in /hub/cores/cores.json, the first one is the default
+  { key: "core", label: "Core", help: "The assistant's picture on the hub.",
+    kind: "choice", choices: CORES.map((c) => c.id), def: CORES[0].id, value: coreGet,
+    save: async (v) => { const r = await screenSet("core", v === CORES[0].id ? "" : v); setTimeout(coreProblem); return r; } },
   { key: "sound", label: "Sound", help: "", kind: "bool", def: true, value: () => screenGet().sound !== false, save: (v) => screenSet("sound", v) },
 ];
 const FULL = { key: "full", label: "Full Screen on the Start Press", help: "Off for a laptop you work on.", kind: "bool", def: true, value: () => screenGet().full !== false, save: (v) => screenSet("full", v) };
@@ -667,6 +682,7 @@ function draw(data, voice, shutdown, personas) {
   const dev = group("device", "This Device", NAME ? `${displayName()}: every window of this device uses these` : "This browser only: add a device name to keep them under a name", { icon: "i-screen" });
   dev.append(deviceNameRow(), displayNameRow());
   for (const f of LOCAL) dev.append(fieldRow(f, f.value(), (v) => f.save(v), false, devReset(f)));
+  coreProblem();
   dev.append(...voice);
   dev.append(fieldRow(FULL, FULL.value(), (v) => FULL.save(v), false, devReset(FULL)));
   sub(dev, "For Slow Screens and Other Monitors");

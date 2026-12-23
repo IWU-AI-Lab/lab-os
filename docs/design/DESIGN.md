@@ -71,7 +71,7 @@ About 90% cyan and dark, under 10% amber, red only when something is wrong.
 ## Hub layout
 **The title** in the top-left corner is the lab's name (`name` in the place's `place.yaml`, "AI Comp Lab" for now; moved out of the theme 2026-11-09, since the theme is the same at every place), not the project's code name: people in the hallway should read where they are. The startup decodes the same text.
 
-**The core** is the assistant's picture: the rings around a glowing center. It sits **exactly in the middle of the screen** (the layout is symmetric around it), and the startup and hyperspace jump are centered on it.
+**The core** is the assistant's picture. There are two (issue #755), and ⚙ → This Device → **Core** chooses one for each device: **Classic** (the default: rings around a glowing center) and **Helios** (below). It sits **exactly in the middle of the screen** (the layout is symmetric around it), and the startup and hyperspace jump are centered on it.
 
 Two layouts, one setting (`hub.layout`):
 - **launcher** (default): the core big in the middle, module buttons left and right of it. Each button unfolds its module full-screen. The sides hold **panels of real project facts**: current focus progress, AI spend against the budget, commits per day, connected devices.
@@ -155,7 +155,30 @@ Things **never just pop in**. Lines trace, rings sweep open, panels unfold from 
 
 **Depth** (quick job 158, a first version; choice 6: light, not shadow first). Full and maximal: when a module opens, the hub behind it dims and blurs like a camera's focus, the network dims more, and the docked core grows a little and casts a faint light of its own colour behind it. The network has depth: far dots and links are fainter and softer. Quick job 160 removed the parallax (the panel decoration and the network moved with the pointer; it was disorienting). In VR: the core floats about 0.3 m in front of the panels, its rings about 3 cm apart, and a callout's fill is a plane 4 cm behind its line, tab and content. A soft dark halo only where light is not enough (none yet). Reduced and minimal stay flat.
 
-**The 3D core** (quick job 159; an armillary sphere since quick job 160, after the builder's references `armillary_sphere.jpg`, `jarvis_sphere1.jpeg` and `jarvis_sphere2.jpg` in `docs/design/references/`): every ring is a circle in 3D on a gimbal. It turns about its own axis, and that axis is fixed to its parent ring, so the inner rings tumble with the outer ones and cross through the middle. Some rings sit at a fixed slant in their gimbal, like the armillary's wide band. The hub draws each ring with perspective (the near side larger, the far half dimmer). Asymmetry: the arcs are uneven, an open meridian ring has a bright end, and the band has a gap. The outer rings only swing a little, so the core keeps its round outline. Its motion shows the state: listening lines every ring up flat (it focuses on you), thinking turns the gimbals fast, speaking moves them with the voice. Each persona has its own set: the Lab Assistant calm and slow, all one way; J.A.R.V.I.S. bolder and faster, rings turning against each other; another persona gets a set made from its id. The near and far halves of a ring split exactly where the ring crosses, and a dashed ring is drawn as its dashes, fixed to the ring, so the bright arcs and the dashes glide (quick job 161: they moved in steps). When a page closes, the light behind the docked core goes first, then the core flies home. The hub (SVG, drawn in 3D each frame) and the VR hub (three.js) share `web/core-gyro.js`. Minimal keeps a flat core.
+**Classic, the 3D core** (quick job 159; an armillary sphere since quick job 160, after the builder's references `armillary_sphere.jpg`, `jarvis_sphere1.jpeg` and `jarvis_sphere2.jpg` in `docs/design/references/`): every ring is a circle in 3D on a gimbal. It turns about its own axis, and that axis is fixed to its parent ring, so the inner rings tumble with the outer ones and cross through the middle. Some rings sit at a fixed slant in their gimbal, like the armillary's wide band. The hub draws each ring with perspective (the near side larger, the far half dimmer). Asymmetry: the arcs are uneven, an open meridian ring has a bright end, and the band has a gap. The outer rings only swing a little, so the core keeps its round outline. Its motion shows the state: listening lines every ring up flat (it focuses on you), thinking turns the gimbals fast, speaking moves them with the voice. Each persona has its own set: the Lab Assistant calm and slow, all one way; J.A.R.V.I.S. bolder and faster, rings turning against each other; another persona gets a set made from its id. The near and far halves of a ring split exactly where the ring crosses, and a dashed ring is drawn as its dashes, fixed to the ring, so the bright arcs and the dashes glide (quick job 161: they moved in steps). When a page closes, the light behind the docked core goes first, then the core flies home. The hub (SVG, drawn in 3D each frame) and the VR hub (three.js) share `web/core-gyro.js`. Minimal keeps a flat core.
+
+**Helios** (issue #755, the first version; the source is the concept `core-redesign-concept-codex-helios.html`): a dark opening with a disk of glowing gas in the middle, etched plates and rails on gimbals around it, and a cloud of light grains, in gold and ice blue. It keeps its own colors with each persona. The hub only: the VR hub, the Phone Remote and the System diagram show Classic.
+
+| State | Helios |
+|---|---|
+| Idle | Turns slowly in 3D |
+| Listening | Every ring lines up flat to the viewer, a little smaller, in ice blue |
+| Thinking | Turns about six times faster; the star in the middle goes dark |
+| Speaking | The outer ring waves, and the light and the turn grow, with the loudness of the voice |
+| Offline, Error | Gray and still; red |
+
+A change of state goes on from the present position. Level of Detail:
+
+| Level | Light grains | Glow | Motion |
+|---|---|---|---|
+| Maximal | 84,000 | Full | Up to 60 frames a second |
+| Full | 48,000 | Three quarters | Up to 60 frames a second |
+| Reduced | 18,000 | Less than half | 30 frames a second |
+| Minimal | 9,000 | None | Only when the state changes |
+
+On a screen that cannot keep up, Helios draws fewer pixels, then fewer frames, so that the controls stay quick. A browser with no WebGL 2 shows Classic, and the setting says why.
+
+**A third Core** is one file in `src/lab_os/hub/web/cores/` and one line in `cores.json` there. `cores.js` in the same folder describes the interface. The hub's own code names no Core.
 
 ## Startup
 The first thing people see, so it's the flashiest part.

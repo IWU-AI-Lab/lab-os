@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — A large turn angle in a shader steps, and a small copy of a WebGL picture looks brighter (issue #755)
+**What:** for the Helios Core. (1) A turn that only grows loses its precision in a shader after hours: the Core would move in steps. (2) A line is never thinner than one pixel, and neither is a point. So the docked Core, a fifth of the size, would get about five times the light in its lines and be a white spot.
+**Fix:** (1) past a limit, the turn slowly goes the other way (`TURN_BACK` in `helios.js`), so the angle stays small and never jumps. (2) A point or a line that should be thinner than a pixel gets dimmer instead. To see WebGL pages on a Mac's real graphics in headless Chrome, start it with `--use-angle=metal --enable-gpu` (SwiftShader gives wrong frame rates).
+
 ### 2026-12-18 — The local voices: Piper's package has a new name, and Kokoro's word library warns on each sentence
 **What:** for the local backup voice (issue #675). (1) `piper-tts` 1.9 installs the package `piper_tts`. `import piper` still works but warns that it stops in piper 2.0. (2) `kokoro-onnx` uses `phonemizer`, which logs "words count mismatch" for each sentence. (3) Kokoro says "Jarvis" correctly ("JAR-vis"); Phonon, tested in its demo, said "Jayrvis".
 **Fix:** `src/lab_os/ai/local_voice.py` imports `piper_tts`, and it sets the `phonemizer` log to errors only.
