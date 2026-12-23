@@ -298,7 +298,8 @@ export class HubView {
     if (w.kind === "module") { this.openModule(w.id, now); return null; }
     if (w.kind === "next-page") { this.page.nextPage(); this.sfx.blip(); return null; }
     if (w.kind === "tele" || w.kind === "rasp") { this.sfx.blip(); this.module?.view.press?.(w); return null; } // Arm Control's options, the Raspbot's bar
-    if (w.kind === "stop") { this.module?.view.link?.send({ type: "stop" }); this.sfx.error(); return null; }
+    if (w.kind === "stop") { this.module?.view.link?.stop(); this.sfx.error(); return null; }
+    if (w.kind === "stop-note") { this.module?.view.link?.stops.dismiss(); this.sfx.blip(); return null; } // "STOP not sent" (issue #751)
     if (w.kind === "tab" || w.kind === "ask" || w.kind === "grab") return null; // the ask line is held, the grab bar dragged
     if (w.kind === "page" || w.kind === "card") return null;
     const c = hit.obj.userData.hit;

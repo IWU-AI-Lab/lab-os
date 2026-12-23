@@ -29,7 +29,7 @@ import { getLink } from "/static/link.js";
 import { PLUGINS } from "/plugins.js";
 import { deviceName } from "/web/device.js";
 import { stopWarningPlane } from "/web/stop-warning-xr.js";
-import { STOP_FAILED, jointLabel } from "/web/words.js";
+import { STOP_FAILED, STOP_NOT_SENT_ROWS, jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
 import { GrabBar } from "./grab.js";
@@ -284,6 +284,7 @@ export class ArmHologram {
     this.group.add(this.stopWarn);
     this.status = new CanvasPlane(1.0, 0.1, PX);
     this.status.mesh.position.set(0, -0.328, 0.05); // as near as the warning, which else hides its first row (issue #649)
+    this.status.mesh.userData.hit = { hit: () => ({ kind: "stop-note" }) }; // a press closes "STOP not sent"
     this.group.add(this.status.mesh);
     // the grab bar under the state line moves the window (xr/grab.js); the docked core sits at its right
     this.grabBar = new GrabBar();
@@ -302,7 +303,7 @@ export class ArmHologram {
     }
     this.t0 = 0;
   }
-  targets() { return [this.stop.mesh, this.grabBar.mesh]; }
+  targets() { return [this.stop.mesh, this.grabBar.mesh, ...(this.link.stops.closable ? [this.status.mesh] : [])]; }
   open(now) {
     this.t0 = now;
     for (const u of this.units) u.load();
@@ -341,7 +342,11 @@ export class ArmHologram {
     const word = armWord(s), name = s?.arm?.name || "Arm", control = who ? `   Control: ${who}` : "";
     const line = none ? `No ${KINDS[this.kind].robot} is connected to the brain`
       : two ? (s ? `Control: ${who}` : "Connecting to the brain") : `${name}: ${word}${control}`;
-    this.status.paint((g, w, h) => {
+    const { notSent, closable } = this.link.stops;
+    if (notSent) { // before every other state (issue #751), on two lines; × while a press closes it
+      const [what, how] = STOP_NOT_SENT_ROWS, red = (text) => [{ text, color: C.danger }];
+      this.status.paint((g, w, h) => stateLine(g, w, h, red(`${what} ${how}`), [red(what), red(closable ? `${how}   ×` : how)]), `not sent|${closable}`);
+    } else this.status.paint((g, w, h) => {
       const part = (text) => ({ text, color: line.includes(STOP_FAILED) ? C.danger : C.dim });
       stateLine(g, w, h, [part(line)], none || two ? null : [[part(`${name}${control}`)], [part(word)]]);
     }, line);
@@ -555,6 +560,7 @@ export class TeleopModule {
     sc.root.add(this.win);
     at.position.set(0, 0, 0); at.rotation.set(0, 0, 0);
     this.win.add(at);
+    at.userData.hit = { hit: () => ({ kind: "stop-note" }) }; // a press closes "STOP not sent"
     this.bar = new TeleopBar();
     this.opts = new TeleopOptions();
     this.grabBar = new GrabBar(0.2, 0.035);
@@ -568,7 +574,7 @@ export class TeleopModule {
     return this.tele.scene;
   }
   /** What the pointer can land on: the bar, and the options while they're open. */
-  targets() { return this.tele ? [this.bar.mesh, this.grabBar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : [])] : []; }
+  targets() { return this.tele ? [this.bar.mesh, this.grabBar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : []), ...(this.link.stops.closable ? [this.tele.xrScene.panel.mesh] : [])] : []; }
   /** A press on the bar's Options or on an option (`what`: {kind: "tele", op, key?, value?}). */
   press(what) {
     if (!this.tele) return;

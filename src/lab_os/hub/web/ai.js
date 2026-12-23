@@ -9,7 +9,7 @@ import { PLUGINS } from "/plugins.js";
 
 const $ = (s) => document.querySelector(s);
 const link = getLink("monitor");  // a watcher: it can only stop
-for (const id of ["#stop", "#task-stop"]) $(id).addEventListener("click", () => link.send({ type: "stop" }));
+for (const id of ["#stop", "#task-stop"]) $(id).addEventListener("click", () => link.stop());
 
 const TOOL = {
   arm_status: "Read the arm", list_poses: "Listed the poses", move_joints: "Move joints", gripper: "Gripper",

@@ -307,7 +307,7 @@ export function initDesktop(link, ui) {
     }
     if (e.code === "KeyX") {
       e.preventDefault();
-      if (!e.repeat) link.send({ type: "stop" }); // X = STOP in every mode
+      if (!e.repeat) link.stop(); // X = STOP in every mode
       return;
     }
     const shift = e.code === "ShiftLeft" || e.code === "ShiftRight";

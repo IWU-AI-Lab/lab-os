@@ -1,7 +1,7 @@
 // What the headset's teleop status panel says (xr-scene.js draws it; quick job 37): the state and how
 // serious it is, the gripper's opening, the speed, and the hint. No imports, so tests run it with node.
 //   level: normal (cyan) | following (green) | warning (amber) | held (dim, pause icon) | offline (gray)
-//   | problem (red: a STOP that is not confirmed, issue #623)
+//   | problem (red: a STOP that is not confirmed, issue #623, or not sent, issue #751)
 // Plain words, no dot separators (docs/design/DESIGN.md → "Don't").
 
 // Two arms at once (status.left_arm, preview 3): `left` is the left arm's {state, level}, and `state`
@@ -21,14 +21,20 @@ function leftText(l) {
 /** From the teleop status (an ArmFeed): {state, level, gripper (% open or null), speed, hint: [parts],
  * left: {state, level} or null}. `moving`: two arms, Y held (the grips move the 3D arms). `off`: the
  * brain_off message once lab-os was shut down or restarts (quick job 44: the page's cover isn't seen in
- * the headset, so the panel says it). */
-export function panelText(feed, noController, source, moving = false, off = null) {
+ * the headset, so the panel says it). `notSent`: a STOP that had no connection to the brain (issue #751):
+ * {rows: its words (/web/words.js → STOP_NOT_SENT_ROWS), closable: a press on the panel closes it}. */
+export function panelText(feed, noController, source, moving = false, off = null, notSent = null) {
   if (off) {
     return off.restart
       ? { state: "lab-os is restarting", level: "offline", gripper: null, speed: null, hint: ["It comes back by itself"], left: null }
       : { state: "lab-os is off", level: "offline", gripper: null, speed: null, hint: ["The arm was let go", "Start it from its icon"], left: null };
   }
   const one = oneArmText(feed, noController, source);
+  if (notSent) {
+    delete one.release;
+    const [state, how] = notSent.rows;
+    return { ...one, state, level: "problem", hint: notSent.closable ? [how, "Press here to close"] : [how], left: null };
+  }
   const l = feed?.status?.left_arm;
   if (!l || (noController && !l.stop_failed)) {
     delete one.release;
