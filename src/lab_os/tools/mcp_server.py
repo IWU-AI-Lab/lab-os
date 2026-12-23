@@ -110,7 +110,9 @@ or a path with nothing moved (also inside a program): use it before a long or ne
 Each move's before and after camera pictures are in the result's "pictures" (files).
 
 Two arms at once: arm_status lists "other_arms"; give a tool's `arm` to drive another one (the
-first arm is the default). The hub's buttons are tools too: hub_screens and open_on_device ("Open
+first arm is the default). A program does not guess: when more than one connected robot can do a
+call, name the robot in it (arm= or robot=), else the program ends and lists the names. An AI task
+moves only its own robot. The hub's buttons are tools too: hub_screens and open_on_device ("Open
 on…"), bring_back, set_up_the_room, list_settings and change_setting, change_device_setting,
 visitor_mode, quest_view, say_aloud, teleop_speed and teleop_mode, wave_arm, restart_lab_os and
 shut_down_lab_os (only when asked).
@@ -459,11 +461,13 @@ def create_mcp_server(
         label=None), place_at(x_cm, y_cm, below_cm=0, turn_deg=0, height_cm=None,
         keep_direction=False),
         gripper(open_pct), go_to_pose(name), move_joints(joints), preview_move(moves) (nothing
-        moves), wait(seconds); each takes arm= for another arm. The Raspbot:
-        turn(direction, degrees), drive(direction, cm=20), look(direction, degrees), approach(),
-        find_object(label) (its own camera: picture places and "from_front"); its moves take
-        speed_pct= too. A ROS 2 robot: drive(direction, seconds=0.5), also left and right. A car's
-        functions take robot= (its name).
+        moves), wait(seconds); each takes arm=, the arm's name: needed when more than one arm is
+        connected (in an AI task, the task's robot is the default, and no other robot moves).
+        The Raspbot: turn(direction, degrees), drive(direction, cm=20), look(direction, degrees),
+        approach(), find_object(label) (its own camera: picture places and "from_front"); its
+        moves take speed_pct= too. A ROS 2 robot: drive(direction, seconds=0.5), also left and
+        right. A car's functions take robot= (its name): needed when more than one connected robot
+        drives.
         Pictures: snapshot(camera, width_px=640, grid=True) (a camera's name, or a car's name for
         its own camera) gives {"picture": n, "width_px", "height_px", ...}; crop(picture, x_px,
         y_px, w_px, h_px) gives a part of it (in its pixels) as a new picture. The newest 4
