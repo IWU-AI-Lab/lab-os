@@ -675,6 +675,9 @@ export function createVoice({ onEvent = () => {}, onChange = () => {}, onLoud = 
     get pressed() {
       return st.pressed;
     },
+    get noMic() { // why this screen gives no microphone (a sentence), or null: also for the live mode
+      return micWhyHere() || (st.denied ? "The browser blocks the microphone for this page (site settings)." : null);
+    },
     get denied() {
       return st.denied;
     },

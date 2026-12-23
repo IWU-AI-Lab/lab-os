@@ -56,8 +56,9 @@ Page            has an address (/command-center); its name is in All Pages
 |---|---|---|
 | **Start Screen** | The full-screen wait screen. A tap starts the hub. | ignition screen, idle screen, lock screen, splash |
 | **Core** | The assistant's picture, in the middle of the hub. There are two: **Classic** (rings around a glowing center) and **Helios** (gold and blue plates, rails and light grains around a dark star). ⚙ → This Device → Core chooses one for each device. | orb, rings, assistant, reactor, the circle |
-| **Ask Line** | The line under the Core: the Ask Anything box, Send, TALK and History. | ask box, chat bar, input |
+| **Ask Line** | The line under the Core: the Ask Anything box, Send, TALK, Live and History. | ask box, chat bar, input |
 | **Answer** | The last answer, under the Ask Line. It fades after about 14 seconds. | reply, subtitle |
+| **Live panel** | The small panel at the bottom left of the hub while the live mode is on: the service buttons, the Camera switch, Add a Picture, the cost and End. It stays over an open window. | live bar, call window |
 | **Module Buttons** | The framed buttons left and right of the Core. Each opens a module in a window. ⚙ → Buttons Around the Core chooses them. A side with no panels can have a second column of them. | page buttons, app buttons, launcher |
 | **Recent Activity log** | The faded lines at the bottom left of the hub: the latest commits and the current step, typed out. It has no title on the page. | typed log, log lines, ticker |
 | **Docked Core** | The small Core in the bottom-right corner while a window is open. In VR it stays at the window's corner when you move the window; in VR Arm Control it stays at the lower right of your view. | mini orb, corner core, mini core |
@@ -74,6 +75,7 @@ Page            has an address (/command-center); its name is in All Pages
 | **Device** | A computer, robot, camera or headset that the brain knows. | a page |
 | **Hub** | The page at `/`. | the brain, lab-os |
 | **Brain** | The lab-os program that runs on one computer. | the hub |
+| **Live mode** | One open call with the assistant: it hears all the time, sees the camera when it is on, and speaks. The hub's Live button starts and ends it. | conversation mode (it waits for each question), the live device list |
 | **Max Speed** | The Raspbot's speed limit for the pages, the Quest and the AI, in percent: a box on Raspbot Control and in AI Control's Task panel. Only a person changes it. | the Speed slider (the speed now), the arms' Top Speed (the venue's limit) |
 
 ## Names in the code

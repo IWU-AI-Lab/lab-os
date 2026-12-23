@@ -199,3 +199,37 @@ voices:
     speak: kokoro
     speaker: bm_fable                  # Kokoro's voices: bm_fable, bm_george, bf_emma, af_nova, …
     # piper's are model names: speak: piper, speaker: en_GB-alan-medium (lab-os voice get piper …)
+
+# The live mode (issue #756, docs/dev/live-mode.md): the services behind the hub's Live button. The
+# first one is the default; the Live panel shows a button for each. `service:` is a file in
+# src/lab_os/ai/live_services/. `note:` is a sentence that the panel shows. `voice:` is the
+# service's own voice name. Prices: US dollars for each minute of the session (`video`: more, for
+# each minute with the camera on), checked 2026-12-23.
+live:
+  gemini:
+    title: Gemini
+    where: Gemini, free key
+    service: gemini
+    base_url: https://generativelanguage.googleapis.com
+    model: gemini-live-1
+    # A British man, from Google's list: GET /v1beta/voices?language_code=en-GB&gender=male
+    voice: en-gb-assistant-2
+    key_env: GEMINI_API_KEY
+    note: "Free key: Google may use what it hears and sees."
+    price_per_min: {audio: 0, video: 0}   # a paid key: about 0.023, and 0.015 for the camera
+
+  openai:
+    title: OpenAI
+    where: OpenAI
+    service: openai
+    base_url: https://api.openai.com/v1
+    model: gpt-live-1.2
+    voice: vesper                         # a British man
+    key_env: OPENAI_API_KEY
+    price_per_min: {audio: 0.05, video: 0.02}
+    # GPT-Live gives the work with tools to this model. OpenAI bills its tokens apart.
+    backend:
+      model: gpt-6-luna
+      price_per_mtok: {input: 0.10, cached_input: 0.01, output: 0.50}
+      options:
+        reasoning: {effort: none}         # quick: it only selects a tool

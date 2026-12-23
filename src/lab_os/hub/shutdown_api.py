@@ -9,6 +9,7 @@ from aiohttp import web
 
 from lab_os.hub.app_state import BRAIN, RESTART
 from lab_os.hub.hub_devices import HUB_DEVICES, DeviceError, clean_name
+from lab_os.hub.live import LIVE_MODE
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.server import (
     LOOP,
@@ -125,11 +126,11 @@ async def _tell_off_on_stop(app: web.Application) -> None:
 
 
 async def _close_hub_pages(app: web.Application) -> None:
-    """The server stops: close the hub pages' and the voice's WebSockets at once (quick job 44),
-    as the teleop server does with its own."""
+    """The server stops: close the hub pages', the voice's and the live mode's WebSockets at once
+    (quick job 44), as the teleop server does with its own."""
     hub = [w.ws for w in app[HUB_DEVICES].windows.values()]
     voice = [link.ws for link in app[BRAIN].voice.links]
-    await close_sockets(hub + voice)
+    await close_sockets(hub + voice + list(app[LIVE_MODE].sockets))
 
 
 def add_routes(app: web.Application) -> None:

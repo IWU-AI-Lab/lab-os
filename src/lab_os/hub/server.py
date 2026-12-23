@@ -60,6 +60,7 @@ POST /api/chat/clear     put the conversation aside (the hub's reset; kept chat_
                          {"window": id}: not while another screen shows the hub (issue #498)
 POST /api/chat/restore   bring back the conversation put aside
 GET /ws/voice            voice: the page's microphone in, spoken answers out (hub/voice.py)
+GET /ws/live             the live mode (hub/live.py, issue #756): one open call with a live service
 GET /api/voice/timings   the last voice turns' timing: where the time went, step by step
 GET /ws/hub-device       one hub page of a device (?device=desk): the brain's list of devices,
                          "open on…" and the device's settings (hub/hub_devices.py)
@@ -124,6 +125,7 @@ from lab_os.hub import (
     diagnostics,
     hub_devices_api,
     launch,
+    live,
     live_devices_api,
     quest_view_api,
     settings_api,
@@ -366,7 +368,7 @@ def reset_after_s(theme: dict, venue: Venue) -> float:
 def in_use(app: web.Application) -> list[str]:
     """What's in use right now; the hub never goes back to the start screen while this isn't
     empty: teleop has the arm, the AI tools are moving it, an answer streams, a voice turn runs
-    (from the press until the last spoken word)."""
+    (from the press until the last spoken word), the live mode is on."""
     used = []
     if app[CONTROL].get("ws") is not None:
         used.append("teleop")
@@ -376,6 +378,8 @@ def in_use(app: web.Application) -> list[str]:
         used.append("chat")
     if app[BRAIN].voice.active():
         used.append("voice")
+    if app[live.LIVE_MODE].on:
+        used.append("live")
     return used
 
 
@@ -543,6 +547,7 @@ async def api_status(request: web.Request) -> web.Response:
             "internet": brain.internet.online if brain.internet else None,  # None = not known
             "ai": brain.chat.status(),
             "voice": brain.voice.status(),
+            "live": app[live.LIVE_MODE].status(),  # the live mode (issue #756)
             "assistant": {  # device: the screen that has the conversation (quick job 58)
                 "state": brain.assistant.state,
                 "loudness": brain.assistant.loudness,
@@ -1077,6 +1082,14 @@ def create_brain_app(
         visitors=visitors,
         started_in=venue.name,
     )
+    app[live.LIVE_MODE] = live.LiveDesk(  # the hub's Live button (issue #756)
+        server,
+        chat,
+        internet=lambda: internet.online if internet else None,
+        hides_cost=lambda: app[BRAIN].venue.hides_spend,
+        shown=lambda device: app[HUB_DEVICES].shown(device),
+    )
+    app.on_cleanup.append(lambda a: a[live.LIVE_MODE].close())
     app[WAVES] = set()
     app[ACTIVITY] = Activity()  # the Command Center's activity list (quick job 149)
     app[HUB_DEVICES] = HubDevices(
@@ -1135,6 +1148,7 @@ def create_brain_app(
     settings_api.add_routes(app)
     app.router.add_get("/api/hub", api_hub)
     chat_api.add_routes(app)
+    live.add_routes(app)
     app.router.add_get("/api/spend", api_spend)
     hub_devices_api.add_routes(app)
     # each robot plug-in that is on: its pages, endpoints, tasks and AI tools (issue #477)

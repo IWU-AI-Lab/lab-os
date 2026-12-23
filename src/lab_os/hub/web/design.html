@@ -220,12 +220,29 @@ body:not(.q-maximal) #frame .mx { display: none; }
 #reply { position: absolute; top: calc(50% + min(var(--orb), 100%) / 2 + 4.2rem); left: 50%; transform: translateX(-50%); width: min(34rem, 80vw); text-align: center; pointer-events: none; opacity: 0; transition: opacity 0.6s; }
 #reply.on { opacity: 1; pointer-events: auto; cursor: pointer; }
 /* conversation mode (quick job 68): a clear, calm sign above the core while it keeps listening */
-#conv-sign { position: absolute; bottom: calc(50% + min(var(--orb), 100%) / 2 + 1.6rem); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 0.55rem; padding: 0.35rem 0.9rem;
+#conv-sign, #live-sign { position: absolute; bottom: calc(50% + min(var(--orb), 100%) / 2 + 1.6rem); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 0.55rem; padding: 0.35rem 0.9rem;
   border: 1px solid var(--c); background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--hot); font: 500 max(11px, 0.82rem)/1.2 var(--f-ui); letter-spacing: 0.04em; white-space: nowrap;
   box-shadow: 0 0 14px color-mix(in srgb, var(--c) 35%, transparent); }
-#conv-sign[hidden] { display: none; }
-#conv-sign i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); animation: wdot 2.4s ease-in-out infinite; }
-#conv-btn[aria-pressed="true"] { color: var(--hot); background: color-mix(in srgb, var(--c) 18%, transparent); }
+#conv-sign[hidden], #live-sign[hidden] { display: none; }
+#conv-sign i, #live-sign i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); animation: wdot 2.4s ease-in-out infinite; }
+/* the live mode (issue #756): its button beside the microphone, and the Live panel while it is on. The panel stays
+   over an open page, at the bottom left: a page's STOP is at the top, and the answer is beside the docked core */
+#live-btn { padding: 0 0.7rem; font: 600 max(11px, 0.82rem)/1 var(--f-ui); letter-spacing: 0.06em; }
+#live-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+#live-btn[aria-disabled="true"]:hover { color: var(--text-dim); }
+#live-panel { position: fixed; z-index: 9; left: 2.5rem; bottom: 2rem; width: max-content; max-width: min(23rem, calc(100vw - 1.6rem)); }
+#live-panel[hidden] { display: none; }
+#live-sign { bottom: calc(50% + min(var(--orb), 100%) / 2 + 0.15rem); }  /* the Command Center button is above it */
+#live-panel > .cut { --cut: 0.7rem; background: color-mix(in srgb, var(--c) 55%, transparent); }
+#live-panel .in { padding: 0.55rem 0.8rem; background: color-mix(in srgb, var(--bg) 94%, transparent); }
+#live-panel .r { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem 0.7rem; }
+#live-panel h2 { margin: 0 0.3rem 0 0; font: 700 max(11px, 0.85rem)/1 var(--f-title); letter-spacing: 0.14em; text-transform: uppercase; color: var(--hot); }
+#live-panel [aria-pressed="true"], #live-panel [aria-checked="true"] { background: color-mix(in srgb, var(--c) 34%, transparent); color: var(--hot); }
+#live-panel .svc { display: flex; gap: 0.3rem; }
+#live-cost { min-width: 3.4rem; font: 500 max(11px, 0.85rem)/1 var(--f-digits); color: var(--text); text-align: center; }
+#live-cost[hidden], #live-note[hidden] { display: none; }
+#live-note { margin: 0.45rem 0 0; font: var(--w-lines) max(11px, 0.8rem)/1.35 var(--f-lines); color: var(--text-dim); text-align: center; }
+#live-btn[aria-pressed="true"], #conv-btn[aria-pressed="true"] { color: var(--hot); background: color-mix(in srgb, var(--c) 18%, transparent); }
 #reply .q { font: var(--w-lines) max(11px, 0.78rem)/1.4 var(--f-lines); color: var(--text-dim); margin-bottom: 0.35rem; }
 #reply .a { font: 500 1rem/1.5 var(--f-ui); color: var(--text); text-shadow: 0 0 12px var(--bg), 0 0 4px var(--bg);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }  /* longer answers: tap for the whole conversation */
@@ -735,7 +752,7 @@ body.q-minimal .mod svg, body.q-minimal #frame .hi, body.q-minimal #toast .ico {
 body.q-minimal .brand, body.q-minimal #boot-title { text-shadow: none; }
 body.q-minimal *, body.q-minimal *::before, body.q-minimal *::after { animation: none !important; }
 /* minimal is flat (quick job 154): no glow, no light passing, no blur */
-body.q-minimal :is(#conv-sign, #conv-sign i, #devlist .sw.ok i, #devcard .row.on .dot, .detail .sw.ok i, #cc-launch .cut) { box-shadow: none; }
+body.q-minimal :is(#conv-sign, #conv-sign i, #live-sign, #live-sign i, #devlist .sw.ok i, #devcard .row.on .dot, .detail .sw.ok i, #cc-launch .cut) { box-shadow: none; }
 body.q-minimal :is(.mic.on, .tool[aria-pressed="true"], #devlist .st.ok, #reply .a) { filter: none; text-shadow: none; }
 body.q-minimal #cc-launch .in::after { display: none; }
 body.q-minimal .dd > .cut > .in { backdrop-filter: none; background: var(--bg); }
@@ -945,6 +962,8 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   #mod-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body[data-mod]:not([data-mod="chat"]) #orb-dock { right: 1.2rem; bottom: 1.2rem; width: max(4.4rem, 52px); }
   #dock-say { right: calc(2rem + max(4.4rem, 52px)); bottom: 1.2rem; }
+  body.live #dock-say { bottom: 9rem; }  /* above the Live panel */
+  #live-panel { left: 0; right: 0; bottom: 0.5rem; margin: auto; max-width: calc(100vw - 1.6rem); }
   /* the device list stops above the log; its count on a line of its own, the two buttons together */
   .devices .row2 #devcount { flex-basis: 100%; }
 }
@@ -1110,12 +1129,14 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
       <svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>
       <form id="quick-form" autocomplete="off"><input id="quick" aria-label="Ask the assistant" placeholder="Ask anything" maxlength="2000"><button class="send-btn" type="submit" aria-label="Send" title="Send"><svg class="ico"><use href="#i-send"/></svg></button></form>
       <button id="mic" class="mic" type="button" hidden aria-label="Hold to talk" title="Hold to talk (or hold Space)"><svg class="ico"><use href="#i-mic"/></svg></button>
-      <button id="conv-btn" class="mic" type="button" hidden aria-pressed="false" aria-label="Conversation" title="Conversation: it keeps listening and answering, no wake word. Say &quot;that's all&quot; or press again to end."><svg class="ico"><use href="#i-talk"/></svg></button>
+      <button id="conv-btn" class="mic tap" type="button" hidden aria-pressed="false" aria-label="Conversation" title="Conversation: it keeps listening and answering, no wake word. Say &quot;that's all&quot; or press again to end."><svg class="ico"><use href="#i-talk"/></svg></button>
+      <button id="live-btn" class="mic tap" type="button" aria-pressed="false" aria-label="Live" title="Live">Live</button>
       <button id="open-chat" type="button" title="Open the conversation" aria-label="Open the conversation"><svg class="ico"><use href="#i-hist"/></svg><b id="chat-n"></b></button>
       <button id="restore-chat" type="button" hidden><svg class="ico"><use href="#i-undo"/></svg></button>
     </div></div></div>
     <div id="reply" aria-live="polite"><div class="q"></div><div class="a"></div></div>
     <div id="conv-sign" role="status" hidden><i aria-hidden="true"></i>In a conversation. Say "that's all" to end.</div>
+    <div id="live-sign" role="status" hidden><i aria-hidden="true"></i><span></span></div>
     <div id="toast" class="alertable" role="status"><div class="cut"><div class="in"><svg class="ico"><use href="#i-warn"/></svg><div class="msg-t" id="toast-msg"></div></div></div></div>
     <div id="errmsg" role="alert"><div class="cut"><div class="in"><svg class="ico"><use href="#i-warn"/></svg><div><b>No answer</b><span></span></div></div></div></div>
   </section>
@@ -1194,6 +1215,15 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
 <div id="flash" aria-hidden="true"></div>
 <canvas id="fx" aria-hidden="true"></canvas>
 <video id="startup-video" muted playsinline preload="none" aria-hidden="true"></video>
+  <section id="live-panel" aria-label="Live" hidden><div class="cut"><div class="in">
+    <div class="r"><h2>Live</h2><div class="svc" role="group" aria-label="Service"></div>
+      <span id="live-cost" title="What this session has cost so far" hidden></span>
+      <button id="live-cam" class="btn small" type="button" role="switch" aria-checked="false">Camera Off</button>
+      <button id="live-add" class="btn small" type="button">Add a Picture</button>
+      <button id="live-end" class="btn small" type="button">End</button></div>
+    <p id="live-note" hidden></p>
+    <input id="live-file" type="file" accept="image/*" hidden>
+  </div></div></section>
 <div id="devcard" role="dialog" aria-label="Device details" hidden><div class="cut"><div class="in"></div></div></div>
 <div id="open-on" class="dd" hidden><div class="cut"><div class="in"></div></div></div>
 
@@ -1791,7 +1821,7 @@ function coreLight(at) { S.igniteAt = at; CORE?.light?.(at); }
 // how loud the voice is now (0 to 1): the Core and the network follow it
 function stepLoud(dt, now) {
   const hears = S.state === "listening" && V?.pressed;
-  if (S.state === "speaking" && (VS.voiced || VS.greeting)) {
+  if (S.state === "speaking" && (VS.voiced || VS.greeting || L?.on)) {
     S.loud += (S.voiceLoud - S.loud) * Math.min(1, dt * 18);  // a spoken answer: its real loudness
   } else if (S.state === "speaking") {
     if (!S.nextSyl || now > S.nextSyl) { S.loudTarget = Math.random() < 0.15 ? 0 : rand(0.25, 1); S.nextSyl = now + rand(70, 160); }
@@ -1827,7 +1857,7 @@ function setState(st) {
   $(".core").dataset.state = st; $("#orb-dock").dataset.state = st;
   CORE?.state(st);
   $("#state-word").textContent = st.charAt(0).toUpperCase() + st.slice(1);
-  if (st === "listening" && prev !== "listening") SFX.listen();
+  if (st === "listening" && prev !== "listening" && !L?.on) SFX.listen();  // not at each turn of a live call
   if (st === "idle" && prev === "speaking") SFX.done();
   if (st === "error" && prev !== "error") SFX.error();
   if (st === "thinking" || st === "speaking") nextFire = 0;
@@ -2500,6 +2530,7 @@ async function ask(q, fromCore) {
    web/voice.js records and plays; the brain hears, thinks (the same conversation as typing) and speaks. No
    secure page, no microphone or no voice at the brain: no mic button, typing unchanged. */
 let V = null, VM = null;  // the voice (loaded below) and its module
+let L = null;  // the live mode (web/live.js; issue #756)
 const VS = { turn: null, fromCore: true, voiced: false, heard: "", greeting: false, shown: null, freeTimer: 0, wake: false };
 // the spoken answer's text: shown as it's said; all of it once the voice is done (or never came)
 function freeText() { clearTimeout(VS.freeTimer); VS.shown?.free(); VS.shown = null; }
@@ -2526,7 +2557,7 @@ function syncWake() {
   const w = S.status?.voice?.wake;
   // with a module or page open too (2026-11-14, the builder): the wake word, then "go back to the hub", works hands-free
   // the Command Center's microphone off (quick job 174): the page closes its microphone
-  const want = WAY() === "wake_word" && V.can().ok && !!w?.available && screenPrefs().mic !== false && S.booted && !S.sleeping && document.visibilityState === "visible";
+  const want = WAY() === "wake_word" && V.can().ok && !!w?.available && !liveHere() && screenPrefs().mic !== false && S.booted && !S.sleeping && document.visibilityState === "visible";
   V.wake(want);
   if (WAY() === "wake_word" && w && !w.available && w.why !== wakeNoted && S.booted) { wakeNoted = w.why; voiceNote(w.why); }
   renderWakeDot();
@@ -2584,12 +2615,13 @@ function renderMic() {
   const ok = !!V?.can().ok, dict = WAY() === "dictation", phrase = S.status?.voice?.wake?.phrase;
   const title = dict ? "Tap to dictate (or tap Space): the words go into the ask line"
     : WAY() === "wake_word" && phrase ? `Hold to talk (or hold Space), or say "${phrase}"` : "Hold to talk (or hold Space)";
-  document.querySelectorAll(".mic:not(#conv-btn)").forEach((b) => { b.hidden = !ok; b.title = title; b.setAttribute("aria-label", dict ? "Dictate" : "Hold to talk"); });
+  document.querySelectorAll(".mic:not(.tap)").forEach((b) => { b.hidden = !ok; b.title = title; b.setAttribute("aria-label", dict ? "Dictate" : "Hold to talk"); });
   $("#conv-btn").hidden = !ok;
+  renderLive();
 }
-function micOn(on) { document.querySelectorAll(".mic:not(#conv-btn)").forEach((b) => b.classList.toggle("on", on)); }
+function micOn(on) { document.querySelectorAll(".mic:not(.tap)").forEach((b) => b.classList.toggle("on", on)); }
 async function talkStart(fromCore) {
-  if (!V || V.pressed || V.wakeTurn) return;
+  if (!V || V.pressed || V.wakeTurn || liveWaits()) return;
   V.unlock();
   VS.greeting = false;
   if (VS.voiced) { V.stopSpeaking(); cutTurn(); endVoice(); }  // talking over the last answer stops it (quick job 57)
@@ -2633,7 +2665,7 @@ function endVoice() {
    after a short silence, a second tap or Space; Enter stops and sends; Esc or any other key stops and keeps what's
    there, to fix and send like typing. Nothing is asked by itself. */
 async function dictateStart(fromCore) {
-  if (!V || V.pressed || VD) return;
+  if (!V || V.pressed || VD || liveWaits()) return;
   V.unlock(); VS.greeting = false;
   if (V.speaking()) V.stopSpeaking();
   const line = fromCore && S.layout === "launcher" ? $("#quick") : $("#ask"), now = performance.now();
@@ -2738,8 +2770,152 @@ import("/web/voice.js").then((m) => {
   } });
   if (S.status) V.setStatus(S.status.voice);
 }).catch((e) => console.warn(`hub: no voice (${e.message})`));
+/* ---------- the live mode (issue #756, docs/dev/live-mode.md): one open call with a model that hears, sees and speaks ----------
+   web/live.js has the sound and the pictures, the brain has the session. The page does not know which service runs. */
+const LC = { msgs: {}, tools: new Set(), svc: "", noted: "" };
+const liveServices = () => S.status?.live?.services || [];
+// the service that a press starts: the one chosen last on this device, else the first one that can start
+function liveService() {
+  const list = liveServices(), kept = localStorage.getItem("lab-os.live-service");
+  return list.find((s) => s.id === kept && !s.why) || list.find((s) => !s.why) || list[0];
+}
+// why this screen cannot start Live now (a sentence), or ""
+function liveWhy() {
+  const st = S.status?.live;
+  if (!L || !st) return "The brain does not answer.";
+  if (st.on && !L.on) return `Live is on at ${st.on.title}.`;
+  if (V?.noMic) return V.noMic;
+  if (screenPrefs().mic === false) return "This device's microphone is off in the Command Center.";
+  return st.why || "";
+}
+// Live is on at this device, also in another window of it: push-to-talk, dictation, conversation mode and the wake word wait
+const liveHere = () => !!L?.on || (!!S.status?.live?.on?.device && S.status.live.on.device === myName());
+function liveWaits() {
+  if (!liveHere()) return false;
+  voiceNote("Live is on, so just talk. The other ways to talk wait until you end it.");
+  return true;
+}
+function renderLive() {
+  const on = !!L?.on, why = on ? "" : liveWhy(), b = $("#live-btn"), note = liveServices().find((s) => s.id === LC.svc)?.note || "";
+  b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-disabled", String(!!why));
+  b.title = on ? "Live is on: it hears you all the time. Press to end." : why || "Live: talk with the assistant as in a call. It hears you all the time until you press again.";
+  $("#live-sign").hidden = $("#live-panel").hidden = !on; body.classList.toggle("live", on);
+  if (!on) return;
+  $("#live-sign span").textContent = L.ready ? "Live: it hears you" : "Live starts…";
+  const box = $("#live-panel .svc"), key = JSON.stringify([liveServices(), LC.svc]);
+  if (box.dataset.key !== key) {
+    box.dataset.key = key; box.innerHTML = "";
+    for (const s of liveServices()) {
+      const o = document.createElement("button");
+      o.type = "button"; o.className = "btn small"; o.textContent = s.title; o.disabled = !!s.why; o.title = s.why;
+      o.setAttribute("aria-pressed", String(s.id === LC.svc));
+      o.addEventListener("click", () => liveSwitch(s));
+      box.append(o);
+    }
+  }
+  $("#live-cam").disabled = $("#live-add").disabled = !L.ready;
+  $("#live-note").textContent = LC.noted || note; $("#live-note").hidden = !(LC.noted || note);
+}
+function liveCam(on) { const b = $("#live-cam"); b.setAttribute("aria-checked", String(on)); b.textContent = on ? "Camera On" : "Camera Off"; }
+function liveSay(msg) { LC.noted = msg; clearTimeout(LC.noteTimer); LC.noteTimer = setTimeout(() => { LC.noted = ""; renderLive(); }, 7000); renderLive(); }
+function liveStart(s = liveService()) {
+  if (VD) dictateCancel();
+  if (V) { VW?.cancel(); VW = null; if (V.conversing) V.converse(false); V.stopSpeaking(); if (VS.voiced) { V.cancel(); cutTurn(); endVoice(); } }
+  VS.greeting = false;
+  Object.assign(LC, { msgs: {}, tools: new Set(), svc: s.id, noted: "" });
+  liveCam(false); $("#live-cost").hidden = true;
+  L.setMuted(!soundOn());
+  L.start(s);
+}
+// the other service: this call ends, and a new one starts
+function liveSwitch(s) {
+  if (s.id === LC.svc) return;
+  try { localStorage.setItem("lab-os.live-service", s.id); } catch { /* not kept on this browser */ }
+  SFX.blip(); L.stop(); liveStart(s);
+}
+function liveState() {  // the core shows what the call does; a typed question has the core while it is answered
+  if (!L?.on || S.asking) return;
+  const st = L.speaking ? "speaking" : LC.tools.size || !L.ready ? "thinking" : "listening";
+  if (S.state !== st) setState(st);
+}
+function liveWords(role, ev) {  // the turn's words so far, under the core and in the conversation
+  const k = `${ev.turn}${role}`, r = $("#reply"), q = r.querySelector(".q"), a = r.querySelector(".a");
+  if (LC.msgs[k]) LC.msgs[k].content = ev.text;
+  else S.chat.push(LC.msgs[k] = { role, content: ev.text });
+  renderChat();
+  S.lastInput = performance.now();
+  if (S.asking) return;
+  clearTimeout(replyTimer);
+  q.classList.remove("heard"); a.classList.remove("typing");
+  q.textContent = LC.msgs[`${ev.turn}user`]?.content || "";
+  a.innerHTML = richText(LC.msgs[`${ev.turn}assistant`]?.content || ""); a.scrollTop = 1e9;
+  r.classList.add("on");
+}
+// every page this hub can open, also the ones with no button here ("the SO-101 Monitor")
+function livePages() {
+  const out = pagesHere();
+  for (const id of Object.keys(S.page)) if (MODULES[id] && id !== "xr") out[id] = MODULES[id][0];
+  return out;
+}
+// the assistant opens a page; done("") once this screen shows it, so it never says so before
+function liveOpen({ page, device, done }) {
+  if (S.sleeping) wake();
+  if (page === "hub") { if (S.moduleOpen) closeModule(); return done(""); }
+  const shows = () => S.moduleOpen && !S.closing && S.showing === page;
+  if (!device && shows()) return done("");
+  if (page === "diagnostics" && device) showPage(page, device); else openHere(page, null);
+  const until = performance.now() + 5000, n = (LC.opening = (LC.opening || 0) + 1);
+  const look = () => {
+    if (n !== LC.opening) return done("another page opened instead");
+    if (shows()) return done("");
+    if (performance.now() > until) return done("this screen cannot show it");
+    setTimeout(look, 60);
+  };
+  setTimeout(look, 60);
+}
+function onLiveEvent(ev) {
+  if (ev.type === "heard") liveWords("user", ev);
+  else if (ev.type === "said") liveWords("assistant", ev);
+  else if (ev.type === "open") liveOpen(ev);
+  else if (ev.type === "tool") {
+    LC.tools[ev.state === "on" ? "add" : "delete"](ev.id);
+    if (ev.state === "on" && traces.length) pulseTrace(traces[Math.floor(Math.random() * traces.length)], true, 320);
+  } else if (ev.type === "cost") { $("#live-cost").hidden = false; $("#live-cost").textContent = `$${ev.usd.toFixed(2)}`; }
+  else if (ev.type === "camera") { liveCam(ev.on); if (ev.why) liveSay(ev.why); }
+  else if (ev.type === "off") {
+    S.voiceLoud = 0;
+    if (S.state !== "idle" && !S.asking) setState("idle");
+    clearTimeout(replyTimer); replyTimer = setTimeout(() => $("#reply").classList.remove("on"), 14000);
+    S.lastInput = performance.now();
+    if (ev.why) voiceNote(ev.why);
+    getJSON("/api/spend").then((s) => { S.spend = s; renderSpend(); });
+    pollStatus();
+  }
+  if (ev.type === "on" || ev.type === "off") syncWake();
+  renderLive(); liveState();
+}
+import("/web/live.js").then((m) => {
+  L = m.createLive({ onEvent: onLiveEvent, onLoud: (l) => { if (!VS.voiced) S.voiceLoud = l; liveState(); }, pages: livePages, lang: () => ({ answer: screenPrefs().answer_in || "" }), device: myName });
+  renderLive();
+}).catch((e) => console.warn(`hub: no live mode (${e.message})`));
+$("#live-btn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (L?.on) { SFX.blip(); L.stop(); return; }
+  const why = liveWhy();
+  if (why) { voiceNote(why); return; }
+  if (S.asking) return;
+  if (e.detail) $("#live-btn").blur();  // a mouse or a finger: Space, a habit from push-to-talk, must not press it again
+  SFX.blip(); liveStart();
+});
+$("#live-end").addEventListener("click", () => { SFX.blip(); L.stop(); });
+$("#live-cam").addEventListener("click", () => L.camera($("#live-cam").getAttribute("aria-checked") !== "true"));
+$("#live-add").addEventListener("click", () => $("#live-file").click());
+$("#live-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (file) liveSay((await L.addPicture(file)) || "The picture was sent.");
+});
 // conversation mode (quick job 68): the same button starts and ends it; the brain says when it changes
-$("#conv-btn").addEventListener("click", (e) => { e.stopPropagation(); if (!V) return; V.unlock(); SFX.blip(); V.converse(!V.conversing); });
+$("#conv-btn").addEventListener("click", (e) => { e.stopPropagation(); if (!V || liveWaits()) return; V.unlock(); SFX.blip(); V.converse(!V.conversing); });
 function showConverse(ev) {
   const on = !!ev.on;
   $("#conv-btn").setAttribute("aria-pressed", String(on));
@@ -2750,7 +2926,7 @@ function showConverse(ev) {
   if (VS.voiced && !VS.turn) endVoice();
   if (ev.why && !/button/.test(ev.why)) voiceNote(`The conversation ended: ${ev.why}.`);
 }
-document.querySelectorAll(".mic:not(#conv-btn)").forEach((b) => {
+document.querySelectorAll(".mic:not(.tap)").forEach((b) => {
   b.addEventListener("pointerdown", (e) => {
     e.preventDefault(); e.stopPropagation();
     if (WAY() === "dictation") { if (VD) dictateStop(false); else dictateStart(b.id === "mic"); return; }  // a tap
@@ -3893,6 +4069,7 @@ async function pollStatus() {
     setFact("#f-net", "Brain not reachable", true); setFact("#f-ai", "AI not connected", true);
     V?.setStatus(null);
     if (!S.asking) setState("offline");
+    renderLive();
     return st;
   }
   S.clockOffset = st.time_ms - Date.now();
@@ -3913,7 +4090,8 @@ async function pollStatus() {
   V?.setStatus(st.voice);
   S.sound = soundOn();  // the device's sounds moved to or from another device (issue #457)
   syncWake();
-  if (!S.asking && S.state !== "listening" && performance.now() > S.errorUntil) {
+  L?.setMuted(!S.sound); renderLive();
+  if (!S.asking && !L?.on && S.state !== "listening" && performance.now() > S.errorUntil) {
     // the brain's error is a standing one (e.g. a refused key), not an unanswered question
     if (st.assistant.state === "error") errBox("AI not connected", st.ai.problem);
     const shown = shownState(st.assistant);
@@ -4394,6 +4572,7 @@ function toStart(why) {
   S.run++;  // the start in flight (unlock, startup, greeting) stops where it is (issue #443)
   if (S.moduleOpen) closeModule();
   hideDevice();
+  L?.stop();
   if (V) { dictateCancel(); VW?.cancel(); VW = null; V.cancel(); V.stopSpeaking(); V.dropHeld(); endVoice(); VS.greeting = false; V.wake(false); renderWakeDot(); }
   // the brain puts the conversation aside only when no other screen shows the hub (issue #498)
   fetch("/api/chat/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ window: D?.window?.() || "" }) }).catch(() => {});
@@ -4440,7 +4619,7 @@ function frame(now) {
     if (now - lastLog > 4200) { lastLog = now; typeLogLine(); }
     if (now - lastVerse > 11000) { lastVerse = now; typeVerse(); }
     if (S.quality !== "minimal" && now > nextEvent) { if (nextEvent) idleEvent(); nextEvent = now + rand(8000, 20000); }
-    if (!S.sleeping && !S.moduleOpen && now - S.lastInput > S.sleepAfterMs) sleep();
+    if (!S.sleeping && !S.moduleOpen && !L?.on && now - S.lastInput > S.sleepAfterMs) sleep();
   }
   if (S.moduleOpen) drawModule(now);
   requestAnimationFrame(frame);

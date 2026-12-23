@@ -213,6 +213,9 @@ Polled every 3 s by the hub.
          "paused": null, "problem": null, "busy": false},
   "voice": {"available": true, "why": null, "setup": "backup", "where": "Gemini, free key",
             "service": "gemini", "wake": {"available": true, "why": null, "phrase": "hey Jarvis"}},
+  "live": {"services": [{"id": "gemini", "title": "Gemini", "transport": "relay",
+                         "note": "Free key: Google may use what it hears and sees.", "why": ""}],
+           "why": "", "on": null},
   "assistant": {"state": "idle", "loudness": 0.0, "device": ""},
   "arm": {"name": "fake-arm", "connected": true, "control": "free"},
   "left_arm": null,
@@ -227,11 +230,12 @@ Polled every 3 s by the hub.
 - `internet`: `true` / `false`, or `null` until the first background check (every 30 s) has finished.
 - `ai`: the chat's AI setup (`docs/dev/chat.md`; `setup` is `null` when none is usable), `connected` (`null` until the first check, then `true`/`false`), `paused` (a full sentence when the chat can't answer: no key, budget used up), `problem` (the last failure, a sentence), `busy` (a turn is running).
 - `voice`: whether this brain can hear and speak now (`docs/archive/guides-2026-11-25/voice.md`): `available`, else `why` (a full sentence: the persona has no voice, no key, no internet, the chat is paused), the voice setup in use, and `wake`: `{"available", "why", "phrase"}` for the wake word (the persona's `wake_word:`, the venue's `wake_word:`, the models). The hub shows the mic button only when it's `available` (and the page is secure and has a microphone).
+- `live`: the live mode (issue #756): its `services` (`why`: a sentence when that one cannot start now), `why` (a sentence when none can start), and `on`: `null`, or `{"device", "title"}` of the screen that has the one session. The hub's Live button is off when `why` has words.
 - `assistant.state`: `idle`, `listening`, `thinking`, `speaking`, `offline`, `error`; `loudness` 0–1 while speaking (a spoken answer: the loudness the page reports). `offline` while no AI is connected; `error` after a failed answer until the service answers again.
 - `arm.connected`: `false` while the arm's USB is unplugged (as in `status.arm.connected`).
 - `arm.control`: `taken` while an Arm Control page (in the hub or on the Quest) drives the arm, `ai` while an AI tool's move runs, else `free`.
 - `left_arm`: `null`, or with two arms at once `{"name", "connected"}` of the second arm (Arm Control only).
-- `in_use`: what's in use right now (`"teleop"`, `"ai"`, `"chat"` while an answer streams, `"voice"` from a mic press until the answer's last spoken word); the hub never goes back to the start screen while it isn't empty.
+- `in_use`: what's in use right now (`"teleop"`, `"ai"`, `"chat"` while an answer streams, `"voice"` from a mic press until the answer's last spoken word, `"live"` while the live mode is on); the hub never goes back to the start screen while it isn't empty.
 - `simulated`: `true` in the test mode (`lab-os serve --simulate`, issue #563): the hub's Status Strip shows "Simulated". The live device list (`/api/live-devices`) then has every robot and camera of `devices.yaml`, each with `"simulated": true` and `"via": "Simulated"`.
 - `time_ms`: the brain's clock (ms since 1970), so every screen shows the same time.
 
@@ -418,6 +422,22 @@ A WebSocket per page (`docs/archive/guides-2026-11-25/voice.md`): `ws://<host>:8
 - `GET /api/voice/timings` → `{"timings": [{"how": "wake word" | "push-to-talk" | "dictation", "device": "desk", "warm": true, "ended_by": "pause" | "turn model" | "page", "at": <epoch s>, "ms": {"detected": 0, "picked": 1, "listening": 2, "connected": 2, "ended": 2310, "words": 2710, "first_text": 5810, "first_audio": 8010, "playing": 8070}, "waited_ms": 5760}]}`: the last 20 voice turns, each step in milliseconds from the first (steps that didn't happen are left out). The same as the brain's "voice timing" log lines.
 - `{"type": "told", "text": "The Raspbot car finished the task. …"}` (issue #659): a sentence that no question waits for, the result of an AI task that this screen asked for. The page shows it. Its `audio` and `audio_end` follow when the voice works and this screen's sounds play; the text is in `GET /api/chat` too.
 - `{"type": "voice_error", "message": "…"}`: speaking failed; the answer stays on the screen. `{"type": "error", "message": "…"}`: no voice now, the service refused, or "I'm still on the last one."
+
+### The live mode (`/ws/live`)
+A WebSocket for one live session (issue #756, `docs/dev/live-mode.md`): `ws://<host>:8080/ws/live?device=<name>`. The brain permits one session at a time. The page does not learn which service runs: `transport` in `/api/status` → `live.services` says only how the sound travels. With `relay`, the sound and the pictures go through this WebSocket. With `webrtc`, they go between the page and the service, and this WebSocket has only the JSON messages.
+
+From the page:
+- `{"type": "start", "service": "gemini", "pages": {"monitor": "Monitor", …}, "lang": {"answer": ""}, "offer": ""}`: `pages` as in the chat (60 at most); `offer`: the page's SDP offer with `webrtc`.
+- `{"type": "opened", "id": 1, "ok": true, "why": ""}`: the page of that `open` is on the screen, or why it is not. The model hears "it is open" only after this.
+- `{"type": "camera", "on": true}`; `{"type": "picture", "on": true}` (`webrtc` only: an added picture is in the video now; `false` when it goes); `{"type": "stop"}`.
+- Binary, `relay` only: one byte, then the data. `0` = microphone (16 kHz, 16-bit, mono), `1` = a camera picture (JPEG, 1 a second), `2` = an added picture (JPEG).
+
+From the brain:
+- `{"type": "ready", "answer": ""}` (`answer`: the SDP answer with `webrtc`), or `{"type": "refused", "why": "Live is on at desk."}`.
+- `{"type": "heard" | "said", "turn": 3, "text": "…"}`: all the words of that turn so far. `{"type": "interrupted"}`: drop the voice that is not played yet.
+- `{"type": "open", "id": 1, "page": "monitor", "title": "Monitor", "device": ""}`: show this page, then send `opened`.
+- `{"type": "tool", "id": "…", "name": "lab_status", "state": "on" | "off"}`; `{"type": "cost", "usd": 0.04}` (not on a public venue); `{"type": "ended", "why": ""}`.
+- Binary, `relay` only: the voice (24 kHz, 16-bit, mono).
 
 ### Devices (`/ws/hub-device`)
 Focus step 8 (`docs/archive/guides-2026-11-25/hub.md` → "Devices"). Every hub page keeps one WebSocket open: `ws://<host>:8080/ws/hub-device?device=<name>&window=<id>`. `device`: the name in the page's address (lowercase letters, digits, dashes, up to 32; empty or invalid = no name: since quick job 101 the page is listed by its address, as `addr-192-168-8-167` with `"title": "192.168.8.167 (no device name)"` and `"named": false`, and it can be opened on like a named device; it keeps no settings). `window`: the id the brain gave this page last time (kept in the tab's `sessionStorage`), so after a brain restart it's the same window again; a new or already-connected id gets a fresh one. The page reconnects by itself (1 s, then up to 5 s apart). The code: `src/lab_os/hub/hub_devices.py`, `src/lab_os/web/device.js`. **A simulated screen** (issue #564, the test mode only): the brain keeps a window for each screen of the Simulation page's fake devices (id `sim-<device>-<n>`), with the screen's size, and no page. Its tab (`/simulation/screen`) opens the hub with `?device=<device>&sim-window=sim-<device>-<n>`, and the page connects with that window id: it takes the window over (the window's `screen` stays the fake screen's size), and the brain sends it `open` or `start` for what the screen showed. When the tab closes, the window stays. The Simulation page's endpoints: `src/lab_os/hub/simulation_page.py`. **The Phone Remote** (issue #542) connects the same way with `&kind=remote`: the brain lists it like a hub page (the Command Center shows it with its sound and microphone buttons), always as `stage` `hub` and showing `remote`, whatever its `hello` or `state` says. It shows no pages: `POST /api/hub-devices/open` and `close` refuse it with a sentence (HTTP 400), the assistant's `show_on_screens` and the room's set-up leave it out, and a start or `idle` never goes to it. **A page that a phone opens by its own address** (2026-12-08; `/web/design/kit.js`) connects in the same way with `&kind=page&page=/ai` (`page`: the page's address). The same rules apply, and the brain lists it as showing that page.

@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — The live services: a promise is not a tool call, and GPT-Live sees only over WebRTC
+**What:** for the live mode (issue #756, `docs/dev/live-mode.md`). (1) Gemini Live said "Right, opening the Command Center" 2 times in 10 and called no tool. (2) GPT-Live takes a camera only over WebRTC, with H.264: not over a WebSocket through the brain. (3) A Gemini session with pictures ends after 2 minutes. (4) GPT-Live's transcript can send only spaces while the person talks, and a space before a comma.
+**Why:** (1) the instructions let it speak first ("say a few words while it runs"). (3) that is the limit without `contextWindowCompression`.
+**Fix:** (1) the instructions say "call the tool first, then speak. Words do nothing": then 10 of 10. (2) the page has its own connection to OpenAI, and the brain makes it, so the key stays on the brain. (3) the setup message has `contextWindowCompression`. (4) `hub/live.py` skips the spaces (`tidy`).
 ### 2026-12-23 — A large turn angle in a shader steps, and a small copy of a WebGL picture looks brighter (issue #755)
 **What:** for the Helios Core. (1) A turn that only grows loses its precision in a shader after hours: the Core would move in steps. (2) A line is never thinner than one pixel, and neither is a point. So the docked Core, a fifth of the size, would get about five times the light in its lines and be a white spot.
 **Fix:** (1) past a limit, the turn slowly goes the other way (`TURN_BACK` in `helios.js`), so the angle stays small and never jumps. (2) A point or a line that should be thinner than a pixel gets dimmer instead. To see WebGL pages on a Mac's real graphics in headless Chrome, start it with `--use-angle=metal --enable-gpu` (SwiftShader gives wrong frame rates).
