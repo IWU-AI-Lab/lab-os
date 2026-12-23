@@ -81,8 +81,9 @@ def test_every_page_sends_stop_through_the_shared_function():
     found = {
         p.relative_to(SRC).as_posix() for p in files if SENDS_STOP.search(p.read_text("utf-8"))
     }
-    # voice.js: the "stop" of /ws/voice ends the assistant's answer, not a robot
-    assert found == {"web/stop.js", "web/voice.js"}
+    # voice.js: the "stop" of /ws/voice ends the assistant's answer, not a robot; live.js: the
+    # "stop" of /ws/live ends the call of the live mode
+    assert found == {"web/stop.js", "web/voice.js", "web/live.js"}
 
 
 @needs_node
