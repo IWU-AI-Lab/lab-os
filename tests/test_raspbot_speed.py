@@ -122,8 +122,7 @@ async def test_only_a_screen_that_may_drive_changes_max_speed(aiohttp_client, mo
     async with client.ws_connect("/ws/raspbot") as ws:
         await ws.send_json({"type": "set_max_speed", "max_speed": 1})
         await ws.send_json({"type": "set_speed", "speed": 0})
-        await ws.send_json({"type": "stop"})
-        await until(lambda: desk.stops == 1)  # the messages before it are done
+        await asyncio.sleep(0.1)
     assert desk.max_speed == 0.6 and desk.speed == 0.5
     app[teleop.DRIVE_FROM].add("127.0.0.1")  # May drive for that screen
     assert (await client.post(url, json={"max_speed": 0.7})).status == 200

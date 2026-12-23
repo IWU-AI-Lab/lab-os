@@ -2,6 +2,7 @@
 its pages, tools and cards; add a kind (the sample plug-in in tests/sample_robot/), and the hub,
 the Command Center and the System Map show it with no change to their code."""
 
+import asyncio
 import contextlib
 import importlib
 import json
@@ -9,15 +10,17 @@ import pkgutil
 
 import pytest
 import sample_robot
+from mcp.server.mcpserver.exceptions import ToolError
 
 from lab_os import logparts, plugins
 from lab_os.devices import Device, Registry
-from lab_os.hub import live_devices_api
+from lab_os.hub import live_devices_api, server
 from lab_os.hub.server import BRAIN, create_brain_app
 from lab_os.plugins import Page, RobotPlugin
 from lab_os.robots.fake import FakeArm
+from lab_os.stops import AI, ALL, MARKS
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.teleop.server import ROBOT_PLUGINS
+from lab_os.teleop.server import ROBOT_PLUGINS, STOP_DESK
 from lab_os.venues import load_venue
 
 LAB = {  # one device of each kind the lab has, and the shared fake arm
@@ -143,10 +146,13 @@ async def test_fake_turns_a_plug_in_on_with_its_fake_robot(aiohttp_client):
     assert "robot" in seen["cards"]
 
 
-async def test_a_sample_plug_in_shows_on_the_hub_command_center_and_system_map(aiohttp_client):
+async def test_a_sample_plug_in_shows_on_the_hub_command_center_and_system_map(
+    aiohttp_client, monkeypatch
+):
     plugins.register(sample_robot.PLUGIN)
     try:
         lab = Registry({**LAB, "sample1": Device("sample1", "sample-bot")})
+        monkeypatch.setattr(server, "load_registry", lambda: lab)
         assert "sample" in [p.name for p in plugins.active(lab)]
         client = await aiohttp_client(brain(lab))
         seen = await _seen(client)
@@ -168,10 +174,25 @@ async def test_a_sample_plug_in_shows_on_the_hub_command_center_and_system_map(a
         # the System Map: its 3D model by its kind, served from its own folder
         assert '"sample-bot": "/plugins/sample/model.js"' in seen["js"]
         assert (await client.get("/plugins/sample/model.js")).status == 200
-        # its AI tool, and the shared STOP count and STOP reach it
+        # its AI tool, its own STOP, and the brain's stop at its end
         assert "sample_status" in seen["tools"]
+        bot, desk = client.app[sample_robot.BOT], client.app[STOP_DESK]
+        call = client.app[BRAIN].chat.tools.server.call_tool
+        assert "sample1" in desk.names()
+        await call("sample_drive", {})
+        for button in ("sample1", ALL, AI):  # nobody knows who drives it: Stop AI stops it too
+            before = bot.stops
+            desk.stop([button])
+            await asyncio.sleep(0.05)
+            assert bot.stops == before + 1
+            with pytest.raises(ToolError, match=MARKS.stop_name(button)):
+                await call("sample_drive", {})
+            desk.resume([button])
+        await call("sample_drive", {})
+        assert bot.drives == 2
+        before = bot.stops
         await plugins.stop_every_robot(client.app, client.app[ROBOT_PLUGINS])
-        assert client.app[sample_robot.BOT].stops == 1
+        assert bot.stops == before + 1
     finally:
         plugins.unregister("sample")
     assert "sample" not in plugins.discover()

@@ -946,7 +946,8 @@ def _robot_names(app: web.Application, plugin: RobotPlugin, tools) -> list[str]:
         return [tools.name]
     if plugin.live_kind == "arm":
         return []  # the teleop loop's arms have theirs
-    return [d.name for d in load_registry().devices.values() if d.kind in plugin.kinds]
+    names = [d.name for d in load_registry().devices.values() if d.kind in plugin.kinds]
+    return names or [plugin.name]  # `--fake`: no device, and it must have a STOP too
 
 
 def create_brain_app(

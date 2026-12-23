@@ -29,6 +29,7 @@ from lab_os.hub import arm_desk
 from lab_os.hub.arm_desk import HAND, LET_GO, MOVE, Actions, ArmDesk
 from lab_os.hub.server import BRAIN, TOOLS, create_brain_app
 from lab_os.robots.fake import FakeArm
+from lab_os.stops import MARKS
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools import arm_camera, colour_search, table_map
 from lab_os.tools import robot as robot_tools
@@ -841,9 +842,16 @@ async def test_the_assistant_moves_the_arm_home_only_when_settings_allow(
     # STOP while the AI thinks: no later move of the same question starts (issue #625)
     before = len(app[TOOLS].calls.entries)
     script.extend([("tool", MOVE, {"pose": "ready"}), ("words", "It stopped.")])
-    stops = app[BRAIN].chat.stops
-    count = iter([stops(), stops() + 1])  # a STOP between the question and its first tool
-    app[BRAIN].chat.stops = lambda: next(count)
+    began = MARKS.snapshot
+
+    def then_stop():  # a STOP and its Resume between the question and its first tool
+        before = began()
+        MARKS.press(arm.name)
+        MARKS.resume(arm.name)
+        return before
+
+    monkeypatch.setattr(MARKS, "snapshot", then_stop)
     await ask("move the arm to ready")
+    monkeypatch.setattr(MARKS, "snapshot", began)
     result = next(m["content"] for m in reversed(seen[-1]["messages"]) if m["role"] == "tool")
     assert "STOP was pressed" in result and len(app[TOOLS].calls.entries) == before

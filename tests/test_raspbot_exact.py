@@ -984,9 +984,11 @@ async def test_the_calibration_panel(aiohttp_client):
             while (m := await other.receive_json())["type"] != "calibration":
                 pass
         assert m["message"] == "The calibration runs already."
-        await other.send_json({"type": "stop"})
+        desk = app[ROBOT_TOOLS][0].desk
+        app[teleop.STOP_DESK].stop([desk.name], "")
         c = await status(page, lambda c: not c["running"])
         assert "STOP ended the calibration" in c["message"]
+        app[teleop.STOP_DESK].resume([desk.name], "")
         await page.send_json({"type": "calibrate"})
         await status(other, lambda c: c["running"])
         await page.close()  # the page that started it closes
@@ -1004,8 +1006,7 @@ async def test_only_a_screen_that_may_drive_starts_a_calibration(aiohttp_client,
     calibrator = app[CALIBRATOR]
     async with client.ws_connect("/ws/raspbot") as ws:
         await ws.send_json({"type": "calibrate"})
-        await ws.send_json({"type": "stop"})
-        await until(lambda: app[ROBOT_TOOLS][0].desk.stops == 1)
+        await asyncio.sleep(0.1)
         assert not calibrator.running
         app[teleop.DRIVE_FROM].add("127.0.0.1")
         await ws.send_json({"type": "calibrate"})

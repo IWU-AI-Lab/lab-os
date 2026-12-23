@@ -81,7 +81,6 @@ class Brain:
             lambda: [self.tools],
             SpendLog(tmp_path / "spend.jsonl"),
             self.calls,
-            lambda: car.desk.stops,
             settings=lambda: config.AI_TASKS_DEFAULTS | {"on": True, "time_limit_min": minutes},
             setups=lambda: {"test": setup},
             memory=RobotMemory(lambda: tmp_path / "memory"),

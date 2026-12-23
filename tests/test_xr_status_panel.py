@@ -103,7 +103,7 @@ def test_gripper_and_speed():
 
 
 def test_the_hint_fits_the_way_in():
-    assert panel()["hint"] == ["Hold grip = move", "trigger = gripper", "A/X = stop"]
+    assert panel()["hint"] == ["Hold grip = move", "trigger = gripper", "A or X = stop"]
     assert panel(source="hands")["hint"] == ["Hold left pinch = move", "right pinch = gripper"]
     assert panel(no_controller=True)["hint"][0] == "Pick up the controllers"
     assert panel(status=STATUS | {"mode": "one_to_one"})["hint"][0] == "1:1: hand in the ball"
@@ -135,7 +135,7 @@ def test_two_arms_each_has_its_state(left, state, level):
 def test_two_arms_hint_and_short_frozen_words():
     p = panel(status=TWO)
     assert p["hint"] == ["Grip = move its arm", "trigger = gripper", "Y + grip = move 3D arm",
-                         "A/X = stop both"]  # fmt: skip
+                         "A or X = stop both"]  # fmt: skip
     frozen = panel(frozen=True, status=TWO | {"needs_release": True})
     assert frozen["state"] == "Right stopped: let go"
     let_go = ["Let go of the grip", "then grab again"]  # issue #628: as with one arm
@@ -190,7 +190,7 @@ def test_stopped_says_what_to_do():
     assert held["hint"] == ["Let go of the grip", "then grab again"]
     hands = panel(frozen=True, status=STATUS | {"needs_release": True}, source="hands")
     assert hands["hint"] == ["Let go of the pinch", "then pinch again"]
-    assert panel(frozen=True)["hint"] == ["Hold grip = move", "trigger = gripper", "A/X = stop"]
+    assert panel(frozen=True)["hint"] == ["Hold grip = move", "trigger = gripper", "A or X = stop"]
     assert "release" not in held
 
 
@@ -221,3 +221,11 @@ def test_the_pages_pill_for_a_stop_that_is_not_confirmed():
     assert (failed["text"], failed["cls"]) == ("STOP not confirmed", "bad")
     assert "Press STOP again" in failed["why"]
     assert (held["text"], held["cls"]) == ("Held still", "held")
+
+
+def test_while_a_stop_is_on_it_names_the_resume():
+    """Issue #750: also when the grip is open."""
+    words = "Stop so101-white is on. Press Resume so101-white first."
+    p = panel(frozen=True, status=STATUS | {"stopped": words})
+    assert (p["state"], p["level"]) == ("Stopped", "held")
+    assert p["hint"] == ["Stop so101-white is on", "Press Resume so101-white first"]

@@ -24,7 +24,7 @@ from lab_os.ai.task_loop import TaskRefused
 from lab_os.asker import DRIVE_TAKEN, Asker, AskingScreen, asked_by
 from lab_os.hub.server import BRAIN, LOOP, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.teleop.server import AI_STOP
+from lab_os.stops import AI, MARKS
 
 TURN = call("move_joints", joints={"shoulder_pan": 3}, relative=True)
 DONE = call("finish", result="done", summary="Turned a little.")
@@ -212,13 +212,16 @@ async def test_stop_during_a_program_of_the_robot(brain):
     assert len(b.did("move_joints")) == moves and not alive(b.runs()[0]["pid"])
 
 
-async def test_a_task_needs_no_resume(brain):
+async def test_a_task_starts_only_after_resume(brain):
+    """Issue #750: Stop AI is also for the tasks that the brain runs."""
     b = await brain([TURN, DONE])
-    b.app[AI_STOP].press("desk")
+    MARKS.press(AI, "desk")
+    with pytest.raises(TaskRefused, match="Press Resume AI first"):
+        b.task.start("Turn", "code", b.arm)
+    MARKS.resume(AI)
     b.task.start("Turn", "code", b.arm)
     assert (await ended(b.task, 10))["result"] == "done"
     assert b.did("move_joints")[0]["outcome"] in ("ok", "clipped")
-    assert b.app[AI_STOP].stopped  # Claude Code in its own window still needs it
 
 
 async def test_may_drive_taken_away_ends_the_program(brain):
