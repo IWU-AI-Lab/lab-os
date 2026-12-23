@@ -83,10 +83,16 @@ UNNAMED = "Unnamed device"  # a page with no device name, as people see it (quic
 REMOTE = "remote"  # the Phone Remote's view id: what a remote window always shows (issue #542)
 PAGE = "page"  # the kind of a page that a phone opened by its own address
 
+# the hub's Cores (issue #755): the assistant's picture; the first one is the default
+CORES = tuple(
+    c["id"] for c in json.loads((Path(__file__).parent / "web/cores/cores.json").read_text())
+)
+
 # "This device" settings: key → allowed values (None = a bool, list = a list of camera names). ""
 # means "not set" (the default).
 SETTINGS = {
     "quality": ("", "maximal", "full", "reduced", "minimal"),
+    "core": ("", *CORES),
     "res": ("", "auto", "1", "0.75", "0.5"),
     "sound": None,  # false = muted (Mute all): nothing plays there, answers too (quick job 166)
     # where its sounds play (issue #457): device names (a page with no name: its address key);

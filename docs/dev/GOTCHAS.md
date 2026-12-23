@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — A large turn angle in a shader steps, and a small copy of a WebGL picture looks brighter (issue #755)
+**What:** for the Helios Core. (1) A turn that only grows loses its precision in a shader after hours: the Core would move in steps. (2) A line is never thinner than one pixel, and neither is a point. So the docked Core, a fifth of the size, would get about five times the light in its lines and be a white spot.
+**Fix:** (1) past a limit, the turn slowly goes the other way (`TURN_BACK` in `helios.js`), so the angle stays small and never jumps. (2) A point or a line that should be thinner than a pixel gets dimmer instead. To see WebGL pages on a Mac's real graphics in headless Chrome, start it with `--use-angle=metal --enable-gpu` (SwiftShader gives wrong frame rates).
+
 ### 2026-12-23 — A Gemini voice spells "STOP" letter by letter, and the style has its own field
 **What:** the audition for issue #675 (`docs/dev/voice-models.md`). (1) `gemini-3.8-flash-tts` with a designed voice said "S-T-O-P is not confirmed" for "STOP is not confirmed". `gemini-3.8-flash-lite-tts` with the same voice said "stop". (2) A manner in the `speech_metadata` annotation (`style`) of `/v1beta/interactions` is not read aloud. (3) GPT-Live's `session.instructions.append` takes `content` as a plain string; a list of parts gets the error `invalid_type`.
 **Fix:** none in the code yet. The build of issue #675 must change "STOP" to "Stop" in the spoken text, then test it.
