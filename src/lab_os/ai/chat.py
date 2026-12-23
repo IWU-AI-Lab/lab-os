@@ -37,8 +37,9 @@ from lab_os.ai.history import ChatStore
 from lab_os.ai.languages import LANGUAGES, clean_language
 from lab_os.ai.models import NoSetup, Setup, load_setups, pick
 from lab_os.ai.spend import SpendLog
-from lab_os.ai.tools import BRAIN, DRIVE, MISSING, STOPPED, TAKEN, ChatTools
+from lab_os.ai.tools import BRAIN, DRIVE, MISSING, REPLACED, STOPPED, TAKEN, ChatTools
 from lab_os.asker import AskingScreen, drive_taken
+from lab_os.new_arm import StartArm, started_on
 from lab_os.personas import Persona
 from lab_os.term import ROUTINE
 from lab_os.tools.program import calculate
@@ -292,6 +293,8 @@ class Conversation:
         # every STOP so far, on any page: after a new one, no tool of the running question
         # moves a robot (issue #625)
         self.stops: Callable[[], int] = lambda: 0
+        # the arm at a question's start: another one ends the question's moves (issue #728)
+        self.arm_now: Callable[[], StartArm | None] = lambda: None
         # a tool that did not run because the asking screen lost May drive (its name): for the AI
         # tool log (issue #653)
         self.on_drive_taken: Callable[[str], object] = lambda tool: None
@@ -555,7 +558,7 @@ class Conversation:
             return
         setup = self.setup()
         self.busy = True
-        stops = self.stops()
+        stops, arm = self.stops(), self.arm_now()
         self.messages.append({"role": "user", "content": text})
         system = self.system_prompt(pages, answer_in, device)
         sent = [{"role": "system", "content": system}, *self.messages[-MAX_HISTORY:]]
@@ -643,6 +646,9 @@ class Conversation:
                     if call.name in moves and self.stops() != stops:
                         only_pages = False
                         result = STOPPED
+                    elif call.name in moves and arm is not None and arm.replaced:
+                        only_pages = False
+                        result = REPLACED
                     elif drive_taken() and (
                         call.name == task_name or (self.tools and self.tools.needs_drive(call.name))
                     ):
@@ -691,7 +697,8 @@ class Conversation:
                             yield ev
                     elif self.tools:
                         only_pages = False
-                        result = await self.tools.call(call.name, call.arguments)
+                        with started_on(arm):
+                            result = await self.tools.call(call.name, call.arguments)
                     else:
                         only_pages = False
                         result = f"Error: {call.name!r} isn't a tool you have."

@@ -7,6 +7,7 @@ The robot tools, the programs and the task loop ask `drive_taken()` before and d
 Once the permission is taken away, the request stays ended, also when the permission comes back. A
 request from the brain's own computer (also an AI tool's, over MCP) has no asker: it goes on.
 
+`TASK_ROBOT` is the robot that an AI task is for (issue #752): its programs move no other robot.
 `AI_TOOL` says which AI tool makes a call, so that a robot knows an AI tool's first move (#665).
 """
 
@@ -44,6 +45,9 @@ class Asker:
 # The AI tool that makes a call: its MCP session, "" for the brain's own AI (the assistant, a task)
 AI_TOOL: contextvars.ContextVar[str] = contextvars.ContextVar("ai_tool", default="")
 
+# The name (devices.yaml) of the robot that the running AI task is for, "" outside a task
+TASK_ROBOT: contextvars.ContextVar[str] = contextvars.ContextVar("task_robot", default="")
+
 ASKER: contextvars.ContextVar[Asker | None] = contextvars.ContextVar("asker", default=None)
 
 
@@ -55,6 +59,16 @@ def asked_by(asker: Asker | None) -> Iterator[None]:
         yield
     finally:
         ASKER.reset(token)
+
+
+@contextlib.contextmanager
+def for_task_robot(name: str) -> Iterator[None]:
+    """Every tool call in this block is of an AI task for this robot."""
+    token = TASK_ROBOT.set(name)
+    try:
+        yield
+    finally:
+        TASK_ROBOT.reset(token)
 
 
 def drive_taken() -> bool:
