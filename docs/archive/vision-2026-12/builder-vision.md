@@ -1,6 +1,8 @@
 # What the builder wants from lab-os
 
-**Draft for review, 12 December 2026.** This handoff records the builder’s answers in the design discussion. It adds no jobs or priorities to the [current plan](current-focus.md).
+*Archived 2026-12-23. The final record of these discussions is `handoff-2026-12-21.md` in this folder.*
+
+**Draft for review, 12 December 2026.** This handoff records the builder’s answers in the design discussion. It adds no jobs or priorities to the [current plan](../../plan/current-focus.md).
 
 ## Start with a visitor
 
@@ -37,7 +39,7 @@ The builder wants to connect and disconnect capabilities independently. The foll
 - Let one assistant work on a supervised robot task while another designs something. A third could coordinate other agents.
 - Replace a failed assistant without restarting unrelated work. Several assistants may work at once. Only one controller may drive a given robot at a time.
 
-The [existing vision](vision.md) calls for one portable brain. The builder wants the option of several assistants. These goals can coexist if the brain retains shared device state and enforces permissions.
+The [existing vision](../../plan/vision.md) calls for one portable brain. The builder wants the option of several assistants. These goals can coexist if the brain retains shared device state and enforces permissions.
 
 ### A gesture the builder wants
 
@@ -49,7 +51,7 @@ The builder also wants to explore projectors and holograms. The builder may even
 
 ## Existing constraints to keep
 
-These come from the repository. Check the current [agent rules](../../AGENTS.md), [safety rules](../../SAFETY.md) and [place configuration](../dev/places.md) before proposing changes.
+These come from the repository. Check the current [agent rules](../../../AGENTS.md), [safety rules](../../../SAFETY.md) and [place configuration](../../dev/places.md) before proposing changes.
 
 - The builder graduates in May 2027. Keep lab-specific details in the place configuration. The lab’s equipment and other students’ work must remain usable after lab-os leaves.
 - Keep robots thin. Preserve the borrowed equipment rules. Keep one source of device state and one set of motion rules.
@@ -63,12 +65,12 @@ The builder wants a visual redesign and values the time already spent testing th
 
 | Study | What to carry forward |
 | --- | --- |
-| [Starforge](../design/core-redesign-concept-claude-starforge.html) | The early favorite. The Core turns its particles into a visual answer. See also the [real-model study](../design/core-concept-starforge-real-models.html). |
-| [Lyra](../design/core-redesign-concept-codex-lyra.html) | The builder valued its polish. A visitor may have no speakers, so the main experience must work in silence. |
-| [Vesper](../design/Vesper.html) | The builder ranked its Core alongside Starforge. Leave Sketch and exploded views in the experiment. |
-| [Helios](../design/core-redesign-concept-codex-helios.html) | The builder requested this combination of Vesper and Starforge. It is a candidate for comparison. The builder has yet to select a replacement for the hub. |
+| [Starforge](../../design/core-redesign-concept-claude-starforge.html) | The early favorite. The Core turns its particles into a visual answer. See also the [real-model study](../../design/core-concept-starforge-real-models.html). |
+| [Lyra](../../design/core-redesign-concept-codex-lyra.html) | The builder valued its polish. A visitor may have no speakers, so the main experience must work in silence. |
+| [Vesper](../../design/Vesper.html) | The builder ranked its Core alongside Starforge. Leave Sketch and exploded views in the experiment. |
+| [Helios](../../design/core-redesign-concept-codex-helios.html) | The builder requested this combination of Vesper and Starforge. It is a candidate for comparison. The builder has yet to select a replacement for the hub. |
 
-The [design language](../design/DESIGN.md) and [dictionary](../design/dictionary.md) still apply to the working pages. A projection in a concept does not establish a live robot connection.
+The [design language](../../design/DESIGN.md) and [dictionary](../../design/dictionary.md) still apply to the working pages. A projection in a concept does not establish a live robot connection.
 
 ## Suggestions from the discussion
 
@@ -79,7 +81,7 @@ These names identify proposals. The builder agreed to start with the Oracle revi
 | Oracle | What already works, what needs protection, and where does the code limit the vision? | Start with an independent [review](oracle-brief.md). |
 | Aurora | Could a fresh interface reuse the tested brain, tools and controls? | Explore a fresh design. Account for the investment in testing. |
 | Prometheus | Can experience improve the next attempt and eventually the method used to learn from mistakes? | Keep it experimental. No unattended physical trials. |
-| Atlas | Can a room model combine a prior scan with current, limited observations? | This overlaps an [existing idea](ideas.md#hybrid-3d-lab-digital-twin-and-live-front-only-3d-perception). |
+| Atlas | Can a room model combine a prior scan with current, limited observations? | This overlaps an [existing idea](../../plan/ideas.md#hybrid-3d-lab-digital-twin-and-live-front-only-3d-perception). |
 | Relay | What is the simplest way to move an item between displays with a phone or a gesture? | The builder described the interaction. The name and implementation options came from the assistant. |
 | Eclipse | How much visual detail can each device support while the controls stay responsive? | A graphics concept is welcome. Access on weaker devices matters more than identical effects. |
 
@@ -91,7 +93,7 @@ Start with the builder’s words. Ask about the choices that would change the pl
 2. What did you do repeatedly this week that you wish lab-os could help with?
 3. When you move a view between screens, what should stay on the first screen?
 
-When the builder shares the Google Doc, compare it with [ideas](ideas.md), [use cases](use-cases.md) and the [decision log](log.md). Identify duplicates and conflicts before proposing edits. Keep new ideas in the existing backlog once the builder accepts them.
+When the builder shares the Google Doc, compare it with [ideas](../../plan/ideas.md), [use cases](../../plan/use-cases.md) and the [decision log](../../plan/log.md). Identify duplicates and conflicts before proposing edits. Keep new ideas in the existing backlog once the builder accepts them.
 
 When Oracle reports back, compare its evidence with the builder’s priorities. Keep factual disagreements separate from choices about what matters. Leave the current plan in place until the builder reviews the proposal.
 

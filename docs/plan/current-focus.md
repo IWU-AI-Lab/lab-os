@@ -1,63 +1,48 @@
-# Current Focus: cleanup and the next plan
+# Current Focus: one simple safety system, the voice, the new Core and the live mode
 
-**Read this at the start of every Claude Code session.** A short focus until the builder and the planning session write the next one from the builder's ideas (2026-12-04). The demos are over: Thursday 2026-12-03 and Friday 2026-12-04 (`docs/plan/log.md`). Probably no more demos this semester, unless more people come to the AI club next Thursday (2026-12-10). The demo focus, with every step's history: `docs/archive/focus-2026-12-04-hub-voice-ai-demo.md`. What already works: `FEATURES.md`. The jobs: GitHub issues (`docs/plan/quick-jobs.md`). Ideas: `docs/plan/ideas.md`.
+**Read this at the start of every session.** Written 2026-12-23 from the vision handoff and the builder's answers. The decisions are in `docs/plan/log.md` (2026-12-23). The full discussion is `docs/archive/vision-2026-12/handoff-2026-12-21.md`: a record that informs the plan, not a specification. The last focus: `docs/archive/focus-2026-12-23-cleanup-and-fixes.md`. What works: `FEATURES.md`. The jobs: GitHub issues (`docs/plan/quick-jobs.md`). Ideas: `docs/plan/ideas.md`.
 
-## Now, in order
-1. **The cleanup** (done 2026-12-05): #589, #590, #592, #593, then #477 and #478.
-2. **Fixes after the showing** (done 2026-12-06):
-   - Lane 3: #603 (the wake word goes listening, idle, listening; first, because the log of 2026-12-04 is deleted after 4 days), #604 (the ROS 2 start summary line and tag), #605 (Ctrl+C prints no traceback), #606 (a Starforge concept with the real 3D models, separate from the system).
-   - Lane 1: #607 (long Module Button names wrap).
-   - Lane 2: #608 (more accurate light 3D arms), #609 (Y puts the 3D arms in front of you), #610 (only B closes a VR window), #611 (move the whole VR hub and the Arm Control window).
-3. **Safety and permission fixes from a review** (done 2026-12-06; GPT 6.2 Astra, checked in the code by the planning session). They merge without the builder, also the ones that change STOP or the freeze (the exception in `AGENTS.md`); each of those adds a lab step.
-   - Lane 3: #623 (an unconfirmed arm STOP), then #637 (two unreliable tests; #624, #625 and #626 wait for it), #624 (drive permission: a real arm plugged in later, May drive taken away, the venue's motion rule), #625 (STOP ends the whole "hand me the cube"), #626 (Full Access follows the asking screen; Deploy on the brain only; Forget needs May drive).
-   - Lane 2: #627 (STOP ends LeRobot Control and the trained policy), #628 (A/X during an AI move; a new grip after lost tracking; waits for #623), #629 (the ROS 2 stop check; waits for #624), #630 (the Raspbot program accepts only the brain's key).
-   - Lane 1: #631 (the Muted tooltip names the removed M).
-4. **STOP fixes, second group** (2026-12-06; from the lead's report, checked in the code). Done 2026-12-08: #647 to #653. The lab steps are open.
-   - Lane 2: #647 (STOP: every page that holds a drive button must let go; first), #648 (the arm holds while a Quest controller's position is an estimate), #649 (the cut-off STOP line in VR).
-   - Lane 3: #650 (unreliable tests; first), #651 (STOP always ends LeRobot, with the true text), #652 (after STOP, Claude Code and Codex need Resume on AI Control).
-   - Lane 1: #653 (May drive taken away ends the AI program that the screen started).
-5. **The Raspbot drives by itself** (2026-12-07; the builder's request, for the lab on Tuesday 2026-12-08).
-   - Lane 1, in this order: #665 (Max Speed; the AI chooses its speed), #657 (the car calibrates itself; the AI turns by degrees and drives by centimetres), #658 (AI tasks with a goal: drive to an object, look for something, wander), #661 (test a small driving model, OmniVLA-edge; after the others, not for Tuesday).
-   - Lane 2: #659 (speak a goal to the assistant, for every robot).
-   - With the builder in the lab: #660 (back up raspbot1's card, then delete what it does not need).
-   - Done 2026-12-08: #657, #658, #659, #665, #674 (the model keeps its last 3 pictures, with the time, and can ask for older ones) and #661 (the result: do not use the small driving model, `docs/dev/driving-model.md`), and #660 (the result: `docs/plan/log.md`, 2026-12-08). The lab steps are open.
-6. **Full runs by the AI on Thursday 2026-12-10, the last lab day of the semester** (from the lab results of 2026-12-08). All lanes follow the test rule in `AGENTS.md` (write tests, do not run them).
-   - Lane 1 (the arm), in this order: #691 (correct the lens; the wrist camera gives places on the table), #692 (`find_object` with both cameras, and by colour), #693 (correct the hanging arm; the hand-over says the true result), #694 (AI tasks trust the picture; **Continue** replies to the last task), #709 (`place_at`).
-   - Lane 2 (the Raspbot), in this order: #705 (drive straight at every speed; exact turns), #706 (the AI knows when it is at the chair).
-   - Lane 3, in this order: #711 (Claude Code does AI tasks, from every input of lab-os), #707 (Sol 6.2 and Astra 6.2 for AI tasks, and a comparison), #708 (hold a drive button on the phone), #695 (All Pages in the Phone Remote's menu, AI Control's Moves status, the repeated JPEG lines).
-   - **If the time is short, these count most:** #692, #693, #705, #706 and #711. #692 needs #691.
-   - After Thursday: #728 and #729 (from the lead's report of 2026-12-09), #696 ("May drive" becomes "Drive Permission"; label `backlog` until then).
-   - The stand camera stays where it is: its stand is attached to the base under the arm. Decide again after #692.
-   - **The lab on 2026-12-10** (the short path, `docs/plan/log.md`): Claude Code did new tasks on the arm and on the Raspbot. The checklist steps that those runs showed are removed. The fixes from it: lane 1, in this order: #733 (`place_at`: turn the wrist only when asked, do not open when the arm stops high, turn the wrist back), #734 (a thin object counts as held). Lane 2: #735 (a spoken AI task keeps the person's words). "Drive to" keeps its distance as now (the builder).
-   - **In the lab (next semester):** `docs/guides/lab-checklist.md` → "First: full runs by the AI".
-7. **The voice's models** (#675): OpenAI stops `tts-1-hd` on 2027-01-06 and `gpt-4o-mini-transcribe` on 2027-02-26. Part 1 (the comparison) is in lane 3 since 2026-12-14; Part 2 waits for the builder's choice.
-8. **The next focus:** the builder sends the ideas backlog; the planning session asks about each unclear point, writes the issues and this file. One cleanup round every 20 to 30 merged issues.
+**The goal (the builder):** elegant, streamlined and modular. Simple, but not so simple that it misses the need. The order below is flexible, and independent parts run in parallel.
+
+## Now
+1. **The STOP and wrong-robot fixes.** They come before the redesign, because they are faults today.
+   - Lane 1: #728 (a task on the fake arm and a real arm plugged in later), #753 (the test mode never opens a brain with real robots).
+   - Lane 2: #729 (the AI stop tools end LeRobot too), #750 (STOP on any page stops a robot that an AI moves), #752 (a program moves only its task's robot).
+   - Lane 3: #751 (STOP with no connection says so).
+2. **The voice** (#675, lane 3, first): OpenAI stops `tts-1-hd` on **2027-01-06** and `gpt-4o-mini-transcribe` on 2027-02-26. First an audition with Gemini and OpenAI, then the builder chooses, then the build.
+3. **The Helios Core:** today's Core stays as Classic, and each device chooses. The planning session writes the issue after the builder's answer.
+4. **The live mode, first job:** one live session with the hub's tools only, and no robot. The issue follows the builder's answer.
+5. **Stop, Stop All and Resume** (the log, 2026-12-23), then **one speed scale**, then **permissions for each device and robot**, with the guest QR code and the screen locks. Each part replaces old settings; it does not add a second system beside them.
+   - To replace: `--speed`, the venue's `max_speed_scale`, the Raspbot's Max Speed and the ROS 2 maxima; May drive (so #696 is probably not needed), Full Access, The Assistant May Move the Arm, AI Tasks and `drive_from`; the separate Resume for the outside AI tools.
+   - To keep: the freeze when the input stops, the soft limits, the floor, one controller for each robot, and the green arms' rules.
+   - raspbot2 needs the Raspbot plug-in to work with more than one car.
+
+One cleanup round every 20 to 30 merged issues.
 
 ## Rules for this focus
-The rules of the demo focus stay (`docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` → "Rules for this focus"): grow out of the existing code, fake first and offline first, only claim what's real, the design for every page, secrets only in `.env`, portable, the green arms' rules, nothing place-specific in code. From Saturday 2026-12-05, a pull request that changes a safety rule stays open for the builder (`AGENTS.md`).
+Grow out of the existing code. Fake first and offline first. Claim only what is real. The design for every page. Secrets only in `.env`. Portable: nothing place-specific in code. The green arms' rules. A pull request that changes a safety rule stays open for the builder (`AGENTS.md`).
 
 ## Steps
 The Current Project panel reads this list: each step's **bold title** is what the hub shows. A finished step gets `(done YYYY-MM-DD)` right after its title.
 
-1. **The demos** (done 2026-12-04). Thursday 2026-12-03 and Friday 2026-12-04.
-2. **Cleanup** (done 2026-12-05). #589, #590, #592, #593.
-3. **Robot plug-ins** (done 2026-12-05). #477, #478.
-4. **Fixes after the showing** (done 2026-12-06). #603 to #611.
-5. **Safety and permission fixes** (done 2026-12-06). #623 to #631, #637.
-6. **The Raspbot drives by itself** (done 2026-12-08). #665, #657 to #661, #674.
-7. **STOP fixes, second group** (done 2026-12-08). #647 to #653.
-8. **Full runs by the AI on the arm and the Raspbot.** #691 to #695, #697, #705 to #709, #711, #733 to #735.
-9. **The next plan.** From the builder's ideas.
+1. **STOP fixes.** #728, #729, #750 to #753.
+2. **The new voice.** #675, before 2027-01-06.
+3. **The Helios Core.** Classic stays.
+4. **The live mode, first job.** The hub's tools, no robot.
+5. **Stop, Stop All and Resume.**
+6. **One speed scale.**
+7. **Permissions for each device and robot.** With guests and screen locks.
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
 
 ## Waiting on the builder
-- **The lab results** of the steps in `docs/guides/lab-checklist.md`: the next jobs for the arms, the Raspbot and the AI arm control depend on them. The builder is not in the lab for a few days (from 2026-12-04).
-- **The ideas backlog**, for the next focus.
-- **An `ANTHROPIC_API_KEY` in `.env`** (optional): the `claude` model setup for AI tasks is not tested without it. `gpt-6-luna` works on the OpenAI key.
+- **The open questions of 2026-12-23** (in the chat with the planning session): A and X in the headset, the merge rule for safety changes, more lanes, the Core, the live mode, the license.
+- **The voice,** after the audition of #675.
+- **The Kokoro files on each computer that runs the brain** (lab step VO.33). Without them, the backup voice is silent.
+- **The lab** is off over the winter break. Next semester, start with `docs/guides/lab-checklist.md` → "First: full runs by the AI". The Raspbot's calibration steps are RB.35 to RB.38.
+- **An `ANTHROPIC_API_KEY` in `.env`** (optional): the `claude` model setup for AI tasks is not tested without it.
 - **Yahboom's autostart on raspbot1** stays for now: after each start, both programs run and the Programs panel shows "Both programs". The builder stops one from the Raspbot Control page, and may turn the autostart off for good later.
-- **The Raspbot's movement calibration:** the 3D Raspbot's wheel speed (1.5 turns per second) is an estimate, and needs the lab. The calibration that makes the AI's moves exact is ready to run (issue #657, lab steps RB.35 to RB.38).
 
 ## Hacks to clean up
 - `src/lab_os/lerobot_teleop.py` (`child_env`, quick job 91): `CI=1` for LeRobot's teleop and its Rerun turns off Rerun's anonymous usage data. Rerun 0.33 has no other switch except `rerun analytics disable`, which changes the user's own Rerun setting. Replace it when Rerun has an environment variable for it, or when the builder chooses to switch it off on the lab desktop. Stays (issue #590): Rerun 0.33.1 still has no such variable.
@@ -68,4 +53,4 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - `config/robots/xarm.yaml` (`empty_close_pct`, issue #734): 5 % is a guess for the xArm's empty close. `pick_at` says `holding` above it. Replace it with the reading of an empty close on the real xArm (lab step AI.14).
 
 ## Later
-Milestone 1, "Connected lab": roll call, robots reporting in (arms on other computers, since the brain desktop's USB is full), the Devices panel, `xarm1` as another robot through the core (`docs/plan/ideas.md` → "On hold" → "Core plumbing"). The winter break: one safety design for STOP, the speed limits and the permissions (`docs/plan/ideas.md`). Isaac Teleop as an input to the brain. AI-assisted development (`docs/plan/log.md` → "AI-assisted development"). Maybe a minimal Python type checker (pyright), new code only at first. Other paused work: `docs/plan/ideas.md` → "On hold".
+Everything else is in `docs/plan/ideas.md`: "From the vision handoff" first (Atlas, Prometheus, portability, the AI models, Projects), then "On hold" (Milestone 1 "Connected lab", Isaac Teleop). Also: AI-assisted development (`docs/plan/log.md`), and maybe a minimal Python type checker (pyright), new code only at first.

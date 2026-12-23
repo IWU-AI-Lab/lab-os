@@ -1,5 +1,7 @@
 # Oracle — independent review of lab-os
 
+*Archived 2026-12-23. The final record of these discussions is `handoff-2026-12-21.md` in this folder.*
+
 **Draft assignment, 12 December 2026.** Use this brief in a fresh session. Return an assessment for the builder and Vision & Planning. This assignment authorizes investigation only.
 
 ## Decision to support
@@ -12,8 +14,8 @@ Read the [builder’s account](builder-vision.md) for intent. Treat the proposed
 
 ## Scope and working rules
 
-1. Follow [AGENTS.md](../../AGENTS.md). Record the branch, full commit ID, date and any local differences relevant to the review. Identify the two handoff drafts separately.
-2. Read [current focus](current-focus.md), [vision](vision.md), [features](../../FEATURES.md) and [safety](../../SAFETY.md). Search the [log](log.md) and [GOTCHAS](../dev/GOTCHAS.md) by topic.
+1. Follow [AGENTS.md](../../../AGENTS.md). Record the branch, full commit ID, date and any local differences relevant to the review. Identify the two handoff drafts separately.
+2. Read [current focus](../../plan/current-focus.md), [vision](../../plan/vision.md), [features](../../../FEATURES.md) and [safety](../../../SAFETY.md). Search the [log](../../plan/log.md) and [GOTCHAS](../../dev/GOTCHAS.md) by topic.
 3. Work read-only. Leave the working tree, issues, pull requests, configuration and running services unchanged. Keep the report in the conversation unless the builder requests a file.
 4. Use source code, test descriptions, existing results and records of lab work. Follow the current restriction on running tests. Do not start the brain or access hardware.
 5. Exclude secrets, personal data and local recordings. Keep private code and lab data out of external queries. Use public sources for comparisons.
@@ -41,19 +43,19 @@ Use these starting points. Verify the actual callers and behavior at the reviewe
 
 | Area | Where to start | Questions |
 | --- | --- | --- |
-| Brain and devices | [Startup](../../src/lab_os/cli.py), [devices](../../src/lab_os/devices.py), [plug-ins](../../src/lab_os/plugins/), [places](../dev/places.md) | Which parts can start independently? Where does adding a robot require changes outside its plug-in? |
-| Controllers and permissions | [Teleoperation](../../src/lab_os/teleop/), [AI stop handling](../../src/lab_os/ai_stop.py), [AI Control](../../src/lab_os/hub/ai_control_api.py), [robot tools](../../src/lab_os/tools/) | Do manual input, AI tasks and external tools agree about control ownership, STOP, lost input and recovery? |
-| Assistants | [AI clients and task loops](../../src/lab_os/ai/), [personas](../../src/lab_os/personas.py), [MCP tools](../../src/lab_os/tools/mcp_server.py) | Which responsibilities belong to a persona, model, agent or controller? Which are coupled? What can run with no AI? |
-| Screens and input | [Hub](../../src/lab_os/hub/), [screen handling](../../src/lab_os/hub/screens.py), [protocol](../dev/protocol.md), [shared web code](../../src/lab_os/web/) | Where do device state, input and presentation meet? Which parts could a new interface reuse? |
-| Reliability and maintenance | [Simulation](../../src/lab_os/simulation.py), [tests](../../tests/), [lab checklist](../guides/lab-checklist.md), [development setup](../dev/dev-setup.md) | What has lab evidence? What has only automated coverage? Which failures recur? Which changes would cost a future student the most effort? |
+| Brain and devices | [Startup](../../../src/lab_os/cli.py), [devices](../../../src/lab_os/devices.py), [plug-ins](../../../src/lab_os/plugins/), [places](../../dev/places.md) | Which parts can start independently? Where does adding a robot require changes outside its plug-in? |
+| Controllers and permissions | [Teleoperation](../../../src/lab_os/teleop/), [AI stop handling](../../../src/lab_os/ai_stop.py), [AI Control](../../../src/lab_os/hub/ai_control_api.py), [robot tools](../../../src/lab_os/tools/) | Do manual input, AI tasks and external tools agree about control ownership, STOP, lost input and recovery? |
+| Assistants | [AI clients and task loops](../../../src/lab_os/ai/), [personas](../../../src/lab_os/personas.py), [MCP tools](../../../src/lab_os/tools/mcp_server.py) | Which responsibilities belong to a persona, model, agent or controller? Which are coupled? What can run with no AI? |
+| Screens and input | [Hub](../../../src/lab_os/hub/), [screen handling](../../../src/lab_os/hub/screens.py), [protocol](../../dev/protocol.md), [shared web code](../../../src/lab_os/web/) | Where do device state, input and presentation meet? Which parts could a new interface reuse? |
+| Reliability and maintenance | [Simulation](../../../src/lab_os/simulation.py), [tests](../../../tests/), [lab checklist](../../guides/lab-checklist.md), [development setup](../../dev/dev-setup.md) | What has lab evidence? What has only automated coverage? Which failures recur? Which changes would cost a future student the most effort? |
 
-Check the [design language](../design/DESIGN.md), [dictionary](../design/dictionary.md) and approved [hub concept](../design/hub-concept.html#skip) when reviewing the interface. Compare the four Core studies linked in the [vision draft](builder-vision.md#what-the-core-studies-taught-us). Identify essential controls on the 800 × 480 Pi, phone, desktop and Quest.
+Check the [design language](../../design/DESIGN.md), [dictionary](../../design/dictionary.md) and approved [hub concept](../../design/hub-concept.html#skip) when reviewing the interface. Compare the four Core studies linked in the [vision draft](builder-vision.md#what-the-core-studies-taught-us). Identify essential controls on the 800 × 480 Pi, phone, desktop and Quest.
 
 ## Challenge the proposed directions
 
 - **Aurora and Eclipse.** Compare keeping the current pages, changing one visual component, and building a separate interface over existing services. Identify the smallest comparison that could settle the choice. Account for repeated lab checks and access without advanced graphics or audio.
 - **Relay.** Trace the existing screen transfer path before proposing a new one. Compare a simple screen selector with a gesture. Specify what must survive transfer, cancellation and loss of the destination.
-- **Atlas.** Separate a display of the room from evidence an assistant can use. Compare the [existing twin proposal](ideas.md#hybrid-3d-lab-digital-twin-and-live-front-only-3d-perception) with a smaller approach. Consider camera coverage, uncertainty, age of observations and home hardware.
+- **Atlas.** Separate a display of the room from evidence an assistant can use. Compare the [existing twin proposal](../../plan/ideas.md#hybrid-3d-lab-digital-twin-and-live-front-only-3d-perception) with a smaller approach. Consider camera coverage, uncertainty, age of observations and home hardware.
 - **Prometheus.** Distinguish recalling earlier attempts, improving a task strategy and improving the learning method itself. Propose a simulation-only comparison with a fixed baseline, unseen tasks and equal resource budgets. Keep evaluation criteria, permissions and safety rules outside the proposed learning process. State which result would disprove the claimed improvement.
 
 Look for maintained implementations, research papers and documented results before recommending new work. Cite primary sources with dates and direct links. Explain the fit, limitations and cost of each serious alternative. Identify what would have to be new to justify a research claim.

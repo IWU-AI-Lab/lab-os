@@ -44,9 +44,103 @@ Was "Up next" after teleop (decision 2026-10-24); the builder chose the core fir
 
 ---
 
+## From the vision handoff (2026-12-23)
+
+The builder and the vision and planning session (GPT) made these. Each entry gives the decisions and the first step. The reasoning, the sources and the experiments are in the full record, `docs/archive/vision-2026-12/handoff-2026-12-21.md` ("§" = its section). **Read that section before you plan an entry.** What is in work now is in `docs/plan/current-focus.md`.
+
+### The live mode and one assistant (§7; in the focus: the first job)
+- **What:** one assistant to talk to. It uses lab-os's own tools and, with permission, the whole computer: any application through the mouse and keyboard, and the command line. It works like OpenAI's Skydive: one open session that sees, hears and acts at the same time, and you steer it while it works.
+- **For the computer (the builder, 2026-12-21):** lab-os's own functions first, then a program's API or command line, then the mouse and keyboard. A new application needs no plug-in first. Permission is explicit, the page shows when it is active, and a person takes control back at once. A refused action stays refused on every route. Computer access gives no right to a robot.
+- **For the robots (the builder, 2026-12-15):** fast, and 80–90 % success on a few demo tasks with no training. The model that sees also acts; the detector is only a hint. The present AI task loop stays as the slow mode. No limit on each move in this mode (today 30° for a joint and 10 cm). STOP, the soft limits, the floor, the speed caps and one controller at a time stay. That change waits for the builder's review.
+- **The design:** `research/round4/40-design.md` on the `impromptu-research` branch: four layers (state, reflexes, a motion executor for each robot, the live model), the evidence and the order. Newer models came after it: Gemini Live 1 (2026-12-16) and GPT-Live-1.2 with video (2026-12-18).
+- **Open:** a session's memory against a project's lasting record; the cost against using Claude Code and Codex directly.
+
+### Atlas: spatial views and memory (§8, appendix A)
+- **What (decided):** three parts, each useful alone. (1) Portable VR places: explore a scanned lab, classroom or campus area, with robots and objects that move. (2) 3D scans on their own, with no VR and no robot. (3) A robot's spatial memory: a top-down view that keeps apart what it sees now, what it saw before, and what it does not know. Photorealistic and holographic views when both exist. A scan is saved and used again; fixed cameras are optional.
+- **Rules:** an old sighting says where to look next. It never proves that the way is free. The robot uses fresh sensor data at once, with no new scan or AI question for each move. The local stops do not depend on Atlas.
+- **The builder's reminder:** the goal is the spatial memory. How the AI gets it is provisional. Compare pictures alone, pictures with memory and, if useful, a 3D form; then decide again, with the numbers.
+- **First experiments:** one phone capture of one area → a textured mesh (COLMAP) and Gaussian splats (Splatfacto with Spark), both offline on the Quest 3. Separately: the Raspbot's memory on recorded pictures, with the car standing still.
+- **Watch out:** the public LingBot-Map v2 has no drift correction and an unknown scale; its license is non-commercial. The Raspbot has no gyro and no wheel counters.
+- **Later:** several people in one VR place; a live 3D model of the room (far future).
+
+**The earlier entry, "Hybrid 3D lab digital twin" (2026-11-28), with its details:**
+*Replaces "A 3D scan of the lab in the Command Center" (2026-11-25, archived in `docs/archive/ideas-archived-2026-11-28.md`).*
+- **What:** combine a pre-scanned 3D Gaussian Splatting (3DGS) lab twin with lightweight front-only live 3D perception on the brain desktop (RTX 5070), serving both remote VR visitors and AI spatial awareness:
+  1. **Static 3DGS lab scan + collision boxes:** scan the lab once with a 3–5 minute phone video (reconstructed via Nerfstudio/`gsplat` or Polycam) and store a simple YAML list of static collision boxes for walls, tables, and desks.
+  2. **WebXR / Three.js lab twin ([Spark 2.0](https://worldlabs.ai/blog/spark-2.0)):** render the 3DGS scan inside the existing Three.js and Quest WebXR stack using Spark 2.0 (WebGL2 + Level-of-Detail streaming, replacing the unmaintained `GaussianSplats3D`), with live animated SO-101 URDF models inside the room so remote visitors can explore the lab in VR or a browser.
+  3. **Front-only live 3D frustum (FSD-style chase cam):** run monocular depth (or [MASt3R-SLAM](https://arxiv.org/abs/2412.12392), ~15 FPS dense monocular SLAM) on the Raspbot's camera on the brain's RTX 5070, anchored to the ultrasonic sensor (`distance_mm`) for metric scale, and lift `YOLOE` detections into live 3D bounding boxes projected in front of the bot.
+  4. **AprilTag room localization and `lab_scene_graph()` MCP tool:** place 3–4 printed AprilTags on lab walls/desks to snap the Raspbot's live `(x, y, yaw)` into the lab frame, and expose a compact JSON 3D scene graph (static collision boxes + live 3D object boxes + robot poses) so AI agents know the 3D environment without reading raw splats.
+- **Why:** gives the AI global 3D room awareness and live obstacle geometry (a lightweight single-camera counterpart to [Tesla FSD v15 Reality View](https://www.basenor.com/blogs/news/tesla-update-15-0-1)), adds a live 3D view to the Command Center, and creates a standalone remote VR "Visit the Lab" experience.
+- **Watch out:** shares the RTX 5070 with training (~2–4 GB VRAM; do not run during SmolVLA training). Prune splats or rely on Spark 2.0 LoD so Quest browsers stay smooth. Start with steps 1–2 (static VR lab twin) before adding live depth and localization.
+- **Plugs into:** `lab_os.web` (Three.js / Quest `/xr`, Command Center), `lab_os.object_labels`, `lab_os.tools.mcp_server`, and `config/local/`.
+
+### Prometheus: can an agent improve how it learns? (§11, appendix B)
+- **What:** general AI research on recursive self-improvement. Robots are one possible first field. The question: does a revised learning method make a better successor than the original method, at the same total cost, also in a second field?
+- **What exists:** saved notes and programs for each robot (`src/lab_os/ai/robot_memory.py`). That is memory, not better learning.
+- **First experiment (a proposal):** simulation only, on one RTX 5070, with a fixed small model. Compare four conditions: fixed, memory, strategy, method. Tasks: MiniGrid DoorKey, then job scheduling. Equal budgets, unseen tests, five seeds. Appendix B has the protocol, the budget and the stopping rule.
+- **Rules:** no physical trial without supervision. The scoring, the permissions and the safety rules stay outside the learning process. The process runs with no robot, no keys and no network.
+- **Closest work:** HyperAgents (2026), the Darwin Gödel Machine, STOP (2023).
+
+### The Core becomes any subject (§1; after the Helios Core)
+- **Decided (2026-12-21):** the Core's particles fly directly from one subject to the next, with one system for every model and no animation made for a pair. If the subject changes during the flight, the particles turn from where they are. When the subject is formed, it is a solid model with no particles. The Core comes back at the end or at home. A model with joints uses its present pose.
+- **The earlier entry, "The Starforge core in the hub" (2026-11-29), has the technique:**
+- **What:** build Claude's core concept (`docs/design/core-redesign-concept-claude-starforge.html`) into the hub. When a page opens (for example the hub → SO-101 Monitor), the particles of the core's 3D rings fly out and become that page's 3D model; the core itself shows as a flat 2D core on the module. The concept builds its models from boxes and cylinders. Use any real model file instead: the SO-101 and the Raspbot (`models/so101/`, `models/raspbot/`), and later any STL, GLB or URDF.
+- **How it works for any model:** load the model's triangles, and put each particle at a random point on a triangle, more on large triangles (sampling by area). The particle count stays the same, so any model works, and the rings' particles move to those points. For a model with joints (a URDF), each particle keeps its link, and the links move with the joints, as the Monitor's 3D model does: the particle arm then moves with the real arm's live joints. A model without joints only takes its shape. At the end, the particles can fade into the page's own solid 3D model, or stay as particles.
+- **Why it can work:** the concept already gives each particle a "bone" and moves the bones one by one (`sampleShape`, `bones`). A URDF link is a bone. Only the point source changes, not the animation.
+- **Watch out:** the concept is raw WebGL 2 with about 140,000 particles and a ray-marched star; the hub and VR use three.js. Port it to three.js, or run it as its own canvas over the page during the change. Give it the hub's quality levels (`theme.quality`), and measure it on the Newline and the Quest first. Decimated STLs (fewer triangles) are enough for points.
+- **Related:** "A black hole behind the core (TARS)" below; the other three concepts in `docs/design/`.
+- **Proof of concept (issue #606, 2026-12-05):** `docs/design/core-concept-starforge-real-models.html` builds the SO-101 and the Raspbot from their real URDF and STL files (sampling by area, one bone for each URDF link) and plays a joint motion; 60 fps on the lab desktop at every quality level.
+
+### Portability and demos (§5, §6)
+- **The hosts:** the lab desktop can travel on the cart and stay the brain. Other candidates: the builder's laptop, the Jetsons, the ThinkStations, the Pi 5s. Check one host with the real robots before you rely on it.
+- **Venue presets:** "Use current settings", a few named presets (Lab, Lobby) and "Save as…". A preset saves only the differences: for example AI off, a lower Max Speed for one robot, the modules, the screens. Not three levels of place, venue and demo. A change never starts a robot.
+- **Choose a demo:** one short list of the equipment for the chosen demos. When you select a demo, lab-os reads the status that it has already, and shows a short message beside an item with a problem. No dashboard, no compulsory checklist, no automatic motion test.
+- **Two audiences:** visitors get reliable demos (about 5 minutes; some with real AI control; about 90 % success is a rough aim). Students and faculty can see experiments. No single flagship demo; the headset is optional.
+- **To measure:** the time of each demo, with setup and reset. No demo has a measured time yet.
+
+### Helpful errors (§16)
+Shared templates for common problems, and more exact help from each plug-in. Show the problem and the next action beside the control. An unknown error gets a plain sentence, details that unfold, and an optional **Ask AI**. Safety text never comes from an AI and works offline. No central list of all errors.
+
+### AI models: Automatic, manual and local (§10)
+- **Decided:** a strong mainstream model for each job. **Automatic**, or a manual choice for each capability: the provider, the exact model, and the effort as its own setting (example: Claude Opus 5.6 with Medium effort). Premium models can be selected, but are not the default. A list of models that refreshes, works offline and warns before a model stops.
+- **Found in the code:** the Claude setup uses the OpenAI-compatible address, which ignores the effort. A model server on another computer's private address counts as "not local" (`src/lab_os/ai/models.py`: only localhost and `.local` count).
+- **Local:** Ollama first, on approved computers. One large model across several computers is research. Comparing models is low priority.
+
+### Practical assistant tasks (§12)
+- **Read the lab checklist aloud, step by step,** and note the results by tag. Today `read_doc` cuts a section at 12,000 characters, so the VR and SD parts of the checklist are cut.
+- **Record with a camera by voice:** one camera first (the SO-101's wrist camera), recording and analysis. The arm preview gives only 4 pictures a second. A camera that follows someone needs the permission to move.
+- **Other MCP servers in Settings (decided):** add, sign in, configure and remove them, local and remote, with no lab-os code change. lab-os's permissions apply to their tools.
+
+### Graphics: Auto and Advanced (Eclipse, §17)
+Decided: each device starts on **Auto**, which lowers the quality so that the controls stay quick. The presets stay. **Advanced** has single settings, as in a video game. The choice of Core is separate.
+
+### Hand gestures (§18)
+- **Decided:** camera-based gestures across lab-os. Start with moving and turning 3D models, on Webcam Control's hand tracking (`src/lab_os/teleop/web/webcam-hands.js`). Not tied to the projector.
+- **From the earlier entries:** gestures that move a window to another screen, open a page or go back; and gestures in the Command Center. Every control still works without them. **Watch out:** a gesture must not fire while someone talks with their hands: one clear "start" sign first.
+- **The projector in Burns Hall 336:** wait until the builder checks its model and if it senses fingers.
+
+### Audio routing drawn as lines (§13; low priority)
+The builder's full description is in §13: an "audio mode" in the Command Center, where you draw lines between devices. It changes the same routes as the "Plays on" switches. **Decided, and useful alone:** when a destination disconnects, play on the origin (as today) or mute, as a setting.
+
+### Projects (§9; backlog)
+- **Decided:** later. The builder works alone now. Until then, use Claude Code and Codex directly in repositories. No Workspaces.
+- **What, later:** its own interface beside the hub; one page for each project (goal, people, status, last checked result, next step, links); the lab keeps the work after a student leaves; no private chats or keys in what it publishes. Opening a project never moves a robot, gives a permission or clears a STOP.
+- **From the earlier entries:** the room has one conversation today, and "Bring back" returns it for 30 minutes; the rules are hard to follow, and stay until this redo. A project list also explains why a device is in use ("Used by: SO-101 training").
+
+### Smaller ones
+- **Add a robot (§14):** by hand, with no network discovery. A second unit of a known kind is only configuration. Today the Raspbot plug-in takes the first car only, so raspbot2 needs work. For a new kind, a coding agent writes the plug-in, the fake robot and the tests.
+- **A guide for a new person (§15):** a short "Start here" beside the launcher. Test: someone new starts lab-os and prepares the Quest demo without help. Wait for the stable version (the guides are paused).
+- **Failing tests on `main` (§15):** GitHub opens one issue, and an agent looks at it.
+- **Virtual to Real (§20; low priority):** scan, change or design an object, then print it. Try the phone, the Kinect and the Quest first, and compare with real measurements. See "The assistant works in the engineers' programs".
+- **Relay (backlog):** move an item between screens with a phone tap: Copy, Move or Continue. The Command Center does what is needed now. A move never gives the right to drive.
+- **Ideas found automatically (backlog):** the user says what to look for: lab-os, research or new projects.
+- **Many screens at once (§3; low priority):** measure again only if the arm lags in a normal demo. Several brains only with clear ownership of each robot.
+
+---
+
 ## Recent ideas (2026-12-15)
 
-Both ideas use the **live mode** (one streaming session that sees, hears and acts at the same time, like OpenAI's Skydive). Its design and the research are on the `impromptu-research` branch: `research/round4/40-design.md`, and for these two ideas `research/round5/51-tab-complete.md` and `52-scrub-nurse.md`. Research only; nothing is decided.
+Both ideas use the **live mode** (see "The live mode and one assistant" above). Their research is on the `impromptu-research` branch: `research/round5/51-tab-complete.md` and `52-scrub-nurse.md`. Research only; nothing is decided.
 
 ### Tab-complete for the real world
 - **What (the builder, 2026-12-15):** a person starts a task with their hands, for example sorts two blocks by colour or lays the first pieces of a pattern. The model sees the pattern and shows a ghost of the next steps on a screen or in the Quest. The person says "yes" (or "just the next one", or "no"), and the arm finishes. No command: the action is the command.
@@ -68,15 +162,6 @@ Both ideas use the **live mode** (one streaming session that sees, hears and act
 - **Watch out (safety rules; these pull requests stay open for the builder):** for the palm delivery: motion toward a hand (`SAFETY.md` → Visitors), a second floor over the palm zone, the stop by camera, and free AI motion near visitors.
 - **Related:** palm delivery (research round 2, `research/round2/12-sci-fi.md` §1), `arm_desk.HandOver`, the `handover` pose.
 
-## Recent ideas (2026-12-09)
-
-### One safety design: STOP, the speed limits and the permissions (the winter break)
-- **What (the builder, 2026-12-09):** re-design the safety settings as one system, during the winter break. Today they grew one job at a time, and each robot and page has its own parts.
-- **What exists today (to collect and check first):** STOP on each page and its effects (the robots, LeRobot Control, the trained policy, AI tools until **Resume**); the freeze when the input stops; the soft limits and the floor; the speed: `--speed`, the venue's `max_speed_scale`, the Speed sliders, the Raspbot's **Max Speed** and the AI's own speed; the venue's `motion_allowed`; **May drive** (to become "Drive Permission", #696), **May start**, **Full Access**, **The Assistant May Move the Arm**, **AI Tasks**, `drive_from`; one controller at a time; the green arms' rules; the merge rule for safety changes.
-- **Known gaps:** #728 (a task on the fake arm and a real arm plugged in later), #729 (the AI stop tools of the Raspbot and ROS 2 do not end LeRobot).
-- **First step:** a planning session lists every safety setting with where it is set, what it does, and for which robot. The builder then decides the new design, and the issues come from it.
-- **Related:** `SAFETY.md`, #696 (the new name of May drive).
-
 ## Recent ideas (2026-12-08)
 
 ### The Raspbot works alone (its intelligence on the car, with no brain and no cloud)
@@ -94,7 +179,7 @@ Both ideas use the **live mode** (one streaming session that sees, hears and act
 - **If the lab buys a robot:** look for wheel encoders, a gyroscope, a lidar, a depth camera, ROS 2 support, and a computer such as a Jetson Orin. The Raspbot has no encoders, gyroscope or lidar, and this probably limits its navigation more than its computer does.
 - **Between the two:** a local vision language model on the lab desktop's GPU (no cloud, but the car needs the router's Wi-Fi). The `local` setup in `config/models.yaml` is the place for it.
 - **Watch out:** "Robots stay thin" (`AGENTS.md`) needs a decision before models run on the car. OmniVLA-edge is tested and not useful (`docs/dev/driving-model.md`).
-- **Related:** "AI Raspbot navigation and closed-loop visual servoing", "Hybrid 3D lab digital twin and live front-only 3D perception" (AprilTags) and "Jetson Orin Nanos as on-device policy nodes".
+- **Related:** "AI Raspbot navigation and closed-loop visual servoing", "Atlas" (AprilTags) and "Jetson Orin Nanos as on-device policy nodes".
 
 ## Recent ideas (2026-12-02)
 
@@ -102,10 +187,6 @@ Both ideas use the **live mode** (one streaming session that sees, hears and act
 - **What:** the VR hub shows in the Command Center as its own device, with its own speaker button. It plays and hears sound on its own, not as one of the room's screens.
 - **Why:** the builder, 2026-12-02: the Quest feels like a different device, and now the Command Center cannot control its sound. Not needed now.
 - **Watch out:** which pages the Command Center can send to a headset, and how the room's one conversation works with it. Since #529 the VR hub greets at every start.
-
-### Redo the hub's chat with projects and workspaces (after the demo)
-- **What:** a full redo of how the hub's conversations work, together with projects and workspaces (see "Projects module"). Now the room has one conversation. Back on the last screen puts it aside, and "Bring back" returns it for 30 minutes.
-- **Why:** the builder, 2026-12-02: the rules now are hard to follow, but keep them until the redo, and keep any fix before it simple.
 
 ## Recent ideas (2026-12-01)
 
@@ -137,17 +218,7 @@ Both ideas use the **live mode** (one streaming session that sees, hears and act
   3. **Computer use:** where a program has no API, a small lab-os client on that computer lets the AI see the screen and click (as Claude's computer use does). It is slower and makes more mistakes, so use it only where levels 1 and 2 cannot work.
 - **The first use, "scan it into a model":** scan a real thing (for example the xArm) and get a 3D model in lab-os, then in CAD. Ways to scan, best first: photos or a phone video turned into a mesh (photogrammetry: COLMAP, Meshroom, or Polycam on a phone); the Quest 3's cameras (the passthrough camera API) used the same way; the Kinect (model 1414, 640×480 depth) with a depth fusion tool (for example Open3D), which gives a rough mesh of about 1 cm.
 - **Watch out:** a scan gives a mesh, not a CAD part with exact sizes: it is a good reference, a shape to show, or a model to print, but a part that must fit needs measured sizes. For a robot with a maker's model (the xArm 1S model of quick job 175, the SO-101's), use that model, and keep the scan for things that have none.
-- **Related:** "Hybrid 3D lab digital twin" below (the room scan); "The Starforge core … with the real 3D models" (the core builds any model).
-
-## Recent ideas (2026-11-29)
-
-### The Starforge core in the hub, with the real 3D models (after the demo)
-- **What:** build Claude's core concept (`docs/design/core-redesign-concept-claude-starforge.html`) into the hub. When a page opens (for example the hub → SO-101 Monitor), the particles of the core's 3D rings fly out and become that page's 3D model; the core itself shows as a flat 2D core on the module. The concept builds its models from boxes and cylinders. Use any real model file instead: the SO-101 and the Raspbot (`models/so101/`, `models/raspbot/`), and later any STL, GLB or URDF.
-- **How it works for any model:** load the model's triangles, and put each particle at a random point on a triangle, more on large triangles (sampling by area). The particle count stays the same, so any model works, and the rings' particles move to those points. For a model with joints (a URDF), each particle keeps its link, and the links move with the joints, as the Monitor's 3D model does: the particle arm then moves with the real arm's live joints. A model without joints only takes its shape. At the end, the particles can fade into the page's own solid 3D model, or stay as particles.
-- **Why it can work:** the concept already gives each particle a "bone" and moves the bones one by one (`sampleShape`, `bones`). A URDF link is a bone. Only the point source changes, not the animation.
-- **Watch out:** the concept is raw WebGL 2 with about 140,000 particles and a ray-marched star; the hub and VR use three.js. Port it to three.js, or run it as its own canvas over the page during the change. Give it the hub's quality levels (`theme.quality`), and measure it on the Newline and the Quest first. Decimated STLs (fewer triangles) are enough for points.
-- **Related:** "A black hole behind the core (TARS)" below; the other three concepts in `docs/design/`.
-- **Proof of concept (issue #606, 2026-12-05):** `docs/design/core-concept-starforge-real-models.html` builds the SO-101 and the Raspbot from their real URDF and STL files (sampling by area, one bone for each URDF link) and plays a joint motion; 60 fps on the lab desktop at every quality level.
+- **Related:** "Atlas" above (the room scan); "The Core becomes any subject".
 
 ## Recent ideas (2026-11-28)
 
@@ -172,18 +243,7 @@ Both ideas use the **live mode** (one streaming session that sees, hears and act
 - **Floor-tape virtual boundary:** poll the Yahboom board's 4-channel line tracker (`read_data_array(0x0a, 1)`) in `lab_os_raspbot.py`'s watchdog loop, so that an AI drive cannot cross taped lab boundaries.
 - **A microphone button in AI Control's Task panel** (since #659, the assistant starts a task from a spoken goal).
 - **Plugs into:** `robots/raspbot/lab_os_raspbot.py`, `lab_os.plugins.raspbot.driver`, AI Control's page.
-- **Related:** "The Raspbot's board extras" and "Hybrid 3D lab digital twin and live front-only 3D perception" below.
-
-### Hybrid 3D lab digital twin and live front-only 3D perception
-*Replaces "A 3D scan of the lab in the Command Center" (2026-11-25, archived in `docs/archive/ideas-archived-2026-11-28.md`).*
-- **What:** combine a pre-scanned 3D Gaussian Splatting (3DGS) lab twin with lightweight front-only live 3D perception on the brain desktop (RTX 5070), serving both remote VR visitors and AI spatial awareness:
-  1. **Static 3DGS lab scan + collision boxes:** scan the lab once with a 3–5 minute phone video (reconstructed via Nerfstudio/`gsplat` or Polycam) and store a simple YAML list of static collision boxes for walls, tables, and desks.
-  2. **WebXR / Three.js lab twin ([Spark 2.0](https://worldlabs.ai/blog/spark-2.0)):** render the 3DGS scan inside the existing Three.js and Quest WebXR stack using Spark 2.0 (WebGL2 + Level-of-Detail streaming, replacing the unmaintained `GaussianSplats3D`), with live animated SO-101 URDF models inside the room so remote visitors can explore the lab in VR or a browser.
-  3. **Front-only live 3D frustum (FSD-style chase cam):** run monocular depth (or [MASt3R-SLAM](https://arxiv.org/abs/2412.12392), ~15 FPS dense monocular SLAM) on the Raspbot's camera on the brain's RTX 5070, anchored to the ultrasonic sensor (`distance_mm`) for metric scale, and lift `YOLOE` detections into live 3D bounding boxes projected in front of the bot.
-  4. **AprilTag room localization and `lab_scene_graph()` MCP tool:** place 3–4 printed AprilTags on lab walls/desks to snap the Raspbot's live `(x, y, yaw)` into the lab frame, and expose a compact JSON 3D scene graph (static collision boxes + live 3D object boxes + robot poses) so AI agents know the 3D environment without reading raw splats.
-- **Why:** gives the AI global 3D room awareness and live obstacle geometry (a lightweight single-camera counterpart to [Tesla FSD v15 Reality View](https://www.basenor.com/blogs/news/tesla-update-15-0-1)), adds a live 3D view to the Command Center, and creates a standalone remote VR "Visit the Lab" experience.
-- **Watch out:** shares the RTX 5070 with training (~2–4 GB VRAM; do not run during SmolVLA training). Prune splats or rely on Spark 2.0 LoD so Quest browsers stay smooth. Start with steps 1–2 (static VR lab twin) before adding live depth and localization.
-- **Plugs into:** `lab_os.web` (Three.js / Quest `/xr`, Command Center), `lab_os.object_labels`, `lab_os.tools.mcp_server`, and `config/local/`.
+- **Related:** "The Raspbot's board extras" and "Atlas" below.
 
 ## Recent ideas (2026-11-26)
 
@@ -300,15 +360,13 @@ Quest view (quick job 36) shows the headset's own picture, which looks like a fi
 ### Point and "move there" in the headset
 In the Quest, with the 3D arm lined up on the real one, point at a spot on the table and say or press "move there"; the gripper goes there. No AI. The first piece of "put that there". It was a demo preview from 2026-11-16 to 2026-11-19; the builder moved it here to make room for Tuesday's three previews (`docs/plan/current-focus.md`).
 
-### Hand gestures for the hub
-Hand signs seen by a webcam or the Kinect do hub things: move a window to another screen, open a page, go back. Later than the webcam teleop preview, and on the same hand tracking. **Watch out:** a gesture must not fire by accident while someone talks with their hands; one clear "start" sign first. The older "Kinect gestures" line under "Triggers & sign-in" below is the same idea.
-
 ### One AI budget for every brain
 Each brain counts its own AI spend today (the laptop's and the lab desktop's), although both use the professor's OpenAI key, so the budget on one brain doesn't see what the other spent. One budget for the key would count both. Ways: the real cost from OpenAI (it counts every brain on the key; it needs an Admin key that only an Organization Owner can make, quick job 41, 2026-11-19: `docs/archive/guides-2026-11-25/hub.md` → "AI Spend"), OpenAI's own monthly limit on the key's project (set by the professor in OpenAI's dashboard), or the brains share their spend logs.
 
 ## Recent ideas (2026-11-18)
 
 ### Start the hub with a card
+**Decided 2026-12-21:** a card holds only a name, a greeting and whether it unlocks the Command Center. Projects and preferences on a card are a later idea.
 **The first step is built** (quick job 79, 2026-11-20): a swipe on the designed hub's start screen starts the hub, with its own animation and sound. Later steps, still ideas:
 - **Greet the person by name.** It needs a way to register people (for example: ⚙ → Add a card → swipe → type the name). To think through first.
 - **Authorization:** some actions only after a listed card (for example, a real arm or the settings).
@@ -355,6 +413,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 ## Recent ideas (2026-11-11)
 
 ### Demo away from the lab with the brain still in the lab (Tailscale)
+**2026-12-21:** the first use of Tailscale is to reach the lab and drive robots from home. This entry is the second use, because of the delay. First trial: IWU IT says yes, then only viewing and simulated control (handoff §19).
 - **What:** the brain keeps running on a lab desktop (on the lab network), and the demo happens somewhere else with the travel router. The demo devices (screens, the Quest, a Raspbot) join the travel router, which gets its internet from a phone hotspot (or, less likely, the university Wi-Fi there). **Tailscale** (a free private network across the internet; "remote level 2" in the log) links the two places, so the demo devices open the brain as if it were in the same room. Nothing is opened on the campus network: both ends connect outward.
 - **How, likely:** Tailscale on the desktop (an app; installing it needs `sudo`) and on the travel router (the Beryl 7 has it built in). The router lets its own devices through (a "subnet route"), so the Newline and the Quest don't need Tailscale themselves. To check: that the router's devices can reach the desktop this way (GL.iNet's settings mostly describe the other direction); if not, the Tailscale app on the screens that can run it (phones, laptops, Pis, Android screens).
 - **The alternative:** move the brain instead: a laptop as the field brain (the portability plan), or carry the desktop along (the builder would rather not).
@@ -437,13 +496,6 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **Source list:** "Hidden sensor data the hardware already has" (below) says what each device offers.
 - **Plugs into:** each device plug-in declares its readings; the device card shows them; the troubleshooting suite logs them.
 - **Since quick job 135:** the Diagnostics page shows these readings for each device (the arms' motors, the cameras' picture rate, the Raspbot's power, temperature and Wi-Fi). The device cards do not show them yet.
-
-### Projects module
-- **What:** an expandable list of the lab's active and past projects: name, people, devices it uses, status (active / paused / done), maybe a link to its repo or docs.
-- **Why:** shows what the lab is doing; explains to visitors and the next student why a device is "locked" (e.g. the green SO-101 + training cameras while a training run uses them).
-- **Idea for later:** devices get locked *by* a project entry (`config/projects.yaml`) instead of a separate flag.
-- **Plugs into:** a hub module (button); the device card ("Used by: SO-101 training"). Different from the hub's "Current Project" panel, which shows lab-os's own focus.
-- **Open questions:** who edits the list (a config file, or a form in the hub)? People's names are fine internally, but check before showing it to visitors.
 
 ### "Find me" button
 - **What:** in a device's card (tap it in the hive), "Find me" makes the real device show itself, depending on what it can do: a Pi blinks its LED, a Raspbot beeps, a Pi with a touchscreen shows its sticker number big on screen, the Quest plays a sound.
@@ -608,8 +660,3 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 | Remote GUI from home (via a private overlay network; ask IT first) | Use the system's GUI off-site. | Remote access, GUI |
 | Cellular robots (a phone hotspot first: "Drive the Raspbot across campus", 2026-12-01) | Robots across campus without the lab network. | Network/connection |
 | Escape room (dropped 2026-10-15, still parked) | — | — |
-
-## Far future (the builder, 2026-11-25)
-
-### Hand gestures for the Command Center
-Control the Command Center with hand gestures through a webcam (MediaPipe hands, as webcam teleop does). If it can be done in time, it may come before the demo. Every control still works without gestures.
