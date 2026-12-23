@@ -5,31 +5,30 @@
 **The goal (the builder):** elegant, streamlined and modular. Simple, but not so simple that it misses the need. The order below is flexible, and independent parts run in parallel.
 
 ## Now
-1. **The STOP and wrong-robot fixes.** They come before the redesign, because they are faults today.
-   - Lane 1: #728 (a task on the fake arm and a real arm plugged in later), #753 (the test mode never opens a brain with real robots).
-   - Lane 2: #729 (the AI stop tools end LeRobot too), #750 (STOP on any page stops a robot that an AI moves), #752 (a program moves only its task's robot).
-   - Lane 3: #751 (STOP with no connection says so).
-2. **The voice** (#675, lane 3, first): OpenAI stops `tts-1-hd` on **2027-01-06** and `gpt-4o-mini-transcribe` on 2027-02-26. First an audition with Gemini and OpenAI, then the builder chooses, then the build.
-3. **The Helios Core:** today's Core stays as Classic, and each device chooses. The planning session writes the issue after the builder's answer.
-4. **The live mode, first job:** one live session with the hub's tools only, and no robot. The issue follows the builder's answer.
-5. **Stop, Stop All and Resume** (the log, 2026-12-23), then **one speed scale**, then **permissions for each device and robot**, with the guest QR code and the screen locks. Each part replaces old settings; it does not add a second system beside them.
-   - To replace: `--speed`, the venue's `max_speed_scale`, the Raspbot's Max Speed and the ROS 2 maxima; May drive (so #696 is probably not needed), Full Access, The Assistant May Move the Arm, AI Tasks and `drive_from`; the separate Resume for the outside AI tools.
+1. **Small safety fixes.** Lane 1: #728 (a task on the fake arm and a real arm plugged in later), #753 (the test mode never opens a brain with real robots). Lane 2: #729 (two texts in the headset), #752 (a program moves only its task's robot). Lane 3: #751 (STOP with no connection says so).
+2. **The STOP overhaul** (#750, after #751): Stop All, Stop for each robot and Stop AI, each with its Resume. One rule: a STOP stops exactly what its name says. It has the label `backlog` until the builder says yes to its tables.
+3. **The voice** (#675, lane 3): OpenAI stops `tts-1-hd` on **2027-01-06** and `gpt-4o-mini-transcribe` on 2027-02-26. First the audition, then the builder chooses, then the build.
+4. **The Helios Core** (#755, lane 4): on the hub, beside Classic, for each device. Then the builder looks, and we change it together.
+5. **The live mode** (#756, lane 5): the hub's tools only, no robot, with Gemini and OpenAI from the start.
+6. **One speed scale,** then **permissions for each device and robot,** with the guest QR code and the screen locks. Each part replaces old settings; it does not add a second system beside them.
+   - To replace: `--speed`, the venue's `max_speed_scale`, the Raspbot's Max Speed and the ROS 2 maxima; May drive, Full Access, The Assistant May Move the Arm, AI Tasks and `drive_from`.
    - To keep: the freeze when the input stops, the soft limits, the floor, one controller for each robot, and the green arms' rules.
+   - The arms start with a Custom maximum of 50 %, and the Raspbots get 100 %.
    - raspbot2 needs the Raspbot plug-in to work with more than one car.
 
 One cleanup round every 20 to 30 merged issues.
 
 ## Rules for this focus
-Grow out of the existing code. Fake first and offline first. Claim only what is real. The design for every page. Secrets only in `.env`. Portable: nothing place-specific in code. The green arms' rules. A pull request that changes a safety rule stays open for the builder (`AGENTS.md`).
+Grow out of the existing code. Fake first and offline first. Claim only what is real. The design for every page. Secrets only in `.env`. Portable: nothing place-specific in code. The green arms' rules. A pull request that changes a safety rule waits for GitHub's tests and the lead's check (`AGENTS.md`).
 
 ## Steps
 The Current Project panel reads this list: each step's **bold title** is what the hub shows. A finished step gets `(done YYYY-MM-DD)` right after its title.
 
-1. **STOP fixes.** #728, #729, #750 to #753.
-2. **The new voice.** #675, before 2027-01-06.
-3. **The Helios Core.** Classic stays.
-4. **The live mode, first job.** The hub's tools, no robot.
-5. **Stop, Stop All and Resume.**
+1. **Small safety fixes.** #728, #729, #751 to #753.
+2. **The STOP overhaul.** #750.
+3. **The new voice.** #675, before 2027-01-06.
+4. **The Helios Core.** #755. Classic stays.
+5. **The live mode, first job.** #756. The hub's tools, no robot.
 6. **One speed scale.**
 7. **Permissions for each device and robot.** With guests and screen locks.
 
@@ -37,7 +36,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
 
 ## Waiting on the builder
-- **The open questions of 2026-12-23** (in the chat with the planning session): A and X in the headset, the merge rule for safety changes, more lanes, the Core, the live mode, the license.
+- **A yes to the tables of #750** (the STOP overhaul).
 - **The voice,** after the audition of #675.
 - **The Kokoro files on each computer that runs the brain** (lab step VO.33). Without them, the backup voice is silent.
 - **The lab** is off over the winter break. Next semester, start with `docs/guides/lab-checklist.md` → "First: full runs by the AI". The Raspbot's calibration steps are RB.35 to RB.38.
