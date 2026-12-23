@@ -14,10 +14,11 @@ import asyncio
 import logging
 
 from aiohttp import web
-from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from lab_os.hub.app_state import TOOLS
+from lab_os.stops import AI_WAITS, MARKS
 from lab_os.tools.mcp_server import LabServer
 
 log = logging.getLogger(__name__)
@@ -123,11 +124,14 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
     # ---------- the brain ----------
 
     @server.tool(annotations=STOPS)
-    async def restart_lab_os(ctx: Context) -> dict:
+    async def restart_lab_os() -> dict:
         """Restart lab-os, like ⚙ → Restart Now: stop any move, let go of the arms (an SO-101
         goes limp: if it's lifted, it drops), and start again with the same options. Every page
         comes back by itself. This connection ends too."""
-        server.check_resume(ctx, "restart_lab_os", {})  # a new start has no STOP (issue #652)
+        if MARKS.something:  # a new start has no STOP: only a person ends one (issue #750)
+            why = f"A STOP is on, and a restart would end it. {AI_WAITS}"
+            app[TOOLS].calls.write("restart_lab_os", {}, "refused", why)
+            raise ToolError(f"Refused: {why}")
         return await shutdown_api.stop_brain(app, restart=True, asker=ASKER)
 
     @server.tool(annotations=STOPS)

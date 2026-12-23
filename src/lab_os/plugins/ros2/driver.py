@@ -33,6 +33,7 @@ import time
 from dataclasses import dataclass
 
 from lab_os import logparts
+from lab_os.plugins.desk import Desk
 from lab_os.plugins.ros2.rosbridge import Rosbridge
 
 log = logging.getLogger(__name__)
@@ -271,7 +272,7 @@ class Ros2Robot:
         await self.bridge.run()
 
 
-class Ros2Desk:
+class Ros2Desk(Desk):
     """Drives one ROS 2 robot for the pages and AI tools: control, STOP, the freeze and the Speed
     slider (0 … 1 of the caps). The same rules as the Raspbot's desk: the first page to drive has
     control until it lets go or closes; a held button sends again every 100 ms; when the input
@@ -283,24 +284,27 @@ class Ros2Desk:
     TICK_S = 0.1
 
     def __init__(self, robot: Ros2Robot, speed: float = 0.5) -> None:
+        super().__init__()
         self.robot = robot
         self.speed = 0.5
         self.set_speed(speed)
-        self.driver = None
         self.moving = ""
         self._last_input = 0.0
-        self.held: set = set()  # pages whose button is held now, also the refused ones
-        self._blocked: set = set()  # pages that held a button at STOP: they must let go first
         self._check: asyncio.Task | None = None
         # the page (or AI tool) whose press started the check, until it lets go: also after the
         # check ended, because its held button drives next
         self._check_by = None
-        self.stops = 0
         self.message = ""  # the last refusal, for the status
 
     @property
     def name(self) -> str:
         return self.robot.name
+
+    @property
+    def mover(self) -> object | None:
+        """The stop check moves the robot too, before anybody drives it."""
+        checking = self._check is not None and not self._check.done()
+        return self.driver or (self._check_by if checking else None)
 
     def status(self, page=None) -> dict:
         r = self.robot
@@ -395,15 +399,14 @@ class Ros2Desk:
         self._blocked.add(page)
         await self._halt(always=True)
 
-    async def stop(self, by: str = "") -> None:
-        """STOP, from any page: a zero velocity at once; every page that holds a button must let
-        go first, not only the one that drove or started the stop check (issue #647)."""
-        self._blocked |= self.held
+    async def stop(self, by: str = "") -> bool | None:
+        """A STOP button, or an AI's own stop: a zero velocity at once; every page that holds a
+        button must let go first, not only the one that drove or started the stop check (issue
+        #647)."""
         self.driver = None
-        self.stops += 1
         self._end_check()
         log.info("ros2: STOP pressed for %s%s", self.robot.name, f" ({by})" if by else "")
-        await self._halt(always=True)
+        return await self._halt(always=True)
 
     def _end_check(self) -> bool:
         """Cancel the stop check, which moves the robot too. Returns whether it still ran. The
@@ -414,10 +417,13 @@ class Ros2Desk:
         self._check.cancel()
         return True
 
-    async def _halt(self, always: bool = False) -> None:
+    async def _halt(self, always: bool = False) -> bool | None:
+        """False: it was connected, and the zero velocity did not go out."""
         if self.moving or always:
             self.moving = ""
-            await self.robot.stop()
+            connected = self.robot.connected
+            return await self.robot.stop() or (False if connected else None)
+        return None
 
     async def tick(self) -> None:
         """The freeze: the driver's input stopped coming, so the brain sends a zero velocity."""

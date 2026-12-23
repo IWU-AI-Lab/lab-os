@@ -63,7 +63,6 @@ PLUGIN = RobotPlugin(
     title="Raspbot",
     kinds=("raspbot",),
     stop=_hook("stop"),
-    stops=_hook("stops"),
     live_kind="robot",
     pages=(
         Page(

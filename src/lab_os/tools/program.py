@@ -8,8 +8,9 @@ RestrictedPython) and runs in a worker thread with only the functions below and 
 builtins. Each robot call goes to the brain's event loop as `RobotTools.call`, so it has every
 check an AI tool's call has (STOP, the soft limits, the floor, the venue, one controller at a
 time) and shows on the AI Control page. The program ends:
-- at the time limit, or when STOP is pressed (a line tracer checks both, also in a loop that
-  calls nothing), or when a move says it was stopped;
+- at the time limit, or at a STOP of the AI or of a robot that it used (a line tracer checks both,
+  also in a loop that calls nothing; a call that runs then is cut off), or when a move says it was
+  stopped;
 - when the screen that started it loses May drive (lab_os.asker, issue #653), in the same way;
 - when a real arm takes the place of the fake arm that it used (lab_os.new_arm, issue #728);
 - at a refusal, or at any error (the line is reported).
@@ -26,6 +27,7 @@ call shows on the AI Control page under the program's number.
 """
 
 import asyncio
+import concurrent.futures
 import io
 import logging
 import math
@@ -51,12 +53,14 @@ from RestrictedPython.Guards import (
 from lab_os.asker import ASKER, DRIVE_TAKEN, TASK_ROBOT, asked_by
 from lab_os.new_arm import NEW_ARM, START_ARM, StartArm
 from lab_os.robots.profiles import Profile
+from lab_os.stops import BEGAN, MARKS
 from lab_os.tools.calllog import PROGRAM
 from lab_os.tools.shots import Shot, now
 
 log = logging.getLogger(__name__)
 
 DEFAULT_LIMIT_S = 120.0
+STOP_LOOK_S = 0.05  # how often a program that waits for a call looks for a STOP
 MAX_LIMIT_S = 300.0
 CALL_TIMEOUT_S = 90.0  # one robot call (a pick takes ~20 s on the real arm)
 MAX_CODE_CHARS = 8000
@@ -410,20 +414,19 @@ def _crop(jpeg: bytes, x: int, y: int, w: int, h: int) -> bytes:
 class ProgramRunner:
     """Runs a robot program for the MCP tool `run_program`. `robots()`: the robots it can drive
     now, the default first; each offers the functions of its profile's skills (a program written
-    for one robot runs on any robot with the same skills). `stops()`: how many times STOP was
-    pressed so far. `session`: what the program keeps for the next one; `number`: the program's
-    number in the call log."""
+    for one robot runs on any robot with the same skills). `session`: what the program keeps for the
+    next one; `number`: the program's number in the call log."""
 
     def __init__(
         self,
         robots: Callable[[], list[ProgramRobot]],
         loop: asyncio.AbstractEventLoop,
-        stops: Callable[[], int],
         session: ProgramSession | None = None,
         number: int | None = None,
     ):
-        self.robots, self.loop, self.stops = robots, loop, stops
-        self.start_stops = stops()  # now, not when the worker thread starts (issue #625)
+        self.robots, self.loop = robots, loop
+        # the STOPs so far: now, not when the worker thread starts (issue #625)
+        self.began = MARKS.snapshot() if BEGAN.get() is None else BEGAN.get()
         self.asker = ASKER.get()  # the screen that started it (issue #653)
         # the arms now, before any other takes their place (issue #728); those that count: the
         # AI task's that runs it, and each arm that the program used
@@ -571,8 +574,12 @@ class ProgramRunner:
                 return DRIVE_TAKEN
             if any(s.replaced for s in self.used):
                 return NEW_ARM
-            stop = stopped.is_set() or self.stops() != self.start_stops
-            return "STOP was pressed" if stop else ""
+            return "STOP was pressed" if stopped.is_set() or pressed() else ""
+
+        def pressed() -> bool:
+            """A STOP of the AI, or of a robot that the program (or its task) uses."""
+            used = {self.task, *list(session.robots)}
+            return any(MARKS.ended(name, self.began) for name in used)
 
         def which(name: str | None, skill: str, tool: str, camera: str = "") -> ProgramRobot:
             moves = tool not in READS
@@ -630,12 +637,21 @@ class ProgramRunner:
                 session.robots.add(r.name)
                 if any(s.replaced for s in self.used):
                     raise Stopped(NEW_ARM)
-                with asked_by(self.asker):
+                if pressed():  # also a STOP of this robot before the program used it
+                    raise Stopped("STOP was pressed")
+                with asked_by(self.asker), MARKS.request(self.began):
                     return await r.call(tool, **args)
 
             fut = asyncio.run_coroutine_threadsafe(tagged(), self.loop)
+            until = time.monotonic() + CALL_TIMEOUT_S
+            while not concurrent.futures.wait([fut], STOP_LOOK_S).done:
+                if pressed():  # the robot stopped already: the call must not hold the end up
+                    fut.cancel()
+                    raise Stopped("STOP was pressed")
+                if time.monotonic() > until:
+                    break
             try:
-                out = fut.result(CALL_TIMEOUT_S)
+                out = fut.result(0)
             except Stopped:
                 raise
             except Exception as e:

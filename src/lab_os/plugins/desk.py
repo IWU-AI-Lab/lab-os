@@ -1,0 +1,116 @@
+"""The shared part of a plug-in robot's controller (issue #750): `RaspbotDesk`, `Ros2Desk`, more.
+
+A desk derives from `Desk`, and has no code for STOP except what stops its robot (`stop`):
+- Each method in `Desk.MOVES` that it has (`press`, `look`) asks the marks (`lab_os.stops`) before
+  it runs, so no page and no AI moves a stopped robot. These methods get the page (or the AI tool)
+  first, and return "" or a sentence that says why not.
+- After `stop(by)`, the AI requests that use the robot end, and every page that holds a button must
+  let go first. `stop` returns False when the command did not go out: STOP is not confirmed.
+"""
+
+import functools
+import time
+from collections.abc import Awaitable, Callable
+
+from lab_os.stops import MARKS, by_ai
+
+LET_GO_S = 0.5  # a look stick that sent nothing for this long was let go (it sends no `release`)
+LET_GO = "Let go of the stick after STOP, then move it again."
+
+
+def _asks_first(move: Callable[..., Awaitable[str]]) -> Callable[..., Awaitable[str]]:
+    looks = move.__name__ == "look"
+
+    @functools.wraps(move)
+    async def asked(self: "Desk", page, *args, **kw) -> str:
+        if why := MARKS.why_not(self.name):
+            if not by_ai():
+                self._wait_for_release(page, looks)
+            return why
+        if by_ai():
+            self._ai_pages = {p for p in self._ai_pages if p is self.mover} | {page}
+        elif looks and self._still_looks(page):
+            return LET_GO
+        return await move(self, page, *args, **kw)
+
+    return asked
+
+
+def _ends_requests(stop: Callable[..., Awaitable]) -> Callable[..., Awaitable[bool]]:
+    @functools.wraps(stop)
+    async def stops(self: "Desk", by: str = "") -> bool:
+        MARKS.hit(self.name)
+        now = time.monotonic()
+        self._blocked |= self.held  # not only the driver (issue #647)
+        self._look_blocked |= {p for p, at in self._look_at.items() if now - at <= LET_GO_S}
+        self.stop_failed = await stop(self, by) is False
+        return not self.stop_failed
+
+    return stops
+
+
+class Desk:
+    """One robot that the pages and the AI tools share: who drives, STOP, and the AI's part."""
+
+    MOVES = ("press", "look")
+
+    def __init_subclass__(cls, **kw) -> None:
+        super().__init_subclass__(**kw)
+        for name in cls.MOVES:
+            if name in cls.__dict__:
+                setattr(cls, name, _asks_first(cls.__dict__[name]))
+        if "stop" in cls.__dict__:
+            cls.stop = _ends_requests(cls.__dict__["stop"])
+
+    def __init__(self) -> None:
+        self.driver = None  # the page (or the AI tool) that drives, or None
+        self.held: set = set()  # pages whose button or stick is held now, also the refused ones
+        self._blocked: set = set()  # pages that held a button at STOP: they must let go first
+        self._look_at: dict = {}  # page → when its look stick last sent (monotonic)
+        self._look_blocked: set = set()  # pages whose look stick was held at STOP
+        self.stop_failed = False  # the last stop command did not go out: it may still move
+        self._ai_pages: set = set()  # an AI's: the one that moves the robot, and the last to ask
+
+    @property
+    def name(self) -> str:
+        raise NotImplementedError
+
+    @property
+    def mover(self) -> object | None:
+        """Who moves the robot now: the driver, or who started another move of it."""
+        return self.driver
+
+    @property
+    def stops(self) -> int:
+        """How many times this robot was stopped so far."""
+        return MARKS.count(self.name)
+
+    def _wait_for_release(self, page, looks: bool) -> None:
+        """This page's button or stick is held while the robot is stopped: it must be let go before
+        it moves the robot. After Resume, it moves nothing."""
+        if looks:
+            self._look_at[page] = time.monotonic()
+            self._look_blocked.add(page)
+        else:
+            self.held.add(page)
+            self._blocked.add(page)
+
+    def _still_looks(self, page) -> bool:
+        """The page's look stick has been held since STOP."""
+        now = time.monotonic()
+        self._look_at = {p: at for p, at in self._look_at.items() if now - at <= LET_GO_S}
+        held = page in self._look_blocked and page in self._look_at
+        self._look_blocked &= self._look_at.keys()
+        self._look_at[page] = now
+        return held
+
+    async def stop(self, by: str = "") -> bool | None:
+        """Stop the robot now, whoever drives it (a STOP button, or an AI's own stop). False: the
+        command did not go out."""
+        raise NotImplementedError
+
+    async def stop_ai(self, by: str = "") -> bool | None:
+        """Stop AI: stop the robot if an AI moves it now. A person who drives it goes on."""
+        if self.mover is not None and self.mover in self._ai_pages:
+            return await self.stop(by)
+        return None

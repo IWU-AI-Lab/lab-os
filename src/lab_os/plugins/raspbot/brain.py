@@ -36,11 +36,6 @@ async def stop(app: web.Application) -> None:
         await desk.stop("the brain")
 
 
-def stops(app: web.Application) -> int:
-    desk = app.get(RASPBOT)
-    return desk.stops if desk is not None else 0
-
-
 def _panel(desk: RaspbotDesk) -> dict:
     bot = desk.bot
     status = desk.status()

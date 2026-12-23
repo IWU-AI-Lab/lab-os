@@ -7,13 +7,14 @@ GET /api/ros2/status        the status once (the 3D model reads its URDF from it
 
 Messages (docs/dev/protocol.md → "The ROS 2 Control page"): {"type": "drive", "dir": "forward" |
 "back" | "left" | "right"} again every 100 ms while a button is held, {"type": "release"},
-{"type": "stop"}, {"type": "set_speed", "speed": 0 … 1}. The brain sends {"type": "ros2_status",
+{"type": "set_speed", "speed": 0 … 1}. The brain sends {"type": "ros2_status",
 ...} and {"type": "error", "message": ...}.
 
 Who may drive: the same rule as the Raspbot. A page on this computer, or from an address in
-`drive_from`, drives the real robot; any other page watches and can STOP. An open page follows a
-change of May drive at once (issue #624). While the venue does not permit motion, no page drives.
-The fake robot may be driven from anywhere.
+`drive_from`, drives the real robot; any other page watches. An open page follows a change of
+May drive at once (issue #624). While the venue does not permit motion, no page drives.
+The fake robot may be driven from anywhere. STOP and Resume come over /ws, as from every page
+(`lab_os.stop_desk`, issue #750).
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ import logging
 
 from aiohttp import WSMsgType, web
 
-from lab_os.activity import note
 from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.plugins.ros2.fake import FakeRosbridge
@@ -34,7 +34,6 @@ from lab_os.teleop.server import (
     MOTION_ALLOWED,
     ROBOT_PAGES,
     is_local,
-    stop_programs,
 )
 
 log = logging.getLogger(__name__)
@@ -75,16 +74,7 @@ async def ros2_ws(request: web.Request) -> web.WebSocketResponse:
             try:
                 raw = json.loads(msg.data)
                 kind = raw.get("type")
-                if kind == "stop":  # any page, watchers too
-                    who = str(raw.get("device") or "")[:32]
-                    stop_programs(request.app, who)  # first: it never waits for this robot
-                    await desk.stop(who)
-                    note(
-                        request.app,
-                        f"STOP pressed for {desk.name} on {who or request.remote}",
-                        "stop",
-                    )
-                elif kind == "set_speed" and may_drive(request):
+                if kind == "set_speed" and may_drive(request):
                     desk.set_speed(float(raw["speed"]))
                 elif kind == "release":  # also from a page that just became view-only
                     await desk.release(ws)

@@ -54,11 +54,6 @@ async def stop(app: web.Application) -> None:
         await desk.stop("the brain")
 
 
-def stops(app: web.Application) -> int:
-    desk = app.get(ROS2)
-    return desk.stops if desk is not None else 0
-
-
 def diagnostics(app: web.Application) -> list[dict]:
     """Its Diagnostics card: the connection, the stop check, the distance and the battery."""
     desk = app.get(ROS2)

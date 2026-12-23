@@ -17,12 +17,12 @@ WS  /ws          input page connects here; /ws?role=monitor for watchers
 Only one input page drives at a time ("has control"): the first page to send input while control is
 free. Others are ignored until the driver releases control (session_end or disconnect); it's handed
 over, never grabbed. While the AI tools move the arm (lab_os.tools), they have control and all
-teleop input is ignored, except A/X: from any page, at any time, it is STOP (issue #628). Any page,
-monitors included, can send `stop`; it also ends an AI move, and with two arms at once
-(`TeleopLoop.left`) it stops both arms. It also ends a program that a robot plug-in started and that
-drives a robot past the loop (`stop_programs`, issue #627); so does a robot page's own STOP. After
-each of these, Claude Code and the other MCP clients wait for Resume on AI Control (`AI_STOP`, issue
-#652). `GET /api/stop-warning` gives the words that the pages show near STOP.
+teleop input is ignored, except A/X: they are STOP from any page, at any time (issue #628).
+
+STOP and Resume (issue #750): any page, monitors included, can send `stop` with its targets: robots'
+names, "ai" or "all". `lab_os.stop_desk` does it. `resume` counts only from a screen that may drive.
+Every page of every robot sends them here, and gets the `stops` message: what is stopped and by
+which button, what is not confirmed, and the words near each STOP that lets an arm go limp.
 
 `local_control_only` (the brain sets it for a real arm served to the network): input pages from
 other computers are watchers, so another screen can show the hub and the arm but only STOP it.
@@ -46,6 +46,7 @@ at once (`close_sockets`), so the program doesn't wait for open pages (quick job
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -57,10 +58,10 @@ from aiohttp import WSCloseCode, WSMsgType, web
 
 from lab_os import REPO_ROOT
 from lab_os import plugins as robot_plugins
-from lab_os.activity import note
-from lab_os.ai_stop import AiStop
 from lab_os.asker import Asker
 from lab_os.plugins.base import NO_MOTION
+from lab_os.stop_desk import StopDesk
+from lab_os.stops import ALL
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.messages import XRFrame, parse_frame, parse_joint_frame
 from lab_os.teleop.recording import Recorder
@@ -71,9 +72,14 @@ WEB_DIR = Path(__file__).parent / "web"
 SHARED_WEB_DIR = Path(__file__).parents[1] / "web"
 MODELS_DIR = REPO_ROOT / "models"
 STATUS_HZ = 10
+STOPS_S = 0.25  # how often the `stops` message is made; at once after a press
 WATCH_HZ = 25  # arm_command to a page that doesn't drive: at most this many a second (454)
 MAX_WAITING = 100  # one page's queued messages, at most (a page that reads nothing)
-NEWEST_ONLY = ("status", "arm_command")  # a queued one is replaced by a newer one of its arm
+NEWEST_ONLY = (
+    "status",
+    "arm_command",
+    "stops",
+)  # a queued one is replaced by a newer one of its arm
 ARM_MESSAGES = ("arm_command", "arm_stop", "arm_resume")  # a page with `"arm": false` gets none
 CLOSE_WAIT_S = 1.0  # at most this long for the pages to answer the close, when the server stops
 
@@ -87,8 +93,8 @@ CLIENTS = web.AppKey("clients", set)
 PAGES = web.AppKey("pages", dict)  # page's WebSocket → its PageQueue (quick job 454)
 INPUTS = web.AppKey("inputs", set)
 OUTBOX = web.AppKey("outbox", asyncio.Queue)
-AI_STOP = web.AppKey("ai_stop", AiStop)  # a person's STOP, until Resume on AI Control (#652)
-STOP_HELD = web.AppKey("stop_held", set)  # the pages with A or X down now: one press, one STOP
+STOP_DESK = web.AppKey("stop_desk", StopDesk)  # the STOP and Resume buttons (issue #750)
+STOP_HELD = web.AppKey("stop_held", dict)  # page → its hands with A or X down now
 # The one input WebSocket that currently drives the arm, or None. A dict so handlers can mutate it.
 CONTROL = web.AppKey("control", dict)
 # Set to stop the server the way Ctrl+C does (the hub's "Shut down lab-os", quick job 6): `serve()`
@@ -289,40 +295,6 @@ async def _page_sender(app: web.Application, ws, queue: PageQueue) -> None:
             return
 
 
-def stop_programs(app: web.Application, who: str = "") -> None:
-    """A page's STOP, whichever robot the page is for: it ends the plug-ins' programs, and the AI
-    tools outside lab-os move no robot until Resume on AI Control (issue #652)."""
-    app[AI_STOP].press(who)
-    end_programs(app, who)
-
-
-def end_programs(app: web.Application, who: str = "") -> str:
-    """Each plug-in ends the programs it started that drive its robots past the loop (LeRobot
-    Control, the trained policy; issue #627). An AI's `stop` tool calls this too (issue #651).
-    Returns the warning that the pages show near STOP ("" when no such program ran)."""
-    warning = stop_warning(app)
-    for p in app[ROBOT_PLUGINS]:
-        if p.page_stop is None:
-            continue
-        try:
-            p.page_stop(app, who)
-        except Exception:  # the others must still stop
-            log.exception("%s: STOP failed", p.title)
-    return warning
-
-
-def stop_warning(app: web.Application) -> str:
-    """What the pages show near STOP now, "" for nothing."""
-    return " ".join(t for p in app[ROBOT_PLUGINS] if p.stop_warning and (t := p.stop_warning(app)))
-
-
-async def api_stop_warning(request: web.Request) -> web.Response:
-    """Asked once a second by every page that shows STOP (/web/stop-warning.js)."""
-    return web.json_response(
-        {"warning": stop_warning(request.app)}, headers={"Cache-Control": "no-store"}
-    )
-
-
 def _release_control(app: web.Application, ws) -> None:
     """The driving page let go (or vanished): freeze (dead-man) and free control for others."""
     if app[CONTROL].get("ws") is ws:
@@ -370,37 +342,50 @@ async def check_drivers(app: web.Application) -> None:
             log.error("May drive changed, and a robot page's check failed", exc_info=e)
 
 
-def _page_stop(app: web.Application, ws, what: str, stop: Callable[[], None]) -> None:
-    """STOP from a page: its button, or A/X in the headset (`what`, for the log)."""
-    stop()
-    log.info("STOP pressed %s", what)
-    who = app[NAMES].get(ws, "") if ws is not None else ""
-    note(app, f"STOP pressed on {who}" if who else "STOP pressed", "stop")
-    stop_programs(app, who)
+def _targets(raw: dict) -> list[str]:
+    targets = raw.get("targets")
+    return [str(t) for t in targets] if isinstance(targets, list) else []
+
+
+def _device(app: web.Application, raw: dict, ws) -> str:
+    """The device that sent this message: as the message says, else as its page's `hello` said."""
+    return str(raw.get("device") or (app[NAMES].get(ws) if ws is not None else "") or "")[:32]
+
+
+def _arms_of_page(app: web.Application) -> list[str]:
+    """The arms that Arm Control drives: with two arms, one press stops both."""
+    loop = app[LOOP]
+    return [x.arm.name for x in (loop, loop.left) if x is not None]
 
 
 def _stop_buttons(app: web.Application, frame: XRFrame, ws) -> None:
-    """A or X in the headset is STOP, whoever drives: also during an AI move (issue #628). One
-    press is one STOP; while it stays down, no AI move and no plug-in's program runs (#627)."""
-    if not any(c.buttons.get("a") for c in frame.hands.values()):
-        app[STOP_HELD].discard(ws)
+    """A or X in the headset, on Arm Control: Stop of its arms. A and X together: Stop All (issue
+    #750). Whoever drives, and also during an AI move. One press is one STOP: the first button acts
+    at once, and the second one adds Stop All."""
+    down = {hand for hand, c in frame.hands.items() if c.buttons.get("a")}
+    before = app[STOP_HELD].get(ws, set())
+    app[STOP_HELD][ws] = down
+    if down <= before:
         return
-    if ws not in app[STOP_HELD] or app[LOOP].motion_active:
-        app[STOP_HELD].add(ws)
-        _page_stop(app, ws, "with A or X", app[LOOP].stop_button)
-    elif stop_warning(app):
-        stop_programs(app, app[NAMES].get(ws, "") if ws is not None else "")
+    who = app[NAMES].get(ws, "") if ws is not None else ""
+    app[STOP_DESK].stop([ALL] if len(down) > 1 else _arms_of_page(app), who)
 
 
-def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = True) -> bool:
+def handle_message(
+    app: web.Application, raw: dict, ws=None, is_input: bool = True, may_resume: bool = True
+) -> bool:
     """Apply one message from a client. Returns False if it was ignored because another page has
-    control (so the caller can tell that page)."""
+    control (so the caller can tell that page). `may_resume`: its screen may drive."""
     loop = app[LOOP]
     kind = raw.get("type")
     if kind == "stop":  # from any page, monitors included
-        _page_stop(app, ws, f"on {'an input' if is_input else 'a monitor'} page", loop.stop)
+        app[STOP_DESK].stop(_targets(raw), _device(app, raw, ws))
         if app[RECORDER]:
             app[RECORDER].write(raw)
+        return True
+    if kind == "resume":
+        if may_resume:
+            app[STOP_DESK].resume(_targets(raw), _device(app, raw, ws))
         return True
     if kind == "hello":  # input pages and view-only ones (another screen's Quest) alike
         log.info("input page connected: %s", raw.get("agent", "?"), extra=ROUTINE)
@@ -464,6 +449,23 @@ def handle_message(app: web.Application, raw: dict, ws=None, is_input: bool = Tr
     return True
 
 
+async def _tell_stops(request: web.Request, queue: PageQueue) -> None:
+    """Send this page the `stops` message each time it changed, at once after a press."""
+    desk, last = request.app[STOP_DESK], None
+    while True:
+        changed = desk.changed
+        try:
+            msg = desk.state() | {"may_resume": screen_may_drive(request)}
+        except Exception:  # one bad answer must not end it
+            log.exception("the STOP state failed")
+        else:
+            if msg != last:
+                last = msg
+                queue.put(msg, json.dumps(msg))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(changed.wait(), STOPS_S)
+
+
 async def websocket(request: web.Request) -> web.WebSocketResponse:
     app = request.app
     ws = web.WebSocketResponse(heartbeat=5.0)
@@ -478,6 +480,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
     queue = app[PAGES][ws] = PageQueue()
     sender = asyncio.create_task(_page_sender(app, ws, queue))
     app[LINKS][ws] = {"remote": request.remote or "", "agent": "", "device": ""}
+    stops = asyncio.create_task(_tell_stops(request, queue))
     if is_input:
         app[INPUTS].add(ws)
         app[ARM_PAGES][ws] = lambda: is_local(request) or request.remote in app[DRIVE_FROM]
@@ -489,7 +492,9 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
             if msg.type != WSMsgType.TEXT:
                 continue
             try:
-                accepted = handle_message(app, json.loads(msg.data), ws, ws in app[INPUTS])
+                accepted = handle_message(
+                    app, json.loads(msg.data), ws, ws in app[INPUTS], screen_may_drive(request)
+                )
             except (ValueError, TypeError, KeyError) as e:
                 bad += 1
                 if bad == 1 or bad % 100 == 0:
@@ -504,8 +509,9 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
                 told_busy = False
     finally:
         sender.cancel()
+        stops.cancel()
         app[CLIENTS].discard(ws)
-        app[STOP_HELD].discard(ws)
+        app[STOP_HELD].pop(ws, None)
         app[PAGES].pop(ws, None)
         app[NAMES].pop(ws, None)
         app[LINKS].pop(ws, None)
@@ -630,8 +636,7 @@ def create_app(
     app[CLIENTS] = set()
     app[PAGES] = {}
     app[INPUTS] = set()
-    app[STOP_HELD] = set()
-    app[AI_STOP] = AiStop()
+    app[STOP_HELD] = {}
     app[OUTBOX] = asyncio.Queue()
     app[CONTROL] = {"ws": None}
     app[NAMES] = {}
@@ -646,6 +651,7 @@ def create_app(
     app[DRIVE_FROM] = set(drive_from)
     app[DRIVE_LOST] = {}
     app[ROBOT_PLUGINS] = list(robot_plugins.active() if plugins is None else plugins)
+    app[STOP_DESK] = StopDesk(app, loop)
     if root_page:
         app.router.add_get("/", index)
     app.router.add_get(ARM_CONTROL_PAGE, index)
@@ -654,7 +660,6 @@ def create_app(
     app.router.add_get("/monitor/{kind}", monitor)
     app.router.add_get("/webcam", webcam)
     app.router.add_get("/theme.json", theme)
-    app.router.add_get("/api/stop-warning", api_stop_warning)
     app.router.add_get("/ws", websocket)
     app.router.add_get("/plugins.js", plugins_js)
     app.router.add_get("/static/arm/kinds.js", kinds_js)  # before /static: made from the plug-ins

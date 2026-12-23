@@ -6,8 +6,11 @@ between the two resets both, so nothing carries over.
 
 A third source: a `Motion` from the AI tools (lab_os.tools.robot): joint waypoints followed at a
 capped speed. While one runs, the AI tools have control and teleop input is refused (the server
-checks `motion_active`); STOP, like every freeze, ends it. A/X is STOP too, also during a move:
-the server calls `stop_button()` (issue #628).
+checks `motion_active`); STOP, like every freeze, ends it.
+
+Stopped (issue #750): the loop asks `lab_os.stops` in each tick and at each start of a move. While a
+STOP is on for its arm, nothing moves the arm; after Resume, the driver must let go and take the
+grip or the keys again.
 
 The arm's USB (quick job 27): for drivers that can tell (`port_present()`), the loop checks every
 `link_check_s` that the port is still there. When it goes: freeze, end any move, let go of the
@@ -18,11 +21,12 @@ meantime is refused, and tried again later). The clutch must be released and gra
 
 Two arms at once (preview 3, 2026-11-19): `left` is a second loop for a second arm, driven by the
 left controller (its mapper's `hand`), while this one follows the right. Both read the same
-`InputState`, so the dead-man rule, one input page at a time and A/X freeze both. STOP, the speed
-and a venue's caps and the mode (relative or 1:1) are passed on to it. The left arm is pose input
-only (the Quest page measures the left hand from the left 3D arm, so 1:1 works for it too);
-jogging and the AI tools drive only this loop's arm. Its `arm_*` messages carry its own `device`
-(the pages' ArmFeed tells the two arms apart by it); its state is the `left_arm` part of `status`.
+`InputState`, so the dead-man rule, one input page at a time and A/X freeze both. The speed
+and a venue's caps and the mode (relative or 1:1) are passed on to it. `stop()` stops one arm. The
+left arm is pose input only (the Quest page measures the left hand from the left 3D arm, so 1:1
+works for it too); jogging and the AI tools drive only this loop's arm. Its `arm_*` messages carry
+its own `device` (the pages' ArmFeed tells the two arms apart by it); its state is the `left_arm`
+part of `status`.
 
 STOP not confirmed (issue #623): when the arm's stop command fails, nothing drives the arm (it is
 `frozen`), but it may still move. `stop_failed` says so in `status`, and no `arm_stop` goes out.
@@ -52,6 +56,7 @@ from pathlib import Path
 
 from lab_os.asker import Asker
 from lab_os.robots.base import Arm
+from lab_os.stops import MARKS
 from lab_os.teleop.jog import JogMapper
 from lab_os.teleop.mapping import MODES, ClutchMapper
 from lab_os.teleop.messages import JointFrame, XRFrame
@@ -196,7 +201,6 @@ class TeleopLoop:
     last_command_t: float = -1e9  # monotonic time of the last arm_command (quick job 73)
     # lab-os is shutting down or restarting (why), or None: nothing moves any more (quick job 44)
     shutting_down: str | None = None
-    stops: int = 0  # how many times STOP was pressed: a running AI program ends on a new one (81)
     _stop_failed: bool = False  # the last stop command raised (read `stop_failed`)
     _stop_held: bool = False  # A or X was down in the last tick: a new press is a new STOP
     _late_logged: float = -1e9  # when "the arm loop was late" was last logged
@@ -214,6 +218,11 @@ class TeleopLoop:
             self.on_command(msg)
 
     @property
+    def stops(self) -> int:
+        """How many times this arm was stopped so far."""
+        return MARKS.count(self.arm.name)
+
+    @property
     def motion_active(self) -> bool:
         return self.motion is not None
 
@@ -223,6 +232,8 @@ class TeleopLoop:
             raise RuntimeError(self.shutting_down)
         if not self.arm_connected:
             raise RuntimeError(f"{self.arm.name} is disconnected")
+        if why := MARKS.why_not(self.arm.name, ai=True):
+            raise RuntimeError(why)
         if self.motion is not None:
             raise RuntimeError("another move is running")
         motion.start_from(self.arm.read_joints() | (self.held_goal or {}))
@@ -387,13 +398,12 @@ class TeleopLoop:
                 f.write(json.dumps(entry) + "\n")
 
     def stop(self, why: str = "stopped") -> None:
-        """STOP button on any page: freeze now; the driver must release and re-grab the clutch.
-        Always sends the stop command, so a second STOP tries again after one that failed.
-        `why`: what an AI move that was running is told. The left arm freezes too."""
-        self.stops += 1
+        """Freeze this arm now (its STOP button, or an AI's own stop); the driver must release and
+        re-grab the clutch. Always sends the stop command, so a second STOP tries again after one
+        that failed. `why`: what an AI move that was running is told."""
+        MARKS.hit(self.arm.name)
+        self._stop_held = True  # the next tick sees the same A or X: not a second stop command
         self._freeze(why, again=True)
-        if self.left:
-            self.left.stop(why)
 
     def release(self) -> None:
         """The driving page let go of control: freeze now, not in the next tick. Another page that
@@ -404,14 +414,6 @@ class TeleopLoop:
             self._freeze()
         if self.left:
             self.left.release()
-
-    def stop_button(self) -> None:
-        """A or X was pressed: STOP, also during an AI move. The next tick sees the same press in
-        the input: it must not send the stop command again."""
-        self.stop()
-        self._stop_held = True
-        if self.left:
-            self.left._stop_held = True
 
     def shut_down(self, why: str) -> None:
         """lab-os is shutting down (or restarting): freeze both arms now, and refuse every move
@@ -596,6 +598,8 @@ class TeleopLoop:
         if self.motion is not None:
             if self.motion.asker is not None and self.motion.asker.lost:  # issue #653
                 self._freeze()  # not a STOP: the other screens' requests go on
+            elif MARKS.why_not(self.arm.name, ai=True):
+                self.stop()
             else:
                 self._step_motion(dt)
             return
@@ -607,8 +611,10 @@ class TeleopLoop:
         )
         new_stop = live and stop_pressed and not self._stop_held
         self._stop_held = live and stop_pressed
-        if not live or frame is None or stop_pressed or (self.is_left and kind == "joints"):
-            self._freeze(again=new_stop)  # the left arm: jogging is for the right arm only
+        no_input = not live or frame is None or stop_pressed
+        # the left arm: jogging is for the right arm only
+        if no_input or MARKS.stopped(self.arm.name) or (self.is_left and kind == "joints"):
+            self._freeze(again=new_stop)
             return
         if kind != self.input_kind:
             if self.input_kind is not None:
