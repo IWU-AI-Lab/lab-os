@@ -169,7 +169,7 @@
     $("#lr-start").disabled = !c.ok || c.running || !c.here;
     $("#lr-stop").hidden = !c.running || !c.here;
     $("#lr-log").textContent = (c.log || []).join("\n");
-    // also on another screen: what ended it (a STOP on any page does)
+    // also on another screen: what ended it (Stop All or Stop so101-green, on any page)
     $("#lr-msg").textContent = !c.here && !c.said ? "It starts only on the brain's computer."
       : c.said || (c.running ? "Rerun opened in its own window." : "");
   }

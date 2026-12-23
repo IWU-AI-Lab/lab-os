@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — LeLab says "stopped" also when its teleoperation did not stop (issue #750)
+**What:** read in LeLab's code (2026-12-10, `1dcaf42`), not seen in the lab. `POST /stop-teleoperation` waits up to 5 s for its thread. Then it answers with success, also when the thread still runs. Its status says "not active" in both cases.
+**Cause:** LeLab clears its own flag before the thread has ended.
+**Fix:** `plugins/so101/lelab.py` does not believe an answer that took 4.9 s or more: the pages say "STOP not confirmed" for `so101-green`. The other three stops are confirmed by their `-status` call.
+
 ### 2026-12-23 — The live services: a promise is not a tool call, and GPT-Live sees only over WebRTC
 **What:** for the live mode (issue #756, `docs/dev/live-mode.md`). (1) Gemini Live said "Right, opening the Command Center" 2 times in 10 and called no tool. (2) GPT-Live takes a camera only over WebRTC, with H.264: not over a WebSocket through the brain. (3) A Gemini session with pictures ends after 2 minutes. (4) GPT-Live's transcript can send only spaces while the person talks, and a space before a comma.
 **Why:** (1) the instructions let it speak first ("say a few words while it runs"). (3) that is the limit without `contextWindowCompression`.
@@ -57,10 +62,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 **Keep in mind:** the model's thoughts come back encrypted, and go with the next request. From GPT-6.2 on, the API drops them, with no error, when a message before them changed. The cache ends there too. So the loop only adds messages for these models. The pictures, the time and the path go in the last tool answer and stay there. The list of tools also stays the same: at the end, `tool_choice` permits only `finish`. Almost all repeated tokens then came from the cache (for example 8,730 of 10,299).
 **Since 2026-12-09:** a setup's `last_pictures` can limit the pictures of these models too. Then each older picture becomes a short text, and the cache and the thoughts end at the first one that changed. `sol`, `astra` and `strong` keep `all`.
 
-### 2026-12-08 — AI Control's STOP does not stop a Raspbot move that runs (found in issue #707, not fixed)
+### 2026-12-08 — AI Control's STOP does not stop a Raspbot move that runs (found in issue #707, fixed in issue #750)
 **What:** on the simulated Raspbot, an AI task turned the car. STOP in AI Control's Task panel was pressed. The wheels turned for 4.6 s more, until the move ended by itself. The AI task then ended as Stopped. It is the same with each model.
 **Cause:** AI Control sends the arms' `stop`. The task loop sees it, but it waits for the tool that runs, and it calls the car's `stop` only at the end. The Raspbot's own move looks only at the Raspbot's STOP count.
 **Until it is fixed:** to stop the Raspbot at once, press STOP on the Raspbot Control page or on Raspbot Monitor.
+**Fixed (2026-12-23, issue #750):** each STOP goes to the robot itself (`lab_os.stop_desk`), and the task loop cuts off the tool that runs. The same turn in the test mode, 3 times for each button: Stop AI, Stop raspbot1 and Stop All each stopped the wheels after 0.001 to 0.003 s, and the task ended after 0.1 s.
 
 ### 2026-12-08 — The AI stood in front of the chair and did not know it (issue #706)
 **What:** the task "Drive to the chair" ended as Failed, a foot from the chair. The detector (YOLOE) found no chair, the front sensor measured 80 cm, and the model believed both.

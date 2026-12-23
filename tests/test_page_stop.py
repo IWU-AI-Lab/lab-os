@@ -445,8 +445,12 @@ async def test_the_warning_is_beside_each_stop_that_ends_it(aiohttp_server, monk
         page = await browser.new_page(
             viewport={"width": 800, "height": 480}
         )  # small: GitHub draws 3D in software
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
         await page.goto(f"http://127.0.0.1:{server.port}{path}", wait_until="domcontentloaded")
         await words_of(page, CORNER, WARNING)
+        # a page with no robot for its own STOP: that button's error hid the words of Stop All
+        assert not [e for e in errors if "toUpperCase" in e]
         if path != "/training":  # its buttons can be below the edge of this small screen
             both = await page.evaluate(
                 "(t) => [...document.querySelectorAll('.stop-warn')]"

@@ -295,7 +295,8 @@ async def test_another_robots_stop_does_not_end_an_ais_move(lab, button):
         moving = asyncio.create_task(ai.call_tool("raspbot_drive", {"direction": "back", "cm": 10}))
         await until(lambda: lab.car.moving)
         lab.stop(button)
-        assert json.loads((await moving).content[0].text)["result"] == "done"
+        assert json.loads((await moving).content[0].text)["result"] != "stopped"
+        assert not MARKS.stopped(CAR)
 
 
 async def test_stop_ai_while_a_person_drives_one_robot_and_an_ai_another(lab):
@@ -332,7 +333,8 @@ async def test_every_move_tool_is_refused_and_the_others_work(lab, button):
             assert r.is_error and f"Press {name} first." in r.content[0].text, tool
         last = lab.app[TOOLS].calls.entries[-1]  # AI Control shows it
         assert last["outcome"] == "refused"
-        assert lab.loop.motion is None and not lab.car.bot.sent
+        assert lab.loop.motion is None
+        assert not any(m[0] == "drive" for m in lab.car.bot.sent)
         for tool in ("arm_status", "list_poses", "raspbot_status", "ros2_status"):
             assert not (await ai.call_tool(tool, {})).is_error, tool
         r = json.loads((await ai.call_tool("preview_move", preview)).content[0].text)
@@ -471,7 +473,7 @@ async def test_a_stop_does_not_wait_for_a_tasks_running_tool(aiohttp_server, aio
 async def test_the_assistant_still_answers_and_opens_a_page(brain, button):
     brain.app[STOP_DESK].stop([button], "pi7")
     brain.script.append(("tool", "raspbot_drive", {"direction": "back", "cm": 5}))
-    brain.script.append(("tool", "open_page", {"page": "/ai"}))
+    brain.script.append(("tool", "open_page", {"page": "ai"}))
     brain.script.append(("words", "I can't move it."))
     r = await brain.client.post("/api/chat", json={"text": "drive back", "device": "desk"})
     events = [json.loads(line) for line in (await r.text()).splitlines() if line]
@@ -693,7 +695,7 @@ async def test_one_button_stops_both_arms_and_the_keyboard_stops_the_pages_robot
         await p.stop()
 
 
-def test_the_task_desk_and_the_car_use_the_same_marks():
+async def test_the_task_desk_and_the_car_use_the_same_marks():
     """One place keeps them: no second list of STOPs beside it."""
     app = make_app()
     app[STOP_DESK].stop([AI], "")

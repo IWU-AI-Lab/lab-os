@@ -37,8 +37,8 @@ POST /api/ai-programs/end    {"session": "main"}: forget a program session (AI C
 GET /api/ai-task         AI Control's Task panel (issue #567): on or off, the limits, the setups
                          and robots to choose from, the task now or the last one
 POST /api/ai-task/start  {"task", "model", "robot", "continue"}: the brain runs the AI's loop for
-                         the task (this computer and drive_from only); STOP on any page ends it;
-                         "continue" true: a reply to the robot's last task (#694)
+                         the task (this computer and drive_from only); Stop AI, Stop All or its
+                         robot's STOP end it; "continue" true: a reply to its last task (#694)
 GET /api/ai-task/finished  its Finished Tasks list: each task's model, result, time and cost (#707)
 GET /api/ai-memory?robot=N  AI Control's Memory list (issue #569): the robot's notes and programs
 POST /api/ai-memory/delete  {"robot", "id"}: delete one (this computer and drive_from only)

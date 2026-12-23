@@ -202,7 +202,7 @@ With `run_program`, the AI writes one short Python program, and the brain runs i
 - **Which robot:** when only one connected robot can do a call, the call needs no name. When more than one can do it, give `arm=` or `robot=` with the name from `config/devices.yaml`. Without a name, the program ends with a sentence that lists the names (issue #752). In an AI task, a program moves only the task's robot.
 - **Memory:** the variables, functions and pictures stay for the next program in the same `session` (default `main`). The session ends with `end_session: true`, with **Forget** on AI Control (only on a screen that may drive), or when the brain stops.
 - **Limits:** no imports, no files, no network, no names that start with `_` (RestrictedPython). The time limit is 120 s by default, 300 s at most. One program runs at a time in a session.
-- **Safety:** every call has the same checks as a single tool call. STOP on any page, also a Raspbot or ROS 2 page, ends the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it.
+- **Safety:** every call has the same checks as a single tool call. Stop AI, Stop All and the STOP of the program's robot end the program at once, also in a loop that calls nothing. A refusal, a stopped move or an error also ends it.
 - AI Control shows the program ("Program 3") with its code, and each of its calls below it.
 
 ## Picking up
@@ -263,7 +263,7 @@ You can also give the goal to the assistant, on the hub or on the Phone Remote. 
 
 For each task:
 - **What you see:** each step shows in "What the AI did". The Task panel shows the step, the time and the cost so far, and at the end the result (Done, Failed, Can't do it, Stopped, Time limit, Cost limit or AI error) and the cost.
-- **STOP** on any page ends the task at once. The Task panel has its own STOP too.
+- **Stop AI**, **Stop All** and the STOP of the task's robot end the task at once.
 - **Continue** (issue #694): for 1 hour after a task on the selected robot ends, the Task panel shows **Continue** beside **Start**. Type a reply, for example a correction ("The blue cube is there. Only one face is blue."), and click **Continue**. The AI gets the last task's goal, its steps in short, its result, its last pictures and your reply. **Start** begins a new task, as before. A reply has the same limits and the same permission rules as a new task. After STOP, **Continue** is a new decision, as **Start** is. "What the AI did" shows "Task, continued".
 - **May drive:** if you turn May drive off for the device that started the task, the task ends at once and the robot holds still. The Task panel says why.
 - **Limits:** each task ends after **AI Task Time Limit** (5 min by default) or **AI Task Cost Limit** ($1.00 by default), both in ⚙ → Assistant. A task does not start when the monthly AI budget is used up. One task runs at a time. Only the brain's computer and the `drive_from` devices can start a task.

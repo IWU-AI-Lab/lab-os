@@ -762,6 +762,7 @@ async def test_look_turns_the_camera_but_never_takes_control():
     assert await desk.look(b, 0, 0) == "Another page has control."
     await desk.stop()
     assert "STOP" in await desk.look(a, 0, 0)
+    await desk.release(a)
     await asyncio.sleep(LET_GO_S + 0.05)  # its stick sent nothing: it was let go (issue #750)
     assert await desk.look(a, 0, 0) == ""
 

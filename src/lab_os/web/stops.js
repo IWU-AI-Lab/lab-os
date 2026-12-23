@@ -29,7 +29,9 @@ function use() {
   link = anyLink() || getLink("monitor");
   link.on("stops", (msg) => {
     state = msg;
-    for (const fn of listeners) fn(state);
+    for (const fn of listeners) {
+      try { fn(state); } catch (e) { reportError(e); } // one part's error never hides the words of another STOP
+    }
   });
   return link;
 }
@@ -100,6 +102,7 @@ export function stopButton(btn, targets, { line = null, resume = null, said = nu
   const show = () => {
     const now = targets(), s = stopState(now);
     btn.hidden = !now.length;
+    if (!now.length) { resume.hidden = line.hidden = true; return; } // no robot: no button and no words
     set(words, `Stop ${s.name}`);
     set(resume, `Resume ${s.name}`);
     resume.hidden = !s.stopped;

@@ -19,11 +19,12 @@ refuses; it never trusts the numbers it's given:
   (decision 2026-11-16, docs/dev/existing-work-teleop-ai.md).
 - **place_at** (issue #709): the partner of pick_at (above, straight down, open as far as needed,
   straight up); it turns the wrist only when asked, then back (issue #733).
-- **stop**: always allowed. STOP on any page also ends a move ("stopped"), and the whole request
-  that the move is part of (`request`, issue #625): after a STOP between two moves, for example
-  while a picture is taken, no later move of the request starts. The same when May drive is taken
-  away from the screen that started the request (lab_os.asker, issue #653), and when a real arm
-  took the place of the fake arm that the request began on (lab_os.new_arm, issue #728).
+- **stop**: always allowed. A STOP button (Stop AI, Stop All, or this arm's own; issue #750) also
+  ends a move ("stopped"), and the whole request that the move is part of (`request`, issue #625):
+  after a STOP between two moves, for example while a picture is taken, no later move of the
+  request starts. The same when May drive is taken away from the screen that started the request
+  (lab_os.asker, issue #653), and when a real arm took the place of the fake arm that the request
+  began on (lab_os.new_arm, issue #728).
 - **preview_move** (issue #566): the same checks for a move or a path of moves, with nothing
   moved: each move is planned from where the one before would end, and the answer says what
   would be refused or clipped, where the arm would end, how low it would go and the biggest
