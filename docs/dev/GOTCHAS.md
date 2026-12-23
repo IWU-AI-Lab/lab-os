@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — A Gemini voice spells "STOP" letter by letter, and the style has its own field
+**What:** the audition for issue #675 (`docs/dev/voice-models.md`). (1) `gemini-3.8-flash-tts` with a designed voice said "S-T-O-P is not confirmed" for "STOP is not confirmed". `gemini-3.8-flash-lite-tts` with the same voice said "stop". (2) A manner in the `speech_metadata` annotation (`style`) of `/v1beta/interactions` is not read aloud. (3) GPT-Live's `session.instructions.append` takes `content` as a plain string; a list of parts gets the error `invalid_type`.
+**Fix:** none in the code yet. The build of issue #675 must change "STOP" to "Stop" in the spoken text, then test it.
+
 ### 2026-12-23 — An AI task on the fake arm could move a real arm that was plugged in later (issue #728)
 **What:** started with no arm, the brain takes an SO-101 that is plugged in later, when the fake arm was still for 5 s. A model often thinks for longer between two moves. The robot tools keep their object and only change its arm, so the next move of the task went to the real arm.
 **Fix:** each AI request keeps the arm that it began on (`lab_os/new_arm.py`, a context variable as in #653). Tasks, programs, single calls and the assistant's questions compare it before each move, and end. The check and the start of the move run with no wait between them on the brain's loop. A new way to start AI moves must use `RobotTools.request` or `started_on` too.
