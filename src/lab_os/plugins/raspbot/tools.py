@@ -154,6 +154,10 @@ class RaspbotTools:
     def name(self) -> str:
         return self.desk.bot.name
 
+    @property
+    def connected(self) -> bool:
+        return self.desk.bot.connected
+
     max_speed_api = "/api/raspbot/max-speed"  # for the Max Speed box in AI Control's Task panel
 
     def start_task(self) -> None:

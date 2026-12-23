@@ -44,6 +44,10 @@ class Ros2Tools:
     def name(self) -> str:
         return self.desk.name
 
+    @property
+    def connected(self) -> bool:
+        return self.desk.robot.connected
+
     robot_arg = None  # one ROS 2 robot: its tools take no robot name
     look_tools = frozenset(("ros2_status", "ros2_camera"))
 

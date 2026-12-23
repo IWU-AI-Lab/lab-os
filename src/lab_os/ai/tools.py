@@ -14,6 +14,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from lab_os.asker import DRIVE_TAKEN
+from lab_os.new_arm import NEW_ARM
 from lab_os.tools.shots import META
 
 log = logging.getLogger(__name__)
@@ -95,6 +96,9 @@ STOPPED = (
 
 # The same after May drive was taken away from the asking screen (issue #653)
 TAKEN = f"Error: {DRIVE_TAKEN} Nothing moves any more. Tell the person why the request ended."
+
+# The same after a real arm took the place of the fake one during the question (issue #728)
+REPLACED = f"Error: {NEW_ARM} Nothing moves any more. Tell the person why the request ended."
 
 
 class ChatTools:
