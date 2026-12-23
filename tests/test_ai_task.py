@@ -97,7 +97,7 @@ async def test_a_task_looks_moves_and_finishes_on_the_fake_arm(aiohttp_server, s
     seen = []
     steps = [
         call("arm_status"),
-        call("move_joints", joints={"shoulder_pan": 3}, relative=True, arm="another-arm"),
+        call("move_joints", joints={"shoulder_pan": 3}, relative=True),
         call("finish", result="done", summary="Turned a little."),
     ]
     server = await aiohttp_server(scripted(steps, seen))
