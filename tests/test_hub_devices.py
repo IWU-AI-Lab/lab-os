@@ -302,7 +302,7 @@ def test_start_icon(tmp_path, monkeypatch):
 
 def test_serve_open_only_opens_when_a_brain_already_runs(monkeypatch, capsys):
     opened = []
-    monkeypatch.setattr(launch, "brain_answers", lambda port: True)
+    monkeypatch.setattr(launch, "running_mode", lambda port: "real")
     monkeypatch.setattr(launch, "bring_to_front", lambda device, port: None)  # no window yet
     monkeypatch.setattr(launch, "open_hub", lambda url: opened.append(url) or f"opened {url}")
     cli.main(["serve", "--open", "Desk", "--port", "8095"])
@@ -310,6 +310,82 @@ def test_serve_open_only_opens_when_a_brain_already_runs(monkeypatch, capsys):
     assert "already runs" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="isn't a device name"):
         cli.main(["serve", "--open", "the desk"])
+
+
+class _FakeBrain(http.server.BaseHTTPRequestHandler):
+    """A running brain, as its /api/status answers."""
+
+    body: bytes = b"{}"
+
+    def do_GET(self):  # noqa: N802 (the http.server name)
+        self.send_response(200 if self.path == "/api/status" else 404)
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def fake_brain(monkeypatch):
+    """Start a brain that answers `body`; returns its port."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _FakeBrain)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def answer(body: bytes) -> int:
+        monkeypatch.setattr(_FakeBrain, "body", body)
+        return server.server_port
+
+    yield answer
+    server.shutdown()
+    server.server_close()
+
+
+REAL = b'{"venue": "lab", "simulated": false}'
+SIMULATED = b'{"venue": "lab", "simulated": true}'
+OLDER = b'{"venue": "lab"}'  # a version from before the test mode: treated as real
+
+
+@pytest.mark.parametrize(
+    ("body", "simulate", "refused"),
+    [
+        (REAL, False, None),
+        (SIMULATED, True, None),
+        (REAL, True, "A brain with the real robots already runs here"),
+        (SIMULATED, False, "A brain in the test mode already runs here"),
+        (OLDER, False, None),
+        (OLDER, True, "A brain with the real robots already runs here"),
+        (b"not json", True, "A brain with the real robots already runs here"),
+    ],
+)
+def test_serve_open_never_opens_a_brain_in_the_other_mode(
+    fake_brain, monkeypatch, capsys, body, simulate, refused
+):
+    """Issue #753: the test mode never opens a brain with real robots, nor the reverse."""
+    port = fake_brain(body)
+    shown = []
+    monkeypatch.setattr(launch, "bring_to_front", lambda *a: shown.append("front") or "front")
+    monkeypatch.setattr(launch, "open_hub", lambda url: shown.append("open") or "open")
+
+    def no_start(*args, **kwargs):
+        raise AssertionError("a second brain started")
+
+    monkeypatch.setattr(cli, "use_config", no_start)
+    argv = ["serve", "--open", "desk", "--port", str(port)] + ["--simulate"] * simulate
+    if refused:
+        with pytest.raises(SystemExit, match=refused):
+            cli.main(argv)
+        assert shown == []  # not even its window to the front
+    else:
+        cli.main(argv)
+        assert shown == ["front"]
+        assert "already runs here" in capsys.readouterr().out
+
+
+def test_no_brain_has_no_mode():
+    with http.server.HTTPServer(("127.0.0.1", 0), _FakeBrain) as server:
+        port = server.server_port
+    assert launch.running_mode(port) is None  # closed: nothing answers there
 
 
 def test_device_settings_reject_junk_in_the_file(tmp_path):
@@ -401,7 +477,7 @@ def test_a_second_tap_brings_the_one_hub_window_to_the_front(tmp_path, monkeypat
 
         opened = []
         monkeypatch.setattr(launch, "PROFILE", tmp_path)
-        monkeypatch.setattr(launch, "brain_answers", lambda port: True)
+        monkeypatch.setattr(launch, "running_mode", lambda port: "real")
         monkeypatch.setattr(launch, "open_hub", lambda url: opened.append(url) or "opened")
         cli.main(["serve", "--open", "desk", "--port", "8080"])
         assert opened == [] and "to the front" in capsys.readouterr().out
