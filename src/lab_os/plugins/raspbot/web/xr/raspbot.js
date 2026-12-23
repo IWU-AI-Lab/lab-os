@@ -27,8 +27,10 @@ import { minimal } from "/hub/xr/look.js";
 import { RaspbotHolo } from "./raspbot-holo.js";
 import { cutRect, drawWay, wayAt, wayWidth } from "/hub/xr/way.js";
 import { drawLabels, frontIndex, seeThrough } from "/web/object-labels.js";
+import { createStop } from "/web/stop.js";
 import { stopWarningPlane } from "/web/stop-warning-xr.js";
 import { theme } from "/web/theme.js";
+import { STOP_NOT_SENT } from "/web/words.js";
 import { raspbotMotion } from "/plugins/raspbot/raspbot-status.js";
 const LABELS = theme.labels || {}; // config/theme.yaml → labels
 
@@ -96,7 +98,7 @@ export class RaspbotModule {
     this.bar.mesh.userData.hit = { hit: (u, v) => this._barAt(u, v) };
     this.line = new CanvasPlane(VW, LINE_H, PX);
     this.line.mesh.position.set(0, BOTTOM + LINE_H / 2, 0);
-    this.line.mesh.userData.hit = { hit: () => ({ kind: "page" }) };
+    this.line.mesh.userData.hit = { hit: () => ({ kind: this.stops.closable ? "stop-note" : "page" }) };
     this.tally = new CanvasPlane(0.2, 0.055, PX);
     this.tally.mesh.position.set(-VW / 2 + 0.125, VY + VH / 2 - 0.045, 0.004);
     this.tally.mesh.visible = false;
@@ -131,10 +133,9 @@ export class RaspbotModule {
     this.coreDock.position.set(VW / 2 - 0.04, BOTTOM - 0.05, 0.03);
     this.group.add(this.coreDock);
     this.hover = null;
-    this.link = { send: (m) => {
-      if (m.type === "stop") this.waitForNeutral = true;
-      return this._send(m);
-    } }; // STOP from the bar (hub.js sends it)
+    // STOP: the right wing's (hub.js presses it) and A / X
+    this.stops = createStop((m) => this._send(m), { page: false });
+    this.link = { stops: this.stops, stop: () => { this.waitForNeutral = true; return this.stops.send(); } };
   }
   targets() { return [this.bar.mesh, this.ctl.p.mesh, this.video.mesh, this.info.p.mesh, this.line.mesh, this.grabBar.mesh]; }
   /** The window bar: ⏻, EXIT and × at its right end (hub.js does what they do), the title elsewhere. */
@@ -171,6 +172,7 @@ export class RaspbotModule {
   }
   close() {
     this.closed = true;
+    this.stops.went(); // this window's STOP is not sent later
     clearTimeout(this.retry);
     if (this.ws) { this._send({ type: "release" }); this.ws.close(); this.ws = null; } // the car stops
     if (this.img) { this.img.onload = this.img.onerror = null; this.img.removeAttribute("src"); this.img.remove(); this.img = null; }
@@ -181,9 +183,10 @@ export class RaspbotModule {
     this.sent = { look: null, lookT: 0, driveT: 0, driving: false };
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/raspbot`);
     ws.onmessage = (e) => this._message(JSON.parse(e.data));
-    ws.onopen = () => { if (this.labels.on) this._send({ type: "labels", on: true }); }; // after a reconnect
+    ws.onopen = () => { this.stops.opened(); if (this.labels.on) this._send({ type: "labels", on: true }); }; // after a reconnect
     ws.onclose = () => {
       if (this.ws !== ws || this.closed) return;
+      this.stops.closed();
       this.status = null;
       this.waitForNeutral = true; // the brain forgot this window: a stick still held must not drive after a STOP
       setTimeout(() => this.ws === ws && this._connect(), 2000);
@@ -264,7 +267,7 @@ export class RaspbotModule {
       if (!gp || (key !== "left" && key !== "right")) continue;
       const x = gp.axes[2] || 0, y = gp.axes[3] || 0;
       const a = !!gp.buttons[4]?.pressed; // A (right) / X (left): STOP
-      if (a && !this.btn[`a${key}`]) this.link.send({ type: "stop" });
+      if (a && !this.btn[`a${key}`]) this.link.stop();
       this.btn[`a${key}`] = a;
       if (key === "left") {
         if (Math.hypot(x, y) > DEAD) {
@@ -480,8 +483,10 @@ export class RaspbotModule {
   }
   _paintLine() {
     const s = this.status, fresh = performance.now() - this.said.t < 6000;
+    const { notSent, closable } = this.stops;
     let text, bad = false;
-    if (fresh) ({ text, bad } = this.said);
+    if (notSent) text = closable ? `${STOP_NOT_SENT}   ×` : STOP_NOT_SENT; // × : a press closes it (issue #751)
+    else if (fresh) ({ text, bad } = this.said);
     else if (!s) text = "Connecting to the brain…";
     else if (!s.connected) { text = s.message || `${s.name} is not connected.`; bad = true; }
     else if (!s.may_drive) { text = `View only: ${s.address || "this headset"} is not in drive_from.`; bad = true; }
@@ -493,8 +498,8 @@ export class RaspbotModule {
     }
     this.line.paint((g, w, h) => {
       cutRect(g, 0, 0, w, h, h * 0.22); g.fillStyle = rgba(C.bg, 0.88); g.fill();
-      g.fillStyle = bad ? C.accent : C.primary; g.fillRect(0, h * 0.25, 3, h * 0.5);
-      g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = bad ? C.accent : C.text;
+      g.fillStyle = notSent ? C.danger : bad ? C.accent : C.primary; g.fillRect(0, h * 0.25, 3, h * 0.5);
+      g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = notSent ? C.danger : bad ? C.accent : C.text;
       let size = h * 0.4;
       g.font = `${FONT.linesW} ${size}px ${FONT.lines}`;
       const tw = g.measureText(text).width;

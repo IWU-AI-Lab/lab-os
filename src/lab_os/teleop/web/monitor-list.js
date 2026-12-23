@@ -67,4 +67,4 @@ link.on("status", (s) => {
 const setConn = (text, cls) => { $("conn").textContent = text; $("conn").className = `pill ${cls}`; };
 link.on("open", () => setConn("Connected", "on"));
 link.on("close", () => setConn("Disconnected", "off"));
-$("stop").onclick = () => link.send({ type: "stop" });
+$("stop").onclick = () => link.stop();

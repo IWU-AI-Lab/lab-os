@@ -22,7 +22,7 @@ link.on("open", () => {
 });
 link.on("close", () => setPill($("conn"), "Disconnected", "off"));
 link.on("error", (m) => ($("xr-msg").textContent = m.message));
-$("stop").onclick = () => link.send({ type: "stop" });
+$("stop").onclick = () => link.stop();
 
 // Only one page drives at a time; the driver hands control over by leaving (Esc / exit XR).
 const CONTROL = {

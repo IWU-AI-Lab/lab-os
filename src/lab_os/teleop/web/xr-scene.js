@@ -15,6 +15,7 @@ import { color, theme } from "/web/theme.js";
 import { panelText } from "./status-text.js";
 import { offMessage } from "/web/off.js";
 import { stopWarningPlane } from "/web/stop-warning-xr.js";
+import { STOP_NOT_SENT_ROWS } from "/web/words.js";
 
 const TABLE_TOP = 0.75;
 export const ARM_BASE = new THREE.Vector3(0, TABLE_TOP, -0.45); // place 0 puts the 3D arm's base here (xr.js)
@@ -170,6 +171,14 @@ export class XRScene {
     // (2026-10-29: the builder got stuck in the page).
     const missing = !hands.right?.pos;
     const off = offMessage(); // lab-os was shut down: the panel says so (quick job 44)
+    const { notSent, closable } = this.stops || {}; // STOP with no connection to the brain (issue #751)
+    const sent = notSent ? `${closable}` : "";
+    if (sent !== this.panel.notSentKey) {
+      this.panel.notSentKey = sent;
+      // only the hub's Arm Control window has a pointer that can press the panel
+      this.panel.notSent = notSent ? { rows: STOP_NOT_SENT_ROWS, closable: closable && !!this.panel.mesh.userData.hit } : null;
+      this.panel.update(this.feed);
+    }
     if (missing !== this.panel.noController || source !== this.panel.source || moving !== this.panel.moving || off !== this.panel.off) {
       this.panel.off = off;
       this.panel.noController = missing;
@@ -355,7 +364,7 @@ export class StatusPanel {
 
   update(feed) {
     this.last = feed;
-    const t = panelText(feed, this.noController, this.source, this.moving, this.off);
+    const t = panelText(feed, this.noController, this.source, this.moving, this.off, this.notSent);
     const key = JSON.stringify(t);
     if (key === this.key) return;
     this.key = key;

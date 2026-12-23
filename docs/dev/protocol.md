@@ -94,6 +94,8 @@ The XR session ended (user exited, headset removed, Esc in desktop control). Fro
 ### `stop`
 The STOP button, from any page (input or monitor). Freezes the arm (both arms with `--left-arm`) like A/X; it always sends the arm's stop command, also to a frozen arm (issue #623), so a second STOP tries again; the driver must release the clutch and press it again to continue. Control stays where it is.
 
+The pages send every `stop` (also on `/ws/raspbot` and `/ws/ros2`) through `/web/stop.js` (issue #751). With no connection, the page says "STOP not sent" and keeps the STOP. It sends it when the connection comes back within 5 s, and never later.
+
 It also ends LeRobot Control and the trained policy, when one of them runs (issue #627): the green follower goes limp. So do `stop` on `/ws/raspbot` and `/ws/ros2`, A/X in an `xr_input` from any page, and the AI tool `stop` (issue #651). The text after it says "limp" only when LeRobot ended with code 0, else "The green arm may still hold or move: hold it, and switch off its power." `GET /api/stop-warning` → `{"warning": "STOP makes the green arm go limp: hold it."}` while one runs, else `{"warning": ""}`. Every page that shows STOP asks for it once a second (`/web/stop-warning.js`).
 
 After each of these, the MCP tools that move a robot refuse every AI tool outside lab-os until `POST /api/ai-resume` (issue #652, below).

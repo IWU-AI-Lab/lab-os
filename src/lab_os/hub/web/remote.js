@@ -12,6 +12,7 @@ import { fsElement, goFullscreen, isFull } from "/web/fullscreen.js";
 import { WAKE_QUIET_MS, assistantLanguage, createVoice, silenceWatch } from "/web/voice.js";
 import { createCore } from "/hub/remote-core.js";
 import { showOff } from "/web/off.js";
+import { createStop } from "/web/stop.js";
 import { stopWarning } from "/web/stop-warning.js";
 
 const $ = (s) => document.querySelector(s);
@@ -534,14 +535,24 @@ async function loadActs() {
 const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?role=monitor`;
 // limpAt: when a STOP here ended LeRobot's program, so the green arm goes limp (issue #627)
 let sock = null, stopAsked = 0, stopFailed = false, limpAt = 0;
+const stops = createStop((msg) => {
+  if (sock?.readyState !== WebSocket.OPEN) return false;
+  sock.send(JSON.stringify(msg));
+  return true;
+});
+function stopSent() {
+  stopAsked = Date.now();
+  if (stopWarning()) limpAt = stopAsked; // kit.js asks the brain for it
+}
 function connectStop() {
   const ws = new WebSocket(WS_URL);
   sock = ws;
   ws.onopen = () => {
     ws.send(JSON.stringify({ type: "hello", agent: "Phone Remote", device: deviceName() }));
     ws.send(JSON.stringify({ type: "watch", status: true, arm: false })); // the status only (issue #454)
+    if (stops.opened()) stopSent();
   };
-  ws.onclose = () => { if (sock === ws) sock = null; setTimeout(connectStop, 1500); };
+  ws.onclose = () => { if (sock === ws) sock = null; stops.closed(); setTimeout(connectStop, 1500); };
   ws.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
@@ -567,14 +578,9 @@ function connectStop() {
   };
 }
 $("#stop").addEventListener("click", () => {
-  if (sock?.readyState === WebSocket.OPEN) {
-    sock.send(JSON.stringify({ type: "stop" }));
-    stopAsked = Date.now();
-    if (stopWarning()) limpAt = stopAsked; // kit.js asks the brain for it
-    navigator.vibrate?.(60);
-  } else {
-    showError("STOP didn't reach the brain. Use the STOP on the arm's page, or switch off the arm's power.");
-  }
+  if (!stops.send()) return; // the page says it under STOP
+  stopSent();
+  navigator.vibrate?.(60);
 });
 connectStop();
 

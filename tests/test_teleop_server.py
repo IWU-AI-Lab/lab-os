@@ -47,6 +47,7 @@ async def test_pages_served(aiohttp_client):
         "/static/arm/arm-feed.js",
         "/static/monitor.js",
         "/web/theme.js",
+        "/web/stop.js",  # STOP, from lab-os-teleop on its own too (issue #751)
         "/web/fullscreen.js",  # the full-screen button, from lab-os-teleop on its own too
         "/web/screen.js",  # this screen's drawing resolution (the 3D arm uses it)
         "/web/vendor/three/three.module.js",

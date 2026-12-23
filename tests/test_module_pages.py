@@ -319,7 +319,7 @@ def test_x_stop_is_shown_where_you_look():
     assert (
         'button.textContent = "Desktop control on"' in start and '"desk-help").open = true' in start
     )
-    assert 'link.send({ type: "stop" }); // X = STOP in every mode' in js
+    assert "link.stop(); // X = STOP in every mode" in js
     # quick job 161: X is on the STOP button, as "(X)" since quick job 164 (beside it, "X = STOP"
     # read as "X leaves"); the way out (`) is its own line under the button that starts the control
     assert '["stop-x", "leave-key"]' in js

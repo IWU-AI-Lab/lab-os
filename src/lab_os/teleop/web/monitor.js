@@ -9,6 +9,7 @@ import { KINDS, pageKind } from "/static/arm/kinds.js";
 import { heldState, jointLabel } from "/web/words.js";
 import { setPill } from "/static/pill.js";
 import { showOff } from "/web/off.js";
+import { createStop } from "/web/stop.js";
 
 const $ = (id) => document.getElementById(id);
 const KIND = pageKind(location.pathname);
@@ -85,13 +86,22 @@ function show(raw) {
 }
 
 let socket = null;
-$("stop").onclick = () => socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ type: "stop" }));
+const stops = createStop((msg) => {
+  if (socket?.readyState !== WebSocket.OPEN) return false;
+  socket.send(JSON.stringify(msg));
+  return true;
+});
+$("stop").onclick = () => stops.send();
 
 function connect() {
   const ws = new WebSocket(WS_URL);
   socket = ws;
-  ws.onopen = () => setPill($("conn"), "Connected", "on");
+  ws.onopen = () => {
+    stops.opened();
+    setPill($("conn"), "Connected", "on");
+  };
   ws.onclose = () => {
+    stops.closed();
     setPill($("conn"), "Disconnected", "off");
     setTimeout(connect, 1000);
   };

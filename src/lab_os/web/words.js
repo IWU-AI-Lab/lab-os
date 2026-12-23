@@ -28,6 +28,10 @@ export const STOP_FAILED = "STOP not confirmed: press STOP again";
 /** The same for a pill in a page's bar: longer words moved the STOP button to a second row. */
 export const STOP_FAILED_PILL = "STOP not confirmed";
 
+/** STOP pressed while the page has no connection to the brain (issue #751; /web/stop.js): it did not go out. */
+export const STOP_NOT_SENT_ROWS = ["STOP not sent: no connection to the brain.", "Press STOP on another screen."];
+export const STOP_NOT_SENT = STOP_NOT_SENT_ROWS.join(" ");
+
 /** A frozen arm's pill: `arm` has `stop_failed` and `needs_release` (the status, or its left_arm). */
 export function heldState(arm, how = "the grip") {
   return arm.stop_failed
