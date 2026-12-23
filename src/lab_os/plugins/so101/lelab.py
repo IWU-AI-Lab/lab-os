@@ -35,8 +35,8 @@ FORGET_S = 10.0  # after Resume, an old "not confirmed" goes
 
 
 class LeLab:
-    def __init__(self, url: str = green.LELAB_URL, robot: str = green.GREEN[0]) -> None:
-        self.url, self.robot = url, robot
+    def __init__(self, url: str = "", robot: str = green.GREEN[0]) -> None:
+        self.url, self.robot = url or green.LELAB_URL, robot
         self.moves: set[str] = set()  # the movements that LeLab makes now
         self.unconfirmed: set[str] = set()  # a STOP asked for the end, and LeLab did not confirm it
         self._asked = 0.0  # when the last STOP came (monotonic)
