@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — A Gemini voice spells "STOP" letter by letter, and the style has its own field
+**What:** the audition for issue #675 (`docs/dev/voice-models.md`). (1) `gemini-3.8-flash-tts` with a designed voice said "S-T-O-P is not confirmed" for "STOP is not confirmed". `gemini-3.8-flash-lite-tts` with the same voice said "stop". (2) A manner in the `speech_metadata` annotation (`style`) of `/v1beta/interactions` is not read aloud. (3) GPT-Live's `session.instructions.append` takes `content` as a plain string; a list of parts gets the error `invalid_type`.
+**Fix:** none in the code yet. The build of issue #675 must change "STOP" to "Stop" in the spoken text, then test it.
+
 ### 2026-12-18 — The local voices: Piper's package has a new name, and Kokoro's word library warns on each sentence
 **What:** for the local backup voice (issue #675). (1) `piper-tts` 1.9 installs the package `piper_tts`. `import piper` still works but warns that it stops in piper 2.0. (2) `kokoro-onnx` uses `phonemizer`, which logs "words count mismatch" for each sentence. (3) Kokoro says "Jarvis" correctly ("JAR-vis"); Phonon, tested in its demo, said "Jayrvis".
 **Fix:** `src/lab_os/ai/local_voice.py` imports `piper_tts`, and it sets the `phonemizer` log to errors only.
