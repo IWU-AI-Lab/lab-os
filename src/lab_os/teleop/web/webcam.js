@@ -91,7 +91,7 @@ link.on("status", (s) => {
   if (s.mode && s.mode !== "relative" && running) link.send({ type: "set_mode", mode: "relative" });
 });
 $("speed-set").oninput = (e) => link.send({ type: "set_speed", speed_scale: e.target.value / 100 });
-$("stop").onclick = () => link.send({ type: "stop" });
+$("stop").onclick = () => link.stop();
 
 // ---- choices kept in this browser -----------------------------------------------------------------
 $("swap").checked = stored(SWAP_KEY) === "1";
@@ -303,7 +303,7 @@ document.addEventListener("keydown", (e) => {
     space = true;
   } else if (e.code === "KeyX" && !e.repeat) {
     e.preventDefault();
-    link.send({ type: "stop" });
+    link.stop();
   } else if (e.code === "Backquote") {
     e.preventDefault();
     stopControl("Webcam control stopped. The arm holds.");

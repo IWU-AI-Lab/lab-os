@@ -116,7 +116,7 @@ async def test_the_vr_modules(aiohttp_client):
     hub = await (await client.get("/hub/xr/hub.js")).text()
     assert "new TeleopModule({ ar: this.ar, refType: this.refType })" in hub
     assert "onTeleop" not in hub
-    assert 'getLink("monitor")' in mods and '{ type: "stop" }' in hub
+    assert 'getLink("monitor")' in mods and "link?.stop()" in hub
     page = await (await client.get("/xr")).text()
     assert '"three/examples/jsm/"' in page  # the arm's URDF loader needs it
     assert 'id="teleop"' not in page  # the teleop page no longer opens over the VR hub
@@ -516,7 +516,7 @@ async def test_the_vr_raspbot_window_and_windows_you_can_move(aiohttp_client):
     assert "new GrabBar()" in rasp and "this.coreDock" in rasp
     assert "wayAt(" in rasp and "drawWay(" in rasp  # ⏻, EXIT and × on its window bar
     assert 'return { kind: "stop" }' in rasp  # STOP over the full width of the right wing
-    assert 'this.link.send({ type: "stop" })' in rasp  # A / X still stop the car
+    assert "this.link.stop()" in rasp  # A / X still stop the car
     assert "moveWindow" not in rasp  # one way to move windows: xr/grab.js
     holo = graph["/plugins/raspbot/xr/raspbot-holo.js"]
     assert 'setJointValue("arm1_Joint"' in holo and 'setJointValue("arm2_Joint"' in holo

@@ -29,11 +29,11 @@ import { getLink } from "/static/link.js";
 import { PLUGINS } from "/plugins.js";
 import { deviceName } from "/web/device.js";
 import { stopWarningPlane } from "/web/stop-warning-xr.js";
-import { STOP_FAILED, jointLabel } from "/web/words.js";
+import { STOP_FAILED, STOP_NOT_SENT_ROWS, jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
 import { GrabBar } from "./grab.js";
-import { fitSize } from "./fit.js";
+import { fitSize, lineBreak } from "./fit.js";
 import { cutRect, drawWay, wayAt, wayWidth } from "./way.js";
 import { wrap } from "./panels.js";
 import { TeleopBar, TeleopOptions } from "./teleop-panel.js";
@@ -126,10 +126,15 @@ export class ModuleTab {
       cutRect(g, 0, 0, w, h, c); g.fillStyle = rgba(C.bg, 0.85); g.fill();
       g.fillStyle = C.primary; g.fillRect(0, c, 3, h * 0.4); g.fillRect(c, 0, h * 0.4, 3);
       icon(g, this.ico, h * 0.42, h / 2, h * 0.42, C.primary, 1.6);
-      g.font = `700 ${h * 0.3}px ${FONT.title}`; spaced(g, 0.18); g.fillStyle = C.hot; g.textBaseline = "middle"; g.textAlign = "left";
-      g.fillText(this.title.toUpperCase(), h * 0.85, h / 2); spaced(g, 0);
-      const bh = h * 0.86;
-      drawWay(g, w - (wayWidth(TAB_H * 0.86) / TAB_W) * w - h * 0.07, h * 0.07, bh, over);
+      const bh = h * 0.86, x0 = w - (wayWidth(TAB_H * 0.86) / TAB_W) * w - h * 0.07;
+      // the title ends before ⏻: on two lines at the same size when one is too long (issue #729)
+      const tx = h * 0.85, maxW = x0 - h * 0.12 - tx, name = this.title.toUpperCase();
+      const font = (s) => { g.font = `700 ${s}px ${FONT.title}`; spaced(g, 0.18); };
+      const fs = fitSize(g, name, maxW, font, h * 0.3), lines = lineBreak(g, name, maxW);
+      g.fillStyle = C.hot; g.textBaseline = "middle"; g.textAlign = "left";
+      lines.forEach((l, i) => g.fillText(l, tx, h / 2 + (i - (lines.length - 1) / 2) * fs * 1.2));
+      spaced(g, 0);
+      drawWay(g, x0, h * 0.07, bh, over);
     }, `${this.title}|${over}`);
   }
 }
@@ -279,6 +284,7 @@ export class ArmHologram {
     this.group.add(this.stopWarn);
     this.status = new CanvasPlane(1.0, 0.1, PX);
     this.status.mesh.position.set(0, -0.328, 0.05); // as near as the warning, which else hides its first row (issue #649)
+    this.status.mesh.userData.hit = { hit: () => ({ kind: "stop-note" }) }; // a press closes "STOP not sent"
     this.group.add(this.status.mesh);
     // the grab bar under the state line moves the window (xr/grab.js); the docked core sits at its right
     this.grabBar = new GrabBar();
@@ -297,7 +303,7 @@ export class ArmHologram {
     }
     this.t0 = 0;
   }
-  targets() { return [this.stop.mesh, this.grabBar.mesh]; }
+  targets() { return [this.stop.mesh, this.grabBar.mesh, ...(this.link.stops.closable ? [this.status.mesh] : [])]; }
   open(now) {
     this.t0 = now;
     for (const u of this.units) u.load();
@@ -336,7 +342,11 @@ export class ArmHologram {
     const word = armWord(s), name = s?.arm?.name || "Arm", control = who ? `   Control: ${who}` : "";
     const line = none ? `No ${KINDS[this.kind].robot} is connected to the brain`
       : two ? (s ? `Control: ${who}` : "Connecting to the brain") : `${name}: ${word}${control}`;
-    this.status.paint((g, w, h) => {
+    const { notSent, closable } = this.link.stops;
+    if (notSent) { // before every other state (issue #751), on two lines; × while a press closes it
+      const [what, how] = STOP_NOT_SENT_ROWS, red = (text) => [{ text, color: C.danger }];
+      this.status.paint((g, w, h) => stateLine(g, w, h, red(`${what} ${how}`), [red(what), red(closable ? `${how}   ×` : how)]), `not sent|${closable}`);
+    } else this.status.paint((g, w, h) => {
       const part = (text) => ({ text, color: line.includes(STOP_FAILED) ? C.danger : C.dim });
       stateLine(g, w, h, [part(line)], none || two ? null : [[part(`${name}${control}`)], [part(word)]]);
     }, line);
@@ -550,6 +560,7 @@ export class TeleopModule {
     sc.root.add(this.win);
     at.position.set(0, 0, 0); at.rotation.set(0, 0, 0);
     this.win.add(at);
+    at.userData.hit = { hit: () => ({ kind: "stop-note" }) }; // a press closes "STOP not sent"
     this.bar = new TeleopBar();
     this.opts = new TeleopOptions();
     this.grabBar = new GrabBar(0.2, 0.035);
@@ -563,7 +574,7 @@ export class TeleopModule {
     return this.tele.scene;
   }
   /** What the pointer can land on: the bar, and the options while they're open. */
-  targets() { return this.tele ? [this.bar.mesh, this.grabBar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : [])] : []; }
+  targets() { return this.tele ? [this.bar.mesh, this.grabBar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : []), ...(this.link.stops.closable ? [this.tele.xrScene.panel.mesh] : [])] : []; }
   /** A press on the bar's Options or on an option (`what`: {kind: "tele", op, key?, value?}). */
   press(what) {
     if (!this.tele) return;

@@ -214,6 +214,7 @@ export class TeleopSession {
     this.feed = getArmFeed(link);
     this.leftFeed = getArmFeed(link, "left"); // two arms at once: the left controller's arm
     this.xrScene = new XRScene(this.feed, { ar, style }, this.leftFeed);
+    this.xrScene.stops = link.stops; // the status box says a STOP that was not sent
     if (refType === "local") this.xrScene.setFloorOffset(-1.4);
     // no kept place: the 3D arms go in front of you at the first frame that knows where you are
     const kept = loadPlace();
@@ -227,6 +228,7 @@ export class TeleopSession {
     this.drag = { right: null, left: null };
     this.moves = new ArmMoves();
     this.yWas = false;
+    this.aWas = false;
     this.flick = 0;
     this.handChoice = loadHandChoice(); // controllers or hands (quick job 114)
   }
@@ -337,7 +339,14 @@ export class TeleopSession {
       const p = toArmFrame(c, (slot === "left" ? this.placeLeft : this.place).yaw, xrScene.armBase(slot));
       sent[side] = grips && side in grips ? { ...p, grip: grips[side] } : p;
     }
-    link.send({ type: "xr_input", t, frame: "arm", hands: sent, ...(source === "hands" ? { source } : {}) });
+    const went = link.send({ type: "xr_input", t, frame: "arm", hands: sent, ...(source === "hands" ? { source } : {}) });
+    // A/X is STOP, in this message; with no connection it goes the way of the STOP button (issue #751)
+    const a = Object.values(hands).some((c) => c.buttons.a);
+    if (a && !this.aWas) {
+      if (went) link.stops.went();
+      else link.stop();
+    }
+    this.aWas = a;
     xrScene.updateHands(hands, source, source === "hands" ? { left: bare.left?.pinch || 0, right: bare.right?.pinch || 0 } : null, !!this.moving && source === "controllers");
     return { hands, source };
   }

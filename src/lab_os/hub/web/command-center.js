@@ -15,7 +15,7 @@
 // The Pages list (quick job 148) has a tile for each page that can open on another screen. Drag a tile onto
 // a screen or a device (in the workspace or in the list on the left) to open it there, as Open on… does.
 // The drag is one "carrier" with four steps (start, move, drop, cancel) at screen coordinates: the mouse and
-// touch use it through pointer events, and a webcam hand can use it later (docs/plan/ideas.md → "Far future").
+// touch use it through pointer events, and a webcam hand can use it later (docs/plan/ideas.md → "Hand gestures").
 //
 // Quick job 149: the workspace zooms to fit its items (until a person pans or zooms; Fit goes back to it), a
 // device seen before but off now is a dim card that lights up when it connects, and the activity list under

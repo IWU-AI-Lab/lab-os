@@ -1,5 +1,6 @@
 // One auto-reconnecting WebSocket to the brain per role, shared by every module on the page.
-//   const link = getLink("input");  link.on("status", fn);  link.send({type: "xr_input", ...})
+//   const link = getLink("input");  link.on("status", fn);  link.send({type: "xr_input", ...})  → true if it went out
+//   link.stop()  the STOP button: with no connection the page says so (/web/stop.js; link.stops is its state)
 // Message format: docs/dev/protocol.md. Events "open" / "close" fire on (re)connect / disconnect.
 // "brain_off" (the hub's "Shut down lab-os") covers the page with "lab-os is off" (/web/off.js); the page
 // reloads once the brain answers again.
@@ -7,6 +8,7 @@
 // something listens for it, the arm_* messages only when something listens for one of them. A page that shows
 // no arm (the Command Center, the VR hub without an arm) then gets neither.
 import { backOn, showOff } from "/web/off.js";
+import { createStop } from "/web/stop.js";
 
 const links = {};
 const ARM_TYPES = ["arm_command", "arm_stop", "arm_resume"];
@@ -27,6 +29,12 @@ export function getLink(role = "input") {
   const listeners = {};
   const emit = (type, msg) => (listeners[type] || []).forEach((fn) => fn(msg));
   let ws = null, told = "";
+  function send(obj) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(obj));
+    return true;
+  }
+  const stops = createStop(send);
 
   // tell the brain what this page uses, again when it changes (a module that shows the arm opens later)
   function tellWatch() {
@@ -42,9 +50,11 @@ export function getLink(role = "input") {
       told = "";
       tellWatch();
       backOn();
-      emit("open");
+      // a STOP of the last seconds goes out after the page's `hello`, so the brain's list names the device
+      try { emit("open"); } finally { stops.opened(); }
     };
     ws.onclose = () => {
+      stops.closed();
       emit("close");
       setTimeout(open, 1000);
     };
@@ -57,9 +67,9 @@ export function getLink(role = "input") {
   open();
 
   links[role] = {
-    send(obj) {
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
-    },
+    send,
+    stop: () => stops.send(),
+    stops,
     on(type, fn) {
       (listeners[type] ||= []).push(fn);
       tellWatch();

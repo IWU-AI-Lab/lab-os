@@ -131,7 +131,7 @@ def test_the_vr_window_waits_for_its_sticks_after_a_reconnect():
       globalThis.WebSocket = class { static OPEN = 1; readyState = 1; sent = [];
         constructor() { sockets.push(this); } send(m) { this.sent.push(JSON.parse(m).type); } };
       globalThis.setTimeout = (f) => f();
-      class W { labels = {}; waitForNeutral = false;
+      class W { stops = { opened() {}, closed() {} }; labels = {}; waitForNeutral = false;
       CONNECT
       drive(forward, now) { const sideways = 0, turn = 0, rightStickActive = false, s = this.sent;
       DRIVE

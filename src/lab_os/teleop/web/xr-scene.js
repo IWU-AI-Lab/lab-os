@@ -15,6 +15,7 @@ import { color, theme } from "/web/theme.js";
 import { panelText } from "./status-text.js";
 import { offMessage } from "/web/off.js";
 import { stopWarningPlane } from "/web/stop-warning-xr.js";
+import { STOP_NOT_SENT_ROWS } from "/web/words.js";
 
 const TABLE_TOP = 0.75;
 export const ARM_BASE = new THREE.Vector3(0, TABLE_TOP, -0.45); // place 0 puts the 3D arm's base here (xr.js)
@@ -170,6 +171,14 @@ export class XRScene {
     // (2026-10-29: the builder got stuck in the page).
     const missing = !hands.right?.pos;
     const off = offMessage(); // lab-os was shut down: the panel says so (quick job 44)
+    const { notSent, closable } = this.stops || {}; // STOP with no connection to the brain (issue #751)
+    const sent = notSent ? `${closable}` : "";
+    if (sent !== this.panel.notSentKey) {
+      this.panel.notSentKey = sent;
+      // only the hub's Arm Control window has a pointer that can press the panel
+      this.panel.notSent = notSent ? { rows: STOP_NOT_SENT_ROWS, closable: closable && !!this.panel.mesh.userData.hit } : null;
+      this.panel.update(this.feed);
+    }
     if (missing !== this.panel.noController || source !== this.panel.source || moving !== this.panel.moving || off !== this.panel.off) {
       this.panel.off = off;
       this.panel.noController = missing;
@@ -355,7 +364,7 @@ export class StatusPanel {
 
   update(feed) {
     this.last = feed;
-    const t = panelText(feed, this.noController, this.source, this.moving, this.off);
+    const t = panelText(feed, this.noController, this.source, this.moving, this.off, this.notSent);
     const key = JSON.stringify(t);
     if (key === this.key) return;
     this.key = key;
@@ -391,24 +400,40 @@ export class StatusPanel {
 }
 
 /** The state as a chip at x (at most `width` wide): its level's colour and icon, the words in CAPS,
- * shrunk to fit. */
+ * shrunk to fit. Words that one line makes too small (two arms: "Right: STOP not confirmed") go on two
+ * lines, which are larger (issue #729). */
 function chip(g, x0, width, state, level) {
   const [col, chipText, ico] = LEVEL[level];
   const chipH = 92, y0 = 40;
   g.textBaseline = "middle";
-  g.font = `600 52px ${PF.ui}`; spaced(g, PF.spacing);
   const word = state.toUpperCase();
   const iconW = ico ? 56 : 0;
-  let tw = g.measureText(word).width;
   const maxW = width - 48 - iconW;
-  if (tw > maxW) { g.font = `600 ${Math.floor((52 * maxW) / tw)}px ${PF.ui}`; tw = g.measureText(word).width; }
+  const font = (px) => { g.font = `600 ${px}px ${PF.ui}`; spaced(g, PF.spacing); };
+  const widest = (lines) => Math.max(...lines.map((l) => g.measureText(l).width));
+  const fit = (lines, px) => { font(px); return Math.min(px, Math.floor((px * maxW) / widest(lines))); };
+  let lines = [word], px = fit(lines, 52);
+  if (px < SMALLEST && word.includes(" ")) {
+    const size = (split) => fit(split, 38); // two lines of 38 px fill the chip's height
+    lines = splits(word).reduce((best, s) => (size(s) > size(best) ? s : best));
+    px = size(lines);
+  }
+  font(px);
+  const tw = widest(lines);
   cutPath(g, x0, y0, tw + 48 + iconW, chipH, 14);
   g.fillStyle = rgba(col, 0.16); g.fill();
   g.lineWidth = 2; g.strokeStyle = rgba(col, 0.7); g.stroke();
   if (ico) drawIcon(g, ico, x0 + 24 + 20, y0 + chipH / 2, chipText);
   g.fillStyle = chipText; g.textAlign = "left";
-  g.fillText(word, x0 + 24 + iconW, y0 + chipH / 2 + 2);
+  lines.forEach((l, i) => g.fillText(l, x0 + 24 + iconW, y0 + chipH / 2 + 2 + (i - (lines.length - 1) / 2) * px * 1.1));
   spaced(g, 0);
+}
+const SMALLEST = 30; // px: a state in smaller letters is hard to read in the headset
+
+/** Each way to put the words on two lines. */
+function splits(text) {
+  const words = text.split(" ");
+  return words.slice(1).map((_, i) => [words.slice(0, i + 1).join(" "), words.slice(i + 1).join(" ")]);
 }
 
 /** One fact: label (small CAPS, dim), then the value (digits, padded to 3 places) and its unit. */

@@ -55,7 +55,7 @@ Page            has an address (/command-center); its name is in All Pages
 | Name | What it is | Also called (do not use) |
 |---|---|---|
 | **Start Screen** | The full-screen wait screen. A tap starts the hub. | ignition screen, idle screen, lock screen, splash |
-| **Core** | The assistant's picture: rings around a glowing center, in the middle of the hub. | orb, rings, assistant, reactor, the circle |
+| **Core** | The assistant's picture, in the middle of the hub. There are two: **Classic** (rings around a glowing center) and **Helios** (gold and blue plates, rails and light grains around a dark star). ⚙ → This Device → Core chooses one for each device. | orb, rings, assistant, reactor, the circle |
 | **Ask Line** | The line under the Core: the Ask Anything box, Send, TALK, Live and History. | ask box, chat bar, input |
 | **Answer** | The last answer, under the Ask Line. It fades after about 14 seconds. | reply, subtitle |
 | **Live panel** | The small panel at the bottom left of the hub while the live mode is on: the service buttons, the Camera switch, Add a Picture, the cost and End. It stays over an open window. | live bar, call window |

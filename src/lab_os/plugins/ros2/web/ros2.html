@@ -87,6 +87,7 @@
 <script type="module" src="/web/design/kit.js"></script>
 <script type="module">
   import { bindPad } from "/web/hold-pad.js";
+  import { createStop } from "/web/stop.js";
 
   const $ = (s) => document.querySelector(s);
   const device = new URLSearchParams(location.search).get("device") || "";
@@ -97,9 +98,14 @@
   const speed = $("#speed");
   let ws = null, camOn = false, error = "", errorAt = 0, sliding = false;
 
-  function send(msg) { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
+  function send(msg) {
+    if (ws?.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(msg));
+    return true;
+  }
+  const stops = createStop(send);
   const drive = bindPad(pad, (dir) => send({ type: "drive", dir }), () => send({ type: "release" }));
-  function stop() { send({ type: "stop", device }); drive.letGo(); }
+  function stop() { stops.send({ device }); drive.letGo(); }
   $("#stop").onclick = stop;
   $(".pad-stop").onclick = stop;
 
@@ -169,7 +175,9 @@
       if (m.type === "ros2_status") show(m);
       else if (m.type === "error") { error = m.message; errorAt = Date.now(); }
     };
+    ws.onopen = () => stops.opened();
     ws.onclose = () => {
+      stops.closed();
       drive.letGo();
       pill($("#state"), "Brain not reachable", "bad");
       pill($("#control"), "Unavailable", "off");
