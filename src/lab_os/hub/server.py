@@ -107,7 +107,7 @@ from lab_os import (
     config,
 )
 from lab_os import plugins as robot_plugins
-from lab_os.activity import ACTIVITY, Activity
+from lab_os.activity import ACTIVITY, Activity, note
 from lab_os.ai.assistant import ASSISTANT_STATES, Assistant  # noqa: F401 (used by tests)
 from lab_os.ai.chat import Conversation
 from lab_os.ai.history import ChatStore
@@ -181,6 +181,7 @@ from lab_os.hub.system_tools import add_system_tools
 from lab_os.hub.task_desk import TaskDesk
 from lab_os.hub.visitors import VisitorDesk
 from lab_os.hub.voice import VoiceDesk
+from lab_os.new_arm import StartArm
 from lab_os.personas import Persona, current_persona
 from lab_os.plugins import Parts, RobotPlugin
 from lab_os.quest_view import (
@@ -821,9 +822,21 @@ def _fake_arm_in_use(app: web.Application) -> bool:
     )
 
 
+def _ai_on(app: web.Application, arm: str) -> str:
+    """What an AI does on this arm now, for the sentence that it ended; or ""."""
+    task = app[AI_TASK]
+    if task.running and task.state["robot"] == arm:
+        return "the AI task"
+    if app[PROGRAMS].running_on(arm):
+        return "the AI's program"
+    return "the AI's move" if app[TOOLS].moving else ""
+
+
 async def take_new_arm(app: web.Application) -> bool:
     """One look for an SO-101 plugged in since the start (quick job 73). Taken only while
-    nobody drives the fake arm; the pages show the new arm by its status. True: taken."""
+    nobody drives the fake arm; the pages show the new arm by its status. True: taken. What an
+    AI does on the fake arm (a task, a program, a pick between two moves) ends then, and never
+    moves the real arm (lab_os.new_arm, issue #728)."""
     loop, find = app[LOOP], app[FIND_ARM]
     if loop.shutting_down or _fake_arm_in_use(app):
         return False
@@ -834,10 +847,15 @@ async def take_new_arm(app: web.Application) -> bool:
         await asyncio.to_thread(new.arm.close)
         return False
     only_listed_drive(app)  # before the real arm: every screen may drive the fake one
+    ended = _ai_on(app, loop.arm.name)
     old = loop.adopt(new)
     app[TOOLS].use_arm()
     old.close()
     print(f"\n{loop.arm.name} was plugged in: lab-os drives it now, instead of {old.name}.")
+    if ended:
+        why = f"{loop.arm.name} was plugged in, so {ended} on {old.name} ended"
+        print(f"{why}. Start it again to use the real arm.")
+        note(app, why)
     return True
 
 
@@ -1019,6 +1037,7 @@ def create_brain_app(
         ScreensDesk(lambda: app[HUB_DEVICES]),
     )
     chat.stops = lambda: _stops(app)  # a STOP ends a question's moves (issue #625)
+    chat.arm_now = lambda: StartArm(app[TOOLS])  # a real arm in its place too (issue #728)
     # AI Control says it too when a question's move does not run (issue #653)
     chat.on_drive_taken = lambda tool: calls.write(tool, {}, "stopped", DRIVE_TAKEN)
     # a goal in words starts an AI task (issue #659)

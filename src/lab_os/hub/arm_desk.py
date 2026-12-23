@@ -35,7 +35,8 @@ from pathlib import Path
 import yaml
 
 from lab_os import config
-from lab_os.ai.tools import STOPPED
+from lab_os.ai.tools import REPLACED, STOPPED
+from lab_os.new_arm import NEW_ARM
 from lab_os.tools import colour_search
 from lab_os.tools.robot import ENDED, Refused, RobotTools
 
@@ -190,6 +191,9 @@ class ArmDesk:
             try:
                 return await self._do(name, arguments), []
             except Stopped:
+                if self.robot.arm_replaced():
+                    self.last = "stopped: a real arm was plugged in"
+                    return REPLACED, []
                 self.last = "stopped by STOP"
                 return STOPPED, []
 
@@ -226,7 +230,10 @@ class ArmDesk:
                 self.last = f"failed: {e}"
                 said = f"I could not bring the cube: the arm stopped answering ({e})."
                 log.warning("assistant arm: %s failed: %r", doing, e)
-            if self.robot.stopped():
+            if self.robot.arm_replaced():
+                log.info("assistant arm: a real arm was plugged in, so it ended (%s)", doing)
+                await self._end(NEW_ARM, screen)
+            elif self.robot.stopped():
                 log.info("assistant arm: STOP ended the request (%s)", doing)
                 await self._end(STOPPED_SAY, screen)
             elif report and said:

@@ -132,6 +132,7 @@ The brain limits and refuses. It never trusts the numbers that it gets. `SAFETY.
 - **One controller at a time:** while an AI move runs, Arm Control input is refused, and the pages show the AI tools as the controller.
 - **Switching limits off:** the limit for each call, the speed cap and the floor are on by default. Set each one to `off` under `limits:` in the venue file, or in ⚙ → Safety Limits and Shut Down, then restart the brain. A public venue or one with `limits_locked: true` cannot switch them off. STOP, the soft joint limits and one controller at a time always stay.
 - **Stopping:** `stop`, STOP on any page, or a cancelled tool call freezes the arm. After STOP on a page, an AI tool needs **Resume**.
+- **A real arm plugged in later:** when the brain takes a real arm in place of the fake arm, a program or a move that runs ends with "A real arm was plugged in, so this task ended. Start it again to use the real arm." The next move of an AI tool that was already connected is refused once with this sentence. The move after that goes to the real arm.
 - **Unplugged:** the move ends with `"result": "disconnected"`, and every move is refused until the arm is back. The brain connects again by itself.
 
 ## 4. On the real arm (`so101-white`, in the lab)

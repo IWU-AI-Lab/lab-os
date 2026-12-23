@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — An AI task on the fake arm could move a real arm that was plugged in later (issue #728)
+**What:** started with no arm, the brain takes an SO-101 that is plugged in later, when the fake arm was still for 5 s. A model often thinks for longer between two moves. The robot tools keep their object and only change its arm, so the next move of the task went to the real arm.
+**Fix:** each AI request keeps the arm that it began on (`lab_os/new_arm.py`, a context variable as in #653). Tasks, programs, single calls and the assistant's questions compare it before each move, and end. The check and the start of the move run with no wait between them on the brain's loop. A new way to start AI moves must use `RobotTools.request` or `started_on` too.
+
 ### 2026-12-18 — The local voices: Piper's package has a new name, and Kokoro's word library warns on each sentence
 **What:** for the local backup voice (issue #675). (1) `piper-tts` 1.9 installs the package `piper_tts`. `import piper` still works but warns that it stops in piper 2.0. (2) `kokoro-onnx` uses `phonemizer`, which logs "words count mismatch" for each sentence. (3) Kokoro says "Jarvis" correctly ("JAR-vis"); Phonon, tested in its demo, said "Jayrvis".
 **Fix:** `src/lab_os/ai/local_voice.py` imports `piper_tts`, and it sets the `phonemizer` log to errors only.

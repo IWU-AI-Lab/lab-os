@@ -11,6 +11,7 @@ time) and shows on the AI Control page. The program ends:
 - at the time limit, or when STOP is pressed (a line tracer checks both, also in a loop that
   calls nothing), or when a move says it was stopped;
 - when the screen that started it loses May drive (lab_os.asker, issue #653), in the same way;
+- when a real arm takes the place of the fake arm that it used (lab_os.new_arm, issue #728);
 - at a refusal, or at any error (the line is reported).
 
 Which robot a call goes to (issue #752): in an AI task, a move goes only to the task's robot.
@@ -48,6 +49,7 @@ from RestrictedPython.Guards import (
 )
 
 from lab_os.asker import ASKER, DRIVE_TAKEN, TASK_ROBOT, asked_by
+from lab_os.new_arm import NEW_ARM, START_ARM, StartArm
 from lab_os.robots.profiles import Profile
 from lab_os.tools.calllog import PROGRAM
 from lab_os.tools.shots import Shot, now
@@ -152,7 +154,7 @@ STATISTICS = _only_functions(statistics)
 
 
 class Stopped(Exception):
-    """STOP was pressed, or a move said it was stopped."""
+    """STOP was pressed, a move said it was stopped, or a real arm replaced the fake one."""
 
 
 class TimeUp(Exception):
@@ -325,6 +327,7 @@ class ProgramSession:
     started: float = field(default_factory=time.time)
     used: float = field(default_factory=time.time)
     busy: threading.Lock = field(default_factory=threading.Lock)
+    robots: set[str] = field(default_factory=set)  # the robots that its last program used
 
     def keep_picture(self, jpeg: bytes, about: dict, shot: dict) -> dict:
         """Keep a picture (at most KEEP_PICTURES, the newest); what the program gets for it.
@@ -367,6 +370,11 @@ class ProgramSessions:
         """Forget a session's variables and pictures. False: there was none."""
         with self._lock:
             return self._sessions.pop(name, None) is not None
+
+    def running_on(self, robot: str) -> bool:
+        """A program that used this robot runs now."""
+        with self._lock:
+            return any(s.busy.locked() and robot in s.robots for s in self._sessions.values())
 
     def number(self) -> int:
         with self._lock:
@@ -417,6 +425,10 @@ class ProgramRunner:
         self.robots, self.loop, self.stops = robots, loop, stops
         self.start_stops = stops()  # now, not when the worker thread starts (issue #625)
         self.asker = ASKER.get()  # the screen that started it (issue #653)
+        # the arms now, before any other takes their place (issue #728); those that count: the
+        # AI task's that runs it, and each arm that the program used
+        self.arms = [StartArm(r) for r in robots()]
+        self.used = [s for s in (START_ARM.get(),) if s is not None]
         self.task = TASK_ROBOT.get()  # the robot of the AI task that runs it, or "" (issue #752)
         self.session = session or ProgramSession("once")
         self.number = number
@@ -552,10 +564,13 @@ class ProgramRunner:
         shown: list[int] = []  # pictures this run made, for the AI
         stopped = threading.Event()
         session = self.session
+        session.robots = set()
 
         def why_stop() -> str:
             if self.asker is not None and self.asker.lost:
                 return DRIVE_TAKEN
+            if any(s.replaced for s in self.used):
+                return NEW_ARM
             stop = stopped.is_set() or self.stops() != self.start_stops
             return "STOP was pressed" if stop else ""
 
@@ -610,12 +625,19 @@ class ProgramRunner:
 
             async def tagged():  # the call log shows the call under this program
                 PROGRAM.set(number)
+                # looked at here, on the brain's loop: no arm changes before the call begins
+                self.used += [s for s in self.arms if s.robot is r and s not in self.used]
+                session.robots.add(r.name)
+                if any(s.replaced for s in self.used):
+                    raise Stopped(NEW_ARM)
                 with asked_by(self.asker):
                     return await r.call(tool, **args)
 
             fut = asyncio.run_coroutine_threadsafe(tagged(), self.loop)
             try:
                 out = fut.result(CALL_TIMEOUT_S)
+            except Stopped:
+                raise
             except Exception as e:
                 calls.append({"call": tool, "args": args, "error": str(e)})
                 raise ProgramError(f"{tool} {e}") from None

@@ -127,13 +127,16 @@ MOVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_h
 STOP = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True)
 
 
-def mark_ai_tool(ctx: Context) -> None:
-    """Keep which AI tool makes this call (its MCP session) in AI_TOOL, for the robot it moves."""
+def mark_ai_tool(ctx: Context) -> str:
+    """Keep which AI tool makes this call (its MCP session) in AI_TOOL, for the robot it moves.
+    Returns it ("" for the brain's own AI)."""
     try:
         headers = ctx.headers or {}
     except ValueError:  # the brain's own AI: the call did not come over HTTP
         headers = {}
-    AI_TOOL.set(headers.get("mcp-session-id") or "")
+    tool = headers.get("mcp-session-id") or ""
+    AI_TOOL.set(tool)
+    return tool
 
 
 class LabServer(MCPServer):
@@ -144,6 +147,7 @@ class LabServer(MCPServer):
     def __init__(self, *args, calls: CallLog, ai_stop: AiStop | None = None, **kw) -> None:
         super().__init__(*args, **kw)
         self.calls, self.ai_stop = calls, ai_stop or AiStop()
+        self.mcp_sessions: set[str] = set()  # the MCP sessions that called a tool so far
 
     def waits_for_resume(self, ctx: Context | None) -> bool:
         """This call is an MCP client's, and a person's STOP holds."""
@@ -166,6 +170,8 @@ class LabServer(MCPServer):
         ann = tool.annotations if tool else None
         if ann and ann.destructive_hint and ann.open_world_hint:  # MOVE
             self.check_resume(context, name, arguments)
+        if context is not None and (session := mark_ai_tool(context)):
+            self.mcp_sessions.add(session)
         return await super().call_tool(name, arguments, context)
 
 
@@ -188,6 +194,7 @@ def create_mcp_server(
     # each robot plug-in that is on adds its lines (`RobotPlugin.instructions`, issue #477)
     text = "\n\n".join([INSTRUCTIONS.rstrip(), *more_instructions]) + "\n"
     server = LabServer(name="lab-os", instructions=text, ai_stop=ai_stop, calls=tools.calls)
+    server.mcp_sessions = tools.mcp_sessions  # they hear about an arm plugged in later (issue #728)
     if project:
         add_project_tools(server, project, tools.calls)
     sessions = sessions if sessions is not None else ProgramSessions()
