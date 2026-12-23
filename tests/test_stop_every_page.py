@@ -60,20 +60,22 @@ async def test_raspbot_a_page_that_let_go_before_stop_drives_at_once():
     assert await desk.press(b, "back") == ""
 
 
+def press(app, *robots):
+    """Stop of these robots, as a third page sends it; then their Resume."""
+    app[srv.STOP_DESK].stop(robots, "pi01")
+    app[srv.STOP_DESK].resume(robots, "pi01")
+
+
 async def two_held_pages(client, path, desk, moves):
-    """Two pages hold a button, a third one presses STOP: nothing moves until one presses again."""
+    """Two pages hold a button. STOP, then Resume: nothing moves until one presses again."""
     drive = {"type": "drive", "dir": "forward"}
-    async with (
-        client.ws_connect(path) as a,
-        client.ws_connect(path) as b,
-        client.ws_connect(path) as c,
-    ):
+    async with client.ws_connect(path) as a, client.ws_connect(path) as b:
         await a.send_json(drive)
         await until(lambda: desk.moving == "forward")
         await b.send_json(drive)
         await until(lambda: len(desk.held) == 2)
-        await c.send_json({"type": "stop"})
-        await until(lambda: desk.stops == 1)
+        press(client.app, desk.name)
+        await until(lambda: desk.driver is None and not desk.moving)
         count = moves()
         for _ in range(3):
             await b.send_json(drive)
@@ -240,7 +242,7 @@ def test_arm_control_the_second_page_must_let_go_too(open_, held):
         p.tick()
     assert p.moves
     assert not p.send(b, held[0])
-    p.send("watcher", {"type": "stop"})
+    press(p.app, *srv._arms_of_page(p.app))
     count = p.moves
     p.send(a, held[1])
     p.tick()
@@ -265,7 +267,7 @@ def test_a_held_key_at_rate_0_is_not_let_go():
     for msg in (keys(), turn):
         p.send("a", msg)
         p.tick()
-    p.send("a", {"type": "stop"})
+    press(p.app, *srv._arms_of_page(p.app))
     count = p.moves
     for msg in (rest, rest, turn, turn):
         p.send("a", msg)

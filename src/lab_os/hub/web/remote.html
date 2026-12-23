@@ -24,13 +24,16 @@
     }
     body.kb .page { padding-bottom: 0.6rem; }  /* the keyboard covers the home bar */
 
-    /* the top bar (issue #543): STOP on the left, the page's name in the centre, the ⋮ menu on the right */
+    /* the top bar (issue #543): Stop All on the left, the page's name in the centre, the ⋮ menu on the right */
     .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.6rem; min-height: 2.6rem; }
     .bar .title { font-size: 0.68rem; letter-spacing: 0.22em; color: var(--text-dim); gap: 0.5rem; white-space: nowrap; }
     .bar .title .ico { font-size: 0.95rem; }
     #fs-btn, #win-btn { display: none !important; }  /* full screen is in the menu */
-    #stop { justify-self: start; min-height: 2.6rem; padding: 0 1rem; font-size: 0.85rem; letter-spacing: 0.16em; touch-action: manipulation; }
-    .stop-warn { right: auto; left: 0; }  /* under STOP, which is on the left here */
+    .stops { justify-self: start; display: flex; flex-direction: row-reverse; gap: 0.5rem; }  /* Resume All at its right */
+    #stop, .stops .resume { min-height: 2.75rem; padding: 0 1rem; font-size: 0.85rem; touch-action: manipulation; }
+    .bar:has(.resume:not([hidden])) .title { display: none; }  /* Resume All takes its space */
+    .bar:has(.resume:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; }
+    .stop-warn { right: auto; left: 0; }  /* under Stop All, which is on the left here */
     #more { justify-self: end; width: 2.8rem; min-height: 2.6rem; padding: 0; }
     #more .ico { font-size: 1.35rem; }
     #more[aria-expanded="true"] { color: var(--hot); background: color-mix(in srgb, var(--c) 24%, transparent); }
@@ -187,7 +190,7 @@
 <!--
   The Phone Remote (quick job 124; a new page in quick job 173; a new look like the ChatGPT app in issue #543). A
   phone that opens the hub gets this page, not the whole hub (`?hub=1` gives the hub). It is a microphone near the
-  person. The top bar: STOP for the arms (/ws?role=monitor, like Monitor), the page's name, and the ⋮ menu (Full
+  person. The top bar: Stop All with its Resume (/web/stops.js), the page's name, and the ⋮ menu (Full
   screen, the wake word, Conversation mode, Recent Actions, All Pages: issue #695, /pages, whose ← Phone Remote
   comes back). The centre: the core, big, with the assistant's state
   in its look, and the last question and answer under it; a tap on the core opens the whole conversation (the same
@@ -198,10 +201,10 @@
   page: the brain also serves the hub over https (lab_os/hub/tls.py); over http the page shows the steps for this
   phone (iPhone or Android).
 -->
-<body class="remote" data-hub-link="off" data-state="idle">
+<body class="remote" data-hub-link="off" data-stop-all="off" data-state="idle">
 <div class="page">
   <header class="bar">
-    <button id="stop" class="stop" type="button" title="Stop the arms (works from every page)" aria-label="Stop the arms">STOP</button>
+    <div class="stops"><button id="stop" class="stop" type="button" title="Stop every robot">Stop All</button></div>
     <div class="title"><svg class="ico"><use href="/web/design/icons.svg#i-chat"/></svg><span>Phone Remote</span></div>
     <button id="more" class="btn icon-only" type="button" aria-label="Menu" title="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"><svg class="ico"><use href="/web/design/icons.svg#i-more"/></svg></button>
   </header>

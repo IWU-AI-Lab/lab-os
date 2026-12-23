@@ -16,6 +16,7 @@ from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot import page as raspbot_page
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.ros2 import page as ros2_page
+from lab_os.stops import ALL, MARKS
 from lab_os.teleop import server as srv
 
 HERE = "127.0.0.1"  # the test client's address: "another screen" once is_local says no
@@ -68,7 +69,7 @@ async def test_open_pages_become_view_only_when_a_real_arm_comes(aiohttp_client)
     loop = app[srv.LOOP]
     await ws.send_json(JOG)
     await ws.send_json({"type": "stop"})  # STOP still works, and comes after the input
-    await until(lambda: loop.stops == 1)
+    await until(lambda: MARKS.stopped(loop.arm.name))
     assert app[srv.CONTROL]["ws"] is None and loop.inputs.latest is None
     late = await client.ws_connect("/ws")  # a page that opens later too
     assert "view only" in (await next_of(late, "error"))["message"]
@@ -109,9 +110,13 @@ async def test_arm_control_loses_may_drive_while_it_drives(aiohttp_client):
     last = loop.last_command
     await ws.send_json(JOG)
     await ws.send_json({"type": "stop"})
-    await until(lambda: loop.stops == 1)
+    await until(lambda: MARKS.stopped(loop.arm.name))
     assert app[srv.CONTROL]["ws"] is None and loop.last_command is last
 
+    await ws.send_json({"type": "resume", "targets": ["all"]})  # a screen that may not drive cannot
+    await asyncio.sleep(0.05)
+    assert MARKS.stopped(loop.arm.name)
+    app[srv.STOP_DESK].resume([ALL], "")
     await may_drive(client, True)  # given back: at once, but a held key does not move the arm
     await message_with(ws, type="status", may_drive=True)
     await ws.send_json(JOG)
@@ -135,10 +140,11 @@ async def test_raspbot_control_loses_may_drive_while_it_drives(aiohttp_client):
         await ws.send_json({"type": "drive", "dir": "forward"})
         await ws.send_json({"type": "look", "pan": 20, "tilt": 0})
         assert (await message_with(ws, type="error"))["message"] == "View only."
-        await ws.send_json({"type": "stop"})
-        await until(lambda: desk.stops == 1)
+        app[srv.STOP_DESK].stop([desk.name], "")
+        await until(lambda: desk.stops)
         assert desk.bot.last == ("stop",) and desk.bot.looked == (0, 0)
         await may_drive(client, True)
+        app[srv.STOP_DESK].resume([desk.name], "")
         await ws.send_json({"type": "drive", "dir": "forward"})  # still held: not yet
         assert "Let go" in (await message_with(ws, type="error"))["message"]
         await ws.send_json({"type": "release"})
@@ -184,8 +190,6 @@ async def test_ros2_control_loses_may_drive_while_it_drives(ros2):
         assert (await message_with(ws, may_drive=False))["page_address"] == HERE
         await ws.send_json({"type": "drive", "dir": "forward"})
         assert (await message_with(ws, type="error"))["message"] == "View only."
-        await ws.send_json({"type": "stop"})
-        await until(lambda: desk.stops == 1)
 
 
 async def test_ros2_stop_check_ends_when_its_page_loses_may_drive(ros2):
@@ -216,7 +220,7 @@ async def test_arm_control_refuses_when_the_venue_permits_no_motion(aiohttp_clie
     assert app[srv.CONTROL]["ws"] is None and not loop.inputs.connected
     assert (await message_with(ws, type="status", motion_allowed=False))["may_drive"]
     await ws.send_json({"type": "stop"})
-    await until(lambda: loop.stops == 1)
+    await until(lambda: MARKS.stopped(loop.arm.name))
     await ws.close()
 
 
@@ -232,8 +236,6 @@ async def test_raspbot_control_refuses_when_the_venue_permits_no_motion(aiohttp_
             await ws.send_json(move)
             assert (await message_with(ws, type="error"))["message"] == NO_MOTION
         assert desk.driver is None and desk.bot.last == ("stop",) and desk.bot.looked == (0, 0)
-        await ws.send_json({"type": "stop"})
-        await until(lambda: desk.stops == 1)
 
 
 async def test_ros2_control_refuses_when_the_venue_permits_no_motion(ros2):
@@ -243,8 +245,6 @@ async def test_ros2_control_refuses_when_the_venue_permits_no_motion(ros2):
         await ws.send_json({"type": "drive", "dir": "forward"})
         assert (await message_with(ws, type="error"))["message"] == NO_MOTION
         assert desk.driver is None and desk._check is None  # not even the stop check's pulse
-        await ws.send_json({"type": "stop"})
-        await until(lambda: desk.stops == 1)
 
 
 async def test_the_training_pages_programs_refuse_too(aiohttp_client, monkeypatch):

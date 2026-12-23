@@ -189,6 +189,8 @@ class ArmDesk:
         self.screen = screen
         with self.robot.request():  # one request, with the moves that run on in the background
             try:
+                if self.robot.stopped():  # a STOP came after the question: nothing starts
+                    raise Stopped
                 return await self._do(name, arguments), []
             except Stopped:
                 if self.robot.arm_replaced():

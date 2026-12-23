@@ -14,7 +14,8 @@ import { loadArmModel } from "./arm/arm-model.js";
 import { color, theme } from "/web/theme.js";
 import { panelText } from "./status-text.js";
 import { offMessage } from "/web/off.js";
-import { stopWarningPlane } from "/web/stop-warning-xr.js";
+import { armNames, unsentStops } from "/web/stops.js";
+import { resumePlane, stopLine } from "/web/stops-xr.js";
 import { STOP_NOT_SENT_ROWS } from "/web/words.js";
 
 const TABLE_TOP = 0.75;
@@ -57,10 +58,14 @@ export class XRScene {
     this.panel.mesh.position.set(0.48, 1.12, -0.62);
     this.panel.mesh.rotation.y = -0.35; // turned toward the user
     this.root.add(this.panel.mesh);
-    // A/X = STOP: the warning over the status box while STOP makes the green arm go limp (issue #627)
-    this.stopWarn = stopWarningPlane(0.42, 0.04);
-    this.stopWarn.position.set(0, 0.197 / 2 + 0.012 + 0.02, 0);
-    this.panel.mesh.add(this.stopWarn); // it goes where the box goes (the hub's Arm Control window)
+    // over the status box: what is stopped (or that a STOP makes the green arm go limp), and Resume above it
+    // (issue #750). They go where the box goes (the hub's Arm Control window)
+    const arms = () => armNames(feed.status);
+    this.stopLine = stopLine(0.42, 0.04, arms);
+    this.stopLine.position.set(0, 0.197 / 2 + 0.012 + 0.02, 0);
+    this.resume = resumePlane(0.24, 0.055, arms);
+    this.resume.position.set(0, 0.197 / 2 + 0.012 + 0.04 + 0.012 + 0.0275, 0);
+    this.panel.mesh.add(this.stopLine, this.resume);
 
     this.arm = null;
     this._clutchWas = false;
@@ -147,6 +152,7 @@ export class XRScene {
       this.arm.setHeld(f.frozen && !f.stopFailed);
     }
     this.panel.update(f);
+    this.stopLine.userData.show(); this.resume.userData.show(); // the brain can drive another arm now
   }
 
   /** Called every XR frame with the controller states (in room space), their source
@@ -171,7 +177,7 @@ export class XRScene {
     // (2026-10-29: the builder got stuck in the page).
     const missing = !hands.right?.pos;
     const off = offMessage(); // lab-os was shut down: the panel says so (quick job 44)
-    const { notSent, closable } = this.stops || {}; // STOP with no connection to the brain (issue #751)
+    const { notSent, closable } = unsentStops(); // STOP with no connection to the brain (issue #751)
     const sent = notSent ? `${closable}` : "";
     if (sent !== this.panel.notSentKey) {
       this.panel.notSentKey = sent;

@@ -2,8 +2,8 @@
 // remote.html says what it is). The same voice as the hub (/web/voice.js: hold the mic to dictate, the wake word,
 // conversation mode) and the same conversation (/api/chat). It sends no pages: the phone shows none, so the
 // assistant opens a page on the screen the person names, else on the brain's own computer (show_on_screens,
-// lab_os/hub/screens.py). Also: the core (remote-core.js), the brain's recent actions (/api/activity), STOP for the
-// arms (/ws?role=monitor), and the page kept above the phone's keyboard.
+// lab_os/hub/screens.py). Also: the core (remote-core.js), the brain's recent actions (/api/activity), Stop All
+// (/web/stops.js), and the page kept above the phone's keyboard.
 // The phone is a device in the Command Center (issue #542): it connects like a hub page (/ws/hub-device, as a
 // remote), so its sound and microphone buttons work there, and its answers play where they say (voice.py → outputs).
 
@@ -11,9 +11,7 @@ import { connectDevice, deviceName } from "/web/device.js";
 import { fsElement, goFullscreen, isFull } from "/web/fullscreen.js";
 import { WAKE_QUIET_MS, assistantLanguage, createVoice, silenceWatch } from "/web/voice.js";
 import { createCore } from "/hub/remote-core.js";
-import { showOff } from "/web/off.js";
-import { createStop } from "/web/stop.js";
-import { stopWarning } from "/web/stop-warning.js";
+import { ALL, stopButton, stopState } from "/web/stops.js";
 
 const $ = (s) => document.querySelector(s);
 const body = document.body;
@@ -531,58 +529,13 @@ async function loadActs() {
   } catch { /* the next poll */ }
 }
 
-/* ---------- STOP: every arm, as on Monitor (works from every page) ---------- */
-const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?role=monitor`;
-// limpAt: when a STOP here ended LeRobot's program, so the green arm goes limp (issue #627)
-let sock = null, stopAsked = 0, stopFailed = false, limpAt = 0;
-const stops = createStop((msg) => {
-  if (sock?.readyState !== WebSocket.OPEN) return false;
-  sock.send(JSON.stringify(msg));
-  return true;
-});
-function stopSent() {
-  stopAsked = Date.now();
-  if (stopWarning()) limpAt = stopAsked; // kit.js asks the brain for it
-}
-function connectStop() {
-  const ws = new WebSocket(WS_URL);
-  sock = ws;
-  ws.onopen = () => {
-    ws.send(JSON.stringify({ type: "hello", agent: "Phone Remote", device: deviceName() }));
-    ws.send(JSON.stringify({ type: "watch", status: true, arm: false })); // the status only (issue #454)
-    if (stops.opened()) stopSent();
-  };
-  ws.onclose = () => { if (sock === ws) sock = null; stops.closed(); setTimeout(connectStop, 1500); };
-  ws.onmessage = (e) => {
-    let m;
-    try { m = JSON.parse(e.data); } catch { return; }
-    // this link hears "lab-os is off" too (issue #589: the page may hear it here before its device link is open)
-    if (m.type === "brain_off") return showOff(m);
-    if (m.type !== "status") return;
-    const names = [m.arm?.name, m.left_arm?.name].filter(Boolean);
-    $("#stop").title = names.length ? `Stop ${names.join(" and ")} (works from every page)` : "Stop the arms (works from every page)";
-    // a STOP that an arm didn't take (issue #623), from this phone or not; again when a new STOP fails too (a
-    // status from before the press can still come, so not in the first moment)
-    const failed = [m.stop_failed && m.arm?.name, m.left_arm?.stop_failed && m.left_arm.name].filter(Boolean);
-    const was = stopFailed;
-    const limp = Date.now() - limpAt < 5000 ? "The green arm goes limp: hold it." : ""; // said with either result
-    stopFailed = failed.length > 0;
-    if (stopFailed) {
-      if (was && !(stopAsked && Date.now() - stopAsked > 400)) return;
-      stopAsked = 0;
-      showError(`STOP not confirmed on ${failed.join(" and ")}. Press STOP again, or switch off the arm's power. ${limp}`.trim());
-    } else if ((stopAsked || was) && m.frozen) {
-      stopAsked = 0;
-      showError(limp ? `STOP pressed. ${limp}` : `STOP pressed. ${names.join(" and ") || "The arm"} ${names.length > 1 ? "are" : "is"} held still.`);
-    }
-  };
-}
+/* ---------- Stop All and Resume All, in place of the corner's (issue #750) ---------- */
+stopButton($("#stop"), () => [ALL]);
 $("#stop").addEventListener("click", () => {
-  if (!stops.send()) return; // the page says it under STOP
-  stopSent();
   navigator.vibrate?.(60);
+  const { warning } = stopState([ALL]); // LeRobot or LeLab moves the green arm now: the words stay after its end
+  if (warning) showError(`Stop All pressed. ${warning}`);
 });
-connectStop();
 
 /* ---------- the brain: status, and the secure address ---------- */
 const UNREACHABLE = "The brain is not reachable.";

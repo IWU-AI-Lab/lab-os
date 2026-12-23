@@ -8,6 +8,7 @@ import pytest
 from test_arm_desk import SETUP, desk, joints_near  # noqa: F401 (desk: a fixture)
 from test_find_object import use_fakes
 
+from lab_os.stops import AI, MARKS
 from lab_os.tools.mcp_server import create_mcp_server
 from lab_os.tools.program import MATH, STATISTICS, run_restricted
 
@@ -62,9 +63,17 @@ async def test_one_program_picks_up_the_cube_and_holds_it_out(desk):
 
 async def test_stop_ends_the_program_at_once(desk):
     server = server_for(desk)
-    task = asyncio.create_task(run(server, "while True:\n    wait(0.2)"))
+    task = asyncio.create_task(run(server, "arm_status()\nwhile True:\n    wait(0.2)"))
     await asyncio.sleep(0.3)
     await desk.robot.call("stop")
+    out = await asyncio.wait_for(task, 5)
+    assert out["result"] == "stopped" and out["line"] == 3
+
+
+async def test_stop_ai_ends_a_program_that_used_no_robot_yet(desk):
+    task = asyncio.create_task(run(server_for(desk), "while True:\n    wait(0.2)"))
+    await asyncio.sleep(0.3)
+    MARKS.press(AI)
     out = await asyncio.wait_for(task, 5)
     assert out["result"] == "stopped" and out["line"] == 2
 

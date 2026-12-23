@@ -1,5 +1,8 @@
 """The Training page's endpoints (/api/green, /api/lerobot-teleop, /api/trained-policy): the green
-set's LeLab, LeRobot's own teleop and the trained policy.
+set's LeLab, LeRobot's own teleop and the trained policy. While a STOP is on for so101-green (or,
+for the trained policy, for the AI), nothing starts. A STOP ends what moves the arm (issue #750):
+the two programs here, and LeLab's movements through LeLab's own stops (lelab.py). It never ends
+LeLab itself, or a model training.
 """
 
 import asyncio
@@ -11,11 +14,16 @@ from aiohttp import web
 from lab_os import config, green, lerobot_teleop, trained_policy
 from lab_os.activity import note
 from lab_os.hub.app_state import FEEDS
-from lab_os.plugins.base import NO_MOTION
+from lab_os.plugins.base import NO_MOTION, Program
+from lab_os.plugins.so101.lelab import MOVEMENTS, LeLab
+from lab_os.stops import MARKS
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.server import CONTROL, LOOP, MOTION_ALLOWED, NAMES, is_local
 
 log = logging.getLogger(__name__)
+
+ROBOT = green.GREEN[0]  # the arm that these programs move
+LELAB = web.AppKey("lelab", LeLab)
 
 
 async def api_green(request: web.Request) -> web.Response:
@@ -112,14 +120,26 @@ def take_back_green(app: web.Application) -> None:
 
 
 async def _start_on_green(
-    app: web.Application, runner: lerobot_teleop.Runner, check, names: tuple[str, ...], busy: str
+    app: web.Application,
+    runner: lerobot_teleop.Runner,
+    check,
+    names: tuple[str, ...],
+    busy: str,
+    ai: bool = False,
 ) -> str:
-    """Check, let go of the brain's green devices, then start `runner`. Returns what to say."""
+    """Check, let go of the brain's green devices, then start `runner`. Returns what to say. `ai`:
+    an AI moves the arm (the trained policy)."""
     if config.simulating():  # the test mode opens no green port (issue #563)
         return NOT_IN_TEST_MODE
     if not app[MOTION_ALLOWED]():  # these programs move the green follower (issue #624)
         return f"Not started. {NO_MOTION}"
-    stops = runner.stops
+    if why := MARKS.why_not(ROBOT, ai=ai or None):
+        return f"Not started. {why}"
+    began = MARKS.snapshot()
+
+    def stopped() -> bool:
+        return MARKS.ended(ROBOT, began, ai=ai)
+
     driver = green_driver(app, names)
     c, plan = await asyncio.to_thread(
         check, brain_uses=_brain_uses(app), busy=busy, brain_drives=driver
@@ -128,12 +148,12 @@ async def _start_on_green(
         return "Not started: fix the lines marked with a warning."
     if driver := green_driver(app, names):  # someone started to drive it meanwhile
         return f"Not started: {driver} has {names[0]} now. Stop it there first."
-    if runner.stops != stops:
+    if stopped():
         return STOPPED_AT_START
     await lend_green(app, names, runner.title)
     try:
         said = await asyncio.to_thread(runner.start, plan)
-        if runner.stops != stops:  # STOP while it started: it ends now
+        if stopped():  # STOP while it started: it ends now
             await asyncio.to_thread(_end_by_stop, app, runner, "STOP")
             return runner.said
         return said
@@ -143,26 +163,36 @@ async def _start_on_green(
         return f"Not started: {e}"
 
 
-# ---------- STOP on any page ends them (issue #627) ----------
+# ---------- a STOP ends them (issues #627 and #750) ----------
 STOP_WARNING = "STOP makes the green arm go limp: hold it."
 STOPPED_AT_START = "Not started: STOP was pressed."
 
 
-def stop_warning() -> str:
-    """What the pages show near STOP while LeRobot Control or the trained policy runs, else ""."""
-    runners = (lerobot_teleop.RUNNER, trained_policy.RUNNER)
-    return STOP_WARNING if any(r.running() for r in runners) else ""
+def _runners(only_ai: bool = False) -> list[lerobot_teleop.Runner]:
+    policy = [trained_policy.RUNNER]
+    return policy if only_ai else [lerobot_teleop.RUNNER, *policy]
 
 
-def page_stop(app: web.Application, who: str = "") -> None:
-    """STOP on a page (`who`: its device's name), or an AI's `stop` tool: end LeRobot's program as
-    the Training page's Stop does. Only the program that lab-os started. Returns at once; its own
-    thread waits for the end (not the shared thread pool: STOP must not wait behind other work)."""
-    by = f"STOP on {who}" if who else "STOP"
-    for runner in (lerobot_teleop.RUNNER, trained_policy.RUNNER):
-        runner.stops += 1
+def programs(app: web.Application) -> list[Program]:
+    """What moves the green arm past the brain now, for the words that the pages show near STOP."""
+    policy = trained_policy.RUNNER
+    out = [Program(ROBOT, r is policy, STOP_WARNING) for r in _runners() if r.running()]
+    lelab = app[LELAB]
+    for kind in sorted(lelab.moves | lelab.unconfirmed):
+        warning = STOP_WARNING if kind in lelab.moves else ""
+        out.append(Program(ROBOT, MOVEMENTS[kind], warning, kind in lelab.unconfirmed))
+    return out
+
+
+async def end_programs(app: web.Application, _robot: str, by: str, only_ai: bool) -> None:
+    """A STOP (`by`: "Stop All on pi7"), or an AI's `stop` tool: end LeRobot's program as the
+    Training page's Stop does, and LeLab's movement. Only the program that lab-os started. Each has
+    its own thread (not the shared thread pool: STOP must not wait behind other work)."""
+    for runner in _runners(only_ai):
         if runner.running() and not runner.stopping.locked():  # a second press changes nothing
             threading.Thread(target=_end_by_stop, args=(app, runner, by), daemon=True).start()
+    if not config.simulating():  # the test mode's green arm is not LeLab's
+        await app[LELAB].end(only_ai)
 
 
 def _end_by_stop(app: web.Application, runner: lerobot_teleop.Runner, by: str) -> None:
@@ -226,6 +256,16 @@ async def lerobot_stop(app: web.Application) -> dict:
     return await lerobot_state(app, said=said)
 
 
+async def _lelab_task(app: web.Application):
+    """Ask LeLab what moves the green arm, for the warning near each STOP."""
+    if config.simulating():
+        yield
+        return
+    task = asyncio.create_task(app[LELAB].watch())
+    yield
+    task.cancel()
+
+
 async def _lerobot_teleop_task(app: web.Application):
     for runner in (lerobot_teleop.RUNNER, trained_policy.RUNNER):  # issue #541
         runner.on_end = lambda: take_back_green(app)
@@ -277,7 +317,9 @@ async def api_policy_start(request: web.Request) -> web.Response:
     app, runner = request.app, trained_policy.RUNNER
     if runner.running():
         return web.json_response(await policy_state(app))
-    said = await _start_on_green(app, runner, trained_policy.check, green.GREEN[:1], _teleop_busy())
+    said = await _start_on_green(
+        app, runner, trained_policy.check, green.GREEN[:1], _teleop_busy(), ai=True
+    )
     log.info("trained policy: %s", said)
     return web.json_response(await policy_state(app, said=said))
 
@@ -293,6 +335,7 @@ async def api_policy_stop(request: web.Request) -> web.Response:
 
 
 def add_routes(app: web.Application) -> None:
+    app[LELAB] = LeLab()
     app.router.add_get("/api/green", api_green)
     app.router.add_post("/api/green/start", api_green_start)
     app.router.add_post("/api/green/stop", api_green_stop)

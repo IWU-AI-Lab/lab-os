@@ -134,12 +134,13 @@ function render() {
   const head = (word, arm) => `<div class="jhead">${word} <small>${esc(arm.feed.status?.arm?.name || "")}</small></div>`;
   $("arm-joints").innerHTML = two ? head("Right arm", right) + rows + head("Left arm", left) + leftRows : rows;
   const frozen = arms.filter((a) => a.model && a.feed.frozen), failed = frozen.some((a) => a.feed.stopFailed);
+  const stopped = frozen.map((a) => a.feed.status?.stopped).find(Boolean); // which STOP is on (issue #750)
   const mark = $("arm-held");
   mark.hidden = !frozen.length;
   mark.classList.toggle("bad", failed); // issue #623
-  mark.title = failed ? "The stop command failed. The arm can still move." : "Held still for safety. It moves again when an input takes it.";
+  mark.title = failed ? "The stop command failed. The arm can still move." : stopped || "Held still for safety. It moves again when an input takes it.";
   mark.querySelector("use").setAttribute("href", `/web/design/icons.svg#${failed ? "i-warn" : "i-pause"}`);
-  mark.querySelector("span").textContent = failed ? STOP_FAILED : "Held still";
+  mark.querySelector("span").textContent = failed ? STOP_FAILED : stopped ? "Stopped" : "Held still";
   view.requestRender();
 }
 

@@ -7,6 +7,7 @@
 <link rel="icon" href="/hub/media/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/web/vendor/fonts/fonts.css">
+<link rel="stylesheet" href="/web/design/stops.css">
 <script src="/web/sim-devices.js"></script><!-- a fake screen's microphone and speaker (issue #564); nothing elsewhere -->
 <style>
 /* The designed hub (docs/plan/current-focus.md step 10, the reveal): docs/design/hub-concept.html made real.
@@ -884,13 +885,20 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
 #module .send[aria-expanded="true"] { border-color: var(--c); color: var(--hot); }
 /* the page's STOP in this strip, beside "Open on…" (issue #448): a page marks its bar's STOP with
    data-hub-stop; the page then hides its own bar, so its controls and status gain that row */
-#module .mod-stop { flex: none; height: max(2.6rem, 44px); padding: 0 1.4rem; font: 700 1rem/1 var(--f-title); letter-spacing: 0.2em; color: #fff; cursor: pointer; border: 0;
+#module .mod-stop { flex: none; height: max(2.6rem, 44px); padding: 0 1.4rem; font: 700 1rem/1 var(--f-title); letter-spacing: 0.04em; white-space: nowrap; color: #fff; cursor: pointer; border: 0;
   background: color-mix(in srgb, var(--danger) 78%, transparent); box-shadow: inset 0 0 0 1px var(--danger), 0 0 18px color-mix(in srgb, var(--danger) 45%, transparent);
   --cut: 0.55rem; clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
 #module .mod-stop[hidden] { display: none; }
-/* the warning beside it while STOP makes the green arm go limp (issue #627) */
+/* beside it: the page's Resume, and the page's words (what is stopped, STOP not confirmed, the green arm goes limp) */
+#module .mod-resume { flex: none; height: max(2.6rem, 44px); padding: 0 1.1rem; font: 600 max(11px, 0.85rem)/1 var(--f-ui); border: 0; cursor: pointer; }
+#module .mod-warn.bad { color: var(--danger); }
+/* Stop All, in the same corner on the hub, the start screen and over an open window: in the free space at the top,
+   its words beside it. On a small screen that space is not there: the place's name and the window's title are
+   beside the button (--stop-all-w: its width with Resume All), and the words are under it */
+#stop-all { position: fixed; z-index: 11; left: max(2.6rem, env(safe-area-inset-left, 0px)); top: calc(0.8rem + env(safe-area-inset-top, 0px)); }
+#stop-all .stop-all-line { left: calc(100% + 0.5rem); top: 50%; transform: translateY(-50%); max-width: 62vw; }
 #module .mod-warn { flex: 0 1 auto; min-width: 0; font: 600 max(12px, 0.9rem)/1.2 var(--f-ui); color: var(--accent); }
-#module .mod-stop[hidden] + .mod-warn { display: none; }
+#module .mod-warn[hidden] { display: none; }
 #module .mod-stop:hover, #module .mod-stop:focus-visible { background: var(--danger); outline: none; }
 #module .mod-stop:active { transform: translateY(1px); }
 .q-minimal #module .mod-stop { box-shadow: inset 0 0 0 1px var(--danger); }
@@ -957,7 +965,12 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   /* an open page: a thin frame, the docked core small in the corner, over the page */
   #module > .cut { inset: 0.6rem; }
   #mod-slot { inset: 3.8rem 1rem 0.8rem; }
-  #module .mod-head { left: 1rem; gap: 0.8rem; }
+  #module .mod-head { left: calc(var(--stop-all-w, 6rem) + 1.8rem); gap: 0.8rem; }
+  #module .mod-head:has(.mod-resume:not([hidden])) .tab { display: none; }  /* Resume and its words take the title's space */
+  #module .mod-warn { font-size: max(10px, 0.7rem); }
+  .brand { margin-left: calc(var(--stop-all-w, 6rem) + 0.8rem); }
+  #stop-all { left: max(1.4rem, env(safe-area-inset-left, 0px)); top: calc(0.75rem + env(safe-area-inset-top, 0px)); }
+  #stop-all .stop-all-line { left: 0; top: calc(100% + 0.35rem); transform: none; max-width: min(24rem, 90vw); }
   #module .tab { overflow: hidden; }
   #mod-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body[data-mod]:not([data-mod="chat"]) #orb-dock { right: 1.2rem; bottom: 1.2rem; width: max(4.4rem, 52px); }
@@ -995,7 +1008,7 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
   body[data-layout] #hub { grid-template-rows: auto calc(var(--orb) + 12.5rem) auto auto auto auto; padding: 2.6rem max(26px, env(safe-area-inset-right, 0px)) 1.4rem max(26px, env(safe-area-inset-left, 0px)); }
   /* the strip in two rows (quick job 154: it took four): the title, the clock and the tools, then the facts */
   .strip { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.5rem 0.8rem; }
-  .brand { grid-row: 1; grid-column: 1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; letter-spacing: 0.1em; }
+  .brand { grid-row: 1; grid-column: 1; margin-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; letter-spacing: 0.1em; }
   #f-clock { grid-row: 1; grid-column: 2; }
   .tools { grid-row: 1; grid-column: 3; margin: 0; }
   .facts { grid-row: 2; grid-column: 1 / -1; display: flex; gap: 0.4rem 1rem; min-width: 0; overflow: hidden; }
@@ -1202,8 +1215,9 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
     <div class="mod-head">
       <div class="tab"><svg class="ico" id="mod-ico"><use href="#i-hand"/></svg><span id="mod-title"></span></div>
       <button class="send" id="mod-send" type="button" aria-haspopup="true" aria-expanded="false" title="Open this page on another device (or another monitor of this computer)"><svg class="ico"><use href="#i-cast"/></svg>Open on…</button>
-      <button class="mod-stop" id="mod-stop" type="button" title="Stop the robot on this page (Space on the keyboard)" hidden>STOP</button>
-      <span class="mod-warn" id="mod-warn" role="alert"></span>
+      <button class="mod-stop" id="mod-stop" type="button" title="Stop the robot on this page (Space on the keyboard)" hidden></button>
+      <button class="mod-resume btn resume" id="mod-resume" type="button" hidden></button>
+      <span class="mod-warn" id="mod-warn" role="alert" hidden></span>
       <button class="mod-pback" id="mod-pback" type="button" title="Back one step on this page" hidden><svg class="ico"><use href="#i-back"/></svg>Back</button>
     </div>
     <button class="back" id="mod-back" type="button" aria-label="Back to the hub" title="Back to the hub"><svg class="ico"><use href="#i-close"/></svg></button>
@@ -2135,6 +2149,7 @@ function renderArm() {
   $(".arm .name").textContent = a?.name || "Arm";
   const [ico, w] = !a ? ["i-warn", "Brain not reachable"] : !a.connected ? ["i-warn", "Disconnected"]
     : a.stop_failed ? ["i-warn", "STOP not confirmed: press STOP again"] // issue #623
+    : a.stopped ? ["i-stop", "Stopped"] // issue #750
     : a.control === "ai" ? ["i-chip", "AI moving"] : a.control === "teleop" ? (a.held ? ["i-pause", "Held still"] : [null, "Following"])
     : [null, "Free"];
   const html = (ico ? `<svg class="ico"><use href="#${ico}"/></svg>` : "") + w;
@@ -3075,7 +3090,8 @@ function closeModule() {
   m.classList.add("closing");
   // removing the page closes its connection at once: the arm freezes (dead-man) and control is free
   $("#mod-slot iframe")?.remove();
-  $("#mod-stop").hidden = true; pageStop = null;
+  watchPageStop(null);
+  showStopAll();
   $("#mod-pback").hidden = true; pageBack = null;
   closeOpenOn();
   const flat = S.quality === "minimal", ms = flat ? 160 : 700;
@@ -4204,21 +4220,40 @@ for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, (e) => {
   if (refull && e.key !== "Escape") { refull = false; goFull(); }
 }, true);
 // module pages (teleop, monitor) open inside the hub: no page load, so full screen stays
-let pageStop = null;  // the open page's STOP button, when the hub shows it in its strip
+// the open page's Stop <robot> with its Resume and its words (/web/stops.js), shown in this strip: the hub copies
+// them from the page and presses the page's own buttons
+let pageStop = null, pageStopWatch = null, showStopAll = () => {};
+const pageResume = () => pageStop?.parentElement.querySelector(".resume"), pageWarn = () => pageStop?.parentElement.querySelector(".stop-warn");
 $("#mod-stop").addEventListener("click", (e) => { e.stopPropagation(); pageStop?.click(); });
-// the warning beside it (issue #627); the hub asks the brain for it from the first page with STOP in this strip
-let stopWarned = false;
-function showStopWarning() {
-  if (stopWarned) return;
-  stopWarned = true;
-  import("/web/stop-warning.js")
-    .then(({ onStopWarning }) => onStopWarning((text) => ($("#mod-warn").textContent = text)))
-    .catch((e) => { stopWarned = false; console.warn(`hub: no warning beside STOP (${e.message})`); });
+$("#mod-resume").addEventListener("click", (e) => { e.stopPropagation(); pageResume()?.click(); });
+function watchPageStop(button) {
+  pageStopWatch?.disconnect();
+  pageStop = button;
+  const copy = () => {
+    const stop = $("#mod-stop"), resume = $("#mod-resume"), warn = $("#mod-warn"), r = pageResume(), w = pageWarn();
+    stop.hidden = !pageStop || pageStop.hidden;
+    stop.textContent = pageStop?.firstElementChild?.textContent || "Stop";
+    resume.hidden = !r || r.hidden; resume.textContent = r?.textContent || ""; resume.disabled = !!r?.disabled; resume.title = r?.title || "";
+    warn.hidden = !w || w.hidden; warn.textContent = w?.textContent || ""; warn.classList.toggle("bad", !!w?.classList.contains("bad"));
+  };
+  copy();
+  if (!button) return;
+  pageStopWatch = new MutationObserver(copy);
+  pageStopWatch.observe(button.parentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled", "class"] });
 }
+// Stop All (issue #750), in the corner of the hub in every state, with its Resume
+import("/web/stops.js").then(({ stopAll }) => {
+  // an open page with a STOP button of its own says what is stopped: the corner does not say it again
+  const box = stopAll({ quiet: () => { try { return !!$("#mod-slot iframe")?.contentDocument?.querySelector("button.stop"); } catch { return false; } } });
+  box.id = "stop-all";
+  showStopAll = box.show;
+  document.body.append(box);
+  new ResizeObserver(() => document.documentElement.style.setProperty("--stop-all-w", `${Math.ceil(box.getBoundingClientRect().width)}px`)).observe(box);
+}).catch((e) => console.warn(`hub: no Stop All (${e.message})`));
 let pageBack = null;  // the open page's Back button (issue #446): hidden there, Back closes the page as × does
 $("#mod-pback").addEventListener("click", (e) => { e.stopPropagation(); if (pageBack && !pageBack.hidden) pageBack.click(); else closeModule(); });
 function openPage(id) {
-  $("#mod-stop").hidden = true; pageStop = null;
+  watchPageStop(null);
   $("#mod-pback").hidden = true; pageBack = null;
   const frame = document.createElement("iframe");
   const arg = S.pageArg; S.pageArg = "";  // Diagnostics for one device: ?show=
@@ -4236,8 +4271,8 @@ function watchFrame(frame) {
     // the page's STOP goes up into this strip (issue #448): the hub's STOP presses the page's own button
     pageStop = w.document.querySelector("[data-hub-stop]");
     if (pageStop) w.document.body.classList.add("stop-in-hub");
-    $("#mod-stop").hidden = !pageStop;
-    if (pageStop) showStopWarning();
+    watchPageStop(pageStop);
+    showStopAll(); // the page has its own words for its STOP, or not
     pageBack = w.document.querySelector("[data-hub-back]");
     if (pageBack) w.document.body.classList.add("back-in-hub");
     $("#mod-pback").hidden = !pageBack;

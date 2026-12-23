@@ -10,13 +10,13 @@
 // Driving:
 //   - The left stick drives forward, back and sideways. The right stick turns the car.
 //     LEGACY switches to the earlier controls: the left stick drives and the right stick looks.
-//     Both modes use /ws/raspbot, with the same STOP and input timeout as the Raspbot Control page.
+//     Both modes use /ws/raspbot, with the same input timeout as the Raspbot Control page.
 //   - The window opens in front of you.
 //     HEAD turns the camera's head control on or off.
 //   - The direction you look when the module opens is the camera's centre. CENTRE (or a press on the
 //     right stick) sets it again. The Raspbot keeps each servo inside its own limits.
 //   - PICTURE saves one picture and RECORD starts and stops a recording, on the brain's computer; the
-//     status line says where. STOP (or A / X) stops the car. B closes the module, as do × and EXIT.
+//     status line says where. STOP (or A / X) stops the car; Resume over it lets it drive again (issue #750). B closes the module, as do × and EXIT.
 //   - LABELS (quick job 128; off each time the window opens) puts a thin box around each object the camera sees,
 //     with its name and how sure the detector is; the object in front of the car also gets the ultrasonic
 //     distance. The brain detects (lab_os/object_labels.py) and sends the boxes; `/web/object-labels.js` draws.
@@ -27,8 +27,8 @@ import { minimal } from "/hub/xr/look.js";
 import { RaspbotHolo } from "./raspbot-holo.js";
 import { cutRect, drawWay, wayAt, wayWidth } from "/hub/xr/way.js";
 import { drawLabels, frontIndex, seeThrough } from "/web/object-labels.js";
-import { createStop } from "/web/stop.js";
-import { stopWarningPlane } from "/web/stop-warning-xr.js";
+import { stopState, unsentStops } from "/web/stops.js";
+import { resumePlane, stopLine } from "/web/stops-xr.js";
 import { theme } from "/web/theme.js";
 import { STOP_NOT_SENT } from "/web/words.js";
 import { raspbotMotion } from "/plugins/raspbot/raspbot-status.js";
@@ -98,7 +98,7 @@ export class RaspbotModule {
     this.bar.mesh.userData.hit = { hit: (u, v) => this._barAt(u, v) };
     this.line = new CanvasPlane(VW, LINE_H, PX);
     this.line.mesh.position.set(0, BOTTOM + LINE_H / 2, 0);
-    this.line.mesh.userData.hit = { hit: () => ({ kind: this.stops.closable ? "stop-note" : "page" }) };
+    this.line.mesh.userData.hit = { hit: () => ({ kind: unsentStops().closable ? "stop-note" : "page" }) };
     this.tally = new CanvasPlane(0.2, 0.055, PX);
     this.tally.mesh.position.set(-VW / 2 + 0.125, VY + VH / 2 - 0.045, 0.004);
     this.tally.mesh.visible = false;
@@ -120,9 +120,12 @@ export class RaspbotModule {
     this.info.p.mesh.userData.hit = { hit: () => ({ kind: "page" }) };
     this.ctl = wing(1);
     this.ctl.p.mesh.userData.hit = { hit: (u, v) => controlAt(u * U, (1 - v) * UH) || { kind: "page" } };
-    const warn = stopWarningPlane(WING_W, 0.042); // over the right wing's STOP (issue #627)
-    warn.position.set(WING_W / 2, TOP + GAP + 0.021, 0);
-    this.ctl.hinge.add(warn);
+    // over the right wing's STOP: what is stopped, and Resume (issue #750)
+    this.stopLine = stopLine(WING_W, 0.042, () => this.stopTargets());
+    this.stopLine.position.set(WING_W / 2, TOP + GAP + 0.021, 0);
+    this.resume = resumePlane(WING_W, 0.08, () => this.stopTargets());
+    this.resume.position.set(WING_W / 2, TOP + GAP + 0.042 + GAP + 0.04, 0);
+    this.ctl.hinge.add(this.stopLine, this.resume);
     // the 3D model, standing in front of the left wing's upper half
     this.holo = new RaspbotHolo();
     this.holo.group.position.set(-WING_W / 2, (TOP + BOTTOM) / 2 - 0.02, 0.1);
@@ -133,11 +136,10 @@ export class RaspbotModule {
     this.coreDock.position.set(VW / 2 - 0.04, BOTTOM - 0.05, 0.03);
     this.group.add(this.coreDock);
     this.hover = null;
-    // STOP: the right wing's (hub.js presses it) and A / X
-    this.stops = createStop((m) => this._send(m), { page: false });
-    this.link = { stops: this.stops, stop: () => { this.waitForNeutral = true; return this.stops.send(); } };
   }
-  targets() { return [this.bar.mesh, this.ctl.p.mesh, this.video.mesh, this.info.p.mesh, this.line.mesh, this.grabBar.mesh]; }
+  /** What STOP on the right wing (hub.js presses it) and A or X (xr-hub.js) stop: the car. */
+  stopTargets() { return this.status?.name ? [this.status.name] : []; }
+  targets() { return [...(this.resume.visible ? [this.resume] : []), this.bar.mesh, this.ctl.p.mesh, this.video.mesh, this.info.p.mesh, this.line.mesh, this.grabBar.mesh]; }
   /** The window bar: ⏻, EXIT and × at its right end (hub.js does what they do), the title elsewhere. */
   _barAt(u, v) {
     const bh = BAR_H * 0.74, x0 = VW - wayWidth(bh) - BAR_H * 0.13;
@@ -172,7 +174,6 @@ export class RaspbotModule {
   }
   close() {
     this.closed = true;
-    this.stops.went(); // this window's STOP is not sent later
     clearTimeout(this.retry);
     if (this.ws) { this._send({ type: "release" }); this.ws.close(); this.ws = null; } // the car stops
     if (this.img) { this.img.onload = this.img.onerror = null; this.img.removeAttribute("src"); this.img.remove(); this.img = null; }
@@ -183,10 +184,9 @@ export class RaspbotModule {
     this.sent = { look: null, lookT: 0, driveT: 0, driving: false };
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/raspbot`);
     ws.onmessage = (e) => this._message(JSON.parse(e.data));
-    ws.onopen = () => { this.stops.opened(); if (this.labels.on) this._send({ type: "labels", on: true }); }; // after a reconnect
+    ws.onopen = () => { if (this.labels.on) this._send({ type: "labels", on: true }); }; // after a reconnect
     ws.onclose = () => {
       if (this.ws !== ws || this.closed) return;
-      this.stops.closed();
       this.status = null;
       this.waitForNeutral = true; // the brain forgot this window: a stick still held must not drive after a STOP
       setTimeout(() => this.ws === ws && this._connect(), 2000);
@@ -252,7 +252,7 @@ export class RaspbotModule {
     }
   }
 
-  /** Each XR frame (xr-hub.js): the head turns the camera, the sticks drive and turn it, A / X is STOP. */
+  /** Each XR frame (xr-hub.js): the head turns the camera, the sticks drive and turn it. */
   input(frame, ref, now) {
     const pose = frame.getViewerPose(ref);
     if (!pose) return;
@@ -266,9 +266,6 @@ export class RaspbotModule {
       const gp = src.gamepad, key = src.handedness;
       if (!gp || (key !== "left" && key !== "right")) continue;
       const x = gp.axes[2] || 0, y = gp.axes[3] || 0;
-      const a = !!gp.buttons[4]?.pressed; // A (right) / X (left): STOP
-      if (a && !this.btn[`a${key}`]) this.link.stop();
-      this.btn[`a${key}`] = a;
       if (key === "left") {
         if (Math.hypot(x, y) > DEAD) {
           forward = -y;
@@ -285,6 +282,13 @@ export class RaspbotModule {
         if (press && !this.btn.stick) this.press({ op: "centre" });
         this.btn.stick = press;
       }
+    }
+    // stopped: nothing goes out. After Resume nothing moves by itself: the camera stays where it is, with your head's
+    // direction as its new centre, and the sticks must be let go first (the brain asks it too)
+    if (stopState(this.stopTargets()).stopped) {
+      this.stick = { ...this.look }; this.centre = head;
+      this.waitForNeutral = true; this.sent.driving = false;
+      return;
     }
     this.centre ||= head;
     this.look = {
@@ -337,6 +341,8 @@ export class RaspbotModule {
     this._paintInfo();
     this._paintTally();
     this._paintLine();
+    this.resume.userData.hover = hits.some((h) => h.obj === this.resume);
+    this.resume.userData.show(); this.stopLine.userData.show();
   }
   _paintVideo(now) {
     if (now - (this.vidT || 0) < 90) return;
@@ -378,7 +384,8 @@ export class RaspbotModule {
   _paintControls() {
     const s = this.status, rec = !!s?.recording, over = this.hover ? `${this.hover.kind}${this.hover.op || ""}` : "";
     const state = { head: this.headOn, legacy: this.legacy, labels: this.labels.on, record: rec };
-    const key = JSON.stringify([over, state, rec && s.recording_seconds]);
+    const stopWord = `STOP ${(s?.name || "").toUpperCase()}`.trim();
+    const key = JSON.stringify([over, state, rec && s.recording_seconds, stopWord]);
     this.ctl.p.paint((g, cw) => {
       const u = cw / U; g.scale(u, u);
       const { pad, stop, gap, tile, tilesTop, hintTop } = CTL;
@@ -389,8 +396,8 @@ export class RaspbotModule {
       g.fillStyle = rgba(C.danger, sOn ? 0.5 : 0.26); g.fill();
       g.strokeStyle = C.danger; g.lineWidth = sOn ? 2.4 : 1.6; g.stroke();
       icon(g, "i-stop", pad + 26, pad + stop / 2, 24, sOn ? C.hot : C.text, 1.8);
-      g.font = `700 21px ${FONT.ui}`; spaced(g, 0.24); g.fillStyle = sOn ? C.hot : C.text; g.textAlign = "left"; g.textBaseline = "middle";
-      g.fillText("STOP", pad + 48, pad + stop / 2 - 1); spaced(g, 0);
+      g.font = `700 14px ${FONT.ui}`; spaced(g, 0.08); g.fillStyle = sOn ? C.hot : C.text; g.textAlign = "left"; g.textBaseline = "middle";
+      g.fillText(stopWord, pad + 44, pad + stop / 2 - 1, U - 2 * pad - 90); spaced(g, 0);
       g.font = `600 9.5px ${FONT.ui}`; g.textAlign = "right"; g.fillStyle = rgba(C.hot, 0.75);
       g.fillText("A / X", U - pad - 10, pad + stop / 2);
       // the six, two to a row
@@ -483,7 +490,7 @@ export class RaspbotModule {
   }
   _paintLine() {
     const s = this.status, fresh = performance.now() - this.said.t < 6000;
-    const { notSent, closable } = this.stops;
+    const { notSent, closable } = unsentStops();
     let text, bad = false;
     if (notSent) text = closable ? `${STOP_NOT_SENT}   ×` : STOP_NOT_SENT; // × : a press closes it (issue #751)
     else if (fresh) ({ text, bad } = this.said);

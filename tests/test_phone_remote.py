@@ -314,7 +314,8 @@ async def test_the_remote_page_has_its_parts(aiohttp_client):
     for part in ('id="core"', 'id="acts-list"', 'id="log"', 'id="stop"', 'id="mic"', 'id="secure"'):
         assert part in html
     js = await (await client.get("/hub/remote.js")).text()
-    assert "/api/activity" in js and "/ws?role=monitor" in js and "visualViewport" in js
+    assert "/api/activity" in js and "visualViewport" in js
+    assert 'data-stop-all="off"' in html  # its STOP is Stop All (issue #750): no second one
     assert (await client.get("/hub/remote-core.js")).status == 200
     kit = await (await client.get("/web/design/kit.js")).text()
     assert 'dataset.hubLink !== "off"' in kit

@@ -27,6 +27,7 @@ from lab_os.personas import Persona
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.page import RASPBOT
 from lab_os.robots.fake import FakeArm
+from lab_os.stops import ALL
 from lab_os.teleop import server as srv
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import Venue
@@ -219,7 +220,7 @@ async def test_stop_during_the_spoken_goal(brain):
     ws = await brain.client.ws_connect("/ws/voice?device=desk")
     brain.goal()
     await speak(ws, [])
-    brain.app[LOOP].stop()
+    brain.app[srv.STOP_DESK].stop([ALL], "desk")
     assert (await ended(brain.task, within_s=1))["message"] == "STOP ended the task."
     assert not brain.task_seen and not brain.drove()
 

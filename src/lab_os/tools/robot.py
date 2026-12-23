@@ -19,11 +19,12 @@ refuses; it never trusts the numbers it's given:
   (decision 2026-11-16, docs/dev/existing-work-teleop-ai.md).
 - **place_at** (issue #709): the partner of pick_at (above, straight down, open as far as needed,
   straight up); it turns the wrist only when asked, then back (issue #733).
-- **stop**: always allowed. STOP on any page also ends a move ("stopped"), and the whole request
-  that the move is part of (`request`, issue #625): after a STOP between two moves, for example
-  while a picture is taken, no later move of the request starts. The same when May drive is taken
-  away from the screen that started the request (lab_os.asker, issue #653), and when a real arm
-  took the place of the fake arm that the request began on (lab_os.new_arm, issue #728).
+- **stop**: always allowed. A STOP button (Stop AI, Stop All, or this arm's own; issue #750) also
+  ends a move ("stopped"), and the whole request that the move is part of (`request`, issue #625):
+  after a STOP between two moves, for example while a picture is taken, no later move of the
+  request starts. The same when May drive is taken away from the screen that started the request
+  (lab_os.asker, issue #653), and when a real arm took the place of the fake arm that the request
+  began on (lab_os.new_arm, issue #728).
 - **preview_move** (issue #566): the same checks for a move or a path of moves, with nothing
   moved: each move is planned from where the one before would end, and the answer says what
   would be refused or clipped, where the arm would end, how low it would go and the biggest
@@ -66,10 +67,11 @@ from collections.abc import Awaitable, Callable
 
 from lab_os.asker import AI_TOOL, ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
-from lab_os.new_arm import NEW_ARM, START_ARM, StartArm
+from lab_os.new_arm import NEW_ARM, START_ARM, StartArm, started_on
 from lab_os.object_labels import shared_detector
 from lab_os.robots.base import JointLimit
 from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
+from lab_os.stops import MARKS
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
 from lab_os.teleop.mapping import soft_bounds
 from lab_os.tools import arm_camera, table_map, tic_tac_toe
@@ -93,7 +95,6 @@ from lab_os.tools.robot_rules import (
     REACH_TOLERANCE_CM,
     SETTLE_S,
     SHORT_PCT,
-    STOPS_BEFORE,
     SUBSTEP_DEG,
     AiLimits,
     Refused,
@@ -145,8 +146,9 @@ class RobotTools(PickTools, FindTools):
         # find_object's detector, loaded at its first use (tests replace it)
         self.detector: Callable[[], object] = shared_detector
         self.named: list[tuple[str, float, float]] = []  # what find_object found last
-        # ends the programs that a page's STOP ends; gives the pages' warning (the brain sets it)
-        self.end_programs: Callable[[], str] = lambda: ""
+        # ends the programs that move this arm past the loop, as its STOP button does; gives the
+        # pages' warning (the brain sets it)
+        self.end_programs: Callable[[str], str] = lambda _arm: ""
 
     @property
     def name(self) -> str:
@@ -512,27 +514,16 @@ class RobotTools(PickTools, FindTools):
         """Everything in this block, and every task started in it, is one request: after a STOP,
         none of its later moves starts (issue #625). Inside another request: part of that one.
         The same after another arm took this one's place (issue #728)."""
-        if STOPS_BEFORE.get() is not None:
-            yield
-            return
-        token = STOPS_BEFORE.set(self.loop.stops)
         start = START_ARM.get()  # an AI task on this arm began before this request
         if start is None or start.robot is not self:
             start = StartArm(self)
-        arm_token = START_ARM.set(start)
-        try:
+        with MARKS.request(), started_on(start):
             yield
-        finally:
-            START_ARM.reset(arm_token)
-            STOPS_BEFORE.reset(token)
 
     def stopped(self) -> bool:
-        """STOP came since this request began, also when nothing moved at that moment; or its
-        screen lost May drive, or a real arm took the fake one's place."""
-        if drive_taken() or self.arm_replaced():
-            return True
-        before = STOPS_BEFORE.get()
-        return before is not None and self.loop.stops != before
+        """STOP of this arm or of the AI came since this request began, also when nothing moved at
+        that moment; or its screen lost May drive, or a real arm took the fake one's place."""
+        return drive_taken() or self.arm_replaced() or MARKS.ended(self.arm.name)
 
     def arm_replaced(self) -> bool:
         """This request began on the arm that this one replaced (issue #728)."""
@@ -560,9 +551,11 @@ class RobotTools(PickTools, FindTools):
         self._check_now()
 
     def _check_now(self) -> None:
-        """What stops any move right now: the shutdown, the venue, the USB, who has control."""
+        """What stops any move right now: the shutdown, a STOP, the venue, the USB, who drives."""
         if self.loop.shutting_down:  # quick job 44: from the shutdown on, nothing moves
             raise Refused(f"{self.loop.shutting_down}: nothing moves any more")
+        if why := MARKS.why_not(self.arm.name, ai=True):
+            raise Refused(why)
         if not self.venue.motion_allowed:
             raise Refused(
                 f"the venue {self.venue.name!r} doesn't allow motion (motion_allowed: false)"
@@ -681,7 +674,8 @@ class RobotTools(PickTools, FindTools):
             self.loop.stop()
             notes.append("took far longer than expected, so it was stopped")
         except asyncio.CancelledError:
-            self.loop.stop()  # the AI tool went away mid-move: freeze (dead-man)
+            if motion.result is None:  # the AI tool went away mid-move: freeze (dead-man)
+                self.loop.stop()
             raise
         if motion.result == "disconnected":
             notes.append(
@@ -1023,10 +1017,11 @@ class RobotTools(PickTools, FindTools):
         return await self._run(path, notes, pendulum=True)
 
     async def stop(self, arm: str | None = None) -> dict:
-        """Always allowed: freeze now, whoever has control. Also ends LeRobot Control and the
-        trained policy, as STOP on a page does (issue #651): "warning" says what that does."""
+        """Always allowed: freeze this arm now, whoever has control. Also ends LeRobot Control, the
+        trained policy and LeLab's movement when they move this arm (issue #651): "warning" says
+        what that does. It sets no mark: the arm's own requests end, and the next one may move."""
         self.loop.stop()
-        warning = self.end_programs()
+        warning = self.end_programs(self.arm.name)
         return self._stop_result() | ({"warning": warning} if warning else {})
 
     def _stop_result(self) -> dict:
@@ -1113,6 +1108,9 @@ class RobotTools(PickTools, FindTools):
             result = await getattr(self, tool)(**args)
         except Refused as e:
             self.calls.write(tool, args, "refused", str(e))
+            raise
+        except asyncio.CancelledError:  # a STOP cut it off, or the AI tool went away
+            self.calls.write(tool, args, "stopped", "The call ended before its result.")
             raise
         except Exception as e:
             self.calls.write(tool, args, "error", repr(e))

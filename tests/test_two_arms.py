@@ -107,9 +107,12 @@ def test_a_or_x_on_either_controller_freezes_both(side):
 
 
 def test_stop_freezes_both_and_both_need_a_new_grip():
+    """Arm Control's one button stops both arms (`lab_os.stop_desk`), each with its own STOP."""
     right, left = two_arms()
     now = grab_and_move(right, x_right=0.05, x_left=0.05)
     right.stop()
+    assert right.frozen and not left.frozen
+    left.stop()
     assert right.frozen and left.frozen
     assert right.mapper.needs_release and left.mapper.needs_release
     before = (pan(right), pan(left))
@@ -262,11 +265,12 @@ def test_a_failed_stop_of_the_left_arm_is_not_confirmed_until_a_second_stop_work
 
     left.arm.stop = broken
     right.stop()
+    left.stop()
     s = right.status()
     assert s["frozen"] and not s["stop_failed"] and right.arm.stopped
     assert s["left_arm"]["frozen"] and s["left_arm"]["stop_failed"]
     left.arm.stop = works
-    right.stop()
+    left.stop()
     assert not right.status()["left_arm"]["stop_failed"] and left.arm.stopped
 
 

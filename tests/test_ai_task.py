@@ -16,6 +16,7 @@ from lab_os.ai.task_loop import SESSION, TaskRefused, _arguments, _finish
 from lab_os.hub.server import AI_TASK, LOOP, PROGRAMS, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.page import RASPBOT
+from lab_os.teleop.server import STOP_DESK
 
 
 def call(name: str, **args) -> dict:
@@ -164,13 +165,17 @@ async def test_stop_on_any_page_ends_the_task_at_once(aiohttp_server, started):
     assert task.spend.entries()  # the cut-off request still counts
 
 
-async def test_stop_on_the_raspbot_page_ends_an_arm_task(aiohttp_server, started):
+async def test_stop_on_the_raspbot_page_does_not_end_an_arm_task(aiohttp_server, started):
+    """Issue #750: a robot's STOP ends only the AI work that uses this robot."""
     server = await aiohttp_server(scripted([call("arm_status")], [], delay=3.0))
     app, task = task_app(setup_for(server))
     await started(app)
     task.start("Look", "arm", app[TOOLS].name)
     await asyncio.sleep(0.2)
-    await app[RASPBOT].stop("a page")
+    app[STOP_DESK].stop([app[RASPBOT].name], "pi7")
+    await asyncio.sleep(0.3)
+    assert task.running
+    app[STOP_DESK].stop([app[TOOLS].name], "pi7")
     assert (await ended(task, within_s=1.0))["result"] == "stopped"
 
 

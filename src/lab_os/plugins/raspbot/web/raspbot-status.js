@@ -1,5 +1,3 @@
-import { createStop } from "/web/stop.js";
-
 const MOTION = {
   forward: "Forward", back: "Back", left: "Turning left", right: "Turning right", stick: "Driving",
   "forward-left": "Forward left", "forward-right": "Forward right",
@@ -20,24 +18,22 @@ export function watchRaspbot(onStatus, { onMessage, onOpen } = {}) {
     socket.send(JSON.stringify(msg));
     return true;
   }
-  const stops = createStop(send);
   function connect() {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     socket = new WebSocket(`${scheme}//${location.host}/ws/raspbot?role=monitor`);
-    socket.onopen = () => { stops.opened(); onOpen?.(); };
+    socket.onopen = () => onOpen?.();
     socket.onmessage = (event) => {
       const m = JSON.parse(event.data);
       if (m.type === "raspbot_status") onStatus(m);
       else onMessage?.(m);
     };
     socket.onclose = () => {
-      stops.closed();
       onStatus(null);
       setTimeout(connect, 2000);
     };
   }
   connect();
-  return { send, stop: (device) => stops.send({ device }) };
+  return { send };
 }
 
 /** The Monitor page's card (issue #477): show(n), how many Raspbots are connected (0 or 1). */

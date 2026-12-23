@@ -3,7 +3,7 @@
 
 from aiohttp import web
 
-from lab_os.plugins.base import Parts, stop_arms
+from lab_os.plugins.base import Parts, Program, stop_arms
 
 
 async def stop(app: web.Application) -> None:
@@ -11,29 +11,37 @@ async def stop(app: web.Application) -> None:
     stop_arms(app, ("so101",), "STOP")
 
 
-def page_stop(app: web.Application, who: str) -> None:
-    """STOP on any page ends LeRobot Control and the trained policy (issue #627)."""
+def robots(_app: web.Application) -> list[str]:
+    """The green arm has a STOP also while LeRobot or LeLab moves it, and the brain does not."""
+    from lab_os.devices import load_registry
+    from lab_os.plugins.so101.training import ROBOT
+
+    return [ROBOT] if ROBOT in load_registry().devices else []
+
+
+def programs(app: web.Application) -> list[Program]:
+    """LeRobot Control, the trained policy and LeLab's movements: they move the green arm."""
     from lab_os.plugins.so101 import training
 
-    training.page_stop(app, who)
+    return training.programs(app)
 
 
-def stop_warning(_app: web.Application) -> str:
+async def end_programs(app: web.Application, robot: str, by: str, only_ai: bool) -> None:
     from lab_os.plugins.so101 import training
 
-    return training.stop_warning()
+    if robot == training.ROBOT:
+        await training.end_programs(app, robot, by, only_ai)
 
 
 def start(app: web.Application, parts: Parts) -> None:
     """The Training page's endpoints (the green set: LeLab, LeRobot Control, the trained policy)
     and its two AI tools. The page itself is `Page.file`."""
-    from mcp.server.mcpserver import Context
-
     from lab_os.hub.system_tools import ACT
     from lab_os.plugins.so101 import training
 
     training.add_routes(app)
     app.cleanup_ctx.append(training._lerobot_teleop_task)
+    app.cleanup_ctx.append(training._lelab_task)
 
     @parts.server.tool(annotations=ACT)
     async def training_lelab(on: bool) -> dict:
@@ -43,11 +51,11 @@ def start(app: web.Application, parts: Parts) -> None:
         return await (training.green_start() if on else training.green_stop())
 
     @parts.server.tool(annotations=ACT)
-    async def training_lerobot_teleop(ctx: Context, on: bool) -> dict:
+    async def training_lerobot_teleop(on: bool) -> dict:
         """The Training page's LeRobot Control (the green leader drives the green follower, with
         the Rerun view): start after its checks, or stop."""
-        if on:  # it moves the follower: not after a person's STOP (issue #652)
-            parts.server.check_resume(ctx, "training_lerobot_teleop", {"on": on})
+        if on:  # it moves the follower: not while a STOP is on (issue #750)
+            parts.server.check_stop("training_lerobot_teleop", {"on": on}, training.ROBOT)
         return await (training.lerobot_start(app) if on else training.lerobot_stop(app))
 
 

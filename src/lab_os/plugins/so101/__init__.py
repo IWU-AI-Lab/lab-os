@@ -2,9 +2,9 @@
 
 Its parts: the driver (driver.py: LeRobot's Feetech bus, the `so101` extra), the motor setup for
 our own arms (setup.py: never for a borrowed one, AGENTS.md), the Training page for the green set
-(training.py, web/training.html), its setup checks (checks.py), its 3D model (web/model.js, from
-models/so101/) and the hooks below (brain.py). The shared fake arm (`lab_os.robots.fake.FakeArm`,
-`--arm fake`) is a software SO-101.
+(training.py, lelab.py, web/training.html), its setup checks (checks.py), its 3D model
+(web/model.js, from models/so101/) and the hooks below (brain.py). The shared fake arm
+(`lab_os.robots.fake.FakeArm`, `--arm fake`) is a software SO-101.
 """
 
 from pathlib import Path
@@ -27,8 +27,9 @@ PLUGIN = RobotPlugin(
     title="SO-101",
     kinds=("so101", "so101-leader"),
     stop=_hook("stop"),
-    page_stop=_hook("page_stop"),
-    stop_warning=_hook("stop_warning"),
+    robots=_hook("robots"),
+    programs=_hook("programs"),
+    end_programs=_hook("end_programs"),
     live_kind="arm",
     monitor=MonitorKind(
         "so101",

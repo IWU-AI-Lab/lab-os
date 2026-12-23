@@ -35,6 +35,7 @@ from lab_os.plugins.raspbot import driver, sight
 from lab_os.plugins.raspbot.calibration import KIND, Numbers
 from lab_os.plugins.raspbot.driver import INPUT_STOPPED, RaspbotDesk
 from lab_os.plugins.raspbot.steer import Steering
+from lab_os.stops import MARKS
 
 log = logging.getLogger(__name__)
 
@@ -179,7 +180,7 @@ class Mover:
             return "refused", NO_MOTION
         if drive_taken():  # issue #653
             return "stopped", DRIVE_TAKEN
-        if self.desk.stops != stops:
+        if self.desk.stops != stops or MARKS.ended(self.desk.name):
             return "stopped", "STOP ended the drive."
         if not self.desk.bot.connected:
             return "disconnected", self.desk.status()["message"]
@@ -259,7 +260,7 @@ class Mover:
             if move.started is not None:
                 await self._settle(move, eye)
                 course.end(None if kind == "turn" else await ranger.still(), target)
-        if self.desk.stops != stops:
+        if self.desk.stops != stops or MARKS.ended(self.desk.name):
             move.result, move.message = "stopped", "STOP ended the drive."
         move.distance_mm = self.desk.bot.fresh_distance_mm
         return move

@@ -37,8 +37,8 @@ POST /api/ai-programs/end    {"session": "main"}: forget a program session (AI C
 GET /api/ai-task         AI Control's Task panel (issue #567): on or off, the limits, the setups
                          and robots to choose from, the task now or the last one
 POST /api/ai-task/start  {"task", "model", "robot", "continue"}: the brain runs the AI's loop for
-                         the task (this computer and drive_from only); STOP on any page ends it;
-                         "continue" true: a reply to the robot's last task (#694)
+                         the task (this computer and drive_from only); Stop AI, Stop All or its
+                         robot's STOP end it; "continue" true: a reply to its last task (#694)
 GET /api/ai-task/finished  its Finished Tasks list: each task's model, result, time and cost (#707)
 GET /api/ai-memory?robot=N  AI Control's Memory list (issue #569): the robot's notes and programs
 POST /api/ai-memory/delete  {"robot", "id"}: delete one (this computer and drive_from only)
@@ -117,6 +117,7 @@ from lab_os.ai.task_loop import TaskLoop
 from lab_os.ai.tools import ChatTools
 from lab_os.ai.voices import VoiceSetup, load_voices
 from lab_os.asker import DRIVE_TAKEN
+from lab_os.devices import load_registry
 from lab_os.hub import (
     ai_control_api,
     cameras_api,
@@ -134,7 +135,6 @@ from lab_os.hub import (
     tls,
     wake_clips,
 )
-from lab_os.hub.ai_control_api import _stops
 from lab_os.hub.app_state import (
     ADB_REVERSE,
     AI_TASK,
@@ -191,15 +191,15 @@ from lab_os.quest_view import (
     QuestView,
 )
 from lab_os.quest_view import wifi_results as quest_wifi_results
+from lab_os.stops import MARKS
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.recording import Recorder
 from lab_os.teleop.server import (
-    AI_STOP,
     CONTROL,
     LOOP,
     MOTION_ALLOWED,
+    STOP_DESK,
     create_app,
-    end_programs,
     is_local,
     only_listed_drive,
 )
@@ -713,6 +713,7 @@ async def api_arm(request: web.Request) -> web.Response:
             "connected": True,
             "joints": joints,
             "held": loop.frozen,
+            "stopped": MARKS.stopped(loop.arm.name),  # a STOP is on (issue #750)
             # issue #623: this arm's STOP, or the left arm's (two arms), is not confirmed
             "stop_failed": loop.stop_failed or bool(loop.left and loop.left.stop_failed),
             "control": control,
@@ -933,6 +934,22 @@ def _chat_store(place: config.Place) -> ChatStore | None:
     return None
 
 
+def _tool_names(server) -> set[str]:
+    return {t.name for t in server._tool_manager.list_tools()}
+
+
+def _robot_names(app: web.Application, plugin: RobotPlugin, tools) -> list[str]:
+    """The names of a plug-in's robots that have a STOP (`RobotPlugin.robots`)."""
+    if plugin.robots is not None:
+        return list(plugin.robots(app))
+    if tools is not None:
+        return [tools.name]
+    if plugin.live_kind == "arm":
+        return []  # the teleop loop's arms have theirs
+    names = [d.name for d in load_registry().devices.values() if d.kind in plugin.kinds]
+    return names or [plugin.name]  # `--fake`: no device, and it must have a STOP too
+
+
 def create_brain_app(
     loop: TeleopLoop,
     venue: Venue,
@@ -986,7 +1003,7 @@ def create_brain_app(
     app[TOOLS] = RobotTools(loop, venue, app[CONTROL], calls=calls)
     app[TOOLS_LEFT] = RobotTools(loop.left, venue, app[CONTROL], calls=calls) if loop.left else None
     for tools in filter(None, (app[TOOLS], app[TOOLS_LEFT])):
-        tools.end_programs = lambda: end_programs(app)
+        tools.end_programs = lambda name: app[STOP_DESK].end_programs(name)
     # one MCP server: offered to AI tools over HTTP (with mcp_port), and its read tools to the
     # hub's own chat (always, in-process; every tool with Full Access, quick job 80)
     project = ProjectTools(repo, venue)
@@ -998,9 +1015,7 @@ def create_brain_app(
         other_arms=lambda: [t for t in (app[TOOLS_LEFT],) if t],
         more_robots=lambda: app[ROBOT_TOOLS],  # the plug-ins' robots (a program's car)
         sessions=app[PROGRAMS],
-        stops=lambda: _stops(app),
         more_instructions=[p.instructions for p in plugins if p.instructions],
-        ai_stop=app[AI_STOP],
     )
     add_lab_status(server, lambda: lab_status(app), app[TOOLS].calls)
     add_system_tools(server, app)
@@ -1041,7 +1056,6 @@ def create_brain_app(
         RoomDesk(lambda: app[HUB_DEVICES]),
         ScreensDesk(lambda: app[HUB_DEVICES]),
     )
-    chat.stops = lambda: _stops(app)  # a STOP ends a question's moves (issue #625)
     chat.arm_now = lambda: StartArm(app[TOOLS])  # a real arm in its place too (issue #728)
     # AI Control says it too when a question's move does not run (issue #653)
     chat.on_drive_taken = lambda tool: calls.write(tool, {}, "stopped", DRIVE_TAKEN)
@@ -1153,6 +1167,7 @@ def create_brain_app(
     hub_devices_api.add_routes(app)
     # each robot plug-in that is on: its pages, endpoints, tasks and AI tools (issue #477)
     app[ROBOT_TOOLS] = []
+    hosts = {d.name: d.host for d in load_registry().devices.values() if d.host}
     for p in plugins:
         for page in p.pages:
             if page.file and p.web is not None:
@@ -1160,9 +1175,14 @@ def create_brain_app(
         if p.start is None:
             continue
         parts = Parts(server, calls, app[MOTION_ALLOWED], robots.get(p.name))
+        had = _tool_names(server)
         tools = p.start(app, parts)
         if tools is not None:
             app[ROBOT_TOOLS].append(tools)
+        names = _robot_names(app, p, tools)
+        app[STOP_DESK].add_robots(p, names, getattr(tools, "desk", None), hosts)
+        if len(names) == 1:  # a STOP of this robot refuses its tools (issue #750)
+            server.plugin_tools |= dict.fromkeys(_tool_names(server) - had, names[0])
     if config.simulating():  # the Simulation page: only in the test mode (issue #564)
         simulation_page.add_routes(app, HUB_WEB_DIR, lambda: look_at_devices(app))
     # AI Control's Task panel (issue #567): its own tool list (the chat's ChatTools has its own)
@@ -1171,7 +1191,6 @@ def create_brain_app(
         robots=lambda: [t for t in (app[TOOLS], app[TOOLS_LEFT], *app[ROBOT_TOOLS]) if t],
         spend=chat.spend,
         calls=calls,
-        stops=lambda: _stops(app),
         sessions=app[PROGRAMS],
     )
     app.on_cleanup.append(lambda a: a[AI_TASK].close())
