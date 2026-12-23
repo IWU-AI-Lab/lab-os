@@ -1,4 +1,5 @@
-"""What the AI has cost: one JSON line per chat turn (and per voice turn: seconds heard and spoken)
+"""What the AI has cost: one JSON line per chat turn (per voice turn: seconds heard and spoken; per
+minute of a live session)
 in <logs>/ai-spend/<YYYY-MM>.jsonl, the month's total,
 and the monthly budget (place.yaml → ai_budget_usd_month) that pauses the chat.
 
@@ -119,6 +120,23 @@ class SpendLog:
             "heard_s": round(heard_s, 2),
             "spoken_s": round(spoken_s, 2),
             "estimated": True,  # seconds measured here, not what the service billed
+            "cost_usd": round(cost_usd, 6),
+        }
+        self.folder.mkdir(parents=True, exist_ok=True)
+        with self._file(now).open("a") as f:
+            f.write(json.dumps(entry) + "\n")
+        return entry
+
+    def write_live(self, setup: str, model: str, seconds: float, cost_usd: float) -> dict:
+        """A part of a live session (issue #756): its seconds, and what they cost."""
+        now = datetime.now()
+        entry = {
+            "time": now.isoformat(timespec="seconds"),
+            "kind": "live",
+            "setup": setup,
+            "model": model,
+            "live_s": round(seconds, 1),
+            "estimated": True,  # minutes × the price in models.yaml, not the service's bill
             "cost_usd": round(cost_usd, 6),
         }
         self.folder.mkdir(parents=True, exist_ok=True)

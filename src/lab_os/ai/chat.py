@@ -159,12 +159,12 @@ PAGE_ID = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")
 MAX_PAGES = 24
 
 
-def clean_pages(pages) -> dict[str, str]:
+def clean_pages(pages, most: int = MAX_PAGES) -> dict[str, str]:
     """What the asking page says it can show: {id: title}, checked (anything odd is left out)."""
     if not isinstance(pages, dict):
         return {}
     out = {}
-    for pid, title in list(pages.items())[:MAX_PAGES]:
+    for pid, title in list(pages.items())[:most]:
         if isinstance(pid, str) and PAGE_ID.match(pid) and isinstance(title, str) and title.strip():
             out[pid] = title.strip()[:40]
     return out

@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — The live services: a promise is not a tool call, and GPT-Live sees only over WebRTC
+**What:** for the live mode (issue #756, `docs/dev/live-mode.md`). (1) Gemini Live said "Right, opening the Command Center" 2 times in 10 and called no tool. (2) GPT-Live takes a camera only over WebRTC, with H.264: not over a WebSocket through the brain. (3) A Gemini session with pictures ends after 2 minutes. (4) GPT-Live's transcript can send only spaces while the person talks, and a space before a comma.
+**Why:** (1) the instructions let it speak first ("say a few words while it runs"). (3) that is the limit without `contextWindowCompression`.
+**Fix:** (1) the instructions say "call the tool first, then speak. Words do nothing": then 10 of 10. (2) the page has its own connection to OpenAI, and the brain makes it, so the key stays on the brain. (3) the setup message has `contextWindowCompression`. (4) `hub/live.py` skips the spaces (`tidy`).
+
 ### 2026-12-18 — The local voices: Piper's package has a new name, and Kokoro's word library warns on each sentence
 **What:** for the local backup voice (issue #675). (1) `piper-tts` 1.9 installs the package `piper_tts`. `import piper` still works but warns that it stops in piper 2.0. (2) `kokoro-onnx` uses `phonemizer`, which logs "words count mismatch" for each sentence. (3) Kokoro says "Jarvis" correctly ("JAR-vis"); Phonon, tested in its demo, said "Jayrvis".
 **Fix:** `src/lab_os/ai/local_voice.py` imports `piper_tts`, and it sets the `phonemizer` log to errors only.

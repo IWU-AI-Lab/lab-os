@@ -30,6 +30,9 @@ Only AI tasks use `sol`, `astra`, `arm`, `claude` and `claude-code` (Claude Code
 - `options` are sent with every request as they are (e.g. `reasoning_effort: none`, `max_completion_tokens: 800` for OpenAI; Gemini wants `max_tokens`).
 - Prices are in the file (checked 2026-11-09); they only feed the spend log, so keep them current.
 
+## The live mode
+The hub's **Live** button (issue #756) starts one open call with another kind of model: it hears, sees and speaks itself, so it does not use the setups above. Its words go in this conversation, so a typed question can refer to them. Its tools are fewer (`permitted` in `src/lab_os/hub/live.py`): the read tools, the page tools and each robot's stop. The brain refuses every other tool. The services are in `config/models.yaml` → `live`. How it works, and the measured times: `docs/dev/live-mode.md`.
+
 ## Spend and the budget
 - Every answer is logged in `logs/ai-spend/<YYYY-MM>.jsonl`: time, setup, model, tokens in / cached / out, cost. If a service doesn't report tokens, it's estimated (~4 characters per token) and marked `estimated`. Voice lines are always marked `estimated` (since 2026-11-19).
 - Every cost is lab-os's own estimate, and each brain counts only its own log (quick job 41): `docs/archive/guides-2026-11-25/hub.md` → "AI Spend". The real cost needs an OpenAI Admin key (not built; same section).
