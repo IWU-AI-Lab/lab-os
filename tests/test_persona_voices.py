@@ -22,19 +22,19 @@ def desk(persona: Persona, service: str = "openai") -> VoiceDesk:
 def test_the_personas_speak_with_their_own_voices():
     jarvis, plain = current_persona("jarvis"), current_persona("lab-assistant")
     assert jarvis.speakers == {
-        "openai": "fable",
+        "kokoro": "bm_fable",  # speaks first (issue #675)
+        "openai": "vesper",
         "gemini": "Charon",
-        "kokoro": "bm_fable",  # the local backup voice (issue #675)
         "piper": "en_GB-alan-medium",
     }
     assert plain.speakers == {
-        "openai": "nova",
+        "openai": "willow",
         "gemini": "Kore",
         "kokoro": "af_nova",
         "piper": "en_GB-jenny_dioco-medium",
     }
-    assert desk(jarvis).setup().speaker == "fable"
-    assert desk(plain).setup().speaker == "nova"
+    assert desk(jarvis).setup().speaker == "vesper"
+    assert desk(plain).setup().speaker == "willow"
     assert desk(jarvis, "gemini").setup().speaker == "Charon"
     assert desk(plain, "gemini").setup().speaker == "Kore"
     # a persona without speakers keeps the setup's own

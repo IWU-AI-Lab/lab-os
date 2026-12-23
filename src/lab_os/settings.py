@@ -76,22 +76,59 @@ def _personas() -> list[str]:
     return persona_ids()
 
 
+def _persona_files() -> list[tuple[str, dict]]:
+    """Each persona in the repo's config/personas/: its id and its file."""
+    out = []
+    for path in sorted((config.DEFAULT_DIR / "personas").glob("*.yaml")):
+        try:
+            out.append((path.stem, config.parse_yaml(path.read_text()) or {}))
+        except (OSError, yaml.YAMLError):
+            continue
+    return out
+
+
+def _voice_fields() -> tuple[Field, ...]:
+    """One Voice row for each persona (issue #675): its Kokoro voice, the first voice that speaks.
+    `only_voices: men` in the persona's file: the brain accepts only men's voices for it. Written to
+    place.yaml → assistant_voices."""
+    from lab_os.ai.local_voice import Kokoro
+
+    out = []
+    for pid, raw in _persona_files():
+        name = str(raw.get("display_name") or pid)
+        only = str(raw.get("only_voices") or "")
+        titles = Kokoro.choices(only)
+        speakers = raw.get("speakers")
+        own = speakers.get(Kokoro.name) if isinstance(speakers, dict) else None
+        out.append(
+            Field(
+                "place",
+                f"assistant_voices.{pid}",
+                f"Voice: {name}",
+                "choice",
+                f"How {name} sounds. The voice runs on the brain's computer. When it cannot "
+                "speak, an internet voice speaks. Live mode has its own voices.",
+                tuple(titles),
+                applies="next",
+                default=str(own or Kokoro.default_voice),
+                titles=lambda titles=titles: titles,
+            )
+        )
+    return tuple(out)
+
+
 def _wake_word_fields() -> tuple[Field, ...]:
     """One Wake Word row for each persona in the repo's config/personas/ (quick job 90): each
     persona listens for its own word only. Written to place.yaml → wake_words."""
     from lab_os.ai.wake import PHRASES
 
     out = []
-    for path in sorted((config.DEFAULT_DIR / "personas").glob("*.yaml")):
-        try:
-            raw = config.parse_yaml(path.read_text()) or {}
-        except (OSError, yaml.YAMLError):
-            continue
-        name = str(raw.get("display_name") or path.stem)
+    for pid, raw in _persona_files():
+        name = str(raw.get("display_name") or pid)
         out.append(
             Field(
                 "place",
-                f"wake_words.{path.stem}",
+                f"wake_words.{pid}",
                 f"Wake Word: {name}",
                 "choice",
                 f"What {name} listens for. One word for each persona: more words would wake it "
@@ -207,6 +244,7 @@ SECTIONS: list[Section] = [
                 choices=("default", "on", "off"),
                 applies="restart",
             ),
+            *_voice_fields(),
             *_wake_word_fields(),
             Field(
                 "place",

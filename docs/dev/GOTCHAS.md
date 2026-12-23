@@ -6,6 +6,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-23 — GPT-Live says nothing without microphone audio, and Gemini Live accepts a wrong voice name at first
+**What:** for issue #675. (1) GPT-Live with no microphone audio sent no words and no sound in 20 s. (2) It speaks at normal speed, and no event says that the speech is over. (3) Gemini Live opened a session with a voice that does not exist, and ended it only when it had to speak. (4) The answer's cleaning removed each "_", so "wrist_roll" became "wristroll".
+**Fix:** (1) `gpt_live_voice.py` sends silence all the time. (2) The end is a pause of 0.5 s after the last word of its transcript. (3) To check a voice name, let it speak. (4) `plain_words` in `hub/voice.py` makes a space of it.
+
 ### 2026-12-23 — The live services: a promise is not a tool call, and GPT-Live sees only over WebRTC
 **What:** for the live mode (issue #756, `docs/dev/live-mode.md`). (1) Gemini Live said "Right, opening the Command Center" 2 times in 10 and called no tool. (2) GPT-Live takes a camera only over WebRTC, with H.264: not over a WebSocket through the brain. (3) A Gemini session with pictures ends after 2 minutes. (4) GPT-Live's transcript can send only spaces while the person talks, and a space before a comma.
 **Why:** (1) the instructions let it speak first ("say a few words while it runs"). (3) that is the limit without `contextWindowCompression`.
@@ -17,7 +21,7 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ### 2026-12-23 — A Gemini voice spells "STOP" letter by letter, and the style has its own field
 **What:** the audition for issue #675 (`docs/dev/voice-models.md`). (1) `gemini-3.8-flash-tts` with a designed voice said "S-T-O-P is not confirmed" for "STOP is not confirmed". `gemini-3.8-flash-lite-tts` with the same voice said "stop". (2) A manner in the `speech_metadata` annotation (`style`) of `/v1beta/interactions` is not read aloud. (3) GPT-Live's `session.instructions.append` takes `content` as a plain string; a list of parts gets the error `invalid_type`.
-**Fix:** none in the code yet. The build of issue #675 must change "STOP" to "Stop" in the spoken text, then test it.
+**Fix:** the spoken text has "Stop" (`src/lab_os/ai/spoken.py`, 2026-12-23). The pages still show "STOP".
 
 ### 2026-12-23 — An AI task on the fake arm could move a real arm that was plugged in later (issue #728)
 **What:** started with no arm, the brain takes an SO-101 that is plugged in later, when the fake arm was still for 5 s. A model often thinks for longer between two moves. The robot tools keep their object and only change its arm, so the next move of the task went to the real arm.

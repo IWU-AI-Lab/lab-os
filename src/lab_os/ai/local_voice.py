@@ -1,5 +1,5 @@
 """Voices that speak on this computer (models.yaml → a voice setup with `service: local`). They
-need no key and no internet, so they are the backup when a service doesn't speak (issue #675).
+need no key and no internet. Kokoro is the first voice of every assistant (issue #675).
 
 One engine for each kind of model: `speak:` names it, `speaker:` names its voice. To add an engine
 (for example Phonon or Ming), write a class with `files()` and `speak()` like `Kokoro`, and add it
@@ -13,6 +13,7 @@ about 0.9 GB of memory, measured for issue #675).
 import hashlib
 import io
 import logging
+import re
 import threading
 import urllib.request
 import wave
@@ -101,9 +102,58 @@ class Kokoro(Engine):
         "p": "pt-br",
     }
 
+    # The voices that an assistant can have (⚙ → Assistant): the English ones, because the
+    # assistants speak English. Another language's voice reads English with its own sounds.
+    MEN = {
+        "bm_fable": "Fable (British man)",
+        "bm_george": "George (British man)",
+        "bm_daniel": "Daniel (British man)",
+        "bm_lewis": "Lewis (British man)",
+        "am_adam": "Adam (American man)",
+        "am_echo": "Echo (American man)",
+        "am_eric": "Eric (American man)",
+        "am_fenrir": "Fenrir (American man)",
+        "am_liam": "Liam (American man)",
+        "am_michael": "Michael (American man)",
+        "am_onyx": "Onyx (American man)",
+        "am_puck": "Puck (American man)",
+        "am_santa": "Santa (American man)",
+    }
+    WOMEN = {
+        "bf_emma": "Emma (British woman)",
+        "bf_alice": "Alice (British woman)",
+        "bf_isabella": "Isabella (British woman)",
+        "bf_lily": "Lily (British woman)",
+        "af_nova": "Nova (American woman)",
+        "af_alloy": "Alloy (American woman)",
+        "af_aoede": "Aoede (American woman)",
+        "af_bella": "Bella (American woman)",
+        "af_heart": "Heart (American woman)",
+        "af_jessica": "Jessica (American woman)",
+        "af_kore": "Kore (American woman)",
+        "af_nicole": "Nicole (American woman)",
+        "af_river": "River (American woman)",
+        "af_sarah": "Sarah (American woman)",
+        "af_sky": "Sky (American woman)",
+    }
+    # Kokoro's manner comes from a table with a row for each number of sounds. The rows for very
+    # short texts are flat ("Good evening."), so a text of fewer than 80 sounds gets row 80.
+    SHORT = 80
+    # A greeting is its own sentence, with a pause after it: read together with the next one, it
+    # sounds rushed (the builder, 2026-12-23)
+    GREETING = re.compile(r"(Good (?:morning|afternoon|evening)\b[^.!?]{0,30}[.!])\s+(?=\S)")
+    PAUSE_S = 0.3
+
     def __init__(self, folder: Path):
         super().__init__(folder)
         self._model = None
+
+    @classmethod
+    def choices(cls, only: str = "") -> dict[str, str]:
+        """The voices for an assistant, name → title. `only`: "men", "women" or "" (all)."""
+        if only == "men":
+            return dict(cls.MEN)
+        return dict(cls.WOMEN) if only == "women" else cls.WOMEN | cls.MEN
 
     def files(self, voice: str) -> list[tuple[str, str, str | None]]:
         return [self.MODEL, self.VOICES]
@@ -118,9 +168,17 @@ class Kokoro(Engine):
             self._model = Model(str(self.folder / self.MODEL[0]), str(self.folder / self.VOICES[0]))
         if voice not in self._model.get_voices():
             raise LocalVoiceError(f"Kokoro has no voice called {voice!r}.")
-        samples, rate = self._model.create(
-            text, voice=voice, speed=speed, lang=self.LANGS.get(voice[:1], "en-us")
-        )
+        table = np.array(self._model.get_voice_style(voice))
+        table[: self.SHORT - 1] = table[self.SHORT]  # a text of n sounds uses the row n - 1
+        greeting = self.GREETING.match(text)
+        texts = [greeting[1], text[greeting.end() :]] if greeting else [text]
+        parts = []
+        for t in texts:
+            samples, rate = self._model.create(
+                t, voice=table, speed=speed, lang=self.LANGS.get(voice[:1], "en-us")
+            )
+            parts += [samples, np.zeros(int(self.PAUSE_S * rate), dtype=samples.dtype)]
+        samples = np.concatenate(parts[:-1])
         pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes()
         return _wav(pcm, rate)
 

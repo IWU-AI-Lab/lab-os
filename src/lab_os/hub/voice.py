@@ -68,7 +68,8 @@ from lab_os import config
 from lab_os.ai.assistant import Assistant
 from lab_os.ai.chat import Conversation
 from lab_os.ai.languages import LANGUAGES, clean_language, expected_language
-from lab_os.ai.speech import Hearing, VoiceError, backup_name, hearing_for, speak_any, wav_seconds
+from lab_os.ai.speech import Hearing, Speech, VoiceError, hearing_for, speak_any, wav_seconds
+from lab_os.ai.spoken import spoken_forms
 from lab_os.ai.turn import FINISHED, TurnModel, TurnWatch
 from lab_os.ai.voices import NoVoice, VoiceSetup, load_voices, pick_voice
 from lab_os.ai.wake import (
@@ -174,10 +175,12 @@ def greeting_file(folder: Path, setup: VoiceSetup, text: str, persona: str = "")
     """Where this voice's recording of `text` is kept: the name is a hash of the persona, the
     voice and the words, so another persona, a new voice or a changed line makes a new file (a
     persona never plays another's recording, quick job 84)."""
-    voice = [setup.service, setup.base_url, setup.speak, setup.speaker, setup.style, setup.speed]
+    first = setup.speaks[0]
+    voice = [first.service, first.base_url, first.speak, first.speaker, first.style, first.speed]
     # "v2": recordings from before quick job 47 may come from a fallback model (another person's
-    # sound): they are made again once, by the first model; "v3": quiet edges (quick job 111)
-    key = ["v3", voice, text] + ([persona] if persona else [])
+    # sound): they are made again once, by the first model; "v3": quiet edges (quick job 111);
+    # "v4": Kokoro's short sentences (issue #675). The words as they sound: a new spoken form too
+    key = ["v4", voice, speakable(text)] + ([persona] if persona else [])
     digest = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:16]
     return folder / f"{setup.name}-{digest}.wav"
 
@@ -191,24 +194,17 @@ def with_speaker(setup: VoiceSetup, persona: Persona) -> VoiceSetup:
     return dataclasses.replace(setup, speaker=speaker) if speaker else setup
 
 
-def paid_seconds(setup: VoiceSetup, used: list[str], wav: bytes) -> float:
-    """The seconds of `wav` that the service charges for: none when the local backup voice spoke
-    it (the last of `used`)."""
-    if used and setup.backup and used[-1] == backup_name(setup):
-        return 0.0
-    return wav_seconds(wav)
-
-
 def voice_words(setup: VoiceSetup, models: list[str]) -> str:
-    """Which voice spoke, for the log (quick job 47): the setup, the service, the TTS model(s) and
-    the speaker. Two models in one answer can sound like two people."""
-    spoke = sorted(set(models), key=models.index) or setup.speak_models[:1]
-    many = " and ".join(spoke) + (
-        " (two models: it may sound like two people)" if len(spoke) > 1 else ""
-    )
-    return (
-        f"{setup.name} ({setup.where or setup.service}, {many}, voice {setup.speaker or 'default'})"
-    )
+    """Which voice spoke, for the log (quick job 47): the service, the model and the speaker of
+    each voice (none yet: the first one). Two models in one answer can sound like two people."""
+    spoke = sorted(set(models), key=models.index) or [setup.speaks[0].speak]
+    parts = []
+    for model in spoke:
+        voice = next((v for v in setup.speaks if model in v.speak_models), setup)
+        where = f"{voice.name}, {voice.where or voice.service}"
+        parts.append(f"{model}, voice {voice.speaker or 'default'} ({where})")
+    many = " (two models: it may sound like two people)" if len(parts) > 1 else ""
+    return " and ".join(parts) + many
 
 
 def strip_wake(text: str, phrase: str) -> str:
@@ -326,12 +322,19 @@ def _script(c: str) -> str:
     return "CJK" if name.startswith("CJK") else name.split(" ")[0].title()
 
 
-def speakable(text: str) -> str:
-    """The answer as it should sound: no markdown marks, code as words."""
+def plain_words(text: str) -> str:
+    """The answer with no markdown marks and no code, as the pages time it."""
     text = re.sub(r"```.*?(```|$)", " ", text, flags=re.S)
+    text = re.sub(r"(?<=\w)_(?=\w)", " ", text)  # wrist_roll: two words
     text = re.sub(r"[`*_#>]+", "", text)
     text = re.sub(r"https?://\S+", "the link on the screen", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def speakable(text: str) -> str:
+    """The answer as it should sound: no markdown marks, code as words, and the lab's words and
+    units in their spoken forms (lab_os.ai.spoken)."""
+    return spoken_forms(plain_words(text))
 
 
 def take_speech(buf: str, first: bool, final: bool) -> tuple[str, str]:
@@ -386,13 +389,12 @@ class VoiceDesk:
     def setup(self, persona: Persona | None = None) -> VoiceSetup:
         """The persona's voice setup (the active one, else `persona`), with the persona's own
         speaker for that service (quick job 100: J.A.R.V.I.S. a male voice, the Lab Assistant a
-        female one). The same for its local backup voice: the persona's speaker for that engine
-        (`kokoro: bm_fable`), else for `local`."""
+        female one). The same for each voice in its `speak_order:`: the persona's speaker for that
+        service, or for the local engine (`kokoro: bm_fable`)."""
         persona = persona or self.persona()
         setup = with_speaker(pick_voice(persona.voice, self.voices()), persona)
-        if setup.backup:
-            setup = dataclasses.replace(setup, backup=with_speaker(setup.backup, persona))
-        return setup
+        order = tuple(with_speaker(voice, persona) for voice in setup.order)
+        return dataclasses.replace(setup, order=order)
 
     async def preview(self, persona: Persona, now: datetime | None = None) -> tuple[str, bytes]:
         """The persona's greeting in its own voice, for the persona chooser (quick job 151): the
@@ -404,16 +406,20 @@ class VoiceDesk:
         saved = greeting_file(folder, setup, text, persona.id) if folder else None
         if saved and saved.is_file():
             return text, saved.read_bytes()
-        if self.internet() is False and not setup.local:
+        if self.internet() is False and not setup.speaks[0].local:
             raise VoiceError("No internet, so no voice preview for now.")
         if why := self.chat.paused():
             raise VoiceError(why)
-        used: list[str] = []
-        wav = await speak_any(self.session(), setup, text, self.resting, used=used)
-        self.log_spend(setup, 0, paid_seconds(setup, used, wav), "greeting")
+        used, bill = [], []
+        try:
+            wav = await speak_any(
+                self.session(), setup, text, self.resting, used=used, say_as=speakable, bill=bill
+            )
+        finally:  # a session can cost money and still fail
+            self.log_spoken(bill, "greeting")
         log.info("voice: the %s preview, spoken by %s", persona.id, voice_words(setup, used))
         # kept only when the first model spoke it: another can sound like another person (47)
-        if saved and used[:1] == list(setup.speak_models[:1]):
+        if saved and used[:1] == [setup.speaks[0].speak]:
             try:
                 saved.parent.mkdir(parents=True, exist_ok=True)
                 part = saved.with_suffix(".part")
@@ -716,7 +722,10 @@ class VoiceDesk:
 
     def prewarm_speech(self, setup: VoiceSetup) -> None:
         """The answer will be spoken soon: open the connection to the voice service now (listing
-        its models: free, nothing generated), so the first sentence doesn't wait for it."""
+        its models: free, nothing generated), so the first sentence doesn't wait for it. Not when
+        a voice on this computer speaks first."""
+        if setup.speaks[0].service == "local":
+            return
 
         async def touch() -> None:
             hdr = {"x-goog-api-key": setup.key or ""} if setup.service == "gemini" else {}
@@ -839,6 +848,18 @@ class VoiceDesk:
         cost = setup.cost(heard_s, spoken_s)
         self.chat.spend.write_voice(setup.name, setup.service, heard_s, spoken_s, cost, what)
 
+    def log_spoken(self, bill: list[tuple[VoiceSetup, float]], what: str) -> None:
+        """What the services charge for speaking, each voice by its own price."""
+        for voice, seconds in bill:
+            self.log_spend(voice, 0, seconds, what)
+
+    def end_speech(self, speech: Speech) -> None:
+        """An answer is spoken, or stopped: count its cost, and let the voice service go."""
+        self.log_spoken(speech.bill(), "spoken")
+        task = asyncio.get_running_loop().create_task(speech.close())
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
+
 
 class Speaker:
     """Speaks an answer while it's still being written: text in with `add()`, WAVs out to the page
@@ -857,12 +878,18 @@ class Speaker:
         self.link, self.setup, self.split_first = link, setup, split_first
         self.outs = link.desk.outputs(link) if outs is None else outs
         link.elsewhere.clear()
-        self.buf, self.said_chars, self.sent, self.seconds = "", 0, 0, 0.0
+        self.buf, self.said_chars, self.sent = "", 0, 0
         self.closed = self.stopped = False
         self.cut = False  # a drafted prompt began: the rest is for the screen
-        self.models: list[str] = []  # the TTS model of each piece (one voice: the same, if it can)
+        # one voice for the whole answer, if it can
+        self.speech = Speech(link.desk.session(), setup, link.desk.resting, say_as=speakable)
         self._wake = asyncio.Event()
         self.task = asyncio.create_task(self._run())
+
+    @property
+    def models(self) -> list[str]:
+        """The model of each piece so far."""
+        return self.speech.used
 
     def add(self, text: str) -> None:
         if self.cut or self.stopped or not self.outs:
@@ -884,7 +911,7 @@ class Speaker:
             while True:
                 first = self.sent == 0 and self.split_first
                 text, self.buf = take_speech(self.buf, first, self.closed)
-                text = speakable(text)
+                text = plain_words(text)
                 if not text:
                     break
                 if self.said_chars + len(text) > SPEAK_MAX_CHARS:
@@ -898,15 +925,12 @@ class Speaker:
 
     async def _say(self, text: str) -> None:
         try:
-            desk = self.link.desk
-            wav = await speak_any(
-                desk.session(),
-                self.setup,
-                text,
-                desk.resting,
-                self.models[-1] if self.models else None,
-                self.models,
-            )
+            async for part, wav in self.speech.pieces(text):
+                if self.link.timing:
+                    self.link.timing.mark("first_audio")
+                for out in self.outs:
+                    out.send_audio_for(self.link, self.sent, part, wav)
+                self.sent += 1
         except VoiceError as e:
             self.stopped = True
             self.link.send({"type": "voice_error", "message": str(e)})
@@ -914,12 +938,6 @@ class Speaker:
                 await self.link.converse_off(f"the voice service didn't answer ({e})")
             return
         self.said_chars += len(text)
-        self.seconds += paid_seconds(self.setup, self.models, wav)
-        if self.link.timing:
-            self.link.timing.mark("first_audio")
-        for out in self.outs:
-            out.send_audio_for(self.link, self.sent, text, wav)
-        self.sent += 1
 
 
 def clock(t: float) -> str:
@@ -1635,13 +1653,13 @@ class VoiceLink:
             if self._stopping:  # a new question stopped it: say nothing more
                 speaker.stopped = True
                 speaker.task.cancel()
-                self.desk.log_spend(setup, 0, speaker.seconds, "spoken")
+                self.desk.end_speech(speaker.speech)
             else:
                 speaker.close()
                 await speaker.task
                 self.desk.chat.take_say()  # a spoken welcome was just said: nothing left to say
                 self.audio_end(speaker.outs, speaker.sent)
-                self.desk.log_spend(setup, 0, speaker.seconds, "spoken")
+                self.desk.end_speech(speaker.speech)
                 if speaker.sent:
                     log.info(
                         "voice: answer on %s spoken by %s%s",
@@ -1780,9 +1798,11 @@ class VoiceLink:
         speaker = Speaker(self, setup, split_first=False, outs=outs)
         speaker.add(text)
         speaker.close()
-        await speaker.task
+        try:
+            await speaker.task
+        finally:  # also when it is stopped
+            self.desk.end_speech(speaker.speech)
         self.audio_end(speaker.outs, speaker.sent)
-        self.desk.log_spend(setup, 0, speaker.seconds, "spoken")
         if speaker.sent:
             self.desk.assistant.set("speaking", 0.5)
         else:
@@ -1795,10 +1815,19 @@ class VoiceLink:
     async def _greet(
         self, setup: VoiceSetup, text: str, saved: Path | None, outs: list["VoiceLink"]
     ) -> None:
+        used, bill = [], []
         try:
-            used: list[str] = []
-            wav = await speak_any(self.desk.session(), setup, text, self.desk.resting, used=used)
+            wav = await speak_any(
+                self.desk.session(),
+                setup,
+                text,
+                self.desk.resting,
+                used=used,
+                say_as=speakable,
+                bill=bill,
+            )
         except VoiceError as e:
+            self.desk.log_spoken(bill, "greeting")  # a session can cost money and still fail
             self.send({"type": "voice_error", "message": str(e)})
             self._greeted(0)
             return
@@ -1807,12 +1836,11 @@ class VoiceLink:
             voice_words(setup, used),
             self._played_on(outs),
         )
-        if saved and used[:1] != list(setup.speak_models[:1]):
+        first = setup.speaks[0].speak
+        if saved and used[:1] != [first]:
             # another model spoke it (the first was over its limit): it can sound like another
             # person, so it isn't kept as this voice's recording (quick job 47)
-            log.info(
-                "voice: greeting not saved: %s spoke it, not %s", used[0], setup.speak_models[0]
-            )
+            log.info("voice: greeting not saved: %s spoke it, not %s", used[0], first)
             saved = None
         if saved:
             try:
@@ -1829,7 +1857,7 @@ class VoiceLink:
         for out in outs:
             out.send_audio_for(self, 0, text, wav)
         self.audio_end(outs, 1, greeting=True)
-        self.desk.log_spend(setup, 0, paid_seconds(setup, used, wav), "greeting")
+        self.desk.log_spoken(bill, "greeting")
 
     async def close(self) -> None:
         self.converse = False

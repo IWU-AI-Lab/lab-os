@@ -293,6 +293,9 @@ class Place:
     # each persona's wake word, chosen in ⚙ → Assistant (quick job 90): persona id → word; wins
     # over the persona file's `wake_word:`
     wake_words: dict = field(default_factory=dict)
+    # each persona's Kokoro voice, chosen there too (issue #675): persona id → voice name; wins
+    # over the persona file's `speakers:`
+    assistant_voices: dict = field(default_factory=dict)
     # other devices that may drive a real arm, by computer name or address (quick job 95): the
     # same as `lab-os serve --drive-from`, read at start
     drive_from: tuple[str, ...] = ()
@@ -316,6 +319,7 @@ PLACE_FIELDS = {
     "assistant_moves_arm",
     "assistant_full_access",
     "wake_words",
+    "assistant_voices",
     "drive_from",
     "start_off",
     "trained_policy",  # read by lab_os.trained_policy (quick job 172)
@@ -420,13 +424,17 @@ def load_place(folder: Path | None = None) -> Place:
         persona=str(raw["persona"]) if raw.get("persona") else None,
         chat_keep_minutes=float(raw.get("chat_keep_minutes", 30)),
         about=" ".join(str(raw.get("about") or "").split()),
-        wake_words={str(k): str(v) for k, v in (raw.get("wake_words") or {}).items() if v}
-        if isinstance(raw.get("wake_words"), dict)
-        else {},
+        wake_words=_by_name(raw.get("wake_words")),
+        assistant_voices=_by_name(raw.get("assistant_voices")),
         drive_from=_names(raw.get("drive_from")),
         start_off=_names(raw.get("start_off")),
         extra=extra,
     )
+
+
+def _by_name(value) -> dict[str, str]:
+    """A section of place.yaml (name: value) as strings; {} when it is something else."""
+    return {str(k): str(v) for k, v in value.items() if v} if isinstance(value, dict) else {}
 
 
 def _names(value) -> tuple[str, ...]:

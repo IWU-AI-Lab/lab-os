@@ -1,6 +1,23 @@
 # The voice after OpenAI's old speech models (issue #675, Part 1)
 
-Tested on 2026-12-14 on the lab desktop. OpenAI stops `tts-1-hd`, `tts-1` and `gpt-4o-mini-tts` on 2027-01-06, and `gpt-4o-mini-transcribe` and `whisper-1` on 2027-02-26 ([OpenAI's deprecations](https://developers.openai.com/api/docs/deprecations)). The assistant's voice uses `tts-1-hd` and `gpt-4o-mini-transcribe` (`config/models.yaml` → `voices` → `main`). This page compares the replacements. The builder chooses one after listening. Part 2 of the issue then builds the choice.
+Tested on 2026-12-14 on the lab desktop. OpenAI stops `tts-1-hd`, `tts-1` and `gpt-4o-mini-tts` on 2027-01-06, and `gpt-4o-mini-transcribe` and `whisper-1` on 2027-02-26 ([OpenAI's deprecations](https://developers.openai.com/api/docs/deprecations)). This page compares the replacements. The builder chose on 2026-12-23: the next part says what the code does now. The parts after it are the tests, as they were written then.
+
+## What speaks now (2026-12-23)
+| Order | Voice | J.A.R.V.I.S. | Lab Assistant | First sound | Price |
+|---|---|---|---|---|---|
+| 1 | Kokoro, on the brain's computer | `bm_fable` | `af_nova` | 1.05 s with the model's load | $0 |
+| 2 | OpenAI `gpt-live-1.2` | `vesper` | `willow` | 3.2 and 3.6 s, with the start of the session | $0.05 for each minute that the session is open, at least 15 s |
+| 3 | Gemini's speech models | `Charon` | `Kore` | 2.1 s, after OpenAI refused the key | $0 on the free key |
+
+The times are one run for each voice, on the builder's Mac.
+
+- **The order** is `speak_order:` in `config/models.yaml`. The next voice speaks when the one before it cannot: no files, no key, no internet, a limit, an error, a refused model. It then keeps the rest of that answer. When none can speak, the page says so and shows the text.
+- **Kokoro** (`src/lab_os/ai/local_voice.py`): a text of fewer than 80 sounds gets row 80 of the voice's table. A greeting is its own sentence, with 0.3 s of pause after it. A new engine is one class in `ENGINES`. Get the files with `uv run lab-os voice get kokoro` (about 350 MB, checked with SHA-256).
+- **GPT-Live** (`src/lab_os/ai/gpt_live_voice.py`) only reads: no tools, and its microphone gets silence. It must get that silence: with no audio, it said nothing. The brain compares its transcript with the text. When it says something else, it stops, and the next voice speaks. In 2 runs it read questions and orders in the text ("What is two plus two?") and answered none. One session stays open for one answer.
+- **GPT-Live speaks at normal speed,** so the page plays the sound in pieces while it comes. There was a gap of 1.9 to 3.3 s between the first sentence and the rest of the answer.
+- **The words:** `src/lab_os/ai/spoken.py` has one list of spoken forms for every voice.
+- **The settings:** ⚙ → Assistant → **Voice** changes Kokoro's voice for each assistant (`place.yaml` → `assistant_voices`). A persona's `speakers:` has the defaults.
+- **Still open:** the hearing. `gpt-4o-mini-transcribe` stops on 2027-02-26.
 
 ## The audition with lab-os's accounts (2026-12-23)
 The builder wants a voice close to the films' JARVIS, and an Irish or British woman for a second persona. This part tests Gemini's voice library and OpenAI's GPT-Live. The builder listens and chooses. Nothing in the voice's code changed.
@@ -50,21 +67,12 @@ The files are in `config/local/voice-compare/new-2026-12-23/` of the main folder
 - **Hearing: `gpt-transcribe`.** It is the same kind of request as today: change the model name only. It heard as well as `gpt-4o-mini-transcribe` and costs $0.0045 for a minute (before: $0.003).
 - **Listen first.** The voice quality is the builder's choice. This test did not judge how the voices sound.
 
-## Part 2 so far: the local backup voice (2026-12-18)
-The builder's choice (2026-12-18): a service stays the main voice, because it is the most robust. A local voice is the backup, and the local engines can be swapped.
-
-- **When it speaks:** when the voice setup's own speech models do not speak: an error, a limit, a refused or removed model, a refused key, or no connection. Then the rest of that answer stays in the local voice (one voice for each answer). A greeting that the backup spoke is not saved as the voice's recording. The AI spend counts no cost for it.
-- **The config:** `config/models.yaml` → `voices` → `local` (`service: local`, `speak:` the engine, `speaker:` its voice). `main` and `backup` name it with `speak_backup: local`. A persona's `speakers:` names its voice for each engine (`kokoro: bm_fable`). The local setup only speaks, so a persona cannot use it as its `voice:`.
-- **The engines:** `src/lab_os/ai/local_voice.py`. Kokoro (`kokoro-onnx`, the default) and Piper (`piper-tts`). To add an engine (for example Phonon or Ming), write one class with `files()` and `_speak()`, and add it to `ENGINES`.
-- **The model files:** `uv run lab-os voice get kokoro` (about 350 MB, checked with SHA-256) or `uv run lab-os voice get piper en_GB-alan-medium`, into `downloads/voices/` (not in git). Without them, the backup is silent and the log gives the command.
-- **Still open:** the main voice after 2027-01-06, when `tts-1-hd` stops. A local voice is not the main voice.
-
 ## Speaking: the comparison
 The same 3 sentences with each voice. The prices are for one minute of speech, about 930 characters.
 
 | Voice | Price for a minute | First sound after | Reads word for word | British voice | Languages | License | Work in the code |
 |---|---|---|---|---|---|---|---|
-| OpenAI `tts-1-hd` (today; stops 2027-01-06) | about $0.028 | 2.0–3.1 s (the whole sentence) | Yes | `fable` | Many | OpenAI's terms | None (it stops) |
+| OpenAI `tts-1-hd` (until 2026-12-23; stops 2027-01-06) | about $0.028 | 2.0–3.1 s (the whole sentence) | Yes | `fable` | Many | OpenAI's terms | None (it stops) |
 | OpenAI `gpt-realtime-2.1-mini` | about $0.026 (measured tokens) | 0.33–0.56 s (it streams) | Yes: 27 of 29 requests exactly; the other 2 said "52 °C" as "52 degrees Celsius" | No. Voices: `alloy`, `ash`, `ballad`, `coral`, `echo`, `sage`, `shimmer`, `verse`, `marin`, `cedar`. An accent only from the instructions | Many | OpenAI's terms | Medium: a WebSocket in place of one HTTP request; prices in tokens, not minutes |
 | Gemini `gemini-3.8-flash-lite-tts` (today's fallback, free key) | $0 on the free key | 1.8–2.1 s (the whole sentence) | Yes, without a style text. With a style text in the text itself ("Read this in a British accent: …") it also read the style text aloud. The `style` field fixes this (2026-12-23) | Yes, since the voice library (corrected 2026-12-23): for example `en-gb-tutor-8`, and Irish voices such as `en-ie-advisor-4`. `Charon` is American | Many | Google's terms; on the free key, Google may use the audio | None (it is in the code). The free key allows 3 requests a minute and 10 a day for each model, so it cannot be the main voice |
 | ElevenLabs Flash v2.5 (not tested: it needs an account) | about $0.047 ($0.05 for 1,000 characters) | About 75 ms for the model, by ElevenLabs | Yes (a text-to-speech model) | Yes (for example "George") | 32 | ElevenLabs' terms | Small: one HTTP request, like today's code |

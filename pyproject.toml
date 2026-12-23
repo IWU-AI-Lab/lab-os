@@ -9,7 +9,7 @@ dependencies = [
     "colorlog>=6.12",
     "cryptography>=46",
     "hid>=1.0.9",
-    # the local backup voice (issue #675; src/lab_os/ai/local_voice.py)
+    # the assistants' first voice (issue #675; src/lab_os/ai/local_voice.py)
     "kokoro-onnx>=0.6.1",
     "mcp>=2.3,<3",
     "numpy>=1.26",

@@ -8,8 +8,8 @@ Audio in is what the hub page sends: 16-bit PCM, 16 kHz, mono (`RATE`). Audio ou
   OpenAI hears the whole recording after the release. A Gemini hearing can be started before
   anyone talks (`VoiceDesk` keeps one warm while a screen listens for the wake word), and it calls
   `on_pause` when the service hears a pause after words (the wake word's question can end there).
-- `speak()` turns a piece of text into a WAV. `speak_any()` tries the setup's models in turn, then
-  its local backup voice (`speak_backup:`, issue #675).
+- `speak()` turns a piece of text into a WAV. `Speech` speaks an answer: the setup's voices take
+  turns when one can't (`speak_order:`, issue #675). `speak_any()` is one text as one WAV.
 """
 
 import asyncio
@@ -24,13 +24,17 @@ import re
 import struct
 import time
 import wave
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import aiohttp
 
 from lab_os.ai import local_voice
 from lab_os.ai.voices import VoiceSetup
+
+if TYPE_CHECKING:
+    from lab_os.ai.gpt_live_voice import Reader
 
 log = logging.getLogger(__name__)
 
@@ -517,6 +521,110 @@ def _pcm_rate(mime: str) -> int | None:
     return 24_000
 
 
+class Speech:
+    """Speaks the texts of one answer. `pieces()` gives the sound of a text; `close()` at the end.
+
+    The setup's voices (`speak_order:` in models.yaml) take turns: when one can't speak (no model
+    files, a limit, an error, a refused model, no internet), the next one goes on, and it keeps the
+    rest of the answer: another voice sounds like another person (quick job 47).
+    `say_as`: how a text sounds (`speakable`); the pieces come back with the text as it is written.
+    `resting`: model → time.monotonic() when it may be used again (over its limit), kept by the
+    caller across answers. `used`: the model of each spoken piece."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        setup: VoiceSetup,
+        resting: dict[str, float],
+        say_as: Callable[[str], str] = lambda text: text,
+    ):
+        self.session, self.resting, self.say_as = session, resting, say_as
+        self.left = list(setup.speaks)  # the voices that didn't fail, the one that speaks first
+        self.used: list[str] = []
+        self._paid: dict[str, float] = {}  # setup name → seconds of speech from an HTTP service
+        self._setups = {s.name: s for s in setup.speaks}
+        self._several = len(self.left) > 1
+        self._readers: dict[str, Reader] = {}  # setup name → GPT-Live's session
+
+    def bill(self) -> list[tuple[VoiceSetup, float]]:
+        """The seconds that each service charges for, so far. A local voice costs nothing."""
+        paid = dict(self._paid)
+        for name, reader in self._readers.items():
+            paid[name] = paid.get(name, 0.0) + reader.paid_s
+        return [(self._setups[name], seconds) for name, seconds in paid.items() if seconds > 0]
+
+    async def pieces(self, text: str) -> AsyncIterator[tuple[str, bytes]]:
+        """`text` as (a part of it, its sound as a WAV), in order: one piece, or more when the
+        service speaks while the page plays. Raises VoiceError when no voice can speak."""
+        last: VoiceError | None = None
+        while self.left:
+            voice = self.left[0]
+            try:
+                async for part, wav in self._from(voice, text):
+                    text = text[len(part) :]
+                    yield part, wav
+                return
+            except VoiceError as e:
+                last = e
+                if self._several:
+                    log.warning("%s voice (%s) can't speak: %s", voice.name, voice.speak, e)
+                    self.left.pop(0)
+            if not self._several:
+                break
+            if not text.strip():
+                return  # it failed after the last word
+        if self._several or last is None:
+            raise VoiceError(f"No voice can speak now. {last or ''}".strip()) from None
+        raise last
+
+    async def _from(self, voice: VoiceSetup, text: str) -> AsyncIterator[tuple[str, bytes]]:
+        from lab_os.ai.gpt_live_voice import HZ, Reader, is_gpt_live
+
+        spoken = self.say_as(text)
+        if not is_gpt_live(voice):
+            prefer = self.used[-1] if self.used else None
+            wav = await _speak_models(self.session, voice, spoken, self.resting, prefer, self.used)
+            if voice.service != "local":
+                self._paid[voice.name] = self._paid.get(voice.name, 0.0) + wav_seconds(wav)
+            yield text, wav
+            return
+        if (left := self.resting.get(voice.speak, 0) - time.monotonic()) > 0:
+            raise OverLimit(f"{_who(voice)} is over its limit for the voice now.", left)
+        reader = self._readers.setdefault(voice.name, Reader(self.session, voice))
+        done = 0
+        try:
+            async for part, pcm in reader.read(spoken, text):
+                end = _word_end(text, max(done, round(part * len(text))))
+                self.used.append(voice.speak)
+                yield text[done:end], wav_bytes(pcm, HZ)
+                done = end
+        except OverLimit as e:
+            self.resting[voice.speak] = time.monotonic() + e.retry_s
+            raise
+
+    async def close(self) -> None:
+        for reader in self._readers.values():
+            await reader.close()
+
+
+def _word_end(text: str, at: int) -> int:
+    """The end of the word at `at`."""
+    space = text.find(" ", at)
+    return len(text) if space < 0 else space
+
+
+def join_wavs(wavs: list[bytes]) -> bytes:
+    """One WAV of several (16-bit mono, the same rate: GPT-Live's and Gemini's are 24 kHz)."""
+    if len(wavs) == 1:
+        return wavs[0]
+    pcm, rate = b"", RATE
+    for data in wavs:
+        with wave.open(io.BytesIO(data)) as w:
+            rate = w.getframerate()
+            pcm += w.readframes(w.getnframes())
+    return wav_bytes(pcm, rate)
+
+
 async def speak_any(
     session: aiohttp.ClientSession,
     setup: VoiceSetup,
@@ -524,47 +632,24 @@ async def speak_any(
     resting: dict[str, float],
     prefer: str | None = None,
     used: list[str] | None = None,
+    say_as: Callable[[str], str] = lambda text: text,
+    bill: list[tuple[VoiceSetup, float]] | None = None,
 ) -> bytes:
-    """Like `speak()`, trying the setup's TTS models in order: one over its limit (HTTP 429) rests
-    until its retry time (`resting`: model → time.monotonic() it may be used again, kept by the
-    caller across calls); a busy or stuck one (5xx, no answer in time) is skipped this once.
-    Gemini's free key allows 3 requests a minute and 10 a day per model (GOTCHAS).
-    Another model can sound like another person with the same voice name (quick job 47), so
-    `prefer` is tried first (the model that spoke the answer so far), and `used` gets the model
-    that spoke.
-
-    When none of them speaks (any VoiceError: a limit, a refused or removed model, no internet),
-    the setup's local backup voice speaks, if it has one (issue #675). Its name in `used` is
-    `backup_name()`; an answer that began with the backup keeps it (one voice per answer)."""
-    backup = setup.backup
-    if backup is not None and prefer == backup_name(setup):
-        return await _speak_backup(setup, text, used)
+    """One text as one WAV, by the first of the setup's voices that can (`Speech`). `prefer`: the
+    model to try first. `used` gets the models that spoke, `bill` what the services charge for."""
+    speech = Speech(session, setup, resting, say_as)
+    if prefer:
+        speech.used.append(prefer)
+        speech.left.sort(key=lambda s: prefer not in s.speak_models)
     try:
-        return await _speak_models(session, setup, text, resting, prefer, used)
-    except VoiceError as e:
-        if backup is None:
-            raise
-        log.warning(
-            "%s voice didn't speak (%s): the local voice %s speaks", setup.name, e, backup.speak
-        )
-        try:
-            return await _speak_backup(setup, text, used)
-        except VoiceError as b:
-            log.warning("%s voice: the local voice didn't speak either (%s)", setup.name, b)
-            raise e from None
-
-
-def backup_name(setup: VoiceSetup) -> str:
-    """How the backup voice appears among the models that spoke (`used`, the log)."""
-    return f"{setup.backup.name}:{setup.backup.speak}" if setup.backup else ""
-
-
-async def _speak_backup(setup: VoiceSetup, text: str, used: list[str] | None) -> bytes:
-    assert setup.backup is not None
-    wav = await speak(None, setup.backup, text)  # a local voice: no HTTP
-    if used is not None:
-        used.append(backup_name(setup))
-    return wav
+        wavs = [wav async for _, wav in speech.pieces(text)]
+    finally:
+        if bill is not None:
+            bill += speech.bill()
+        if used is not None:
+            used += speech.used[1 if prefer else 0 :]
+        await speech.close()
+    return join_wavs(wavs)
 
 
 async def _speak_models(

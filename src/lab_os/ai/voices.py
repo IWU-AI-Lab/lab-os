@@ -5,8 +5,9 @@ isn't in the environment (.env), like the chat's setups (lab_os.ai.models).
 
 Services (`service:`): `gemini` (streamed hearing over Gemini's Live API, speech from a TTS model),
 `openai` (/audio/transcriptions after the release, /audio/speech), `local` (speaks only, on this
-computer: lab_os.ai.local_voice). Switching = a config edit. `speak_backup:` names a `local` setup
-that speaks when the setup's own models don't (issue #675).
+computer: lab_os.ai.local_voice). Switching = a config edit. `speak_order:` names the setups that
+speak for this one, the first choice first: the next one speaks when the one before it can't
+(issue #675).
 """
 
 import logging
@@ -32,7 +33,7 @@ VOICE_FIELDS = {
     "key_env",
     "price_per_min",
     "fallback",
-    "speak_backup",
+    "speak_order",
 }
 
 
@@ -43,7 +44,7 @@ class VoiceSetup:
     base_url: str
     hear: str  # the speech-to-text model
     speak: str  # the text-to-speech model (the first of `speak:` in models.yaml)
-    speaker: str = ""  # the service's voice name (Gemini: Charon, Kore…; OpenAI: onyx, alloy…)
+    speaker: str = ""  # the service's voice name (Gemini: Charon, Kore…; OpenAI: vesper, willow…)
     key_env: str | None = None
     where: str = ""
     price_heard: float = 0.0  # US dollars per minute of audio heard
@@ -52,12 +53,17 @@ class VoiceSetup:
     speak_more: tuple[str, ...] = ()  # more TTS models, tried when one is over its limit
     style: str = ""  # how to speak (accent, mood), sent with each request (OpenAI's `instructions`)
     speed: float | None = None  # OpenAI: 0.25–4 (1 = normal)
-    # a `local` setup that speaks when this one's models don't (an error, a limit, no internet)
-    backup: "VoiceSetup | None" = None
+    # who speaks, the first choice first (`speak_order:`); empty: this setup itself
+    order: "tuple[VoiceSetup, ...]" = ()
 
     @property
     def speak_models(self) -> tuple[str, ...]:
         return (self.speak, *self.speak_more)
+
+    @property
+    def speaks(self) -> "tuple[VoiceSetup, ...]":
+        """The setups that can speak now, the first choice first (one with no key is left out)."""
+        return tuple(s for s in self.order if s.usable) or (self,)
 
     @property
     def key(self) -> str | None:
@@ -117,14 +123,17 @@ def load_voices(path: Path | None = None) -> dict[str, VoiceSetup]:
             price_spoken=float(price.get("spoken", 0)),
             fallback=spec.get("fallback"),
         )
+    alone = dict(voices)
     for name, spec in (raw.get("voices") or {}).items():
-        backup = spec.get("speak_backup")
-        if name not in voices or not backup:
+        if name not in voices:
             continue
-        if voices.get(backup) is None or voices[backup].service != "local":
-            log.warning("%s: voice %s: speak_backup %r isn't a local voice", path, name, backup)
-            continue
-        voices[name] = replace(voices[name], backup=voices[backup])
+        order = []
+        for other in spec.get("speak_order") or []:
+            if other in alone:
+                order.append(alone[other])
+            else:
+                log.warning("%s: voice %s: speak_order: no voice setup %r", path, name, other)
+        voices[name] = replace(voices[name], order=tuple(order))
     return voices
 
 
@@ -141,7 +150,7 @@ def pick_voice(name: str, voices: dict[str, VoiceSetup] | None = None) -> VoiceS
             raise NoVoice(f"There's no voice setup called {current!r} in models.yaml.")
         if setup.service == "local":  # it can't hear (lab_os.ai.local_voice)
             raise NoVoice(
-                f"The voice setup {current!r} only speaks. Use it as a `speak_backup:`, not as a "
+                f"The voice setup {current!r} only speaks. Use it in a `speak_order:`, not as a "
                 "persona's voice."
             )
         if setup.usable:
