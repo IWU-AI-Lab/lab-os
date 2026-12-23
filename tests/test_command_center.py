@@ -235,7 +235,7 @@ async def test_stop_is_noted(aiohttp_client):
         if app[ACTIVITY].recent():
             break
         await asyncio.sleep(0.01)
-    assert app[ACTIVITY].recent()[0]["text"].startswith("STOP pressed")
+    assert app[ACTIVITY].recent()[0]["text"].startswith("Stop All pressed")
     assert app[ACTIVITY].recent()[0]["kind"] == "stop"
     await ws.close()
 

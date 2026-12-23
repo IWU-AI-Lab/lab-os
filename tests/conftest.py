@@ -75,6 +75,19 @@ def _no_real_camera(monkeypatch, tmp_path_factory):
     camera_feed.FEEDS.take_back()
 
 
+@pytest.fixture(autouse=True)
+def _nothing_stopped_and_no_lelab(monkeypatch):
+    """No STOP of an earlier test stays on (`lab_os.stops.MARKS` is for the whole process), and no
+    test's STOP reaches a LeLab that runs on this computer (issue #750)."""
+    from lab_os import green
+    from lab_os.stops import MARKS
+
+    monkeypatch.setattr(green, "LELAB_URL", "http://127.0.0.1:9")  # nothing answers there
+    MARKS.__init__()
+    yield
+    MARKS.__init__()
+
+
 @pytest.fixture
 def locked():
     """A registry with off-limits devices: the lab has none since step 11 (the green arms are

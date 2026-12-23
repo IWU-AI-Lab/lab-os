@@ -2,7 +2,8 @@
 // No imports, so tests run it with node.
 //   jointLabel("shoulder_pan")  → "Shoulder Pan" (the code name goes in the tooltip)
 //   held(needsRelease, how)     → {text: "Held still", why: what to do} for an arm that holds still
-//   heldState(arm, how)         → {text, cls, why} for its pill: held still, or a STOP that is not confirmed
+//   heldState(arm, how)         → {text, cls, why} for its pill: held still, stopped by a STOP that is on, or a STOP
+//                                 that is not confirmed
 //   cap("connected")            → "Connected": status words start with a capital letter (docs/design/DESIGN.md)
 
 /** "shoulder_pan" → "Shoulder Pan". */
@@ -32,9 +33,11 @@ export const STOP_FAILED_PILL = "STOP not confirmed";
 export const STOP_NOT_SENT_ROWS = ["STOP not sent: no connection to the brain.", "Press STOP on another screen."];
 export const STOP_NOT_SENT = STOP_NOT_SENT_ROWS.join(" ");
 
-/** A frozen arm's pill: `arm` has `stop_failed` and `needs_release` (the status, or its left_arm). */
+/** A frozen arm's pill: `arm` has `stop_failed`, `stopped` (which STOP is on, issue #750) and `needs_release` (the
+ * status, or its left_arm). */
 export function heldState(arm, how = "the grip") {
   return arm.stop_failed
     ? { text: STOP_FAILED_PILL, cls: "bad", why: "The stop command failed. The arm can still move. Press STOP again. If STOP does not work, switch off the arm's power." }
+    : arm.stopped ? { text: "Stopped", cls: "bad", why: arm.stopped }
     : { ...held(arm.needs_release, how), cls: "held" };
 }

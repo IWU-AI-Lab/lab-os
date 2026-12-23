@@ -11,6 +11,9 @@
     main.one { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; max-width: 96rem; width: 100%; margin: 0 auto; padding: 1rem; align-items: start;
       min-height: 0; overflow-y: auto; scrollbar-width: thin; }  /* it scrolls by itself: the cards never overlap (quick job 155) */
     main.one > .card > .in { height: auto; }
+    /* the chips take two rows, so Stop so101-green stays in the bar */
+    .training .bar .chips { flex: 1 1 14rem; min-width: 0; }
+    .training .bar .grow { display: none; }
     .lines { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
     .lines li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: 0.6rem; align-items: start; font: var(--w-lines) 0.92rem/1.45 var(--f-lines); color: var(--text); }
     .lines li > span { overflow-wrap: anywhere; }
@@ -53,11 +56,13 @@
     </div>
     <span class="grow"></span>
     <span class="clock"></span>
+    <button id="stop" class="stop" type="button" title="Stop the green follower, whoever moves it (works from every page)" hidden>Stop</button>
   </header>
   <main class="one">
     <section class="card"><div class="in">
       <h2><svg class="ico"><use href="/web/design/icons.svg#i-shield"/></svg>SO-101 training setup</h2>
       <p class="hint">The green arms with LeLab. Checked first; nothing is opened until every line is fine.</p>
+      <p id="lelab-stopped" class="hint" hidden><b>Warning:</b> so101-green is stopped, but LeLab does not know about Resume. A movement that you start in LeLab moves the arm.</p>
       <ul id="lines" class="lines"><li><span></span><span>Checking…</span></li></ul>
       <div class="actions">
         <button id="start" class="btn primary" type="button" disabled>Start LeLab</button>
@@ -101,7 +106,18 @@
 </div>
 <script type="module" src="/web/design/kit.js"></script>
 <script type="module">
+  import { onStops, stopButton, stopState } from "/web/stops.js";
+
   const $ = (s) => document.querySelector(s);
+  // Stop so101-green with its Resume (issue #750): LeLab, LeRobot Control and the trained policy move that arm. It
+  // never ends LeLab itself; the page's own "Stop LeLab" does
+  const GREEN = "so101-green";
+  let has = false;
+  const stopUi = stopButton($("#stop"), () => (has ? [GREEN] : []));
+  onStops((s) => {
+    if (has !== !!s?.robots[GREEN]) { has = !has; stopUi.show(); }
+    $("#lelab-stopped").hidden = !(has && stopState([GREEN]).stopped);
+  });
   const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
   const icon = (ok) => `<svg class="ico"><use href="/web/design/icons.svg#${ok ? "i-shield" : "i-warn"}"/></svg>`;
   // a check line: a sentence starts with a capital letter (device and command names stay as they are);
@@ -153,7 +169,7 @@
     $("#lr-start").disabled = !c.ok || c.running || !c.here;
     $("#lr-stop").hidden = !c.running || !c.here;
     $("#lr-log").textContent = (c.log || []).join("\n");
-    // also on another screen: what ended it (STOP on any page does, issue #627)
+    // also on another screen: what ended it (Stop All or Stop so101-green, on any page)
     $("#lr-msg").textContent = !c.here && !c.said ? "It starts only on the brain's computer."
       : c.said || (c.running ? "Rerun opened in its own window." : "");
   }

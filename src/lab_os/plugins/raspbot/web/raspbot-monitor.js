@@ -1,12 +1,13 @@
 import { labelsSwitch } from "/web/object-labels.js";
 import { raspbotMotion, watchRaspbot } from "/plugins/raspbot/raspbot-status.js";
+import { stopButton } from "/web/stops.js";
 
 const $ = (id) => document.getElementById(id);
 const unavailable = "Unavailable";
-const device = new URLSearchParams(location.search).get("device") || "";
 const image = $("camera");
 const placeholder = $("camera-status");
-let latest, model, retryAt = 0;
+let latest, model, retryAt = 0, robot = "";
+const stopUi = stopButton($("stop"), () => (robot ? [robot] : []));
 
 import("/plugins/raspbot/raspbot-view.js")
   .then(({ createRaspbotView }) => createRaspbotView($("raspbot-model")))
@@ -38,6 +39,7 @@ function showCamera(status) {
 
 function show(status) {
   latest = status;
+  if (status?.name && status.name !== robot) { robot = status.name; stopUi.show(); }
   model?.update(status);
   showCamera(status);
   const live = status?.connected;
@@ -61,4 +63,3 @@ labels = labelsSwitch({
   button: $("labels-btn"), canvas: $("labels"), img: image, send: link.send, status: () => latest,
   say: (text) => { $("labels-msg").textContent = text; },
 });
-$("stop").onclick = () => link.stop(device);

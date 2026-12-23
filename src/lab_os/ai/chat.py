@@ -41,6 +41,7 @@ from lab_os.ai.tools import BRAIN, DRIVE, MISSING, REPLACED, STOPPED, TAKEN, Cha
 from lab_os.asker import AskingScreen, drive_taken
 from lab_os.new_arm import StartArm, started_on
 from lab_os.personas import Persona
+from lab_os.stops import MARKS
 from lab_os.term import ROUTINE
 from lab_os.tools.program import calculate
 
@@ -290,9 +291,6 @@ class Conversation:
         self._setups = setups
         self.store = store
         self.actions = actions
-        # every STOP so far, on any page: after a new one, no tool of the running question
-        # moves a robot (issue #625)
-        self.stops: Callable[[], int] = lambda: 0
         # the arm at a question's start: another one ends the question's moves (issue #728)
         self.arm_now: Callable[[], StartArm | None] = lambda: None
         # a tool that did not run because the asking screen lost May drive (its name): for the AI
@@ -562,7 +560,9 @@ class Conversation:
             return
         setup = self.setup()
         self.busy = True
-        stops, arm = self.stops(), self.arm_now()
+        # after a new STOP, no tool of this question moves the stopped robot (issue #625), also not
+        # after Resume; everything that moves no robot goes on (issue #750)
+        began, arm = MARKS.snapshot(), self.arm_now()
         self.messages.append({"role": "user", "content": text})
         system = self.system_prompt(pages, answer_in, device)
         sent = [{"role": "system", "content": system}, *self.messages[-MAX_HISTORY:]]
@@ -647,9 +647,11 @@ class Conversation:
                 started = False  # this round started an AI task
                 for call in reply.tool_calls:
                     yield {"type": "tool", "name": call.name}
-                    if call.name in moves and self.stops() != stops:
+                    if call.name in moves and MARKS.ended(began=began):
                         only_pages = False
-                        result = STOPPED
+                        with MARKS.request(began):
+                            why = MARKS.why_not()
+                        result = f"Error: Refused: {why}" if why else STOPPED
                     elif call.name in moves and arm is not None and arm.replaced:
                         only_pages = False
                         result = REPLACED
@@ -667,7 +669,8 @@ class Conversation:
                         result = await self._think_hard(strong, call.arguments)
                     elif call.name == task_name:
                         only_pages = False
-                        result, line = self.tasks.call(call.arguments, screen, over)
+                        with MARKS.request(began):
+                            result, line = self.tasks.call(call.arguments, screen, over)
                         if line:  # the brain says it, so it is always said, before the robot moves
                             started = True
                             line = f" {line}" if answer and not answer[-1].isspace() else line
@@ -693,15 +696,16 @@ class Conversation:
                             result = f"Error: not a page here (one of: {', '.join(pages)})."
                     elif call.name in action_names:
                         only_pages = False
-                        result, events = await self.actions.call(
-                            call.name, local, call.arguments, screen=screen
-                        )
+                        with MARKS.request(began):
+                            result, events = await self.actions.call(
+                                call.name, local, call.arguments, screen=screen
+                            )
                         for ev in events:
                             welcomed = welcomed or (ev["type"] == "venue" and ev.get("visitors"))
                             yield ev
                     elif self.tools:
                         only_pages = False
-                        with started_on(arm):
+                        with started_on(arm), MARKS.request(began):
                             result = await self.tools.call(call.name, call.arguments)
                     else:
                         only_pages = False

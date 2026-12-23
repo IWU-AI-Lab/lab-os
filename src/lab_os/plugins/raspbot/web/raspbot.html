@@ -116,6 +116,8 @@
     .raspbot-phone .bar { gap: 0.5rem; }
     .raspbot-phone .bar .place, .raspbot-phone .bar .clock { display: none; }
     .raspbot-phone .bar .stop { min-height: 40px; padding-inline: 1.2rem; }
+    .raspbot-phone .bar .key { display: none; }
+    .raspbot-phone .bar:has(> .resume:not([hidden])) .turn-phone { display: none !important; }
     /* the side columns wide enough for three 44 px buttons in a row (quick job 155) */
     .raspbot-phone .controller { grid-template-columns: clamp(150px, 24%, 13rem) minmax(0, 1fr) clamp(150px, 24%, 13rem); }
     .raspbot-phone .controller .in { padding: 0.5rem; }
@@ -169,7 +171,7 @@
   Raspbot (quick job 72): drive raspbot1 through the brain (lab_os/plugins/raspbot/page.py). Hold a
   button (or an arrow key) to drive; the page sends it again every 100 ms while it is held. Let go,
   and the car stops. The brain stops the car when the input stops for 0.3 s (a page that hangs, lost
-  Wi-Fi), and the program on the Raspbot stops it after 0.5 s without a command. STOP (or Space)
+  Wi-Fi), and the program on the Raspbot stops it after 0.5 s without a command. Stop raspbot1 (or Space)
   works from every page, also a page that only watches. One page drives at a time. Speed: 0 % (the
   wheels don't turn) to 100 % (the program's own cap); one speed for every page, kept by the brain. The
   slider cannot go past Max Speed, the limit for everyone, and it moves with the AI's speed (issue #665).
@@ -182,7 +184,7 @@
     <span class="grow"></span>
     <span class="turn-phone">Turn your phone</span>
     <span class="clock"></span>
-    <button id="stop" class="stop" type="button" data-hub-stop title="Stop the Raspbot (Space on the keyboard)">STOP<span class="key" aria-hidden="true">(Space)</span></button>
+    <button id="stop" class="stop" type="button" data-hub-stop title="Stop the Raspbot (Space on the keyboard)">Stop<span class="key" aria-hidden="true">(Space)</span></button>
   </header>
   <main class="bot">
     <div class="controller">
@@ -302,10 +304,9 @@
   import { labelsSwitch } from "/web/object-labels.js";
   import { bindPad } from "/web/hold-pad.js";
   import { numberBox } from "/web/number-box.js";
-  import { createStop } from "/web/stop.js";
+  import { onStops, stopButton, stopState } from "/web/stops.js";
 
   const $ = (s) => document.querySelector(s);
-  const device = new URLSearchParams(location.search).get("device") || "";
   const KEYS = { ArrowUp: "forward", w: "forward", ArrowDown: "back", s: "back", ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right" };
   const LOOK = { forward: [0, 4], back: [0, -4], left: [4, 0], right: [-4, 0] };
   const drivePad = $("#drive-pad");
@@ -324,7 +325,6 @@
     ws.send(JSON.stringify(msg));
     return true;
   }
-  const stops = createStop(send);
 
   const drive = bindPad(drivePad, (dir) => send({ type: "drive", dir }), () => send({ type: "release" }));
   const look = bindPad(lookPad, (dir) => {
@@ -341,10 +341,14 @@
       if (document.fullscreenElement) screen.orientation?.lock?.("landscape").catch(() => {});
     });
   }
-  function stop() { stops.send({ device }); releasePads(); }
-
-  $("#stop").onclick = stop;
+  // Stop <robot> with its Resume (issue #750). The pad's STOP and Space are the same button
+  let robot = "";
+  const robots = () => (robot ? [robot] : []);
+  const stopUi = stopButton($("#stop"), robots);
+  $("#stop").addEventListener("click", releasePads);
+  const stop = () => $("#stop").click();
   $(".pad-stop").onclick = stop;
+  onStops(() => { if (lastStatus) showDrive(lastStatus); });
   $("#picture").onclick = () => send({ type: "picture" });
   $("#record").onclick = () => send({ type: "record", on: !recording });
   let sliding = false, slidAt = -Infinity;
@@ -455,8 +459,15 @@
       list.hidden = !c?.lines.length;
     }
   }
+  /** The buttons that move the car: grey while a STOP is on. */
+  function showDrive(s) {
+    const disabled = !s.connected || !s.may_drive || stopState(robots()).stopped;
+    if (disabled) releasePads();
+    for (const b of document.querySelectorAll(".pad button[data-dir], #look-centre")) b.disabled = disabled;
+  }
   function show(s) {
     lastStatus = s;
+    if (s.name !== robot) { robot = s.name; stopUi.show(); }
     showPrograms(s);
     showCalibration(s);
     modelView?.update(s);
@@ -469,10 +480,8 @@
     c.className = `pill ${s.control === "you" ? "on" : s.control === "other" || !s.may_drive ? "warn" : "off"}`;
     $("#moving").textContent = raspbotMotion(s);
     $("#distance").textContent = s.connected && s.distance_mm != null ? `${s.distance_mm / 10} cm` : "Unavailable";
-    const disabled = !s.connected || !s.may_drive;
-    if (disabled) releasePads();
-    for (const b of document.querySelectorAll(".pad button[data-dir], #look-centre")) b.disabled = disabled;
-    speed.disabled = maxSpeed.disabled = disabled;
+    showDrive(s);
+    speed.disabled = maxSpeed.disabled = !s.connected || !s.may_drive;
     maxBox.show(Math.round(s.max_speed * 100));
     if (!sliding && performance.now() - slidAt > 400) {  // another page or the AI moved it
       speed.value = Math.round(s.speed * 100);
@@ -504,10 +513,8 @@
         error = m.message; errorAt = Date.now();
       }
     };
-    ws.addEventListener("open", () => stops.opened());
     ws.onopen = () => labels.reconnect();  // labels on again after a reconnect
     ws.onclose = () => {
-      stops.closed();
       lastStatus = null;
       modelView?.update(null);
       releasePads();

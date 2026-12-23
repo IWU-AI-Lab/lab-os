@@ -1,20 +1,20 @@
-// STOP from a page to the brain (issue #751). Every page sends its STOP here, so a STOP that cannot go out never
-// goes away in silence. tests/test_stop_not_sent.py finds a page that sends STOP in another way.
+// STOP from a page to the brain (issue #751). Every STOP goes out here, so a STOP that cannot go out never goes away
+// in silence. tests/test_stop_not_sent.py finds a page that sends STOP in another way. The buttons: /web/stops.js.
 //   const stops = createStop(post)   post(msg): send it on this page's connection now; true if it went out
-//   stops.send({device})             the STOP button. No connection: "STOP not sent …" shows, and the STOP is kept
+//   stops.send({targets, device})    a STOP button. No connection: "STOP not sent …" shows, and the STOP is kept
+//                                    (a second one with another target: both go out)
 //   stops.opened()                   the connection is back: a STOP of the last 5 s goes out now (true), an older
 //                                    one never does: it must not surprise a person later
 //   stops.closed()                   the connection is gone
 //   stops.went()                     a STOP went out in another message (A/X in the headset's xr_input)
 //   stops.notSent, stops.closable    is a STOP not sent? may the person close the message (only with a connection)?
 //   stops.dismiss()                  the person closes the message
-// The message is near STOP on the page. In the headset, the open window's status shows it (`page: false`: only
-// there). Pages on /static/link.js: link.stop() and link.stops.
+// The message is near STOP on the page. In the headset, the open window's status shows it too. /static/link.js makes one for each link: link.stops.
 import { STOP_NOT_SENT } from "./words.js";
 
 export const RESEND_MS = 5000;
 
-export function createStop(post, { page = true, now = Date.now } = {}) {
+export function createStop(post, { now = Date.now } = {}) {
   let missed = null; // the STOP that did not go out: {msg, at}
   let up = false;
   const stops = {
@@ -22,6 +22,7 @@ export function createStop(post, { page = true, now = Date.now } = {}) {
     get closable() { return !!missed && up; },
     send(extra = {}) {
       const msg = { type: "stop", ...extra };
+      if (missed?.msg.targets && extra.targets) msg.targets = [...new Set([...missed.msg.targets, ...extra.targets])];
       up = !!post(msg);
       missed = up ? null : { msg, at: now() };
       tell();
@@ -39,7 +40,7 @@ export function createStop(post, { page = true, now = Date.now } = {}) {
     went() { if (missed) { missed = null; tell(); } },
     dismiss() { if (up) stops.went(); },
   };
-  const tell = () => { if (page && globalThis.document) showNote(stops); };
+  const tell = () => { if (globalThis.document) showNote(stops); };
   return stops;
 }
 
@@ -86,20 +87,20 @@ function makeNote() {
   document.head.append(style);
   document.body.append(box);
   addEventListener("resize", place);
-  // the green arm's warning (kit.js) comes and goes at the same place: this message goes under it
+  // the words under STOP (/web/stops.js) come and go at the same place: this message goes under them
   const warn = document.querySelector(".bar .stop-warn");
   if (warn) new MutationObserver(place).observe(warn, { attributes: true, childList: true });
   return box;
 }
 
-/** Under the STOP of the page's bar. In the hub's window that STOP is in the strip above the page: at the top. */
+/** Under the STOP of the page's bar (Stop All, on a page with no other STOP). In the hub's window that STOP is in the strip above the page: at the top. */
 function place() {
   if (note.hidden) return;
   const seen = (sel) => {
     const r = document.querySelector(sel)?.getBoundingClientRect();
     return r?.width ? r : null;
   };
-  const stop = seen(".bar .stop"), warn = seen(".bar .stop-warn");
+  const stop = seen(".bar .stop") || seen(".stop-all"), warn = seen(".bar .stop-warn");
   const left = !stop || stop.left + stop.right < innerWidth;
   note.style.top = `${Math.max(stop?.bottom ?? 0, warn?.bottom ?? 0) + 6}px`;
   note.style.left = left ? `${Math.max(8, stop?.left ?? 8)}px` : "auto";

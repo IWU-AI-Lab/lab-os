@@ -17,6 +17,7 @@
 //     once it sits on the real arm, the gripper moves the way the hand moves in the room, from any
 //     side, and in the 1:1 mode it goes exactly where the hand is (grab the 3D gripper to start).
 import * as THREE from "three";
+import { ALL, armNames, pressStop, unsentStops } from "/web/stops.js";
 import { ARM_BASE, XRScene } from "./xr-scene.js";
 import { getArmFeed } from "./arm/arm-feed.js";
 import { ArmMoves } from "./arm-moves.js";
@@ -186,6 +187,17 @@ async function start(mode, link, ui) {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.01, 50); // replaced by the headset's cameras
   await renderer.xr.setSession(session);
 
+  // the trigger (or a pinch) on Resume, the only button in this scene (issue #750)
+  const ray = new THREE.Raycaster(), resume = tele.xrScene.resume;
+  const onResume = (src, frame) => {
+    const pose = resume.visible && frame.getPose(src.targetRaySpace, renderer.xr.getReferenceSpace());
+    if (!pose) return false;
+    const { position: p, orientation: o } = pose.transform;
+    ray.set(new THREE.Vector3(p.x, p.y, p.z), new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(o.x, o.y, o.z, o.w)));
+    return ray.intersectObject(resume, false).length > 0;
+  };
+  session.addEventListener("select", (e) => { if (onResume(e.inputSource, e.frame)) resume.userData.press(); });
+
   ui.setActive("xr");
   session.addEventListener("end", () => {
     renderer.setAnimationLoop(null);
@@ -198,6 +210,8 @@ async function start(mode, link, ui) {
     if (!frame) return;
     const { hands, source } = tele.frame(t, frame, renderer.xr.getReferenceSpace());
     ui.showHands(hands, source === "hands" ? "hands: left pinch = move, right pinch = gripper" : source ? "" : "no controllers or hands in view");
+    const lit = [...session.inputSources].some((src) => onResume(src, frame));
+    if (lit !== resume.userData.hover) { resume.userData.hover = lit; resume.userData.show(); }
     renderer.render(tele.scene, camera);
   });
 }
@@ -214,7 +228,6 @@ export class TeleopSession {
     this.feed = getArmFeed(link);
     this.leftFeed = getArmFeed(link, "left"); // two arms at once: the left controller's arm
     this.xrScene = new XRScene(this.feed, { ar, style }, this.leftFeed);
-    this.xrScene.stops = link.stops; // the status box says a STOP that was not sent
     if (refType === "local") this.xrScene.setFloorOffset(-1.4);
     // no kept place: the 3D arms go in front of you at the first frame that knows where you are
     const kept = loadPlace();
@@ -228,7 +241,7 @@ export class TeleopSession {
     this.drag = { right: null, left: null };
     this.moves = new ArmMoves();
     this.yWas = false;
-    this.aWas = false;
+    this.aWas = 0; // how many of A and X are down
     this.flick = 0;
     this.handChoice = loadHandChoice(); // controllers or hands (quick job 114)
   }
@@ -340,13 +353,14 @@ export class TeleopSession {
       sent[side] = grips && side in grips ? { ...p, grip: grips[side] } : p;
     }
     const went = link.send({ type: "xr_input", t, frame: "arm", hands: sent, ...(source === "hands" ? { source } : {}) });
-    // A/X is STOP, in this message; with no connection it goes the way of the STOP button (issue #751)
-    const a = Object.values(hands).some((c) => c.buttons.a);
-    if (a && !this.aWas) {
-      if (went) link.stops.went();
-      else link.stop();
+    // A or X stops this window's arms, A and X together stop every robot (issue #750): the brain reads it in this
+    // message. With no connection it goes the way of the STOP button (issue #751)
+    const down = Object.values(hands).filter((c) => c.buttons.a).length;
+    if (down > this.aWas) {
+      if (went) unsentStops().went();
+      else pressStop(down > 1 ? [ALL] : armNames(feed.status));
     }
-    this.aWas = a;
+    this.aWas = down;
     xrScene.updateHands(hands, source, source === "hands" ? { left: bare.left?.pinch || 0, right: bare.right?.pinch || 0 } : null, !!this.moving && source === "controllers");
     return { hands, source };
   }

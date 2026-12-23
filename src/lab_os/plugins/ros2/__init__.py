@@ -35,7 +35,6 @@ PLUGIN = RobotPlugin(
     title="ROS 2",
     kinds=("ros2",),
     stop=_hook("stop"),
-    stops=_hook("stops"),
     live_kind="robot",
     pages=(
         Page(

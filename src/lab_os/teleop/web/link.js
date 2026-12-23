@@ -1,6 +1,6 @@
 // One auto-reconnecting WebSocket to the brain per role, shared by every module on the page.
 //   const link = getLink("input");  link.on("status", fn);  link.send({type: "xr_input", ...})  → true if it went out
-//   link.stop()  the STOP button: with no connection the page says so (/web/stop.js; link.stops is its state)
+//   link.stops   STOP on this link: with no connection the page says so (/web/stop.js). The buttons: /web/stops.js
 // Message format: docs/dev/protocol.md. Events "open" / "close" fire on (re)connect / disconnect.
 // "brain_off" (the hub's "Shut down lab-os") covers the page with "lab-os is off" (/web/off.js); the page
 // reloads once the brain answers again.
@@ -19,8 +19,8 @@ export function watchMessage(listeners) {
   return { type: "watch", status: has("status"), arm: ARM_TYPES.some(has) };
 }
 
-/** Has this page opened a link yet (any role)? */
-export const hasLink = () => Object.keys(links).length > 0;
+/** The link that this page has opened (the input page's first), or undefined. */
+export const anyLink = () => links.input || Object.values(links)[0];
 
 export function getLink(role = "input") {
   if (links[role]) return links[role];
@@ -29,6 +29,7 @@ export function getLink(role = "input") {
   const listeners = {};
   const emit = (type, msg) => (listeners[type] || []).forEach((fn) => fn(msg));
   let ws = null, told = "";
+  let lastStops = null; // the brain sends `stops` only when it changed: a later listener gets the last one
   function send(obj) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify(obj));
@@ -61,6 +62,7 @@ export function getLink(role = "input") {
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
       if (msg.type === "brain_off") showOff(msg);
+      if (msg.type === "stops") lastStops = msg;
       emit(msg.type, msg);
     };
   }
@@ -68,10 +70,10 @@ export function getLink(role = "input") {
 
   links[role] = {
     send,
-    stop: () => stops.send(),
     stops,
     on(type, fn) {
       (listeners[type] ||= []).push(fn);
+      if (type === "stops" && lastStops) fn(lastStops);
       tellWatch();
     },
   };

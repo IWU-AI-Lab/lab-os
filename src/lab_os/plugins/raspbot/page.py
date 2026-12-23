@@ -33,9 +33,10 @@ it is and what it found. STOP ends it, and so does the page when it closes or ma
 
 Who may drive: the same rule as the arm. A page on this computer, or from an address in
 `drive_from` (`--drive-from`, place.yaml), drives the real Raspbot; any other page watches and can
-STOP. An open page follows a change of May drive at once (issue #624). While the venue does not
-permit motion, no page moves the car or its camera. The fake Raspbot
-(`lab-os serve --fake raspbot`, and the tests) may be driven from anywhere.
+press STOP. An open page follows a change of May drive at once (issue #624). While the venue does
+not permit motion, no page moves the car or its camera. The fake Raspbot (`lab-os
+serve --fake raspbot`, and the tests) may be driven from anywhere. STOP and Resume do not come over
+this socket: every page sends them over /ws (`lab_os.stop_desk`, issue #750).
 """
 
 import asyncio
@@ -50,7 +51,6 @@ from pathlib import Path
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from lab_os.activity import note
 from lab_os.config import recordings_dir
 from lab_os.object_labels import LabelFeed
 from lab_os.plugins.base import NO_MOTION
@@ -62,7 +62,6 @@ from lab_os.teleop.server import (
     MOTION_ALLOWED,
     ROBOT_PAGES,
     is_local,
-    stop_programs,
 )
 
 log = logging.getLogger(__name__)
@@ -390,16 +389,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
             try:
                 raw = json.loads(msg.data)
                 kind = raw.get("type")
-                if kind == "stop":  # any page, watchers too
-                    who = str(raw.get("device") or "")[:32]
-                    stop_programs(request.app, who)  # first: it never waits for this robot
-                    await desk.stop(who)
-                    note(
-                        request.app,
-                        f"STOP pressed for {desk.bot.name} on {who or request.remote}",
-                        "stop",
-                    )
-                elif kind == "set_speed" and drives():  # the Speed slider
+                if kind == "set_speed" and drives():  # the Speed slider
                     desk.set_speed(float(raw["speed"]))
                 elif kind == "set_max_speed" and drives():  # the Max Speed box (issue #665)
                     desk.set_max_speed(raw["max_speed"])

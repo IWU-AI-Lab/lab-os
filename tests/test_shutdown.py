@@ -259,8 +259,8 @@ def test_pages_hear_it():
         assert "brain_off" in js and "showOff" in js, f
     # issue #499: every other page (it loads the kit) opens a watcher's link if it has none
     kit = (SRC / "web/design/kit.js").read_text()
-    assert 'if (!hasLink()) getLink("monitor");' in kit
-    assert "export const hasLink" in (SRC / "teleop/web/link.js").read_text()
+    assert 'if (!anyLink()) getLink("monitor");' in kit
+    assert "export const anyLink" in (SRC / "teleop/web/link.js").read_text()
     assert "onOff:" in (SRC / "hub/web/design.html").read_text()  # and the microphone closes
     assert "function off()" in (SRC / "web/voice.js").read_text()
     assert "/api/shutdown" in (SRC / "hub/web/settings.js").read_text()

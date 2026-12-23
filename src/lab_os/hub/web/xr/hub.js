@@ -23,6 +23,8 @@
 // its grab bar: there the grips are the clutch, and nothing moves while the clutch is held.
 // Units: metres in the stage's space (you at the origin, -z ahead).
 import * as THREE from "three";
+import { ALL, pressStop, unsentStops } from "/web/stops.js";
+import { resumePlane, stopLine } from "/web/stops-xr.js";
 import { C, GLOW, CanvasPlane, FONT, arrive, clamp, glowText, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
 import { cutRect } from "./way.js";
@@ -147,6 +149,14 @@ export class HubView {
     this.hubBar = new GrabBar(0.36, 0.045);
     this.hubBar.mesh.position.set(0, -0.735, -D + 0.012);
     this.group.add(this.hubBar.mesh);
+    // over the core, while Stop All is on (A and X together): the words and Resume All (issue #750)
+    this.allLine = stopLine(1.2, 0.07, () => [ALL]);
+    this.allResume = resumePlane(0.5, 0.11, () => [ALL]);
+    this.allResume.position.y = -0.11;
+    this.all = new THREE.Group();
+    onCurve(this.all, 0, 0.9);
+    this.all.add(this.allLine, this.allResume);
+    this.group.add(this.all);
     // the assistant opens pages here when asked (decision 2026-11-14)
     this.ask.pages = () => this.pagesHere();
     this.ask.onOpen = (id) => this.showPage(id, this.ask.now?.() ?? performance.now());
@@ -228,7 +238,7 @@ export class HubView {
     // Arm Control has its own Back and Exit beside its status box (quick job 102), and Raspbot Control on its
     // window bar (issue #458), so no tab
     if (this.mode === "module") return [...(this._hasTab() ? [this.tab.mesh] : []), ...(this.module?.view.targets?.() || [])];
-    return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.gear.mesh, this.card.mesh, this.ask.mesh, this.hubBar.mesh];
+    return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.gear.mesh, this.card.mesh, this.ask.mesh, this.hubBar.mesh, ...(this.allResume.visible ? [this.allResume] : [])];
   }
 
   /** The startup is over: everything flies to its place and the panels unfold out from the core. */
@@ -298,8 +308,9 @@ export class HubView {
     if (w.kind === "module") { this.openModule(w.id, now); return null; }
     if (w.kind === "next-page") { this.page.nextPage(); this.sfx.blip(); return null; }
     if (w.kind === "tele" || w.kind === "rasp") { this.sfx.blip(); this.module?.view.press?.(w); return null; } // Arm Control's options, the Raspbot's bar
-    if (w.kind === "stop") { this.module?.view.link?.stop(); this.sfx.error(); return null; }
-    if (w.kind === "stop-note") { this.module?.view.link?.stops.dismiss(); this.sfx.blip(); return null; } // "STOP not sent" (issue #751)
+    if (w.kind === "stop") { const v = this.module?.view; pressStop(v?.stops?.() || v?.stopTargets?.() || [ALL]); this.sfx.error(); return null; }
+    if (w.kind === "resume") { hit.obj.userData.press(); this.sfx.blip(); return null; }
+    if (w.kind === "stop-note") { unsentStops().dismiss(); this.sfx.blip(); return null; } // "STOP not sent" (issue #751)
     if (w.kind === "tab" || w.kind === "ask" || w.kind === "grab") return null; // the ask line is held, the grab bar dragged
     if (w.kind === "page" || w.kind === "card") return null;
     const c = hit.obj.userData.hit;
@@ -541,6 +552,8 @@ export class HubView {
     this.ask.step(now, askHover);
     this.ask.line.opacity = clamp((t - 700) / 400, 0, 1) * this._dim;
     this.hubBar.hover = this.mode === "hub" && hits.some((h) => h.obj === this.hubBar.mesh);
+    this.allResume.userData.hover = hits.some((h) => h.obj === this.allResume);
+    this.allResume.userData.show();
     this.hubBar.paint(); this.hubBar.p.opacity = this.ask.line.opacity;
     if (this._dim < 1) this.ask.reply.opacity = Math.min(this.ask.reply.opacity, this._dim);
     this.card.p.opacity = this.card.dev ? this._dim : 0;

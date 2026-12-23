@@ -4,14 +4,14 @@
 //   - TeleopModule: Arm Control without leaving VR or AR (quick job 97; from 2026-11-21 to 11-23 it opened the
 //     teleop page instead): the teleop page's own session (TeleopSession, /static/xr.js: the arm on its
 //     table, its status box, controllers or hands, the same messages to the brain) inside the hub's
-//     session. STOP is A/X; the brain freezes the arm when input stops, and one page drives at a time.
+//     session. A or X stops its arms, A and X together every robot; the brain freezes the arm when input stops, and one page drives at a time.
 //     Under its status box: STOP, Options (the Arm Control page's options), then ⏻, EXIT and × (xr/teleop-panel.js,
 //     quick job 102), in place of the tab. The status box, the bar and the options are one window: its grab bar
 //     moves it with the trigger or a pinch only, never with the grip, and not while the clutch is held (issue #611).
 //   - ArmHologram: Monitor and AI Control, watch-only: the arm as a line-drawn hologram over a round floor
 //     grid with scan rings, turning slowly, its joints as hexagons with callouts (name and angle, from the
-//     brain's status); AI Control adds the robot-tool calls as they happen (/api/ai-calls). Both have STOP,
-//     like their pages (it works from any screen). With two arms, Monitor shows both, each on its own grid
+//     brain's status); AI Control adds the robot-tool calls as they happen (/api/ai-calls). Monitor has Stop
+//     <arm> and AI Control has Stop AI, like their pages (they work from any screen). With two arms, Monitor shows both, each on its own grid
 //     (quick job 119).
 //   - ModuleTab: the open module's title with ⏻, EXIT and × (xr/way.js), at the window's top left; it moves with the window
 //     (issue #458: xr/grab.js moves the module windows).
@@ -28,7 +28,8 @@ import { KINDS } from "/static/arm/kinds.js";
 import { getLink } from "/static/link.js";
 import { PLUGINS } from "/plugins.js";
 import { deviceName } from "/web/device.js";
-import { stopWarningPlane } from "/web/stop-warning-xr.js";
+import { AI, armNames, stopState, unsentStops } from "/web/stops.js";
+import { resumePlane, stopLine } from "/web/stops-xr.js";
 import { STOP_FAILED, STOP_NOT_SENT_ROWS, jointLabel } from "/web/words.js";
 import { C, GLOW, CanvasPlane, FONT, TAU, arrive, clamp, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
@@ -139,24 +140,28 @@ export class ModuleTab {
   }
 }
 
-/* ---------- STOP (a watcher can always stop) ---------- */
+/* ---------- STOP, with the name of what it stops (issue #750; a watcher can always stop) ---------- */
 export class StopButton {
   constructor() {
-    this.p = new CanvasPlane(0.32, 0.13, PX);
+    this.p = new CanvasPlane(0.5, 0.13, PX);
     this.p.mesh.userData.hit = this;
     this.hover = false;
   }
   get mesh() { return this.p.mesh; }
   hit() { return { kind: "stop" }; }
-  paint() {
+  paint(name) {
+    const text = `STOP ${name.toUpperCase()}`;
     this.p.paint((g, w, h) => {
       const c = h * 0.22;
       g.beginPath(); g.moveTo(c, 0); g.lineTo(w, 0); g.lineTo(w, h - c); g.lineTo(w - c, h); g.lineTo(0, h); g.lineTo(0, c); g.closePath();
       g.fillStyle = rgba(C.danger, this.hover ? 0.45 : 0.22); g.fill();
       g.strokeStyle = C.danger; g.lineWidth = 3; g.stroke();
-      g.font = `700 ${h * 0.42}px ${FONT.ui}`; spaced(g, 0.2); g.fillStyle = this.hover ? C.hot : C.text; g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillText("STOP", w / 2, h / 2);
-    }, this.hover);
+      const font = (size) => { g.font = `700 ${size}px ${FONT.ui}`; spaced(g, 0.1); };
+      font(h * 0.42);
+      font(h * 0.42 * Math.min(1, (w - h * 0.5) / g.measureText(text).width));
+      g.fillStyle = this.hover ? C.hot : C.text; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(text, w / 2, h / 2);
+    }, `${text}|${this.hover}`);
   }
 }
 
@@ -279,9 +284,11 @@ export class ArmHologram {
     this.stop = new StopButton();
     this.stop.mesh.position.set(0, -0.14, 0.05);
     this.group.add(this.stop.mesh);
-    this.stopWarn = stopWarningPlane(0.6, 0.052); // between STOP and the state line (issue #627)
-    this.stopWarn.position.set(0, -0.238, 0.05);
-    this.group.add(this.stopWarn);
+    // between STOP and the state line: what is stopped, or that a STOP makes the green arm go limp (issue #750)
+    this.line = stopLine(0.6, 0.052, () => this.stops());
+    this.line.position.set(0, -0.238, 0.05);
+    this.resume = resumePlane(0.42, 0.1, () => this.stops());
+    this.group.add(this.line, this.resume);
     this.status = new CanvasPlane(1.0, 0.1, PX);
     this.status.mesh.position.set(0, -0.328, 0.05); // as near as the warning, which else hides its first row (issue #649)
     this.status.mesh.userData.hit = { hit: () => ({ kind: "stop-note" }) }; // a press closes "STOP not sent"
@@ -303,7 +310,11 @@ export class ArmHologram {
     }
     this.t0 = 0;
   }
-  targets() { return [this.stop.mesh, this.grabBar.mesh, ...(this.link.stops.closable ? [this.status.mesh] : [])]; }
+  targets() { return [this.stop.mesh, this.resume, this.grabBar.mesh, ...(unsentStops().closable ? [this.status.mesh] : [])].filter((m) => m.visible); }
+  /** What STOP and Resume on this window are for: its arms, or the AI. */
+  stops() { return this.id === "ai" ? [AI] : this.stopTargets(); }
+  /** A or X (xr-hub.js): the arms of this window. AI Control is no robot's window. */
+  stopTargets() { return this.id === "ai" ? [] : [...new Set(this.units.map((u) => u.feed.status?.arm?.name).filter(Boolean))]; }
   open(now) {
     this.t0 = now;
     for (const u of this.units) u.load();
@@ -331,8 +342,14 @@ export class ArmHologram {
       u.group.position.x = two ? (u.side === "left" ? -0.8 : 0.8) : 0;
       if (u.group.visible) u.step(dt, now, cameraPos, this.group, k, two);
     }
+    const mine = this.stops();
+    this.stop.mesh.visible = !!mine.length;
     this.stop.hover = hits.some((h) => h.what.kind === "stop");
-    this.stop.paint();
+    this.stop.paint(stopState(mine).name);
+    // Resume beside STOP; with two arms their names are there, so it goes over STOP, between the arms
+    this.resume.position.set(two ? 0 : 0.48, two ? -0.015 : -0.14, 0.05);
+    this.resume.userData.hover = hits.some((h) => h.what.kind === "resume");
+    this.resume.userData.show(); this.line.userData.show();
     this.grabBar.hover = hits.some((h) => h.obj === this.grabBar.mesh);
     this.grabBar.paint();
     // the state under the arm: who has control (each arm's own state is under that arm with two)
@@ -342,7 +359,7 @@ export class ArmHologram {
     const word = armWord(s), name = s?.arm?.name || "Arm", control = who ? `   Control: ${who}` : "";
     const line = none ? `No ${KINDS[this.kind].robot} is connected to the brain`
       : two ? (s ? `Control: ${who}` : "Connecting to the brain") : `${name}: ${word}${control}`;
-    const { notSent, closable } = this.link.stops;
+    const { notSent, closable } = unsentStops();
     if (notSent) { // before every other state (issue #751), on two lines; × while a press closes it
       const [what, how] = STOP_NOT_SENT_ROWS, red = (text) => [{ text, color: C.danger }];
       this.status.paint((g, w, h) => stateLine(g, w, h, red(`${what} ${how}`), [red(what), red(closable ? `${how}   ×` : how)]), `not sent|${closable}`);
@@ -381,9 +398,9 @@ export class ArmHologram {
 }
 
 
-/** "Holding", "Following", "Held still", ... for an arm's status (null: not connected yet). */
+/** "Holding", "Following", "Stopped" (a STOP is on), "Held still", ... for an arm's status (null: not connected yet). */
 function armWord(s) {
-  return !s ? "Connecting to the brain" : s.arm?.connected === false ? "Disconnected" : s.stop_failed ? STOP_FAILED : s.frozen ? "Held still" : s.clutch ? "Following" : "Holding";
+  return !s ? "Connecting to the brain" : s.arm?.connected === false ? "Disconnected" : s.stop_failed ? STOP_FAILED : s.stopped ? "Stopped" : s.frozen ? "Held still" : s.clutch ? "Following" : "Holding";
 }
 
 /** A state line in the middle of its canvas. `one`: its parts ({text, color, title: the CAPS title's font}) on one
@@ -549,7 +566,7 @@ export class TeleopModule {
     // the teleop page's "3D arm in the headset" (or ?xrarm=stick): the light model if frames drop
     this.style = armStyle() || "";
     this.tele = new TeleopSession(link, { ar: this.ar, style: this.style, refType: this.refType });
-    this.link = link; // STOP on the bar (hub.js sends it)
+    this.link = link;
     // the buttons under the status box and the options over it (quick job 102), in the teleop room's
     // space like the status box (xr-scene.js: 0.42 × 0.197 m at 0.48, 1.12, -0.62, turned -0.35)
     // The Arm Control window (issue #611): the status box, the bar and the options in one group where the status
@@ -574,7 +591,13 @@ export class TeleopModule {
     return this.tele.scene;
   }
   /** What the pointer can land on: the bar, and the options while they're open. */
-  targets() { return this.tele ? [this.bar.mesh, this.grabBar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : []), ...(this.link.stops.closable ? [this.tele.xrScene.panel.mesh] : [])] : []; }
+  targets() {
+    if (!this.tele) return [];
+    const { panel, resume } = this.tele.xrScene;
+    return [this.bar.mesh, this.grabBar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : []), ...(resume.visible ? [resume] : []), ...(unsentStops().closable ? [panel.mesh] : [])];
+  }
+  /** What STOP on the bar stops: the arm, or both arms. A and X are in the frames that the brain reads (xr.js). */
+  stopTargets() { return armNames(this.tele?.feed.status); }
   /** A press on the bar's Options or on an option (`what`: {kind: "tele", op, key?, value?}). */
   press(what) {
     if (!this.tele) return;
@@ -597,9 +620,11 @@ export class TeleopModule {
     this.bar.hover = hits.find((h) => h.obj === this.bar.mesh)?.what || null;
     this.opts.hover = hits.find((h) => h.obj === this.opts.mesh)?.what || null;
     this.bar.open = this.opts.mesh.visible;
-    // the options make room for the warning over the status box (issue #627; xr-scene.js)
-    this.opts.mesh.position.y = 0.197 / 2 + 0.012 + this.opts.h / 2 + (this.tele.xrScene.stopWarn.visible ? 0.052 : 0);
-    this.bar.paint();
+    // the options make room for the line and Resume over the status box (xr-scene.js)
+    const { stopLine: line, resume } = this.tele.xrScene;
+    this.opts.mesh.position.y = 0.197 / 2 + 0.012 + this.opts.h / 2 + (resume.visible ? 0.119 : line.visible ? 0.052 : 0);
+    resume.userData.hover = hits.some((h) => h.obj === resume);
+    this.bar.paint(stopState(this.stopTargets()).name);
     this.grabBar.hover = !this.clutch && hits.some((h) => h.obj === this.grabBar.mesh);
     this.grabBar.paint();
     if (this.opts.mesh.visible) this.opts.paint(this.tele.feed.status, this.style, this.tele.handChoice, performance.now() - this.said.t < 4000 ? this.said.text : "");

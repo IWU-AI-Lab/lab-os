@@ -18,9 +18,12 @@ from test_hub_server import SRC, make_app
 
 from lab_os.devices import Device, Registry
 from lab_os.hub.server import BRAIN
+from lab_os.plugins.desk import LET_GO_S
 from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk, TcpRaspbot
 from lab_os.plugins.raspbot.page import CAMERA, RASPBOT, CameraShare
+from lab_os.stops import MARKS
+from lab_os.teleop.server import STOP_DESK
 
 ONBOARD = Path(raspbot.ONBOARD_DIR) / "lab_os_raspbot.py"
 
@@ -84,7 +87,7 @@ async def test_stop_from_any_page_needs_a_new_press():
     assert bot.last == ("stop",)
     await desk.release(driver)
     assert await desk.press(driver, "forward") == ""
-    assert watcher  # (the watcher's STOP is the same call: the page sends {"type": "stop"})
+    assert watcher  # (the watcher's STOP is the same call: Stop raspbot1, lab_os.stop_desk)
 
 
 async def test_not_connected_says_why():
@@ -327,7 +330,7 @@ async def test_the_page_drives_the_fake_raspbot(aiohttp_client):
             assert bot.last == ("drive", *wheels)
             assert status["wheel_speeds"] == list(wheels)
             assert (status["pan_deg"], status["tilt_deg"]) == (20, -25)
-        await ws.send_str(json.dumps({"type": "stop"}))
+        client.app[STOP_DESK].stop([bot.name], "")
         for _ in range(50):
             if bot.last == ("stop",):
                 break
@@ -384,11 +387,13 @@ async def test_raspbot_monitor_can_stop_and_cannot_drive(aiohttp_client):
         driver = object()
         assert await desk.press(driver, "forward-right") == ""
         assert desk.bot.last == ("drive", 0.5, 0, 0, 0.5)
-        await monitor.send_json({"type": "stop", "device": "observer"})
-        async with asyncio.timeout(2):
-            while desk.stopped_by != "observer":
-                await asyncio.sleep(0.01)
-        assert desk.bot.last == ("stop",) and desk.driver is None
+        async with client.ws_connect("/ws?role=monitor") as shared:  # its STOP goes here (#750)
+            stop = {"type": "stop", "targets": [desk.name], "device": "observer"}
+            await shared.send_json(stop)
+            async with asyncio.timeout(2):
+                while desk.bot.last != ("stop",):
+                    await asyncio.sleep(0.01)
+        assert MARKS.own_mark(desk.name).by == "observer" and desk.driver is None
 
 
 async def test_a_real_raspbot_is_view_only_from_another_computer(aiohttp_client):
@@ -758,6 +763,7 @@ async def test_look_turns_the_camera_but_never_takes_control():
     await desk.stop()
     assert "STOP" in await desk.look(a, 0, 0)
     await desk.release(a)
+    await asyncio.sleep(LET_GO_S + 0.05)  # its stick sent nothing: it was let go (issue #750)
     assert await desk.look(a, 0, 0) == ""
 
 
@@ -993,7 +999,7 @@ async def test_ai_drive_stops_from_the_page_and_when_cancelled(aiohttp_client):
     app = make_app(robots={"raspbot": desk})
     server = app[BRAIN].chat.tools.server
     client = await aiohttp_client(app)
-    async with await client.ws_connect("/ws/raspbot") as ws:
+    async with await client.ws_connect("/ws?role=monitor") as ws:
         for stop_from_page in (True, False):
             task = asyncio.create_task(_raspbot_tool(server, "raspbot_approach"))
             try:
@@ -1001,8 +1007,12 @@ async def test_ai_drive_stops_from_the_page_and_when_cancelled(aiohttp_client):
                     while bot.last[0] != "drive":
                         await asyncio.sleep(0.01)
                 if stop_from_page:
-                    await ws.send_json({"type": "stop"})
+                    await ws.send_json({"type": "stop", "targets": [desk.name]})
                     assert (await asyncio.wait_for(task, 2))["result"] == "stopped"
+                    await ws.send_json({"type": "resume", "targets": [desk.name]})
+                    async with asyncio.timeout(2):
+                        while MARKS.something:
+                            await asyncio.sleep(0.01)
                 else:
                     task.cancel()
                     with pytest.raises(asyncio.CancelledError):

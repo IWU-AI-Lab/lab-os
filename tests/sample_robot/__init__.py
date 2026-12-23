@@ -8,16 +8,17 @@ from pathlib import Path
 from aiohttp import web
 
 from lab_os.plugins import Page, RobotPlugin
+from lab_os.tools.mcp_server import MOVE
 
 SAMPLE = "sample1"  # the sample robot's name in devices.yaml
 
 
 class SampleBot:
-    """The robot: it only remembers whether it is stopped."""
+    """The robot: it only remembers what it did."""
 
     def __init__(self):
         self.connected = True
-        self.stops = 0
+        self.stops = self.drives = 0
 
     def stop(self):
         self.stops += 1
@@ -39,6 +40,12 @@ def start(app, parts):
     async def sample_status() -> dict:
         """Read the sample robot."""
         return {"connected": app[BOT].connected}
+
+    @parts.server.tool(annotations=MOVE)  # MOVE: refused while a STOP is on, with no other code
+    async def sample_drive() -> dict:
+        """Drive the sample robot."""
+        app[BOT].drives += 1
+        return {"result": "done"}
 
 
 def live(app, registry) -> list[dict]:
@@ -73,7 +80,6 @@ PLUGIN = RobotPlugin(
     title="Sample",
     kinds=("sample-bot",),
     stop=stop,
-    stops=lambda app: app[BOT].stops if BOT in app else 0,
     pages=(
         Page(
             "sample",

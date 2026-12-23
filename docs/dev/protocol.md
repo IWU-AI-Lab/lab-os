@@ -92,18 +92,36 @@ The XR session ended (user exited, headset removed, Esc in desktop control). Fro
 ```
 
 ### `stop`
-The STOP button, from any page (input or monitor). Freezes the arm (both arms with `--left-arm`) like A/X; it always sends the arm's stop command, also to a frozen arm (issue #623), so a second STOP tries again; the driver must release the clutch and press it again to continue. Control stays where it is.
-
-The pages send every `stop` (also on `/ws/raspbot` and `/ws/ros2`) through `/web/stop.js` (issue #751). With no connection, the page says "STOP not sent" and keeps the STOP. It sends it when the connection comes back within 5 s, and never later.
-
-It also ends LeRobot Control and the trained policy, when one of them runs (issue #627): the green follower goes limp. So do `stop` on `/ws/raspbot` and `/ws/ros2`, A/X in an `xr_input` from any page, and the AI tool `stop` (issue #651). The text after it says "limp" only when LeRobot ended with code 0, else "The green arm may still hold or move: hold it, and switch off its power." `GET /api/stop-warning` → `{"warning": "STOP makes the green arm go limp: hold it."}` while one runs, else `{"warning": ""}`. Every page that shows STOP asks for it once a second (`/web/stop-warning.js`).
-
-After each of these, the MCP tools that move a robot refuse every AI tool outside lab-os until `POST /api/ai-resume` (issue #652, below).
+A STOP button, from any page of any robot, also a view-only page (issue #750). `targets`: robots' names (`devices.yaml`), `"ai"` (Stop AI) or `"all"` (Stop All). With no target, or with a robot that is not here, it is Stop All. `device`: the screen's name.
 ```json
-{"type": "stop"}
+{"type": "stop", "targets": ["so101-white"], "device": "pi7"}
 ```
+- `lab_os.stop_desk` does it. It sets the marks (`lab_os.stops`), then sends each robot's stop command at once. It waits for no running tool and no other robot. It always sends the command again, so a second STOP tries again (issue #623).
+- A STOP of `so101-green`, and Stop All, also end LeRobot Control, the trained policy and LeLab's movements. Stop AI ends only the trained policy and LeLab's inference. The brain sends LeLab's own stops (`POST /stop-teleoperation`, `/stop-recording`, `/stop-replay`, `/stop-inference` on port 8000), and asks its `…-status` calls. It never stops a training or LeLab itself.
+- A or X in an `xr_input` stops the arms of Arm Control. A and X together are Stop All.
+- The pages send every `stop` through `/web/stops.js` and `/web/stop.js` on this WebSocket. With no connection, the page says "STOP not sent" and keeps the STOP. It sends it when the connection comes back within 5 s, and never later (issue #751).
+
+### `resume`
+A Resume button. The brain takes it only from a screen that may drive. It moves nothing and starts nothing.
+```json
+{"type": "resume", "targets": ["so101-white"], "device": "pi7"}
+```
+Each robot, and the AI, has two marks: stopped by its own button, and stopped by Stop All. Resume of a robot or of the AI clears both marks of that one. `"all"` clears only the marks of Stop All. After it, each page that holds a button, a stick, a grip or a key must let go first.
 
 ## Server → client
+
+### `stops`
+What is stopped, and the words near each STOP (issue #750). It comes when a page connects, at once after a press, and at each change.
+```json
+{"type": "stops", "may_resume": true,
+ "all": {"stopped": false, "said": "", "warning": ""},
+ "ai": {"stopped": true, "said": "Stop AI is on (pi7, 14:02)", "warning": ""},
+ "robots": {"so101-white": {"stopped": false, "said": "", "warning": "", "name": "so101-white", "failed": false}}}
+```
+- `said`: each STOP that holds this target, with the device and the time. `may_resume`: this page's screen may press Resume.
+- `warning`: "STOP makes the green arm go limp: hold it." while this button would end a movement of LeRobot or LeLab.
+- `failed`: this robot's stop is not confirmed. The pages say "STOP not confirmed: press STOP again".
+- `name`: the robot's name on the button. `raspbot1-ros` is `raspbot1` through ROS 2, so the two have one STOP.
 
 ### `status`
 Broadcast to all clients at 10 Hz.
@@ -113,6 +131,7 @@ Broadcast to all clients at 10 Hz.
   "connected": true,
   "frozen": false,
   "stop_failed": false,
+  "stopped": "",
   "clutch": true,
   "needs_release": false,
   "speed_scale": 0.5,
@@ -128,6 +147,7 @@ Broadcast to all clients at 10 Hz.
 ```
 - `frozen`: dead-man freeze is active (input stale > 250 ms, disconnected, session ended, tracking lost with the grip held, an estimated position for more than 0.5 s with the grip held, or A/X pressed).
 - `stop_failed` (issue #623): the arm is frozen, but its stop command failed, so it can still move. The pages show "STOP not confirmed: press STOP again" in red. `false` again when a STOP works, when the arm reconnects, or when something drives it.
+- `stopped` (issue #750): the STOP that is on for this arm and the Resume to press ("Stop All is on. Press Resume All first."), or `""`. Also in `left_arm` and in `/api/arm`.
 - `needs_release`: after a freeze, the operator must release the grip and press it again before the arm moves.
 - `speed_scale` / `max_speed_scale`: the speed now (`set_speed` changes it) and the venue's cap, the slider's end.
 - `mode` / `modes`: `"relative"` or `"one_to_one"` (`set_mode`), and which ones this arm and venue have (no kinematics, or the venue's 1:1 off: relative only). `one_to_one_deg_per_s`: 1:1's top joint speed (the venue's `one_to_one_max_deg_per_s`; null = no software cap). `servos` (real servos only, else null): `{"max_temp_c", "hot" (≥ 60 °C: 1:1 slowed), "joints": {name: {"temp_c", "load_pct", "volts"}}}`, read every 5 s. `one_to_one`: true while a 1:1 grab is following the hand. `hand_gap_cm`: in 1:1 while not holding, how far the hand is from the gripper point (null otherwise); `capture_cm`: how close it must be to grab.
@@ -177,7 +197,7 @@ Served by `lab-os serve` on `http://127.0.0.1:8081/mcp` (MCP over streamable HTT
 | `gripper` | `open_pct` (0 closed … 100 open), `arm?` | move |
 | `move_to` | `x_cm`, `y_cm`, `z_cm`, `tool_angle_deg?` (0 up, 90 forward, 180 down; default: keep), `arm?` | move |
 | `go_to_pose` | `name`, `arm?` | move |
-| `stop` | `arm?` | always allowed. It also ends LeRobot Control and the trained policy; the answer then has `warning`: "STOP makes the green arm go limp: hold it." |
+| `stop` | `arm?` | always allowed. It stops only this arm and needs no Resume. When LeRobot or LeLab moves this arm, it ends that too; the answer then has `warning`: "STOP makes the green arm go limp: hold it." |
 
 **Project tools (read, step 6):**
 | Tool | Arguments | Returns |
@@ -269,8 +289,7 @@ The robot tools' calls this brain run (the last 50 after `T`, epoch seconds), fo
 ```json
 {"calls": [{"time": "2026-11-10T12:44:04.120", "t": 1794336244.12, "tool": "move_to",
             "args": {"x_cm": 60, "y_cm": 0, "z_cm": 5}, "outcome": "clipped", "result": {"result": "arrived", "clipped": ["went 26% of the way: …"], "…": "…"}}],
- "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "may_drive": false, "control": "free", "may_forget": true,
- "ai_stop": {"stopped": true, "at": 1794336250.3, "by": "pi7"}, "may_resume": true}
+ "mcp": "http://127.0.0.1:8081/mcp", "motion_allowed": true, "may_drive": false, "control": "free", "may_forget": true}
 ```
 `outcome`: `ok`, `clipped`, `short` (the move ended `stopped_short`), `refused` (then `result` is the sentence why), `stopped`, `error`, `next` (a pick's step, or a program that starts). `mcp`: null when the AI tools are off (`--mcp-port 0`, or their port was taken). `motion_allowed`: the venue permits motion; `may_drive`: the screen that asks may drive (issue #695: AI Control shows the two in two chips, **Venue** and **This screen**).
 
@@ -278,7 +297,7 @@ Issue #566: a call that a program made has `"program": 3` (the program's number 
 
 `GET /api/ai-pictures/{name}`: one of those pictures (JPEG), `404` for a name that isn't in this run's log. `POST /api/ai-programs/end {"session": "main"}` (AI Control's **Forget**): the session's variables and pictures go; → `{"ok": true, "programs": [...]}` (`ok` false: there was no such session). Only a screen that may drive: else `403` with `message` (issue #626; `may_forget` in `/api/ai-calls` says it before).
 
-`ai_stop` (issue #652): a person's STOP that still holds for the AI tools outside lab-os (Claude Code, Codex): when it came (epoch seconds) and on which device (`""`: the page did not say). Their moves and programs are refused, for every robot. `POST /api/ai-resume` (AI Control's **Resume**) ends it and moves nothing: → `{"ok": true, "ai_stop": {"stopped": false, "at": null, "by": ""}}`. Only a screen that may drive: else `403` with `message` (`may_resume` says it before). No MCP tool does it, and `restart_lab_os` is refused over MCP while it holds. An AI's own `stop` does not set it.
+While Stop AI, Stop All or the robot's own STOP is on, each tool that moves this robot is refused for every AI (`outcome` `refused`; issue #750): the assistant, a task, a program and every MCP client. `result` says which STOP is on and which Resume a person must press. No MCP tool presses a Resume, and `restart_lab_os` is refused while a STOP is on.
 
 Issue #567: an AI task (the brain's own loop) writes its steps in the same log: `"tool": "ai_task"` at its start (`outcome` `next`, `args` `{"task", "model", "robot"}`) and at its end (`outcome` `ok` = done, `refused` = the robot lacks a skill, `stopped` = STOP or May drive taken away, `error` = failed, a limit or an AI error; `result` `{"result", "message", "cost_usd", "seconds"}`), and `"tool": "ai_says"` with the model's own words as `result`. The robot tools it calls are logged as usual. Issue #569 adds `"tool": "ai_check"` (a step's check: `outcome` `ok` or `error`, `result` the problem) and `"tool": "ai_memory"` (a note or program kept in the robot's memory: `args` `{"robot"}`, `result` the note). Issue #674 adds `"tool": "list_pictures"` (`args` `{}` or `{"older_than_min"}`) and `"tool": "get_pictures"` (`args` `{"numbers": "14, 12"}`): the model asked for older pictures (`outcome` `ok` or `refused`, `result` the answer in words).
 
@@ -292,7 +311,7 @@ AI Control's Task panel (issue #567). `GET /api/ai-task` →
  "task": {"text": "…", "robot": "so101-white", "setup": "arm", "model": "gpt-6-luna", "result": "done",
           "message": "…", "cost_usd": 0.0123, "rounds": 7, "started": 1796400000.0, "seconds": 41.2}}
 ```
-`on`, `model` and the limits: `place.yaml` → `ai_tasks`. `task`: the running task or the last one (`{}` before the first); `result` is `running`, `done`, `failed`, `cannot`, `stopped`, `time limit`, `cost limit` or `AI error`. `may_start`: this page is on the brain's computer or on a `drive_from` device. `setups`: only those that see pictures and use tools (issue #707). `max_speed_api`: the address of the robot's Max Speed (the Raspbot: `/api/raspbot/max-speed`), `""` when it has none (issue #665). `POST /api/ai-task/start {"task", "model", "robot"}` → the same with `"ok": true`, or `{"ok": false, "message": "<why>"}` (`409`: off, a task running, no such robot or setup, the budget used up; `403`: another device). STOP (the `stop` message on any page, or the Raspbot's) ends the task. So does May drive taken away from the device that started it (issue #653): `result` `stopped`, and `message` says why. Since issue #711, each entry of `setups` has `why` (why it can't do a task now, `""` when `usable`), and the task has `api_equivalent_usd` (Claude Code: not money, and not in `cost_usd`) and `took_over` (which AI took over and why, a sentence, or `""`; `setup` and `model` are then the new ones). `result` `AI error` means that no AI is left. The task now has `retries` too: how many times it tried again after a failed step (issue #569), and `step`: what its AI said last (issue #659). A task from the assistant (`docs/dev/chat.md` → "A goal for a robot") shows here too; it is `running` already while the assistant says the goal. Since issue #694, `can_continue` lists the robots whose last task ended less than 1 hour ago (not the robot of a running task), and `POST /api/ai-task/start` takes `"continue": true` (**Continue**): the task is a reply to that robot's last task, with the same checks and the same `403` and `409` answers; `409` also when that robot has no task to continue. The task then has `continues`: the last task's goal (with the replies before), else `""`. The `ai_task` entries of `/api/ai-calls` have it in `args.continues`.
+`on`, `model` and the limits: `place.yaml` → `ai_tasks`. `task`: the running task or the last one (`{}` before the first); `result` is `running`, `done`, `failed`, `cannot`, `stopped`, `time limit`, `cost limit` or `AI error`. `may_start`: this page is on the brain's computer or on a `drive_from` device. `setups`: only those that see pictures and use tools (issue #707). `max_speed_api`: the address of the robot's Max Speed (the Raspbot: `/api/raspbot/max-speed`), `""` when it has none (issue #665). `POST /api/ai-task/start {"task", "model", "robot"}` → the same with `"ok": true`, or `{"ok": false, "message": "<why>"}` (`409`: off, a task running, no such robot or setup, the budget used up; `403`: another device). Stop AI, Stop All and the STOP of the task's robot end the task, and no new task starts until the Resume (issue #750). So does May drive taken away from the device that started it (issue #653): `result` `stopped`, and `message` says why. Since issue #711, each entry of `setups` has `why` (why it can't do a task now, `""` when `usable`), and the task has `api_equivalent_usd` (Claude Code: not money, and not in `cost_usd`) and `took_over` (which AI took over and why, a sentence, or `""`; `setup` and `model` are then the new ones). `result` `AI error` means that no AI is left. The task now has `retries` too: how many times it tried again after a failed step (issue #569), and `step`: what its AI said last (issue #659). A task from the assistant (`docs/dev/chat.md` → "A goal for a robot") shows here too; it is `running` already while the assistant says the goal. Since issue #694, `can_continue` lists the robots whose last task ended less than 1 hour ago (not the robot of a running task), and `POST /api/ai-task/start` takes `"continue": true` (**Continue**): the task is a reply to that robot's last task, with the same checks and the same `403` and `409` answers; `409` also when that robot has no task to continue. The task then has `continues`: the last task's goal (with the replies before), else `""`. The `ai_task` entries of `/api/ai-calls` have it in `args.continues`.
 
 ### `/api/ai-task/finished`
 AI Control's Finished Tasks list (issue #707), to compare the models. `GET` → `{"tasks": [{"time": "2026-12-08T23:04:11", "goal", "robot", "setup", "model", "result", "message", "steps", "seconds", "cost_usd", "api_equivalent_usd", "took_over", "continues"}]}`: the newest 100, the newest first, from `logs/ai-tasks.jsonl`. `result`, the two costs and `took_over` are as in `/api/ai-task`. A task that ended before the first request to an AI is not in it.
@@ -492,14 +511,14 @@ The page `/command-center` (`src/lab_os/hub/command_center.py`, `src/lab_os/hub/
 - `POST /api/command-center/start` `{"addresses": ["192.168.8.60"], "allowed": false}` → `{"ok": true, "start_off": [...]}` (issue #531): those devices may (or may not) start lab-os from their own start screen, at once and after a restart (`start_off` in the place's `local/place.yaml`). Their hub pages get `may_start`.
 
 ## The Raspbot Control page (quick job 72)
-`WS /ws/raspbot` serves **Raspbot** at `/raspbot`. **Raspbot Monitor** at `/monitor/raspbot` uses `WS /ws/raspbot?role=monitor`. It receives the same status with `may_drive: false`. Only STOP can affect the Raspbot on this connection. `GET /api/raspbot/camera.mjpg` sends the camera's newest picture as MJPEG (`multipart/x-mixed-replace; boundary=frame`). The brain keeps one connection to the camera for every page, recording and the labels; a slow page skips pictures. Page → brain:
+`WS /ws/raspbot` serves **Raspbot** at `/raspbot`. **Raspbot Monitor** at `/monitor/raspbot` uses `WS /ws/raspbot?role=monitor`. It receives the same status with `may_drive: false`. A page on this connection drives nothing. `GET /api/raspbot/camera.mjpg` sends the camera's newest picture as MJPEG (`multipart/x-mixed-replace; boundary=frame`). The brain keeps one connection to the camera for every page, recording and the labels; a slow page skips pictures. Page → brain:
 - `{"type": "drive", "dir": "<direction>"}`: sent every 100 ms while a button is held. The first page that drives has control. `forward`, `back`, `strafe-left`, `strafe-right`, `forward-left`, `forward-right`, `back-left` and `back-right` move the car. `left` and `right` turn it in place.
 - `{"type": "set_speed", "speed": 0.3}`: the Speed slider, 0 (none) … 1 (the program's cap), at most Max Speed; one speed for every page and the AI. Only a page that may drive; it needs no control of the car. Once the AI has driven, the value is the AI's limit too (`person_limit`), until the next `set_speed` or a new AI task (issue #665).
 - `{"type": "set_max_speed", "max_speed": 0.6}`: Max Speed, 0.01 … 1 of the program's cap: the limit for the pages, the Quest and the AI (issue #665). Only a page that may drive, also while the AI drives. A higher `speed` drops to it. Kept in the place's `local/raspbot.yaml`. `GET /api/raspbot/max-speed` → `{"max_speed": 0.5, "may_change": true}`; `POST` `{"max_speed": 0.6}` → `{"ok": true, "max_speed": 0.6}` (`403`: the screen may not drive; `400`: not a number), for AI Control's Task panel.
 - `{"type": "release"}`: every button let go; the car stops and control is free.
-- `{"type": "stop", "device": "<name>"}`: STOP, from any page (also a view-only page). Every page that holds a button or a stick at that moment, also one whose `drive` was refused, must send `release` before it drives (issue #647).
+- STOP and Resume are not on this WebSocket: every page sends them on `/ws` (`stop` and `resume`, above). While the car is stopped, `drive` and `look` get an `error` that names the Resume. Every page that held a button or a stick, also one whose `drive` was refused, must send `release` before it drives (issue #647). A look stick was let go when it sent nothing for 0.5 s.
 - `{"type": "drive", "dir": "stick", "stick": [forward, sideways, turn]}`: held stick input (each axis −1 … 1). Positive values drive forward, move right or turn right. `[forward, turn]` also works and sets sideways to zero.
-- `{"type": "look", "pan": 20.0, "tilt": -5.0}`: turn the camera, degrees from its centre (pan + = left, tilt + = up), at most 90. With optional `"relative": true`, add these degrees to the last camera target and keep the servo limits. It never takes control. The brain refuses it while another page has control, or after STOP until `release`. While the venue does not permit motion, `drive` and `look` get the `error` "This venue does not permit motion." (issue #624).
+- `{"type": "look", "pan": 20.0, "tilt": -5.0}`: turn the camera, degrees from its centre (pan + = left, tilt + = up), at most 90. With optional `"relative": true`, add these degrees to the last camera target and keep the servo limits. It never takes control. The brain refuses it while another page has control, or while the car is stopped. While the venue does not permit motion, `drive` and `look` get the `error` "This venue does not permit motion." (issue #624).
 - `{"type": "picture"}`, `{"type": "record", "on": true | false}`: save a picture or start / end a recording on the brain's computer (`recordings/raspbot/`). Answer: `{"type": "saved", "what": "picture" | "recording", "on": …, "path": "<the file>"}`, or an `error` without a camera. A recording also ends when the page that started it closes. The end's `path` is an `.mp4` (an `.mjpeg` without ffmpeg); a recording without pictures is deleted and the answer is an `error` (quick job 122).
 - `{"type": "program", "action": "start-yahboom" | "stop-yahboom" | "start-lab" | "stop-lab" | "deploy"}`: start or stop a program on the Raspbot (issue #583; `lab_os.plugins.raspbot.programs`, over ssh). Only a page on the brain's own computer (issue #626). The brain stops the car first. Start stops the other program first; `deploy` copies the brain's program and starts it. Answer: `{"type": "programs", "message": "Stopped the Yahboom program. Started the lab-os program."}` (or why not: another computer, busy, or no answer).
 - `{"type": "calibrate"}`: start the calibration (issue #657), only from a page that may drive. With `"only": "straight"`: only the straight drive (issue #705; its `parts` are 3). It is refused without a full calibration. Refused: `{"type": "calibration", "message": "<why>"}`. While it runs, `control` is `other` for every page, and each `drive` and `look` is refused. `stop` from any page ends it. So does the end of the page that started it, or May drive taken away from it.
@@ -531,7 +550,7 @@ Brain → the program on the Raspbot (`robots/raspbot/lab_os_raspbot.py`, TCP po
 - `{"type": "drive", "dir": "forward" | "back" | "left" | "right"}`: sent every 100 ms while a button is held. The first page that drives has control. `left` and `right` turn on the spot. The first drive after a connection starts the stop check; the answer is then `{"type": "error", "message": "Checking that <name> stops when the commands stop…"}`. While the venue does not permit motion, the answer is the `error` "This venue does not permit motion.", with no stop check (issue #624).
 - `{"type": "set_speed", "speed": 0.3}`: the Speed slider, 0 … 1 of the caps (`max_linear`, `max_angular`). Only a page that may drive.
 - `{"type": "release"}`: every button let go; the brain sends a zero velocity and control is free. It also cancels a stop check that this page started, and so does closing the page (issue #629). The next `drive` starts a new check.
-- `{"type": "stop", "device": "<name>"}`: STOP, from any page; a zero velocity at once. It cancels the stop check. Every page that holds a button at that moment, also one whose `drive` was refused, must send `release` before it drives or starts the check (issue #647).
+- STOP and Resume are not on this WebSocket: every page sends them on `/ws` (`stop` and `resume`, above). STOP sends a zero velocity at once and cancels the stop check. Every page that held a button, also one whose `drive` was refused, must send `release` before it drives or starts the check (issue #647).
 
 Brain → page, every 0.2 s: `{"type": "ros2_status", "name": "raspbot1-ros", "fake": false, "connected": true, "address": "ws://192.168.8.175:9090", "moving": "" | "<dir>", "control": "free" | "you" | "other", "speed": 0.5, "camera": true, "distance_mm": 800 | null, "battery_v": 7.9 | null, "stop_check": "not_yet" | "checking" | "ok" | "failed", "urdf": "/models/…urdf" | "", "may_drive": true, "message": "<why not connected, or why it may not drive>", "page_address": "<a view-only page's address>"}`. A refused `drive` gets `{"type": "error", "message": …}`. `GET /api/ros2/status` gives the same status once. `GET /api/ros2/camera.mjpg` sends the camera topic's pictures as MJPEG; `404` without a camera topic or a connection.
 

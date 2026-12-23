@@ -11,9 +11,10 @@ from test_xr_start import ARGS, SHOW
 from lab_os import plugins as robot_plugins
 from lab_os.devices import Registry
 from lab_os.hub.server import create_brain_app
+from lab_os.plugins.base import Program
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
+from lab_os.plugins.so101 import training
 from lab_os.robots.fake import FakeArm
-from lab_os.teleop import server as teleop_server
 from lab_os.teleop.loop import InputState, TeleopLoop
 
 FAILED = "STOP not confirmed: press STOP again"
@@ -162,15 +163,19 @@ async def test_the_title_does_not_touch_the_power_button(aiohttp_server):
 
 @pytest.mark.documents
 async def test_the_green_arm_warning_is_whole(aiohttp_server, monkeypatch):
-    monkeypatch.setattr(teleop_server, "stop_warning", lambda app: WARNING)
-    server = await aiohttp_server(stop_app(["so101-white"], stop_failed=False))
+    """Beside the green arm's STOP (issue #750), not beside the Raspbot's."""
+    monkeypatch.setattr(training, "programs", lambda app: [Program("so101-green", True, WARNING)])
+    server = await aiohttp_server(stop_app(["so101-green"], stop_failed=False))
     p, browser = await launch(*ARGS)
     try:
         page = await open_window(browser, server.port, "monitor-so101")
         await whole(page, WARNING)
-        for module in ("raspbot", "teleop"):
+        for module in ("teleop", "ai"):  # Stop AI ends the trained policy too
             await next_window(page, module)
             await whole(page, WARNING)
+        await next_window(page, "raspbot")
+        await page.wait_for_timeout(1500)
+        assert WARNING not in await page.evaluate("Object.keys(drawn)")
     finally:
         await browser.close()
         await p.stop()

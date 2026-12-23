@@ -110,6 +110,7 @@ export function leftView(s) {
     ...s,
     frozen: l.frozen,
     stop_failed: l.stop_failed,
+    stopped: l.stopped,
     clutch: l.clutch,
     needs_release: l.needs_release,
     joints: l.joints,

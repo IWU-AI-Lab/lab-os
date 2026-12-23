@@ -40,7 +40,7 @@ Run `uv run lab-os-teleop replay tests/fixtures/sample_clutch.jsonl --loop`. It 
 3. In the **Controls** box, select a **mode** under "Desktop control".
 4. Click **Desktop control**. The page takes the pointer.
 
-To leave, press **`** (the key above Tab) or **Esc**. The arm freezes, and another page can take control. In full screen in Chrome or Edge, Esc does only that; hold Esc to leave full screen. **X** is STOP in every mode.
+To leave, press **`** (the key above Tab) or **Esc**. The arm freezes, and another page can take control. In full screen in Chrome or Edge, Esc does only that; hold Esc to leave full screen. **X** is the page's Stop in every mode.
 
 | Mode | How | What it sends |
 |---|---|---|
@@ -110,7 +110,7 @@ After Enter VR (or Enter AR), the startup plays around you. Pull the trigger (or
 - **⚙** opens Settings, with the same groups as on the screens. **This Device** is the Quest. A change saves at once, with "✓ Saved". Change names and lists on a screen (VR has no keyboard). The brain's settings change only when the Quest is connected by USB.
 - **Asking:** point at the ask line under the core and hold the trigger (or a pinch) while you talk.
 - **Monitor** and **AI Control** show the arm as a hologram, with each joint's angle, who has control, and STOP. They do not drive. **Cameras** shows the arm cameras.
-- **Arm Control** opens around you. The arm follows your controllers or hands, as on the Arm Control page. The status box says what the arm does, and who has control. Under it are **STOP** and **OPTIONS** (the speed, **Hand → Arm**, the **3D Arm**'s look, **Put the 3D Arm in Front**: the same as **Y**). The arm holds still when you go back, leave VR, or input stops.
+- **Arm Control** opens around you. The arm follows your controllers or hands, as on the Arm Control page. The status box says what the arm does, and who has control. **A or X** stops the arm. **A and X together** stops every robot (Stop All). After a STOP, press **Resume** over the status box with the trigger. Under the box are **STOP** and **OPTIONS** (the speed, **Hand → Arm**, the **3D Arm**'s look, **Put the 3D Arm in Front**: the same as **Y**). The arm holds still when you go back, leave VR, or input stops.
 - **Raspbot Control** opens the Raspbot with its camera as your eyes (`docs/guides/raspbot.md` → "Drive it from the Quest").
 - **Move a window:** point at the window and hold the grip, or hold the trigger (or pinch) on the thin bar under it. Move your hand, then release. In Arm Control, the small core stays at the lower right of your view; on a window, at the window's corner.
 - **Move the whole hub:** hold the trigger (or pinch) on the thin bar under the ask line, or point at the hub and hold the grip. The core, the panels and the module buttons move together. The hub stays at the new place the next time you open it in this browser. To put the hub back at its first place, open **⏻** and select **Put the hub back**.
@@ -130,7 +130,7 @@ uv run lab-os serve --left-arm fake        # two software arms: fake-arm (right 
 uv run --extra so101 lab-os serve --arm so101-white --left-arm so101-green --speed 0.3   # the lab's arms
 ```
 - **Each grip** is the clutch of its hand's arm. **Each trigger** is that arm's gripper.
-- **A or X**, and STOP on any page, stop both arms. The thumbstick and the Speed slider set the speed of both.
+- **A or X**, and the page's STOP, stop both arms. The thumbstick and the Speed slider set the speed of both.
 - **Y** (hold) **and a grip** move and turn that hand's 3D arm; the real arms hold still. After you release Y, release the grip and hold it again to drive. A short tap on **Y** puts both 3D arms in front of you, side by side.
 - **Hand → arm** sets the mode of both arms. In 1:1, each 3D arm has its own green ball.
 - Bare hands, desktop control and the AI tools drive only the right arm. While an AI tool moves the right arm, the left arm holds.

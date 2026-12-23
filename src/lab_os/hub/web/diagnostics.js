@@ -3,6 +3,7 @@
 // "white arm" (the assistant passes what the person said). Only reads; nothing here changes a device.
 import { STOP_FAILED, cap, jointLabel } from "/web/words.js";
 import { PLUGINS } from "/plugins.js";
+import { stopState } from "/web/stops.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -50,7 +51,7 @@ function armPanel(p) {
   const rows = p.motors.map((m) => `<tr class="${m.state}"><td title="${esc(m.joint)}">${esc(jointLabel(m.joint))}</td><td class="n">${num(m.position_deg, 1, "°")}</td>`
     + `<td class="n ${m.state === "ok" ? "" : m.state}">${num(m.temp_c, 0, " °C")}</td><td class="n">${num(m.load_pct, 1, " %")}</td><td class="n">${num(m.volts, 1, " V")}</td>`
     + `<td class="${m.errors.length ? "bad" : ""}">${m.errors.length ? esc(m.errors.map((e) => e[0].toUpperCase() + e.slice(1)).join(", ")) : m.temp_c === null ? "—" : "None"}</td></tr>`).join("");
-  const facts = `<dl class="stats">${stat("Model", esc(p.model || "—"))}${stat("Control", p.stop_failed ? `<span class="bad">${STOP_FAILED}</span>` : p.frozen ? "Holding still" : "Ready")}`
+  const facts = `<dl class="stats">${stat("Model", esc(p.model || "—"))}${stat("Control", p.stop_failed ? `<span class="bad">${STOP_FAILED}</span>` : p.stopped ? "Stopped" : p.frozen ? "Holding still" : "Ready")}`
     + `${stat("Motors read", p.read_s_ago === null ? "—" : `${num(p.read_s_ago, 0)} s ago`)}</dl>`;
   return `${lines.join("")}${facts}<table class="motors"><thead><tr><th>Motor</th><th class="n">Position</th><th class="n">Temperature</th><th class="n">Load</th><th class="n">Voltage</th><th>Errors</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
@@ -71,7 +72,7 @@ function robotPanel(p) {
     + (ros || stat("Power", power ? `<span class="${power[1]}">${power[0]}</span>${pi.input_v ? `, ${num(pi.input_v, 2, " V")}` : ""}` : p.connected ? "Not reported (an older program)" : "—")
     + stat("Temperature", pi.temp_c === undefined ? "—" : num(pi.temp_c, 1, " °C")) + stat("Wi-Fi", wifi))
     + stat("Distance", p.distance_mm === null || p.distance_mm === undefined ? "—" : num(p.distance_mm / 10, 1, " cm"))
-    + stat("Motion", esc(p.moving ? cap(p.moving.replace(/-/g, " ")) : "Still")) + stat("Control", esc({ free: "Free", you: "This page", other: "Another page" }[p.control] || cap(p.control) || "—"))
+    + stat("Motion", esc(p.moving ? cap(p.moving.replace(/-/g, " ")) : "Still")) + stat("Control", p.stopped ? "Stopped" : esc({ free: "Free", you: "This page", other: "Another page" }[p.control] || cap(p.control) || "—"))
     + stat("Camera", p.camera ? "Yes" : "No") + `</dl>`
     + (power && !ros ? `<p class="what">The board has no battery reading. A low battery shows as low power at the Pi.</p>` : "");
 }
@@ -90,7 +91,7 @@ function screenPanel(p) {
 }
 function card(d, one) {
   const [icon, word] = kindOf(d);
-  const p = d.panel || {};
+  const p = { ...d.panel, stopped: stopState([d.name]).stopped }; // a STOP is on (issue #750)
   let body = "";
   // the Raspbot the brain tries to reach: its connection panel says why it does not answer
   if (d.kind === "robot" && "pi" in p) body = robotPanel(p);

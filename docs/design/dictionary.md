@@ -25,7 +25,7 @@ Page            has an address (/command-center); its name is in All Pages
 ├─ Panel        a part with a title that stays on the page
 │   └─ list, table, card, button, switch, tab, box
 └─ Window       opens over the page; × or Esc closes it
-    ├─ Window Bar  its top line: title, Open on…, STOP, Back, ×
+    ├─ Window Bar  its top line: title, Open on…, Stop <robot>, Resume, Back, ×
     └─ a module, or its own panels
 ```
 
@@ -46,7 +46,7 @@ Page            has an address (/command-center); its name is in All Pages
 | **Table** | Rows with column headings. | the Command Center's device table, the hub's device table | grid |
 | **Box** | A place to type words. | Ask Anything, Search | input, field, text field, search bar |
 | **Status Strip** | A line with statuses: place, clock, Internet, AI, Muted, Simulated (the test mode). | the hub's top line | top bar, header, status bar, top strip |
-| **Window Bar** | The top line of a window: the title, Open on…, STOP, Back and ×. | the bar over Arm Control on the hub | title bar, header, top bar |
+| **Window Bar** | The top line of a window: the title, Open on…, the page's STOP and its Resume, Back and ×. | the bar over Arm Control on the hub | title bar, header, top bar |
 | **Notice** | A short message that goes away by itself. | "Click for sound" | toast, alert, banner, snackbar |
 | **Tooltip** | The words that show when you point at a part. | | hover text, hint |
 
@@ -66,6 +66,19 @@ Page            has an address (/command-center); its name is in All Pages
 | **Workspace** | The middle of the Command Center: a card for each device, with its screens. | canvas, stage, wall |
 | **Inspector** | The Command Center's right panel, under Pages: the selected items' details and actions. | sidebar, details panel |
 | **Focus window** | The Command Center's window for one device: its screens, modules, facts and actions. The ⤢ on a card opens it. | focus modal, focus view, device modal, device popup |
+
+## The STOP buttons
+
+One rule: a STOP stops exactly what its name says (issue #750, `SAFETY.md` → "Stop").
+
+| Name | What it is | Also called (do not use) |
+|---|---|---|
+| **Stop All** | The small button in the corner of every page and of the hub, and on the Phone Remote: every robot. In VR: A and X together. | emergency stop, STOP (alone) |
+| **Stop <robot>** (Stop so101-white, Stop raspbot1) | The large button on that robot's pages, and on the Window Bar over them: that one robot. With two arms on Arm Control: **Stop both arms**. In VR: A or X. | the arm's STOP, the page's STOP |
+| **Stop AI** | The large button on AI Control: everything that an AI does with a robot. | pause the AI |
+| **Resume All**, **Resume <robot>**, **Resume AI** | The green button beside a STOP while it is on. It moves nothing. | unlock, start again, continue |
+
+"STOP" (capital letters) means each of the three.
 
 ## Words with one meaning in lab-os
 

@@ -53,12 +53,6 @@
     .notes li { display: flex; align-items: center; gap: 0.6rem; font: var(--w-lines) 0.8rem/1.4 var(--f-lines); color: var(--text); }
     .notes li span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
     .notes li b { font: 600 0.62rem/1 var(--f-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); margin-right: 0.4rem; }
-    .page:has(> #ai-stopped:not([hidden])) { grid-template-rows: auto auto minmax(0, 1fr); }
-    #ai-stopped { background: var(--danger); }
-    #ai-stopped .in { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }
-    #ai-stopped .words { flex: 1 1 16rem; min-width: 0; }
-    #ai-stopped h2 { margin: 0 0 0.3rem; color: var(--danger); }
-    #ai-stopped p { margin: 0; font: var(--w-lines) 0.9rem/1.4 var(--f-lines); color: var(--text); }
     .moving .view { animation: moving 1.6s ease-in-out infinite; }
     @keyframes moving { 50% { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--c) 45%, transparent)); } }
   </style>
@@ -66,15 +60,15 @@
 <!--
   AI Control: what an AI tool (Claude Code + Fable, Codex, …) is doing with the arm, live. The arm seen
   from its side (real geometry from the arm's kinematics, /api/arm), where the last move aimed, and
-  every robot-tool call as it happens (/api/ai-calls), with STOP. It never moves anything itself.
+  every robot-tool call as it happens (/api/ai-calls), with Stop AI. It never moves anything itself.
   A program's calls show under it, each move with its before and after pictures (issue #566);
   "Forget" ends a program session (/api/ai-programs/end).
   The Task panel (issue #567): a task, a model and a robot; Start has the brain run the AI's loop
-  itself (/api/ai-task/start), and its steps show in "What the AI did". STOP ends it.
+  itself (/api/ai-task/start), and its steps show in "What the AI did". Stop AI ends it.
   Continue (issue #694), beside Start for 1 hour after the last task on the chosen robot ended:
   the text goes to the AI as a reply to that task ("continue": true).
-  After a person's STOP, the "AI tools stopped" card shows until Resume (issue #652): Claude Code and
-  the other AI tools move no robot before that (/api/ai-resume; it moves nothing).
+  Stop AI (issue #750) stops everything that an AI does with a robot, until Resume AI beside it: the
+  assistant, AI tasks, programs, Claude Code and the other AI tools (/web/stops.js).
   Max Speed (issue #665): the chosen robot's speed limit, when it has one (the Raspbot).
   Its Finished Tasks list (issue #707): each task's goal, robot, model, result, steps, time and cost
   (/api/ai-task/finished), to compare the models. Closed at first: "What the AI did" needs the space.
@@ -95,15 +89,8 @@
     </div>
     <span class="grow"></span>
     <span class="clock"></span>
-    <button id="stop" class="stop" type="button" title="Stop the arm at once (ends an AI move; works from every page)">STOP</button>
+    <button id="stop" class="stop" type="button" title="Stop everything that an AI does with a robot (works from every page)">Stop AI</button>
   </header>
-  <section class="card" id="ai-stopped" role="status" hidden><div class="in">
-    <div class="words">
-      <h2>AI tools stopped</h2>
-      <p id="ai-stopped-text"></p>
-    </div>
-    <button id="resume" class="btn primary" type="button" title="Permit the AI tools to move a robot again. Nothing moves now.">Resume</button>
-  </div></section>
   <main class="split">
     <section class="card view"><div class="in">
       <h2><svg class="ico"><use href="/web/design/icons.svg#i-arm"/></svg><span id="arm-name">The arm</span> <small id="side-note"></small></h2>
@@ -128,9 +115,8 @@
             <label title="The limit for the pages, the Quest and the AI. The AI cannot change it.">Max Speed <input id="task-max-speed" type="number" min="1" max="100" step="1" inputmode="numeric" disabled> %</label>
           </div>
           <div class="task-row">
-            <button id="task-start" class="btn primary" type="submit" title="The brain runs the AI's loop until the task is done, a limit is reached, or STOP">Start</button>
+            <button id="task-start" class="btn primary" type="submit" title="The brain runs the AI's loop until the task is done, a limit is reached, or a STOP">Start</button>
             <button id="task-continue" class="btn" type="button" hidden title="Send the text as a reply to the last task on this robot. The AI gets that task's goal, steps, result and last pictures.">Continue</button>
-            <button id="task-stop" class="stop" type="button" title="Stop every robot at once (ends the task; works from every page)">STOP</button>
           </div>
         </form>
         <p class="task-line" id="task-line"></p>
@@ -143,7 +129,7 @@
           <p>No AI tool has used the arm since the brain started.</p>
           <p class="hint">Connect Claude Code on this computer (once):</p>
           <pre id="add-cmd">claude mcp add --transport http lab-os http://127.0.0.1:8081/mcp</pre>
-          <p class="hint">Then ask, e.g. "Use the lab-os tools: read the arm's status." Moves do not ask first: keep STOP near (docs/guides/ai-control.md).</p>
+          <p class="hint">Then ask, e.g. "Use the lab-os tools: read the arm's status." Moves do not ask first: keep Stop AI near (docs/guides/ai-control.md).</p>
         </div>
         <div class="memory" id="memory" hidden><span id="memory-text"></span><button id="forget" class="btn small" type="button" title="End the program session: the next program starts with no variables">Forget</button></div>
         <ol id="calls" reversed></ol>

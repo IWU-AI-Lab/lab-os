@@ -16,6 +16,7 @@ from lab_os.hub.server import BRAIN, PROGRAMS, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.tools import RaspbotTools
 from lab_os.robots.profiles import load_profiles
+from lab_os.teleop.server import STOP_DESK
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import create_mcp_server
 from lab_os.tools.program import ProgramSessions
@@ -225,19 +226,22 @@ async def test_a_program_drives_the_fake_raspbot():
     assert out["result"] == "error"
 
 
-async def test_stop_on_the_raspbot_page_ends_a_program_between_two_drives():
-    """Issue #625: a program's wait moves nothing, and the Raspbot has its own STOP."""
+@pytest.mark.parametrize("button", ["all", "ai", "fake-raspbot"])
+async def test_stop_ends_a_program_between_two_drives(button):
+    """Issue #625: a program's wait moves nothing. The Raspbot's own STOP ends the program at its
+    next move of the Raspbot (issue #750)."""
     bot = FakeRaspbot(distance_mm=1000)
     car = RaspbotDesk(bot)
     app = make_app(robots={"raspbot": car})
     server = app[BRAIN].chat.tools.server
-    code = "print('waits')\nwait(20)\nturn('right', 2)"  # STOP comes during the wait
+    code = "print('waits')\nwait(1.5)\nturn('right', 2)"  # STOP comes during the wait
     task = asyncio.create_task(run(server, code))
     async with asyncio.timeout(5):
         while not app[TOOLS].calls.entries:  # the program started
             await asyncio.sleep(0.01)
     await asyncio.sleep(0.2)
-    await car.stop("a page")
+    app[STOP_DESK].stop([button], "a page")
+    app[STOP_DESK].resume([button], "a page")
     out = await asyncio.wait_for(task, 5)
     assert out["result"] == "stopped" and out["calls"] == []
     assert not any(c[0] == "drive" for c in bot.sent)

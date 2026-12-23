@@ -33,7 +33,7 @@
   (lab_os/plugins/ros2/page.py). Hold a button (or an arrow key) to drive; the page sends it again every
   100 ms while it is held. Let go, and the brain sends a zero velocity. The brain also sends one when the
   input stops for 0.3 s, and the robot's own driver must stop when the commands stop (the stop check,
-  before the first drive). STOP (or Space) works from every page, also a page that only watches.
+  before the first drive). Stop <robot> (or Space) works from every page, also a page that only watches.
 -->
 <body class="ros2">
 <div class="page">
@@ -42,7 +42,7 @@
     <span class="place"></span>
     <span class="grow"></span>
     <span class="clock"></span>
-    <button id="stop" class="stop" type="button" data-hub-stop title="Stop the robot (Space on the keyboard)">STOP<span class="key" aria-hidden="true">(Space)</span></button>
+    <button id="stop" class="stop" type="button" data-hub-stop title="Stop the robot (Space on the keyboard)">Stop<span class="key" aria-hidden="true">(Space)</span></button>
   </header>
   <main class="bot">
     <div class="controller">
@@ -87,27 +87,29 @@
 <script type="module" src="/web/design/kit.js"></script>
 <script type="module">
   import { bindPad } from "/web/hold-pad.js";
-  import { createStop } from "/web/stop.js";
+  import { onStops, stopButton, stopState } from "/web/stops.js";
 
   const $ = (s) => document.querySelector(s);
-  const device = new URLSearchParams(location.search).get("device") || "";
   const KEYS = { ArrowUp: "forward", w: "forward", ArrowDown: "back", s: "back", ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right" };
   const MOTION = { forward: "Forward", back: "Back", left: "Turning left", right: "Turning right" };
   const CHECK = { ok: ["Yes", "on"], failed: ["No", "bad"], checking: ["Checking", "warn"], not_yet: ["Before the first drive", "off"] };
   const pad = $("#drive-pad");
   const speed = $("#speed");
-  let ws = null, camOn = false, error = "", errorAt = 0, sliding = false;
+  let ws = null, camOn = false, error = "", errorAt = 0, sliding = false, robot = "", last = null;
 
   function send(msg) {
     if (ws?.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify(msg));
     return true;
   }
-  const stops = createStop(send);
   const drive = bindPad(pad, (dir) => send({ type: "drive", dir }), () => send({ type: "release" }));
-  function stop() { stops.send({ device }); drive.letGo(); }
-  $("#stop").onclick = stop;
+  // Stop <robot> with its Resume (issue #750). The pad's STOP and Space are the same button
+  const robots = () => (robot ? [robot] : []);
+  const stopUi = stopButton($("#stop"), robots);
+  $("#stop").addEventListener("click", () => drive.letGo());
+  const stop = () => $("#stop").click();
   $(".pad-stop").onclick = stop;
+  onStops(() => { if (last) showDrive(last); });
 
   speed.addEventListener("input", () => {
     $("#speed-out").textContent = `${speed.value}%`;
@@ -142,7 +144,15 @@
   $("#cam").onerror = () => { camOn = false; $("#cam").hidden = true; $("#cam-why").hidden = false; $("#cam-why").textContent = "The camera does not answer."; };
 
   function pill(el, text, cls) { el.textContent = text; el.className = `pill ${cls}`; }
+  /** The buttons that move the robot: grey while a STOP is on. */
+  function showDrive(s) {
+    const disabled = !s.connected || !s.may_drive || s.stop_check === "failed" || stopState(robots()).stopped;
+    if (disabled) drive.letGo();
+    for (const b of pad.querySelectorAll("button[data-dir]")) b.disabled = disabled;
+  }
   function show(s) {
+    last = s;
+    if (s.name !== robot) { robot = s.name; stopUi.show(); }
     $("#name").textContent = s.name;
     pill($("#state"), s.fake ? "Fake robot" : s.connected ? "Connected" : "Not connected", s.connected && !s.fake ? "on" : s.fake ? "off" : "bad");
     const [checkText, checkCls] = CHECK[s.stop_check] || ["Unavailable", "off"];
@@ -152,9 +162,7 @@
     $("#moving").textContent = s.connected ? MOTION[s.moving] || "Still" : "Unavailable";
     $("#distance").textContent = s.distance_mm != null ? `${(s.distance_mm / 10).toFixed(1)} cm` : "Unavailable";
     $("#battery").textContent = s.battery_v != null ? `${s.battery_v.toFixed(2)} V` : "Unavailable";
-    const disabled = !s.connected || !s.may_drive || s.stop_check === "failed";
-    if (disabled) drive.letGo();
-    for (const b of pad.querySelectorAll("button[data-dir]")) b.disabled = disabled;
+    showDrive(s);
     speed.disabled = !s.connected || !s.may_drive;
     if (!sliding && document.activeElement !== speed) {
       speed.value = Math.round(s.speed * 100);
@@ -175,9 +183,8 @@
       if (m.type === "ros2_status") show(m);
       else if (m.type === "error") { error = m.message; errorAt = Date.now(); }
     };
-    ws.onopen = () => stops.opened();
     ws.onclose = () => {
-      stops.closed();
+      last = null;
       drive.letGo();
       pill($("#state"), "Brain not reachable", "bad");
       pill($("#control"), "Unavailable", "off");

@@ -1,7 +1,7 @@
 // The hub's VR and AR Arm Control: its buttons and options beside the status box (quick job 102, the builder:
 // "where I expect them", like ⚙ in the VR hub). Both hang in the teleop room, so they stay with the arm
 // where you look while you drive it:
-//   TeleopBar      under the status box: STOP and Options, then the way out as on every page of the hub in VR
+//   TeleopBar      under the status box: STOP (with the name of its arm) and Options, then the way out as on every page of the hub in VR
 //                  (quick job 157): ⏻ (its menu), EXIT (leaves VR or AR) and × (closes Arm Control, back to the hub). The way out, in view and pressable with the right controller or the
 //                  right hand (point, then trigger or pinch); B closes Arm Control too.
 //   TeleopOptions  over the status box, opened by Options: the Arm Control page's options for the headset
@@ -40,7 +40,8 @@ export class TeleopBar {
     const b = BAR[u > 0.5 ? 1 : 0];
     return b.op ? { kind: b.kind, op: b.op } : { kind: b.kind };
   }
-  paint() {
+  /** `name`: what STOP stops ("so101-white", "both arms"). */
+  paint(name) {
     const over = this.hover ? `${this.hover.kind}${this.hover.op || ""}` : "";
     this.p.paint((g, w, h) => {
       const gap = h * ROW_GAP, bw = (w - gap) / 2, bh = (h - gap) / 2;
@@ -55,12 +56,15 @@ export class TeleopBar {
         if (on || pressed || b.danger) { g.fillStyle = rgba(col, on ? 0.4 : 0.2); g.fill(); }
         g.strokeStyle = on || pressed ? col : rgba(col, 0.7); g.lineWidth = 4; g.stroke();
         icon(g, b.ico, bh * 0.55, bh / 2, bh * 0.44, on ? C.hot : col, 1.6);
-        g.font = `700 ${bh * 0.4}px ${FONT.ui}`; spaced(g, 0.16);
+        const text = b.kind === "stop" ? `STOP ${name.toUpperCase()}`.trim() : b.label;
+        const font = (size) => { g.font = `700 ${size}px ${FONT.ui}`; spaced(g, b.kind === "stop" ? 0.04 : 0.16); };
+        font(bh * 0.4);
+        font(bh * 0.4 * Math.min(1, (bw - bh * 1.1) / g.measureText(text).width)); // a long name: smaller, never cut
         g.fillStyle = on ? C.hot : C.text; g.textAlign = "center"; g.textBaseline = "middle";
-        g.fillText(b.label, bw / 2 + bh * 0.3, bh / 2); spaced(g, 0);
+        g.fillText(text, bw / 2 + bh * 0.4, bh / 2); spaced(g, 0);
         g.restore();
       });
-    }, `${over}|${this.open}`);
+    }, `${over}|${this.open}|${name}`);
   }
 }
 

@@ -35,6 +35,7 @@ import yaml
 
 from lab_os import REPO_ROOT, config, logparts
 from lab_os.asker import AI_TOOL
+from lab_os.plugins.desk import Desk
 from lab_os.plugins.raspbot import calibration
 from lab_os.plugins.raspbot.calibration import KIND
 
@@ -228,15 +229,18 @@ class TcpRaspbot:
             self._distance_at = time.monotonic()
             await asyncio.sleep(DIAGNOSTICS_S if self.obstacle_stop_mm else LEGACY_DIAGNOSTICS_S)
 
-    async def _send(self, msg: dict) -> None:
+    async def _send(self, msg: dict) -> bool | None:
+        """False: it was connected, and the message did not go out."""
         if not self.connected:
-            return
+            return None
         writer = self._writer
         try:
             writer.write((json.dumps(msg) + "\n").encode())
             await asyncio.wait_for(writer.drain(), timeout=WATCHDOG_S)
         except (OSError, TimeoutError):  # the Raspbot's watchdog stops it; reconnect
             writer.close()
+            return False
+        return True
 
     @property
     def distance_at(self) -> float:
@@ -262,8 +266,8 @@ class TcpRaspbot:
             msg["require_clear"] = True
         await self._send(msg)
 
-    async def stop(self) -> None:
-        await self._send({"stop": True})
+    async def stop(self) -> bool | None:
+        return await self._send({"stop": True})
 
     async def look(self, pan: float, tilt: float) -> None:
         await self._send({"look": [round(pan, 1), round(tilt, 1)]})
@@ -333,7 +337,7 @@ def percent(speed: float) -> float:
     return int(pct) if pct == int(pct) else pct
 
 
-class RaspbotDesk:
+class RaspbotDesk(Desk):
     """Drives one Raspbot for the pages and AI tools. They share control, STOP, the freeze,
     and one speed: the Speed slider (0 … Max Speed, fractions of the program's cap).
 
@@ -344,14 +348,15 @@ class RaspbotDesk:
     A page drives by sending its button again and again while it is held (every 100 ms). The
     first page to drive while nobody does has control, until it lets go or closes. When the
     driver's input stops for INPUT_TIMEOUT_S (a page that hangs, a lost Wi-Fi), the car stops.
-    STOP stops the car and frees control. Every page that holds a button or a stick then, also one
-    that was refused, must let go before it drives (a held button never starts the car again after
-    STOP; issue #647)."""
+    STOP stops the car and frees control, and the car stays stopped until Resume (`Desk`). Every
+    page that holds a button or a stick then, also one that was refused, must let go before it
+    drives (a held button never starts the car again after STOP; issue #647)."""
 
     INPUT_TIMEOUT_S = 0.3
     TICK_S = 0.1
 
     def __init__(self, bot, speed: float = 0.5) -> None:
+        super().__init__()
         self.bot = bot
         self.calibration = calibration.load(bot.name)  # what this car really does (issue #657)
         self.reserved = None  # the calibration, while it runs: only it drives and looks
@@ -359,16 +364,15 @@ class RaspbotDesk:
         self.speed = round(max(0.0, min(float(speed), self.max_speed)), 3)
         self.person_limit: float | None = None  # a person's slider value: the AI's limit
         self._ai_tools: set[str] = set()  # the AI tools that drove so far (AI_TOOL)
-        self.driver = None  # the page that drives, or None
         self.moving = ""  # the direction now, "" = stopped
         self._last_input = 0.0
-        self.held: set = set()  # pages whose button or stick is held now, also the refused ones
-        self._blocked: set = set()  # pages that held a button at STOP: they must let go first
         self._look = (0.0, 0.0)
         self._wheels = STOPPED_WHEELS
         self._changed = asyncio.Event()  # set when the wheels or a speed change (issue #460)
-        self.stopped_by = ""  # the last STOP's page, for the status line
-        self.stops = 0  # STOPs so far
+
+    @property
+    def name(self) -> str:
+        return self.bot.name
 
     def status(self, page=None) -> dict:
         has = self.driver or self.reserved
@@ -622,21 +626,20 @@ class RaspbotDesk:
             self.driver = None
             await self._halt(always=True)
 
-    async def stop(self, by: str = "") -> None:
-        """STOP, from any page: the car stops now; every page that holds a button must let go
-        and press again, not only the driver (issue #647)."""
-        self._blocked |= self.held
+    async def stop(self, by: str = "") -> bool | None:
+        """The car stops now (a STOP button, or an AI's own stop); every page that holds a button
+        must let go and press again, not only the driver (issue #647)."""
         self.driver = self.reserved = None
-        self.stopped_by = by
-        self.stops += 1  # an AI task watches it: STOP on any page ends the task (issue #567)
         log.info("raspbot: STOP pressed%s", f" ({by})" if by else "")
-        await self._halt(always=True)
+        return await self._halt(always=True)
 
-    async def _halt(self, always: bool = False) -> None:
+    async def _halt(self, always: bool = False) -> bool | None:
+        """False: the stop command did not go out."""
         if self.moving or always:
             self.moving = ""
             self._set_wheels(STOPPED_WHEELS)
-            await self.bot.stop()
+            return await self.bot.stop()
+        return None
 
     def _set_wheels(self, wheels: tuple[float, ...]) -> None:
         if wheels != self._wheels:

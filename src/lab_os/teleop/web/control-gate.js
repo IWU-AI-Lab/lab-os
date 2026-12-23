@@ -12,6 +12,7 @@ export function whoHasControl(s) {
     return "View only: the arm is driven from the brain's computer." + how;
   }
   if (s.motion_allowed === false) return "This venue does not permit motion.";
+  if (s.stopped) return s.stopped; // a STOP is on, and which Resume to press (issue #750)
   if (s.control === "ai") return "The AI tools have control until their move ends.";
   if (s.control === "other") {
     return s.driver ? `The page on ${s.driver} has control. It must stop first.` : "Another page has control. It must stop first.";

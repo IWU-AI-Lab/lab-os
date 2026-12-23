@@ -9,8 +9,8 @@ and the project tools
 (project_status, list_docs, read_doc, search_docs, git_status, git_log, list_devices) are read;
 stop is always allowed; move_joints, gripper, move_to, go_to_pose and search_for_object are move
 (never allow-list them: each one should ask). The hub's buttons as tools (quick job 80)
-are added by lab_os.hub.system_tools. After a person's STOP, the move tools refuse every MCP client
-until Resume on AI Control (`LabServer`, issue #652).
+are added by lab_os.hub.system_tools. While Stop AI, Stop All or the robot's own STOP is on, the
+move tools refuse every AI until a person presses its Resume (`LabServer`, `lab_os.stops`).
 """
 
 import asyncio
@@ -23,8 +23,9 @@ from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from lab_os.ai_stop import REFUSED, AiStop
 from lab_os.asker import AI_TOOL
+from lab_os.robots.profiles import ARM_SKILLS
+from lab_os.stops import MARKS, STOP_ENDED
 from lab_os.tools.calllog import PROGRAM, CallLog
 from lab_os.tools.program import (
     DEFAULT_LIMIT_S,
@@ -34,7 +35,7 @@ from lab_os.tools.program import (
     ProgramSessions,
 )
 from lab_os.tools.project import NotFound, ProjectTools
-from lab_os.tools.robot import Refused, RobotTools
+from lab_os.tools.robot import SEARCH, Refused, RobotTools
 from lab_os.tools.shots import Shot
 
 log = logging.getLogger(__name__)
@@ -54,9 +55,11 @@ max_joint_change_deg per joint or max_move_cm (move_to) and says when it went on
 call again to continue. Every move returns where the arm really ended up: check it before the next
 move. "result": "stopped_short" means the arm didn't get there (off_by_cm, joints_short_deg and a
 message say how far): don't grip or carry on as if it had. Refusals say why; don't retry a refusal
-unchanged. If a move result says it was stopped, don't move again until the user says so. After a
-person presses STOP, every move and program is refused, for every robot, until a person presses
-Resume on AI Control: tell the user, and wait. Your own stop call needs no Resume. camera_snapshot
+unchanged. If a move result says it was stopped, don't move again until the user says so. A person
+has three kinds of STOP: Stop AI (no AI moves a robot), a STOP for each robot, and Stop All. While
+one is on, a move that it stops is refused, and the refusal says which Resume a person must press:
+tell the user, and wait. You cannot press it. All other tools go on. Your own stop call stops only
+its robot, and needs no Resume. camera_snapshot
 takes a real picture from a camera; on a camera with a table map it has a cm grid of the table on it
 (table_point turns a pixel into cm): use it for an object's x and y, then the wrist camera to
 fine-tune. find_object("cup") finds an object by its name with all the arm's cameras at the same
@@ -140,39 +143,41 @@ def mark_ai_tool(ctx: Context) -> str:
 
 
 class LabServer(MCPServer):
-    """The MCP server, with a person's STOP kept for the AI tools outside lab-os (issue #652): until
-    Resume on AI Control, a tool that moves a robot is refused before it starts. The brain's own AI
-    (the assistant, an AI task) calls the tools with no MCP request, so this never refuses it."""
+    """The MCP server, where every AI's call comes in: Claude Code and the other MCP clients, the
+    assistant and the AI tasks. Each call is a request of `lab_os.stops`, or part of one. A tool
+    that moves a robot is refused before it starts while a STOP is on for the AI or for that robot;
+    the robot asks again itself."""
 
-    def __init__(self, *args, calls: CallLog, ai_stop: AiStop | None = None, **kw) -> None:
+    def __init__(self, *args, calls: CallLog, **kw) -> None:
         super().__init__(*args, **kw)
-        self.calls, self.ai_stop = calls, ai_stop or AiStop()
+        self.calls = calls
         self.mcp_sessions: set[str] = set()  # the MCP sessions that called a tool so far
+        # a move tool's robot: (tool, arguments) → its name, "" when the tool has none of its own
+        self.robot_of: Callable[[str, dict], str] = lambda _tool, _args: ""
+        self.plugin_tools: dict[str, str] = {}  # each plug-in's tool → its robot's name
 
-    def waits_for_resume(self, ctx: Context | None) -> bool:
-        """This call is an MCP client's, and a person's STOP holds."""
-        if ctx is None or not self.ai_stop.stopped:
-            return False
-        try:
-            return ctx.request_context is not None
-        except ValueError:  # the brain's own AI
-            return False
-
-    def check_resume(self, ctx: Context | None, tool: str, args: dict) -> None:
-        """Refuse an MCP client's call while a person's STOP holds. Every MOVE tool has this check;
-        a tool that only sometimes moves a robot, or ends the STOP, calls it itself."""
-        if self.waits_for_resume(ctx):
-            self.calls.write(tool, args, "refused", REFUSED)
-            raise ToolError(f"Refused: {REFUSED}")
+    def check_stop(self, tool: str, args: dict, robot: str = "") -> None:
+        """Refuse an AI's call while a STOP is on for the AI or for `robot`. Every MOVE tool has
+        this check; a tool that only sometimes moves a robot calls it itself."""
+        with MARKS.request():
+            why = MARKS.why_not(robot)
+        if why:
+            self.calls.write(tool, args, "refused", why)
+            raise ToolError(f"Refused: {why}")
 
     async def call_tool(self, name: str, arguments: dict, context: Context | None = None):
         tool = self._tool_manager.get_tool(name)
         ann = tool.annotations if tool else None
         if ann and ann.destructive_hint and ann.open_world_hint:  # MOVE
-            self.check_resume(context, name, arguments)
+            robot = self.robot_of(name, arguments)
+            self.check_stop(name, arguments, robot)
+            if MARKS.ended(robot):
+                self.calls.write(name, arguments, "refused", STOP_ENDED)
+                raise ToolError(f"Refused: {STOP_ENDED}")
         if context is not None and (session := mark_ai_tool(context)):
             self.mcp_sessions.add(session)
-        return await super().call_tool(name, arguments, context)
+        with MARKS.request():
+            return await super().call_tool(name, arguments, context)
 
 
 def create_mcp_server(
@@ -182,18 +187,15 @@ def create_mcp_server(
     more_robots: Callable[[], list[ProgramRobot]] = list,
     sessions: ProgramSessions | None = None,
     more_instructions: list[str] | tuple[str, ...] = (),
-    stops: Callable[[], int] | None = None,
-    ai_stop: AiStop | None = None,
 ) -> LabServer:
     """`tools`: the first arm's (the default); `other_arms`: the tools of every other connected
     arm (two arms at once), reached by naming the arm (quick job 80). `more_robots`: the other
     robots a program may drive (the robot plug-ins', the Raspbot's); `sessions`: the program
     sessions (the AI Control page shows them and ends them). `more_instructions`: the robot
-    plug-ins' lines in the instructions. `stops`: every STOP so far, on any robot: a program ends
-    at a new one (default: the first arm's). `ai_stop`: a person's STOP, kept until Resume."""
+    plug-ins' lines in the instructions."""
     # each robot plug-in that is on adds its lines (`RobotPlugin.instructions`, issue #477)
     text = "\n\n".join([INSTRUCTIONS.rstrip(), *more_instructions]) + "\n"
-    server = LabServer(name="lab-os", instructions=text, ai_stop=ai_stop, calls=tools.calls)
+    server = LabServer(name="lab-os", instructions=text, calls=tools.calls)
     server.mcp_sessions = tools.mcp_sessions  # they hear about an arm plugged in later (issue #728)
     if project:
         add_project_tools(server, project, tools.calls)
@@ -204,6 +206,15 @@ def create_mcp_server(
             if arm and t.arm.name == arm:
                 return t
         return tools
+
+    def robot_of(tool: str, args: dict) -> str:
+        """The one robot that a move tool is for: an arm's by its name, a plug-in's own."""
+        if tool in server.plugin_tools:
+            return server.plugin_tools[tool]
+        arm = tool in ARM_SKILLS or tool == SEARCH
+        return pick(args.get("arm")).name if arm else ""
+
+    server.robot_of = robot_of
 
     def robots() -> list[ProgramRobot]:
         """What a program may drive: the arms (the default first), then the other robots."""
@@ -423,13 +434,14 @@ def create_mcp_server(
 
     @server.tool(annotations=STOP)
     async def stop(arm: str | None = None) -> dict:
-        """Stop the arm now and hold it still. Always allowed, whoever has control. As STOP on a
-        page does, it also ends LeRobot Control and the trained policy when lab-os runs one: the
-        green arm then goes limp and can drop. "warning" says so: tell the user at once."""
+        """Stop the arm now and hold it still. Always allowed, whoever has control. Only this arm
+        stops, and it needs no Resume: a person's STOP buttons are not touched. It also ends LeRobot
+        Control, the trained policy and LeLab's movement when they move this arm: the green arm then
+        goes limp and can drop. "warning" says so: tell the user at once."""
         return await run("stop", arm=arm)
 
     @server.tool(annotations=READ)
-    async def preview_move(ctx: Context, moves: list[dict], arm: str | None = None) -> dict:
+    async def preview_move(moves: list[dict], arm: str | None = None) -> dict:
         """Check a move or a path of moves before it runs; nothing moves. `moves`: a list of
         move tool calls, each {"tool": "move_to" | "pick_at" | "place_at" | "move_joints" |
         "gripper" | "go_to_pose", and its arguments}, e.g. [{"tool": "move_to", "x_cm": 20,
@@ -441,10 +453,7 @@ def create_mcp_server(
         be clipped, where the arm would end, its lowest point (lowest_cm) and its largest joint
         change, and whether the arm can move now. Stops at the first refusal.
         A real move can still stop short (load, sag)."""
-        result = await run("preview_move", moves=moves, arm=arm)
-        if server.waits_for_resume(ctx):
-            result |= {"can_move_now": False, "now": REFUSED}
-        return result
+        return await run("preview_move", moves=moves, arm=arm)
 
     @server.tool(annotations=MOVE)
     async def run_program(
@@ -496,7 +505,6 @@ def create_mcp_server(
             runner = ProgramRunner(
                 robots,
                 asyncio.get_running_loop(),
-                stops=stops or (lambda: tools.loop.stops),
                 session=sessions.get(session),
                 number=number,
             )

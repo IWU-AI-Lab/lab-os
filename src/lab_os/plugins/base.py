@@ -5,16 +5,18 @@ called `PLUGIN`. The description imports nothing heavy: each hook imports the ki
 (its driver, its page) only when the brain calls it. The shared code loops over the plug-ins that
 `config/devices.yaml` turns on (`lab_os.plugins.active`). How to add one: docs/dev/add-a-robot.md.
 
-The safety layer stays shared (AGENTS.md): STOP, the freeze when input stops, one controller at a
-time, who may drive, the soft limits and the speed caps. A plug-in only says how its robot stops
-(`stop`, required): the shared layer calls it.
+The safety layer stays shared (AGENTS.md): STOP and Resume, the freeze when input stops, one
+controller at a time, who may drive, the soft limits and the speed caps. A plug-in only says how its
+robot stops (`stop`, required): the shared layer calls it (`lab_os.stop_desk`), and refuses every
+move while a STOP is on (`lab_os.stops`; a robot with a page derives its desk from
+`lab_os.plugins.desk.Desk`).
 """
 
 from __future__ import annotations
 
 import importlib.util
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -76,19 +78,29 @@ class Parts:
     robot: Any = None  # its robot from `lab-os serve` (`connect`); None: start makes its fake
 
 
+@dataclass(frozen=True)
+class Program:
+    """A program that moves a robot past the brain now (LeRobot Control, the trained policy, a
+    movement in LeLab)."""
+
+    robot: str  # the robot that it moves: "so101-green"
+    ai: bool = False  # an AI moves it: Stop AI ends it too
+    warning: str = ""  # what the pages say near each STOP that ends it
+    # a STOP asked it to end, and it did not say that it ended: "STOP not confirmed"
+    stop_failed: bool = False
+
+
 def stop_arms(app, models: tuple[str, ...], why: str = "STOP") -> None:
     """An arm plug-in's stop: the shared teleop loop freezes each arm of these driver models (the
-    loop's STOP: the driver must let go and take the clutch again; the first arm's STOP freezes
-    the left arm too, as on the pages)."""
+    driver must let go and take the clutch again)."""
     from lab_os.teleop.server import LOOP
 
     loop = app.get(LOOP)
     if loop is None:
         return
-    if loop.arm.model in models:
-        loop.stop(why)
-    elif loop.left is not None and loop.left.arm.model in models:
-        loop.left.stop(why)
+    for each in (loop, loop.left):
+        if each is not None and each.arm.model in models:
+            each.stop(why)
 
 
 async def _no_stop(_app) -> None:  # pragma: no cover (a plug-in must give its own)
@@ -103,15 +115,18 @@ class RobotPlugin:
     name: str  # its folder: "raspbot"
     title: str  # as a page says it: "Raspbot"
     kinds: tuple[str, ...]  # the `kind:` values in devices.yaml that turn it on
-    # how its robots stop (STOP, the brain's end): the shared layer calls it, always
-    stop: Callable[[Any], Awaitable[None]]
-    # how many STOPs its robots had so far (an AI task ends when the number grows)
-    stops: Callable[[Any], int] = lambda _app: 0
-    # a page's STOP (any page, any robot): end the programs that it started and that drive its
-    # robots past the shared layer. Gets the app and the device's name; returns at once (#627)
-    page_stop: Callable[[Any, str], None] | None = None
-    # what the pages show near STOP now ("STOP makes the green arm go limp: hold it."), or ""
-    stop_warning: Callable[[Any], str] | None = None
+    # how its robots stop (STOP, the brain's end): the shared layer calls it, always. It returns
+    # False when the command did not go out: the pages say "STOP not confirmed"
+    stop: Callable[[Any], Awaitable[bool | None]]
+    # the names of its robots that have a STOP. Default: the robot tools that `start` returned, else
+    # its devices in devices.yaml. The arms of the teleop loop need no hook
+    robots: Callable[[Any], Iterable[str]] | None = None
+    # the programs that move its robots past the brain now: what the pages say near STOP
+    programs: Callable[[Any], list[Program]] | None = None
+    # a STOP: end the programs that move this robot. Gets the app, the robot, the words of the STOP
+    # ("Stop All on pi7") and True for Stop AI: then only the programs in which an AI moves the
+    # robot. What did not end stays in `programs`, with `stop_failed`
+    end_programs: Callable[[Any, str, str, bool], Awaitable[None]] | None = None
     # the kind of device the Command Center and Diagnostics show: "arm" or "robot"
     live_kind: str = "robot"
     pages: tuple[Page, ...] = ()

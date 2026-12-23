@@ -17,8 +17,9 @@ The green rules (AGENTS.md → "Hard rules") and how this keeps them:
   program has ended (issue #541); not while someone drives that arm (Arm Control, AI Control).
 - **No motor setup:** LeRobot's teleop connects and drives; it never sets IDs or baud rates.
 
-Stop is like Ctrl+C: LeRobot lets go of the arms, so the follower goes limp. STOP on any page ends
-it the same way (issue #627: `lab_os.plugins.so101.training.page_stop`), and the pages warn before.
+Stop is like Ctrl+C: LeRobot lets go of the arms, so the follower goes limp. Stop so101-green and
+Stop All end it the same way (`lab_os.plugins.so101.training.end_programs`), and the pages warn
+before.
 The pages say "limp" only when LeRobot ended in its normal way, else that the arm may still hold or
 move (issue #651).
 lab-os's soft limits do not apply: it is LeRobot's tool, as LeLab is.
@@ -266,7 +267,6 @@ class Runner:
         self.lock = threading.Lock()
         self.stopping = threading.Lock()  # held while `stop` ends the program
         self.asked = False  # `stop` ends this program, so `stop` says how it ended, not `_wait`
-        self.stops = 0  # STOPs on the pages so far: one during a Start ends that Start (#627)
         # called once LeRobot's program has ended (by Stop or by itself), from its waiting thread:
         # the brain opens the green arm and its cameras again (issue #541)
         self.on_end = None

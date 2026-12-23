@@ -493,7 +493,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.record:
         log.info("recording the Arm Control input to %s", args.record)
     if args.mcp_port and not loop.arm.name.startswith("fake") and not args.simulate:
-        log.warning("AI tools can move the REAL %s: STOP on any page.", loop.arm.name)
+        log.warning("AI tools can move the REAL %s: Stop AI or Stop All stops them.", loop.arm.name)
     if loop.left:
         log.info(
             "AI tools drive %s; they drive %s when they name it.",

@@ -141,7 +141,7 @@ async def test_every_page_with_stop_says_it(aiohttp_server, path):
         await page.wait_for_timeout(500)  # its scripts have run
         await page.evaluate("net.drop()")
         await page.wait_for_timeout(300)
-        await page.evaluate("document.querySelector('#stop').click()")
+        await page.evaluate("document.querySelector('#stop, .stop-all').click()")
         assert await page.evaluate(NOTE, WORDS)
         assert await page.evaluate("net.sent.length") == 0
         await page.evaluate("net.down = false")  # back within 5 s

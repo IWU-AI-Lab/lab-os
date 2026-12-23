@@ -43,6 +43,7 @@ from lab_os.plugins.raspbot.moves import APPROACH_MAX_S, LEAST_S, MOVE_MAX_S, Mo
 from lab_os.plugins.raspbot.moves import now as clock
 from lab_os.plugins.raspbot.trip import Trip, side, wrap
 from lab_os.robots.profiles import profile_for
+from lab_os.stops import MARKS
 from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import MOVE, READ, STOP, mark_ai_tool
@@ -809,7 +810,8 @@ class RaspbotTools:
         """A tool by its name (TOOLS), for a program."""
         if tool not in TOOLS:
             raise Refused(f"{self.name} has no {tool} tool; its tools are {', '.join(TOOLS)}")
-        return await getattr(self, tool)(**args)
+        with MARKS.request():  # an AI's request: a STOP ends it
+            return await getattr(self, tool)(**args)
 
 
 def add_raspbot_tools(
@@ -961,7 +963,8 @@ def add_raspbot_tools(
 
     @server.tool(annotations=STOP)
     async def raspbot_stop() -> dict:
-        """Press the Raspbot Control page's STOP, whoever has control."""
+        """Stop the Raspbot now, whoever has control. Only this robot stops. It does not press a
+        person's STOP button, and it cannot press a Resume."""
         return await run("stop")
 
     return car
