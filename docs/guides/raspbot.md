@@ -16,7 +16,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - Without a Raspbot in `devices.yaml`, the brain has no Raspbot pages (issue #477). To try the page without the car, run `uv run lab-os serve --fake raspbot`: the page drives a fake Raspbot in a small room. It has a camera picture and a front distance, and you can try the calibration with it.
 
 ## Safety
-- **STOP** (or Space on the keyboard) stops the car at once, on every page that shows the Raspbot, also on a page that only watches. After STOP, let go of the button (or the stick in VR) and press it again to drive. This is true for every page that holds a button, not only for the page that drove.
+- **Stop raspbot1** (or Space on the keyboard) stops the car at once, whoever drives it, on every page that shows the Raspbot, also on a page that only watches. The car stays stopped until someone presses **Resume raspbot1**. Resume moves nothing. After it, let go of the button (or the stick in VR) and press it again to drive. This is true for every page that holds a button, not only for the page that drove.
 - **The freeze:** when the page's input stops for 0.3 s (a page that hangs, lost Wi-Fi), the brain stops the car. On the car, the program stops the motors when no command comes for 0.5 s, when the brain's connection drops, and when the program ends.
 - **One driver at a time:** a page or an AI tool keeps control until it releases it. Another page shows "Another page" under Control.
 - **Front obstacle:** the program stops every move with a forward component when the ultrasonic sensor reads 20 cm or less. The sensor sees only the front. Check the clearance before you move sideways or back, or turn.
@@ -118,7 +118,7 @@ The window opens in front of you: the camera's picture in the middle, the 3D Ras
 - **Centre** (or press the right stick) centres the camera. With head control on, the direction you look becomes the new centre.
 - **LABELS:** the labels as on the page. They are off each time you open **Raspbot**.
 - **Move the window:** point at the window and hold the grip, or hold the trigger (or pinch) on the thin bar under it. Move your hand, then release.
-- **STOP** (or A / X) stops the car. **B**, **×** or **EXIT** closes the module, and the car stops.
+- **STOP** (or A or X) stops the car. **Resume** then shows above it. **A and X together** is Stop All. **B**, **×** or **EXIT** closes the module, and the car stops.
 
 The camera's mount has two servos: servo 1 turns left and right (0° to 180°, centre 90°), servo 2 up and down (0° to 110°, centre 25°). The program keeps each servo inside these limits. If a servo turns the wrong way, change `PAN_SIGN` or `TILT_SIGN` in `robots/raspbot/lab_os_raspbot.py`, then deploy again.
 
