@@ -2772,7 +2772,7 @@ import("/web/voice.js").then((m) => {
 }).catch((e) => console.warn(`hub: no voice (${e.message})`));
 /* ---------- the live mode (issue #756, docs/dev/live-mode.md): one open call with a model that hears, sees and speaks ----------
    web/live.js has the sound and the pictures, the brain has the session. The page does not know which service runs. */
-const LC = { msgs: {}, tools: new Set(), next: null, svc: "", noted: "" };
+const LC = { msgs: {}, tools: new Set(), svc: "", noted: "" };
 const liveServices = () => S.status?.live?.services || [];
 // the service that a press starts: the one chosen last on this device, else the first one that can start
 function liveService() {
@@ -2822,7 +2822,7 @@ function liveStart(s = liveService()) {
   if (VD) dictateCancel();
   if (V) { VW?.cancel(); VW = null; if (V.conversing) V.converse(false); V.stopSpeaking(); if (VS.voiced) { V.cancel(); cutTurn(); endVoice(); } }
   VS.greeting = false;
-  Object.assign(LC, { msgs: {}, tools: new Set(), next: null, svc: s.id, noted: "" });
+  Object.assign(LC, { msgs: {}, tools: new Set(), svc: s.id, noted: "" });
   liveCam(false); $("#live-cost").hidden = true;
   L.setMuted(!soundOn());
   L.start(s);

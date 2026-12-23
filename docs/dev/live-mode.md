@@ -34,7 +34,7 @@ The same recorded sentences went to both services, from a hub page in Chrome on 
 - The page needs about 0.7 s of the opening time to close the window that is open before.
 - The page itself silences the voice after 0.15 s of speech. So the stop time is almost the same for both services.
 - "What do you see?" with the camera on got a right answer, and "Move the arm to the home pose" got a refusal: one try for each service. Nothing moved.
-- The OpenAI tests cost $0.48.
+- The OpenAI tests cost $0.52.
 
 **What broke:**
 - **Gemini:** in the first run, 2 of 10 corrections failed. Gemini said "opening the Command Center" and did not call the tool. The instructions now say that only the tool call does the work, and that it comes first. The second run (the table) had no failure.
