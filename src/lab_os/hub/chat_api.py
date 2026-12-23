@@ -19,7 +19,7 @@ from lab_os.hub.app_state import BRAIN, Brain
 from lab_os.hub.greeting import greeting
 from lab_os.hub.hub_devices import HUB_DEVICES, DeviceError, clean_name
 from lab_os.hub.voice import preview_text, voice_ws
-from lab_os.personas import load_persona, persona_ids
+from lab_os.personas import load_persona, persona_ids, with_place_choices
 from lab_os.teleop.server import asker_of, is_local, screen_may_drive
 
 log = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ async def api_persona_preview(request: web.Request) -> web.Response:
     if pid not in persona_ids():
         raise web.HTTPNotFound(text=f"There's no persona called {pid!r}.")
     try:
-        persona = await asyncio.to_thread(load_persona, pid)
+        persona = await asyncio.to_thread(lambda: with_place_choices(load_persona(pid)))
         text, wav = await request.app[BRAIN].voice.preview(persona)
     except (NoVoice, VoiceError, config.ConfigError) as e:
         detail = getattr(e, "detail", str(e))  # the key names and the file (quick job 153)

@@ -122,6 +122,21 @@ def cameras_line(registry: devices.Registry) -> Line:
     )
 
 
+def _voice_files_missing(voice) -> str:
+    """The sentence for a first voice whose model files are not on this computer ("" = fine)."""
+    from lab_os.ai import local_voice
+
+    if voice.service != "local":
+        return ""
+    try:
+        engine = local_voice.engine(voice.speak)
+        if not engine.missing(voice.speaker or engine.default_voice):
+            return ""
+    except local_voice.LocalVoiceError as e:
+        return f". {e}"
+    return f". {voice.speak} has no files here. Run: uv run lab-os voice get {voice.speak}"
+
+
 def ai_lines(brain) -> list[Line]:
     """The chat's model, the AI keys in .env and the ones missing, the voice, the assistant."""
     from lab_os.ai.models import NoSetup, load_setups
@@ -149,13 +164,10 @@ def ai_lines(brain) -> list[Line]:
     persona = brain.voice.persona()
     try:
         voice = brain.voice.setup()
-        out.append(
-            Line(
-                "ok",
-                "Voice",
-                f"{voice.where or voice.service}: hears {voice.hear}, speaks {voice.speak}",
-            )
-        )
+        text = f"{voice.where or voice.service}: hears {voice.hear}. Speaks: "
+        text += ", then ".join(v.speak for v in voice.speaks)
+        missing = _voice_files_missing(voice.speaks[0])
+        out.append(Line("warn" if missing else "ok", "Voice", f"{text}{missing}"))
     except NoVoice as e:
         mark = "off" if persona.voice in ("", "none") else "missing"
         out.append(Line(mark, "Voice", _short_paths(e.detail)))

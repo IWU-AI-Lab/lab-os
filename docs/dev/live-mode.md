@@ -9,7 +9,7 @@ One open call with a model that hears, sees and speaks (issue #756). The hub's *
 | The session | `src/lab_os/hub/live.py` | One session at a time, the permitted tools, corrections, the words in the conversation, the cost, the end |
 | The interface | `src/lab_os/ai/live.py` | `LiveService`: what each service must do. The page and the tools do not know which one runs |
 | The services | `src/lab_os/ai/live_services/gemini.py`, `openai.py` | One file for each service |
-| The settings | `config/models.yaml` → `live` | The model, the voice, the prices, the note. The first entry is the default |
+| The settings | `config/models.yaml` → `live` | The model, the voice, the prices, the note. The first entry is the default. An assistant's own voice wins: `live_speakers:` in its persona file |
 
 - **The sound's way.** With Gemini, the sound and the pictures go through the brain (`relay`). With OpenAI, they go between the page and OpenAI (`webrtc`), because GPT-Live takes a camera only that way. The brain makes the connection with its key, so the page gets no key.
 - **The tools.** `permitted` in `hub/live.py` permits the tools that only read, the page tools (`open_page`, `open_on_device`, `bring_back`, `set_up_the_room`) and each robot's stop. The brain refuses every other tool, also when the model asks for it.

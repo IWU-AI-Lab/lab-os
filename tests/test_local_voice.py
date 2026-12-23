@@ -1,5 +1,5 @@
-"""Issue #675: the local backup voice. It speaks on this computer when the voice service doesn't
-(an error, a limit, a refused model, no internet), and each engine is one class (Kokoro, Piper)."""
+"""Issue #675: the order of the voices. Kokoro speaks first, on this computer; the next voice speaks
+when the one before it can't. Each local engine is one class (Kokoro, Piper)."""
 
 import hashlib
 import io
@@ -13,9 +13,9 @@ import pytest
 from aiohttp import web
 
 from lab_os.ai import local_voice
-from lab_os.ai.speech import VoiceError, backup_name, hearing_for, speak_any
+from lab_os.ai.speech import Speech, VoiceError, hearing_for, speak_any
 from lab_os.ai.voices import NoVoice, VoiceSetup, load_voices, pick_voice
-from lab_os.hub.voice import VoiceDesk, paid_seconds
+from lab_os.hub.voice import VoiceDesk
 from lab_os.personas import current_persona
 
 
@@ -32,8 +32,9 @@ def a_wav(seconds: float = 0.5, rate: int = 24_000) -> bytes:
 LOCAL = VoiceSetup(name="local", service="local", base_url="", hear="", speak="kokoro")
 
 
-def with_backup(server, status: int = 503) -> VoiceSetup:
-    return VoiceSetup(
+def ordered(server, local_first: bool = True) -> VoiceSetup:
+    """A service with two models, and the local voice before it (or after it)."""
+    main = VoiceSetup(
         name="main",
         service="openai",
         base_url=str(server.make_url("/v1")),
@@ -41,8 +42,8 @@ def with_backup(server, status: int = 503) -> VoiceSetup:
         speak="tts-a",
         speak_more=("tts-b",),
         speaker="fable",
-        backup=LOCAL,
     )
+    return replace(main, order=(LOCAL, main) if local_first else (main, LOCAL))
 
 
 def tts_server(status: int, seen: list):
@@ -73,14 +74,16 @@ def local_spoken(monkeypatch):
 # ---------- the setups ----------
 
 
-def test_models_yaml_has_the_local_backup():
+def test_models_yaml_has_the_order(monkeypatch):
     voices = load_voices()
     local = voices["local"]
     assert local.service == "local" and local.speak == "kokoro" and local.speaker == "bm_fable"
     assert local.local and local.usable and not local.hear
-    assert voices["main"].backup == local  # OpenAI stays the main voice
-    assert voices["backup"].backup == local  # ... and Gemini its fallback
-    assert voices["main"].speak == "tts-1-hd"
+    for name in ("main", "backup"):
+        assert [v.name for v in voices[name].order] == ["local", "main", "backup"]
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    assert [v.name for v in voices["backup"].speaks] == ["local", "backup"]  # no key: left out
 
 
 def test_the_local_voice_is_not_a_persona_voice():
@@ -90,88 +93,85 @@ def test_the_local_voice_is_not_a_persona_voice():
         hearing_for(None, LOCAL, lambda words: None)
 
 
-def test_a_backup_must_be_a_local_voice(tmp_path, caplog):
+def test_an_unknown_name_in_the_order_is_left_out(tmp_path, caplog):
     path = tmp_path / "models.yaml"
     path.write_text(
         "voices:\n"
-        "  a: {service: openai, base_url: http://x, hear: h, speak: s, speak_backup: b}\n"
+        "  a: {service: openai, base_url: http://x, hear: h, speak: s, speak_order: [nope, a]}\n"
         "  b: {service: openai, base_url: http://x, hear: h, speak: s}\n"
-        "  c: {service: openai, base_url: http://x, hear: h, speak: s, speak_backup: nope}\n"
     )
     voices = load_voices(path)
-    assert voices["a"].backup is None and voices["c"].backup is None
-    assert "isn't a local voice" in caplog.text
+    assert [v.name for v in voices["a"].speaks] == ["a"]
+    assert voices["b"].speaks == (voices["b"],)  # without an order: itself
+    assert "no voice setup 'nope'" in caplog.text
 
 
-def test_the_backup_speaks_with_the_personas_voice(monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # the main voice is usable
+def test_each_voice_in_the_order_is_the_personas_own(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     voices = load_voices()
 
-    def desk(persona: str, voices=voices) -> VoiceDesk:
-        return VoiceDesk(None, None, lambda: current_persona(persona), voices=lambda: voices)
+    def speakers(persona: str, voices=voices) -> list[str]:
+        desk = VoiceDesk(None, None, lambda: current_persona(persona), voices=lambda: voices)
+        return [v.speaker for v in desk.setup().speaks]
 
-    assert desk("jarvis").setup().speaker == "fable"  # the service's voice is unchanged
-    assert desk("jarvis").setup().backup.speaker == "bm_fable"
-    assert desk("lab-assistant").setup().backup.speaker == "af_nova"
+    assert speakers("jarvis") == ["bm_fable", "vesper", "Charon"]
+    assert speakers("lab-assistant") == ["af_nova", "willow", "Kore"]
     piper = replace(voices["local"], speak="piper")
-    swapped = {**voices, "main": replace(voices["main"], backup=piper)}
-    assert desk("jarvis", swapped).setup().backup.speaker == "en_GB-alan-medium"  # by engine
+    swapped = {**voices, "main": replace(voices["main"], order=(piper,))}
+    assert speakers("jarvis", swapped) == ["en_GB-alan-medium"]  # by engine
 
 
 # ---------- speaking ----------
 
 
-async def test_the_backup_speaks_when_the_service_does_not(aiohttp_server, local_spoken):
-    seen = []
-    server = await aiohttp_server(tts_server(503, seen))
-    setup = with_backup(server)
-    used = []
+async def test_the_local_voice_speaks_first_and_costs_nothing(aiohttp_server, local_spoken):
+    seen, used, bill = [], [], []
+    server = await aiohttp_server(tts_server(200, seen))
     async with aiohttp.ClientSession() as session:
-        wav = await speak_any(session, setup, "Hello.", {}, used=used)
-        assert wav[:4] == b"RIFF"
-        assert seen == ["tts-a", "tts-b"]  # both service models first
-        assert used == ["local:kokoro"] == [backup_name(setup)]
-        assert local_spoken == [("kokoro", "", "Hello.")]
-        # the rest of that answer stays in the local voice: the service isn't asked again
-        await speak_any(session, setup, "More.", {}, prefer=used[-1], used=used)
-        assert seen == ["tts-a", "tts-b"] and len(local_spoken) == 2
+        wav = await speak_any(session, ordered(server), "Hello.", {}, used=used, bill=bill)
+    assert wav[:4] == b"RIFF" and used == ["kokoro"]
+    assert local_spoken == [("kokoro", "", "Hello.")] and seen == [] and bill == []
 
 
-async def test_a_refused_model_also_goes_to_the_backup(aiohttp_server, local_spoken):
-    seen = []
-    server = await aiohttp_server(tts_server(404, seen))  # a removed model: not a ModelTrouble
-    async with aiohttp.ClientSession() as session:
-        await speak_any(session, with_backup(server), "Hello.", {})
-    assert seen == ["tts-a"] and len(local_spoken) == 1
+async def test_the_service_speaks_when_the_local_voice_cannot(aiohttp_server, monkeypatch):
+    tries = []
 
+    def broken(*a, **kw):
+        tries.append(a)
+        raise local_voice.LocalVoiceError("The local voice has no model files.")
 
-async def test_the_service_speaks_first(aiohttp_server, local_spoken):
+    monkeypatch.setattr(local_voice, "speak", broken)
     seen = []
     server = await aiohttp_server(tts_server(200, seen))
-    used = []
     async with aiohttp.ClientSession() as session:
-        await speak_any(session, with_backup(server), "Hello.", {}, used=used)
-    assert used == ["tts-a"] and local_spoken == []
+        speech = Speech(session, ordered(server), {})
+        for text in ("One.", "Two."):
+            assert [part async for part, _ in speech.pieces(text)] == [text]
+        await speech.close()
+    assert speech.used == ["tts-a", "tts-a"] and len(tries) == 1  # one voice for the whole answer
+    [(voice, seconds)] = speech.bill()
+    assert voice.name == "main" and seconds > 1.0
 
 
-async def test_when_the_backup_fails_too_the_services_error_stays(aiohttp_server, monkeypatch):
+@pytest.mark.parametrize(("status", "asked"), [(503, ["tts-a", "tts-b"]), (404, ["tts-a"])])
+async def test_the_next_voice_speaks_after_an_error(aiohttp_server, local_spoken, status, asked):
+    seen, used = [], []
+    server = await aiohttp_server(tts_server(status, seen))
+    async with aiohttp.ClientSession() as session:
+        await speak_any(session, ordered(server, local_first=False), "Hello.", {}, used=used)
+    assert seen == asked and used == ["kokoro"] and len(local_spoken) == 1
+
+
+async def test_when_no_voice_can_speak_there_is_a_sentence(aiohttp_server, monkeypatch):
     def broken(*a, **kw):
         raise local_voice.LocalVoiceError("The local voice has no model files.")
 
     monkeypatch.setattr(local_voice, "speak", broken)
     server = await aiohttp_server(tts_server(503, []))
     async with aiohttp.ClientSession() as session:
-        with pytest.raises(VoiceError, match="busy|didn't|answer") as got:
-            await speak_any(session, with_backup(server), "Hello.", {})
-    assert "model files" not in str(got.value)
-
-
-def test_the_local_voice_costs_nothing():
-    setup = VoiceSetup(name="m", service="openai", base_url="", hear="", speak="t", backup=LOCAL)
-    wav = a_wav(2.0)
-    assert paid_seconds(setup, ["t"], wav) == pytest.approx(2.0)
-    assert paid_seconds(setup, ["local:kokoro"], wav) == 0.0
-    assert paid_seconds(setup, [], wav) == pytest.approx(2.0)
+        with pytest.raises(VoiceError, match="^No voice can speak now"):
+            await speak_any(session, ordered(server), "Hello.", {})
 
 
 # ---------- the engines ----------
@@ -205,8 +205,12 @@ def test_kokoro_speaks_british_for_a_british_voice(tmp_path, monkeypatch):
         def get_voices(self):
             return ["bm_fable", "af_nova"]
 
+        def get_voice_style(self, name):
+            return np.arange(510, dtype=np.float32).reshape(510, 1, 1)
+
         def create(self, text, voice, speed, lang):
-            asked.update(text=text, voice=voice, speed=speed, lang=lang)
+            asked.update(voice=voice, speed=speed, lang=lang)
+            asked.setdefault("texts", []).append(text)
             return np.full(2400, 0.5, dtype=np.float32), 24_000
 
     monkeypatch.setitem(sys.modules, "kokoro_onnx", types.SimpleNamespace(Kokoro=Model))
@@ -218,6 +222,13 @@ def test_kokoro_speaks_british_for_a_british_voice(tmp_path, monkeypatch):
     assert asked["lang"] == "en-gb" and asked["speed"] == 1.1
     with wave.open(io.BytesIO(wav)) as w:
         assert w.getframerate() == 24_000 and w.getnframes() == 2400
+    rows = asked["voice"][:, 0, 0]  # a text of n sounds uses the row n - 1
+    assert set(rows[:79]) == {80.0} and list(rows[79:82]) == [79.0, 80.0, 81.0]
+    asked["texts"].clear()
+    wav = eng.speak("Good evening. You can talk to me: hold the mic.", "bm_fable")
+    assert asked["texts"] == ["Good evening.", "You can talk to me: hold the mic."]
+    with wave.open(io.BytesIO(wav)) as w:  # its own sentence, with a pause after it
+        assert w.getnframes() == 2 * 2400 + int(eng.PAUSE_S * 24_000)
     eng.speak("Hi.", "af_nova")
     assert asked["lang"] == "en-us" and asked["speed"] == 1.0
     with pytest.raises(local_voice.LocalVoiceError, match="no voice called 'xx'"):

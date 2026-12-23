@@ -147,8 +147,9 @@ task_order: [sol, claude-code, backup, local]
 # Voice setups (focus step 7, docs/archive/guides-2026-11-25/voice.md): who hears (speech-to-text) and who speaks
 # (text-to-speech). A persona picks one by name (`voice: main`; `voice: none` = no voice).
 # `fallback` works like the chat's: no key in .env → the next setup.
-# `speak_backup` (issue #675): a `local` setup that speaks when this setup's speech models don't
-# (an error, a limit, a refused model, no internet). The answer then stays in the local voice.
+# `speak_order` (issue #675): who speaks, the first choice first. The next one speaks when the one
+# before it can't (no model files, no key, no internet, a limit, an error, a refused model), and it
+# keeps the rest of that answer. Without it, the setup itself speaks.
 # `hear`: Gemini's is a Live API transcription model (the words arrive while you talk);
 # OpenAI's hears the recording after the release. `speaker`: the service's voice name.
 # Prices: US dollars per minute of audio, checked 2026-11-10 (docs/archive/focus-2026-11-13-hub-voice-ai.md, step 7).
@@ -158,19 +159,16 @@ voices:
     service: openai
     base_url: https://api.openai.com/v1
     hear: gpt-4o-mini-transcribe
-    # tts-1-hd since quick job 83: gpt-4o-mini-tts renders the style text again for each sentence,
-    # and the voice drifted between answers (GOTCHAS 2026-11-20, case 2). tts-1-hd takes no style.
-    speak: tts-1-hd
-    speaker: fable                     # OpenAI's voices: fable, alloy, echo, onyx, nova, shimmer, …
-    # a persona's `speakers:` wins (quick job 100: J.A.R.V.I.S. fable, the British voice; the Lab Assistant nova)
-    # `style:` (accent, mood, manner) works only with gpt-4o-mini-tts and newer, e.g.:
-    # style: A lively, warm British accent (Received Pronunciation). Upbeat and engaged.
-    # speed: 1                          # 1 = normal (OpenAI: 0.25–4). 1.15 until quick job 111:
-    # tts-1-hd then spoke about 1.2 times faster and cut the end of the last word.
+    # GPT-Live reads the answer aloud, word for word (src/lab_os/ai/gpt_live_voice.py). It costs
+    # $0.05 for each minute that its session is open, at least 15 s: a session is open only while
+    # it speaks an answer. `style:` is its manner. A model with /audio/speech works here too.
+    speak: gpt-live-1.2
+    speaker: vesper                    # a British man; willow: an Irish woman; a persona's `speakers:` wins
+    style: Brisk and professional.
     key_env: OPENAI_API_KEY
-    price_per_min: {heard: 0.003, spoken: 0.015}
+    price_per_min: {heard: 0.003, spoken: 0.05}
     fallback: backup           # no OPENAI_API_KEY in .env → Gemini's free key
-    speak_backup: local
+    speak_order: [local, main, backup]   # Kokoro, then GPT-Live, then Gemini
 
   backup:
     where: Gemini, free key
@@ -186,12 +184,12 @@ voices:
     key_env: GEMINI_API_KEY
     # Free tier: $0, but Google may use the audio to improve its products; limits per minute/day.
     price_per_min: {heard: 0, spoken: 0}
-    speak_backup: local
+    speak_order: [local, main, backup]
 
-  # Speaks on this computer, with no key and no internet: the backup voice above (issue #675).
-  # It only speaks: a persona can't use it as its `voice:`. `speak:` is the engine: kokoro or
-  # piper (src/lab_os/ai/local_voice.py; add an engine there). A persona's `speakers:` names the
-  # voice for each engine (kokoro: bm_fable). Get the model files once:
+  # Speaks on this computer, with no key and no internet: the first voice of every assistant
+  # (issue #675). It only speaks: a persona can't use it as its `voice:`. `speak:` is the engine:
+  # kokoro or piper (src/lab_os/ai/local_voice.py; add an engine there). A persona's `speakers:`
+  # names the voice for each engine (kokoro: bm_fable). Get the model files once:
   #   uv run lab-os voice get kokoro          (about 350 MB, into downloads/voices/)
   local:
     where: this computer
@@ -203,8 +201,9 @@ voices:
 # The live mode (issue #756, docs/dev/live-mode.md): the services behind the hub's Live button. The
 # first one is the default; the Live panel shows a button for each. `service:` is a file in
 # src/lab_os/ai/live_services/. `note:` is a sentence that the panel shows. `voice:` is the
-# service's own voice name. Prices: US dollars for each minute of the session (`video`: more, for
-# each minute with the camera on), checked 2026-12-23.
+# service's own voice name; an assistant's own wins (`live_speakers:` in its persona file). Prices:
+# US dollars for each minute of the session (`video`: more, for each minute with the camera on),
+# checked 2026-12-23.
 live:
   gemini:
     title: Gemini

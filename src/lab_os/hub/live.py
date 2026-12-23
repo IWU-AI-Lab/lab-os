@@ -15,6 +15,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 import aiohttp
@@ -494,6 +495,12 @@ class LiveDesk:
     def title(self, device: str) -> str:
         return self.shown(device) if device else "another screen"
 
+    def with_voice(self, setup: LiveSetup) -> LiveSetup:
+        """The service with the assistant's own voice for it (the persona's `live_speakers:`)."""
+        persona = self.chat.persona()
+        voice = persona.live_speakers.get(setup.service) if persona else None
+        return replace(setup, voice=voice) if voice else setup
+
     # ---------- what the model is told
 
     def instructions(self, device: str, pages: dict[str, str], answer_in: str | None) -> str:
@@ -564,6 +571,8 @@ class LiveDesk:
         setups = self.services()
         setup = setups.get(str(data.get("service") or "")) or next(iter(setups.values()), None)
         why = self._why_not(setup) if setup else "No live service is set up."
+        if setup:
+            setup = self.with_voice(setup)
         if why:
             await refuse(why)
             return None

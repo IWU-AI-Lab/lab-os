@@ -37,18 +37,18 @@ def desk(tmp_path, spent):
 async def test_the_preview_is_spoken_once_then_played_from_its_recording(tmp_path, monkeypatch):
     calls, spent = [], []
 
-    async def speak_any(session, setup, text, resting, prefer=None, used=None):
+    async def speak_any(session, setup, text, resting, used, say_as, bill):
         calls.append((setup.speaker, text))
         used.append(setup.speak_models[0])
+        bill.append((setup, 2.0))
         return b"RIFF-fake-wav"
 
     monkeypatch.setattr(voice_mod, "speak_any", speak_any)
-    monkeypatch.setattr(voice_mod, "wav_seconds", lambda wav: 2.0)
     d = desk(tmp_path, spent)
     jarvis = current_persona("jarvis")
     text, wav = await d.preview(jarvis, MORNING)
     assert (text, wav) == ("Good morning. All local systems are up.", b"RIFF-fake-wav")
-    assert calls == [("fable", text)]  # J.A.R.V.I.S.'s own speaker, not the active persona's
+    assert calls == [("vesper", text)]  # J.A.R.V.I.S.'s own speaker, not the active persona's
     assert len(spent) == 1
     assert greeting_file(tmp_path, d.setup(jarvis), text, "jarvis").is_file()
     assert await d.preview(jarvis, MORNING) == (text, wav)

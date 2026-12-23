@@ -72,12 +72,12 @@ function control(f, value, onSave, disabled) {
   wrap.className = "ctl";
   const off = disabled ? "disabled" : "";
   if (f.kind === "choice" && f.choices.length <= 5) {
-    wrap.innerHTML = `<div class="seg" role="group">${f.choices.map((c) => `<button type="button" ${off} aria-pressed="${c === value}" data-v="${esc(c)}">${esc(show(c))}</button>`).join("")}</div>`;
+    wrap.innerHTML = `<div class="seg" role="group">${f.choices.map((c) => `<button type="button" ${off} aria-pressed="${c === value}" data-v="${esc(c)}">${esc(f.titles?.[c] || show(c))}</button>`).join("")}</div>`;
     wrap.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
       if (await onSave(b.dataset.v)) wrap.querySelectorAll("button").forEach((o) => o.setAttribute("aria-pressed", o === b));
     }));
   } else if (f.kind === "choice") {
-    wrap.innerHTML = `<select ${off}>${f.choices.map((c) => `<option value="${esc(c)}" ${c === value ? "selected" : ""}>${esc(show(c))}</option>`).join("")}</select>`;
+    wrap.innerHTML = `<select ${off}>${f.choices.map((c) => `<option value="${esc(c)}" ${c === value ? "selected" : ""}>${esc(f.titles?.[c] || show(c))}</option>`).join("")}</select>`;
     wrap.querySelector("select").addEventListener("change", (e) => onSave(e.target.value));
   } else if (f.kind === "bool") {
     wrap.innerHTML = `<input type="checkbox" class="switch" ${off} ${value ? "checked" : ""} aria-label="${esc(f.label)}">`;
@@ -183,7 +183,7 @@ function valueWords(f, v) {
   if (f.kind === "list") return (v || []).map((c) => f.titles?.[c] || show(c)).join(", ") || "None";
   if (v === "" || v == null) return "None";
   if (f.kind === "number") return `${v}${f.unit ? ` ${f.unit}` : ""}`;
-  return f.kind === "choice" ? show(v) : String(v);
+  return f.kind === "choice" ? f.titles?.[v] || show(v) : String(v);
 }
 /** This device's setting: changed while the brain keeps a value for it under this device. */
 const devReset = (f, keys = [f.key]) => ({ label: valueWords(f, f.def), prefs: keys, changed: keys.some(isSet) });

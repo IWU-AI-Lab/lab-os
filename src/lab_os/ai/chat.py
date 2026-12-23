@@ -309,6 +309,10 @@ class Conversation:
 
     # ---------- setup and status ----------
 
+    def persona(self) -> Persona | None:
+        """The persona now (None: this conversation has none)."""
+        return self._persona() if self._persona else None
+
     def _refresh(self) -> None:
         if self._persona:
             p = self._persona()

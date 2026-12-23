@@ -7,7 +7,7 @@
 ## Now
 1. **Small safety fixes.** Lane 1: #728 (a task on the fake arm and a real arm plugged in later), #753 (the test mode never opens a brain with real robots). Lane 2: #729 (two texts in the headset), #752 (a program moves only its task's robot). Lane 3: #751 (STOP with no connection says so).
 2. **The STOP overhaul** (#750, after #751): Stop All, Stop for each robot and Stop AI, each with its Resume. One rule: a STOP stops exactly what its name says. It stops only what moves a robot: training, the conversation and pages continue. The builder agreed to its tables on 2026-12-23. Lane 2.
-3. **The voice** (#675, lane 3): OpenAI stops `tts-1-hd` on **2027-01-06** and `gpt-4o-mini-transcribe` on 2027-02-26. First the audition, then the builder chooses, then the build.
+3. **The voice** (#675, lane 3): OpenAI stops `tts-1-hd` on **2027-01-06** and `gpt-4o-mini-transcribe` on 2027-02-26. The speaking is built (2026-12-23): Kokoro, then GPT-Live, then Gemini. The hearing stays open.
 4. **The Helios Core** (#755, lane 4): on the hub, beside Classic, for each device. Then the builder looks, and we change it together.
 5. **The live mode** (#756, lane 5): the hub's tools only, no robot, with Gemini and OpenAI from the start.
 6. **One speed scale,** then **permissions for each device and robot,** with the guest QR code and the screen locks. Each part replaces old settings; it does not add a second system beside them.
@@ -36,8 +36,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
 
 ## Waiting on the builder
-- **The voice,** after the audition of #675.
-- **The Kokoro files on each computer that runs the brain** (lab step VO.33). Without them, the backup voice is silent.
+- **The Kokoro files on each computer that runs the brain** (lab step VO.33). Without them, GPT-Live speaks, which costs money.
 - **The lab** is off over the winter break. Next semester, start with `docs/guides/lab-checklist.md` → "First: full runs by the AI". The Raspbot's calibration steps are RB.35 to RB.38.
 - **An `ANTHROPIC_API_KEY` in `.env`** (optional): the `claude` model setup for AI tasks is not tested without it.
 - **Yahboom's autostart on raspbot1** stays for now: after each start, both programs run and the Programs panel shows "Both programs". The builder stops one from the Raspbot Control page, and may turn the autostart off for good later.

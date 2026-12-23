@@ -155,11 +155,11 @@ def key(monkeypatch):
 
 def test_models_yaml_voices():
     voices = load_voices()
-    assert voices["main"].speak == "tts-1-hd" and not voices["main"].style  # quick job 83
+    assert voices["main"].speak == "gpt-live-1.2"  # issue #675
     assert voices["main"].speed is None  # normal pace (quick job 111: 1.15 was too fast)
     assert voices["main"].service == "openai" and voices["main"].fallback == "backup"
     assert voices["backup"].service == "gemini" and voices["backup"].key_env == "GEMINI_API_KEY"
-    assert voices["main"].cost(60, 60) == pytest.approx(0.018)
+    assert voices["main"].cost(60, 60) == pytest.approx(0.053)
 
 
 def test_voice_fallback_and_sentences(monkeypatch):
@@ -341,7 +341,7 @@ def test_speak_can_list_models():
         "gemini-3.8-flash-lite-tts",
         "gemini-3.8-flash-tts",
     )
-    assert load_voices()["main"].speak_models == ("tts-1-hd",)
+    assert load_voices()["main"].speak_models == ("gpt-live-1.2",)
 
 
 async def test_openai_hears_the_recording_and_speaks(aiohttp_server, key):

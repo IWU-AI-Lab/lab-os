@@ -38,6 +38,8 @@ KNOWN = {
     "model",
     "voice",
     "speakers",
+    "live_speakers",
+    "only_voices",
     "wake_word",
     "picture",
     "lines",
@@ -52,9 +54,12 @@ class Persona:
     personality: str = ""  # the text of the personality file: how it talks
     model: str = "main"  # which AI setup (models.yaml)
     voice: str = "none"  # step 7
-    # the voice's speaker for each service (quick job 100): {"openai": "fable", "gemini": "Charon"};
+    # the voice's speaker for each service (quick job 100): {"kokoro": "bm_fable", "openai": …};
     # a service not named here uses the voice setup's own `speaker`
     speakers: dict = field(default_factory=dict)
+    # the same for the live mode's services (models.yaml → live; issue #675)
+    live_speakers: dict = field(default_factory=dict)
+    only_voices: str = ""  # the voices that ⚙ offers for it: "men", "women" or "" (all)
     wake_word: str = "none"  # later
     picture: dict = field(default_factory=lambda: {"type": "orb", "style": "plain"})
     lines: dict = field(default_factory=dict)  # things it says, e.g. greeting
@@ -102,10 +107,11 @@ def load_persona(persona_id: str | None = None, path: Path | None = None) -> Per
             personality = text_file.read_text().strip()
         else:
             _warn("%s: personality file %s is missing", path, text_file.name)
-    speakers = raw.get("speakers") or {}
-    if not isinstance(speakers, dict):
-        _warn("%s: speakers should be a section (service: voice name); ignored", path)
-        speakers = {}
+    speakers = _speakers(raw, "speakers", path)
+    only = str(raw.get("only_voices") or "")
+    if only not in ("", "men", "women"):
+        _warn("%s: only_voices is men or women, not %r; ignored", path, only)
+        only = ""
     picture = raw.get("picture") or {"type": "orb", "style": "plain"}
     lines = raw.get("lines") or {}
     if not isinstance(picture, dict) or not isinstance(lines, dict):
@@ -118,13 +124,23 @@ def load_persona(persona_id: str | None = None, path: Path | None = None) -> Per
         personality=personality,
         model=str(raw.get("model") or "main"),
         voice=str(raw.get("voice") or "none"),
-        speakers={str(k): str(v) for k, v in speakers.items() if v},
+        speakers=speakers,
+        live_speakers=_speakers(raw, "live_speakers", path),
+        only_voices=only,
         wake_word=str(raw.get("wake_word") or "none"),
         picture=dict(picture),
         lines={str(k): str(v) for k, v in lines.items()},
         sounds=str(raw.get("sounds") or "default"),
         extra=extra,
     )
+
+
+def _speakers(raw: dict, key: str, path: Path) -> dict:
+    speakers = raw.get(key) or {}
+    if not isinstance(speakers, dict):
+        _warn("%s: %s should be a section (service: voice name); ignored", path, key)
+        return {}
+    return {str(k): str(v) for k, v in speakers.items() if v}
 
 
 def chosen_persona_id(override: str | None = None, venue: str | None = None) -> str:
@@ -154,16 +170,25 @@ def current_persona(override: str | None = None, venue: str | None = None) -> Pe
     except (config.ConfigError, OSError, yaml.YAMLError) as e:
         _warn("%s; using the plain persona", e)
         return default_persona()
-    return with_place_wake_word(persona)
+    return with_place_choices(persona)
 
 
-def with_place_wake_word(persona: Persona) -> Persona:
-    """The persona with the wake word chosen for it in ⚙ → Assistant (place.yaml → `wake_words`,
-    quick job 90), else its file's own."""
+def with_place_choices(persona: Persona) -> Persona:
+    """The persona with the wake word and the voice chosen for it in ⚙ → Assistant (place.yaml →
+    `wake_words`, quick job 90, and `assistant_voices`, issue #675), else its file's own. A voice
+    that the persona may not have (`only_voices`) is ignored."""
+    from lab_os.ai.local_voice import Kokoro
+
     try:
-        word = config.load_place().wake_words.get(persona.id)
+        place = config.load_place()
     except (config.ConfigError, OSError, yaml.YAMLError):
         return persona
+    word, voice = place.wake_words.get(persona.id), place.assistant_voices.get(persona.id)
+    if voice and voice not in Kokoro.choices(persona.only_voices):
+        _warn("place.yaml: %s can't have the voice %r; using its own", persona.display_name, voice)
+        voice = None
+    if voice:
+        persona = replace(persona, speakers=persona.speakers | {Kokoro.name: voice})
     return replace(persona, wake_word=word) if word else persona
 
 
