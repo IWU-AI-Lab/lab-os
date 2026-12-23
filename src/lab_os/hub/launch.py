@@ -220,13 +220,37 @@ async def _cdp(ws, n: int, method: str, **params) -> dict:
             return msg.get("result", {})
 
 
-def brain_answers(port: int) -> bool:
-    """Is a brain already running on this computer at that port?"""
+def running_mode(port: int) -> str | None:
+    """The mode of the brain that already runs on this computer at that port: "simulated" (the
+    test mode) or "real"; None when no brain answers. A brain that does not tell its mode (an
+    older version) is "real" (issue #753)."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=1.5) as r:
-            return r.status == 200
+            if r.status != 200:
+                return None
+            try:
+                status = json.load(r)
+            except (OSError, ValueError):
+                return "real"
     except OSError:
-        return False
+        return None
+    simulated = isinstance(status, dict) and status.get("simulated") is True
+    return "simulated" if simulated else "real"
+
+
+def other_mode(running: str, simulate: bool) -> str | None:
+    """Why the brain that runs is not the one asked for (a sentence); None when it is."""
+    if simulate and running != "simulated":
+        return (
+            "A brain with the real robots already runs here. "
+            "Stop it first, then start the test mode."
+        )
+    if not simulate and running == "simulated":
+        return (
+            "A brain in the test mode already runs here. "
+            "Stop it first, then start lab-os with the real robots."
+        )
+    return None
 
 
 def start_command(device: str, serve_args: list[str]) -> list[str]:

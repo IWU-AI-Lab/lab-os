@@ -196,7 +196,8 @@ def main(argv: list[str] | None = None) -> None:
         metavar="DEVICE",
         help="once it runs, open the hub on this computer as that device (e.g. desk), full screen; "
         "if a brain already runs here, bring its hub window to the front, else open the hub (the "
-        '"Start lab-os" icon does this)',
+        '"Start lab-os" icon does this). If that brain runs in the other mode (--simulate or the '
+        "real robots), nothing opens",
     )
     s.add_argument(
         "--status-line",
@@ -424,7 +425,11 @@ def main(argv: list[str] | None = None) -> None:
             device = clean_name(args.open)
         except DeviceError as e:
             raise SystemExit(f"--open: {e}") from None
-        if launch.brain_answers(args.port):  # already running (a second tap on the icon)
+        running = launch.running_mode(args.port)
+        if running:  # already running (a second tap on the icon)
+            wrong = launch.other_mode(running, args.simulate)
+            if wrong:  # never the real robots for the test mode, or the reverse (issue #753)
+                raise SystemExit(wrong)
             said = launch.bring_to_front(device, args.port) or launch.open_hub(
                 launch.hub_url(args.port, device)
             )
