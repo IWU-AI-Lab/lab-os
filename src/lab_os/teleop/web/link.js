@@ -1,6 +1,7 @@
 // One auto-reconnecting WebSocket to the brain per role, shared by every module on the page.
 //   const link = getLink("input");  link.on("status", fn);  link.send({type: "xr_input", ...})  → true if it went out
-//   link.stops   STOP on this link: with no connection the page says so (/web/stop.js). The buttons: /web/stops.js
+//   link.stops   STOP on this link: with no answer from the brain the page says so, and this link opens a new
+//                connection (/web/stop.js). The buttons: /web/stops.js
 // Message format: docs/dev/protocol.md. Events "open" / "close" fire on (re)connect / disconnect.
 // "brain_off" (the hub's "Shut down lab-os") covers the page with "lab-os is off" (/web/off.js); the page
 // reloads once the brain answers again.
@@ -28,14 +29,14 @@ export function getLink(role = "input") {
   const url = `${scheme}://${location.host}/ws${role === "input" ? "" : `?role=${role}`}`;
   const listeners = {};
   const emit = (type, msg) => (listeners[type] || []).forEach((fn) => fn(msg));
-  let ws = null, told = "";
+  let ws = null, told = "", retry = 0;
   let lastStops = null; // the brain sends `stops` only when it changed: a later listener gets the last one
   function send(obj) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify(obj));
     return true;
   }
-  const stops = createStop(send);
+  const stops = createStop(send, { renew });
 
   // tell the brain what this page uses, again when it changes (a module that shows the arm opens later)
   function tellWatch() {
@@ -45,9 +46,21 @@ export function getLink(role = "input") {
     told = text;
   }
 
+  /** A STOP got no answer (issue #772): the browser can keep a dead connection open for some seconds. */
+  function renew() {
+    const old = ws;
+    if (old.readyState === WebSocket.CONNECTING) return; // the new one is on its way
+    clearTimeout(retry);
+    if (old.readyState === WebSocket.CLOSED) return open(); // the page knows: do not wait for the next try
+    old.close(); // its `onclose` can come much later, and says nothing then
+    stops.closed();
+    try { emit("close"); } finally { open(); }
+  }
+
   function open() {
-    ws = new WebSocket(url);
+    const mine = (ws = new WebSocket(url));
     ws.onopen = () => {
+      if (mine !== ws) return;
       told = "";
       tellWatch();
       backOn();
@@ -55,12 +68,15 @@ export function getLink(role = "input") {
       try { emit("open"); } finally { stops.opened(); }
     };
     ws.onclose = () => {
+      if (mine !== ws) return;
       stops.closed();
       emit("close");
-      setTimeout(open, 1000);
+      retry = setTimeout(open, 1000);
     };
     ws.onmessage = (e) => {
+      if (mine !== ws) return;
       const msg = JSON.parse(e.data);
+      if (msg.type === "stop_received") stops.received(msg.number);
       if (msg.type === "brain_off") showOff(msg);
       if (msg.type === "stops") lastStops = msg;
       emit(msg.type, msg);

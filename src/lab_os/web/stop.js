@@ -1,48 +1,95 @@
-// STOP from a page to the brain (issue #751). Every STOP goes out here, so a STOP that cannot go out never goes away
-// in silence. tests/test_stop_not_sent.py finds a page that sends STOP in another way. The buttons: /web/stops.js.
-//   const stops = createStop(post)   post(msg): send it on this page's connection now; true if it went out
-//   stops.send({targets, device})    a STOP button. No connection: "STOP not sent …" shows, and the STOP is kept
-//                                    (a second one with another target: both go out)
-//   stops.opened()                   the connection is back: a STOP of the last 5 s goes out now (true), an older
-//                                    one never does: it must not surprise a person later
+// STOP from a page to the brain (issues #751, #772). Every STOP goes out here, so a STOP that does not reach the
+// brain never goes away in silence. tests/test_stop_not_sent.py finds a page that sends STOP in another way.
+// The buttons: /web/stops.js.
+// Each STOP has a number, and the brain answers it with "received" (`stop_received`, docs/dev/protocol.md). This says
+// nothing about the robot. No answer in 0.5 s: "STOP not sent …" shows, and the page opens a new connection and sends
+// the same STOP again, with the same number: the brain counts it once.
+//   const stops = createStop(post, {renew})   post(msg): send it on this link's connection now; true if it went out
+//                                    renew(): close this connection and open a new one now
+//   stops.send({targets, device})    a STOP button. With no connection the message shows at once
+//   stops.sent({targets, device, number})   a STOP that went out in another message (A/X in the headset's xr_input)
+//   stops.received(number)           the brain's answer
+//   stops.opened()                   the connection is new: each STOP of the last 5 s with no answer goes out (true);
+//                                    an older one never does: it must not surprise a person later
 //   stops.closed()                   the connection is gone
-//   stops.went()                     a STOP went out in another message (A/X in the headset's xr_input)
-//   stops.notSent, stops.closable    is a STOP not sent? may the person close the message (only with a connection)?
+//   stops.notSent, stops.closable    does the message show? may the person close it (only with a connection)?
 //   stops.dismiss()                  the person closes the message
+//   unsent                           {notSent, closable, dismiss()} of all the page's links together
 // The message is near STOP on the page. In the headset, the open window's status shows it too. /static/link.js makes one for each link: link.stops.
 import { STOP_NOT_SENT } from "./words.js";
 
 export const RESEND_MS = 5000;
+export const ANSWER_MS = 500;
 
-export function createStop(post, { now = Date.now } = {}) {
-  let missed = null; // the STOP that did not go out: {msg, at}
+/** A number that no other STOP has, also not from another page. (`crypto.randomUUID` needs https.) */
+export const stopNumber = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
+
+// this page's STOPs with no answer yet, on every link, the oldest first: {msg, at, stops, went, warned, renewed}
+let waiting = [];
+
+export function createStop(post, { renew = () => {}, now = Date.now, later = (fn, ms) => setTimeout(fn, ms) } = {}) {
   let up = false;
+  const mine = () => waiting.filter((e) => e.stops === stops);
+  // the wall clock: it also runs while a phone sleeps
+  const live = (e) => now() - e.at >= 0 && now() - e.at <= RESEND_MS;
+  function add(msg, went) {
+    // pressed again with no connection: one STOP for the same robots is enough
+    if (!went) waiting = waiting.filter((e) => e.stops !== stops || e.went || `${e.msg.targets}` !== `${msg.targets}`);
+    const e = { msg, at: now(), stops, went, warned: !went, renewed: false };
+    waiting.push(e);
+    later(() => noAnswer(e), ANSWER_MS);
+    tell();
+  }
+  function noAnswer(e) {
+    if (!waiting.includes(e)) return;
+    e.warned = true;
+    tell();
+    if (e.renewed) return; // one new connection for each press: on a slow network the answer needs its time
+    for (const x of mine()) x.renewed = true;
+    renew();
+  }
   const stops = {
-    get notSent() { return !!missed; },
-    get closable() { return !!missed && up; },
+    get notSent() { return mine().some((e) => e.warned); },
+    get closable() { return up && stops.notSent; },
     send(extra = {}) {
-      const msg = { type: "stop", ...extra };
-      if (missed?.msg.targets && extra.targets) msg.targets = [...new Set([...missed.msg.targets, ...extra.targets])];
-      up = !!post(msg);
-      missed = up ? null : { msg, at: now() };
+      const msg = { type: "stop", ...extra, number: extra.number || stopNumber() };
+      const went = !!post(msg);
+      add(msg, went);
+      return went;
+    },
+    sent(extra) { add({ type: "stop", ...extra }, true); },
+    received(number) {
+      const at = waiting.findIndex((e) => e.msg.number === number);
+      if (at < 0) return;
+      // it also ends the message of an older STOP that is never sent again
+      waiting = waiting.filter((e, i) => i > at || (i < at && live(e)));
       tell();
-      return up;
     },
     opened() {
       up = true;
-      const age = missed ? now() - missed.at : -1; // the wall clock: it also runs while a phone sleeps
-      const sent = age >= 0 && age <= RESEND_MS && !!post(missed.msg);
-      if (sent) missed = null;
+      let any = false;
+      for (const e of mine()) if (live(e) && post(e.msg)) any = e.went = true;
       tell();
-      return sent;
+      return any;
     },
     closed() { up = false; tell(); },
-    went() { if (missed) { missed = null; tell(); } },
-    dismiss() { if (up) stops.went(); },
+    dismiss() {
+      if (!up) return;
+      waiting = waiting.filter((e) => e.stops !== stops || !e.warned);
+      tell();
+    },
   };
-  const tell = () => { if (globalThis.document) showNote(stops); };
   return stops;
 }
+
+const holders = () => [...new Set(waiting.filter((e) => e.warned).map((e) => e.stops))];
+export const unsent = {
+  get notSent() { return holders().length > 0; },
+  get closable() { const all = holders(); return all.length > 0 && all.every((s) => s.closable); },
+  dismiss() { for (const s of holders()) s.dismiss(); },
+};
+
+const tell = () => { if (globalThis.document) showNote(); };
 
 /* ---------- the message on the page ---------- */
 const CSS = `
@@ -54,18 +101,16 @@ const CSS = `
 #stop-note button { flex: none; min-width: 44px; min-height: 44px; padding: 0; pointer-events: auto; cursor: pointer;
   font: 600 1.3rem/1 var(--f-ui, system-ui, sans-serif); color: var(--text, #d4eef5); background: none; border: 1px solid var(--line, #1f3d48); }
 `;
-const waiting = new Set(); // each connection of this page with a STOP that was not sent
 let note = null;
 
-function showNote(stops) {
-  if (stops.notSent) waiting.add(stops);
-  else waiting.delete(stops);
+function showNote() {
+  const { notSent, closable } = unsent;
   if (!note) {
-    if (!waiting.size) return;
+    if (!notSent) return;
     note = makeNote();
   }
-  note.hidden = !waiting.size;
-  note.querySelector("button").hidden = ![...waiting].every((s) => s.closable);
+  note.hidden = !notSent;
+  note.querySelector("button").hidden = !closable;
   place();
 }
 
@@ -82,7 +127,7 @@ function makeNote() {
   close.textContent = "×";
   close.title = "Close";
   close.setAttribute("aria-label", "Close");
-  close.addEventListener("click", () => { for (const s of [...waiting]) s.dismiss(); });
+  close.addEventListener("click", () => unsent.dismiss());
   box.append(words, close);
   document.head.append(style);
   document.body.append(box);

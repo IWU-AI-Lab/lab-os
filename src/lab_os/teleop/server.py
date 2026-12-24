@@ -91,7 +91,8 @@ PAGES = web.AppKey("pages", dict)  # page's WebSocket → its PageQueue (quick j
 INPUTS = web.AppKey("inputs", set)
 OUTBOX = web.AppKey("outbox", asyncio.Queue)
 STOP_DESK = web.AppKey("stop_desk", StopDesk)  # the STOP and Resume buttons (issue #750)
-STOP_HELD = web.AppKey("stop_held", dict)  # page → its hands with A or X down now
+STOP_HELD = web.AppKey("stop_held", dict)  # page → (its hands with A or X down now, their number)
+ANSWERS = web.AppKey("stop_answers", set)  # the answers to a STOP that a slow page did not take yet
 # The one input WebSocket that currently drives the arm, or None. A dict so handlers can mutate it.
 CONTROL = web.AppKey("control", dict)
 # Set to stop the server the way Ctrl+C does (the hub's "Shut down lab-os", quick job 6): `serve()`
@@ -355,17 +356,42 @@ def _arms_of_page(app: web.Application) -> list[str]:
     return [x.arm.name for x in (loop, loop.left) if x is not None]
 
 
-def _stop_buttons(app: web.Application, frame: XRFrame, ws) -> None:
+async def _say_received(ws, number: str) -> None:
+    with contextlib.suppress(ConnectionError, RuntimeError):  # the page went: it asks again
+        await ws.send_str(json.dumps({"type": "stop_received", "number": number}))
+
+
+def _press_stop(app: web.Application, ws, targets: list[str], by: str, number: str) -> bool:
+    """A page's STOP. One with a number gets its answer first (issue #772): "received", not
+    "stopped". The answer waits for no robot, and the stop command does not wait for the answer:
+    the eager task writes to the connection at once, and it waits for a slow page by itself.
+    False: this number came before, and nothing was pressed."""
+    if number:
+        task = asyncio.Task(
+            _say_received(ws, number), loop=asyncio.get_running_loop(), eager_start=True
+        )
+        if not task.done():
+            app[ANSWERS].add(task)
+            task.add_done_callback(app[ANSWERS].discard)
+    return app[STOP_DESK].stop_once(targets, by, number)
+
+
+def _stop_number(raw: dict, key: str, ws) -> str:
+    """The number of a page's STOP; "" for a message with none, or not from a page."""
+    return str(raw.get(key) or "")[:64] if ws is not None else ""
+
+
+def _stop_buttons(app: web.Application, frame: XRFrame, ws, number: str) -> None:
     """A or X in the headset, on Arm Control: Stop of its arms. A and X together: Stop All (issue
     #750). Whoever drives, and also during an AI move. One press is one STOP: the first button acts
-    at once, and the second one adds Stop All."""
+    at once, and the second one adds Stop All. `number`: the press's own, in each of its frames."""
     down = {hand for hand, c in frame.hands.items() if c.buttons.get("a")}
-    before = app[STOP_HELD].get(ws, set())
-    app[STOP_HELD][ws] = down
-    if down <= before:
+    before, last = app[STOP_HELD].get(ws, (set(), ""))
+    app[STOP_HELD][ws] = (down, number)
+    if not down or (down <= before and number in ("", last)):
         return
     who = app[NAMES].get(ws, "") if ws is not None else ""
-    app[STOP_DESK].stop([ALL] if len(down) > 1 else _arms_of_page(app), who)
+    _press_stop(app, ws, [ALL] if len(down) > 1 else _arms_of_page(app), who, number)
 
 
 def handle_message(
@@ -376,8 +402,9 @@ def handle_message(
     loop = app[LOOP]
     kind = raw.get("type")
     if kind == "stop":  # from any page, monitors included
-        app[STOP_DESK].stop(_targets(raw), _device(app, raw, ws))
-        if app[RECORDER]:
+        number = _stop_number(raw, "number", ws)
+        new = _press_stop(app, ws, _targets(raw), _device(app, raw, ws), number)
+        if new and app[RECORDER]:
             app[RECORDER].write(raw)
         return True
     if kind == "resume":
@@ -405,7 +432,8 @@ def handle_message(
     frame = None
     if kind == "xr_input":
         frame = parse_frame(raw)
-        _stop_buttons(app, frame, ws)  # before the rules on who may drive, as `stop`
+        # before the rules on who may drive, as `stop`
+        _stop_buttons(app, frame, ws, _stop_number(raw, "stop", ws))
     if not is_input:
         return True  # monitors can only stop
     if kind in ("xr_input", "joint_input"):
@@ -634,6 +662,7 @@ def create_app(
     app[PAGES] = {}
     app[INPUTS] = set()
     app[STOP_HELD] = {}
+    app[ANSWERS] = set()
     app[OUTBOX] = asyncio.Queue()
     app[CONTROL] = {"ws": None}
     app[NAMES] = {}

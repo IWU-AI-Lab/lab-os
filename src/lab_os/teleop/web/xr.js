@@ -17,7 +17,8 @@
 //     once it sits on the real arm, the gripper moves the way the hand moves in the room, from any
 //     side, and in the 1:1 mode it goes exactly where the hand is (grab the 3D gripper to start).
 import * as THREE from "three";
-import { ALL, armNames, pressStop, unsentStops } from "/web/stops.js";
+import { stopNumber } from "/web/stop.js";
+import { ALL, armNames, pressStop, sentStop } from "/web/stops.js";
 import { ARM_BASE, XRScene } from "./xr-scene.js";
 import { getArmFeed } from "./arm/arm-feed.js";
 import { ArmMoves } from "./arm-moves.js";
@@ -241,7 +242,8 @@ export class TeleopSession {
     this.drag = { right: null, left: null };
     this.moves = new ArmMoves();
     this.yWas = false;
-    this.aWas = 0; // how many of A and X are down
+    this.aWas = new Set(); // the hands with A or X down
+    this.stopNo = ""; // the number of this press, in each frame until a button is let go
     this.flick = 0;
     this.handChoice = loadHandChoice(); // controllers or hands (quick job 114)
   }
@@ -352,15 +354,19 @@ export class TeleopSession {
       const p = toArmFrame(c, (slot === "left" ? this.placeLeft : this.place).yaw, xrScene.armBase(slot));
       sent[side] = grips && side in grips ? { ...p, grip: grips[side] } : p;
     }
-    const went = link.send({ type: "xr_input", t, frame: "arm", hands: sent, ...(source === "hands" ? { source } : {}) });
     // A or X stops this window's arms, A and X together stop every robot (issue #750): the brain reads it in this
-    // message. With no connection it goes the way of the STOP button (issue #751)
-    const down = Object.values(hands).filter((c) => c.buttons.a).length;
-    if (down > this.aWas) {
-      if (went) unsentStops().went();
-      else pressStop(down > 1 ? [ALL] : armNames(feed.status));
-    }
+    // message, and answers its number (issue #772). With no connection it goes the way of the STOP button (issue #751)
+    const down = new Set(Object.keys(hands).filter((side) => hands[side].buttons.a));
+    const pressed = [...down].some((side) => !this.aWas.has(side));
+    if (pressed) this.stopNo = stopNumber();
+    else if (down.size < this.aWas.size) this.stopNo = ""; // A and X, then one of them: no longer that press
     this.aWas = down;
+    const went = link.send({ type: "xr_input", t, frame: "arm", hands: sent, ...(source === "hands" ? { source } : {}), ...(this.stopNo ? { stop: this.stopNo } : {}) });
+    if (pressed) {
+      const targets = down.size > 1 ? [ALL] : armNames(feed.status);
+      if (went) sentStop(link, targets, this.stopNo);
+      else pressStop(targets, this.stopNo);
+    }
     xrScene.updateHands(hands, source, source === "hands" ? { left: bare.left?.pinch || 0, right: bare.right?.pinch || 0 } : null, !!this.moving && source === "controllers");
     return { hands, source };
   }

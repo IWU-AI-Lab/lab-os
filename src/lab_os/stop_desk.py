@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 EMPTY: Mapping[str, str] = MappingProxyType({})
 CONFIRM_S = 1.5  # a robot's stop command that takes longer is not confirmed
+NUMBERS = 10_000  # the brain remembers the numbers of this many STOPs
 
 
 class StopDesk:
@@ -36,6 +37,7 @@ class StopDesk:
         self.failed: set[str] = set()  # the plug-in robots whose stop is not confirmed
         self.changed = asyncio.Event()  # a press: the pages get the news at once
         self._tasks: set[asyncio.Task] = set()
+        self._numbers: dict[str, None] = {}  # the STOPs that were pressed, the oldest first
         MARKS.clear()  # a new start of the brain: nothing is stopped
         MARKS.robots, MARKS.body = self.names, self._body
 
@@ -77,6 +79,19 @@ class StopDesk:
         note(self.app, said, "stop")
         self._tell()
         return targets
+
+    def stop_once(self, targets: Iterable[str], by: str, number: str) -> bool:
+        """A STOP with a number (issue #772): a page sends it again when it got no answer. The same
+        number counts once, also after a Resume. False: it came before, and nothing is pressed."""
+        if number and number in self._numbers:
+            log.info("STOP %r came again: it counts once", number)
+            return False
+        self.stop(targets, by)
+        if number:
+            self._numbers[number] = None
+            if len(self._numbers) > NUMBERS:
+                del self._numbers[next(iter(self._numbers))]
+        return True
 
     def _stop_robots(self, targets: list[str], names: list[str], by: str) -> None:
         bodies = {MARKS.body(t) for t in targets}

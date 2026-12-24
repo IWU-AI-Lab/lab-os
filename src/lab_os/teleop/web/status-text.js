@@ -22,7 +22,7 @@ function leftText(l) {
 /** From the teleop status (an ArmFeed): {state, level, gripper (% open or null), speed, hint: [parts],
  * left: {state, level} or null}. `moving`: two arms, Y held (the grips move the 3D arms). `off`: the
  * brain_off message once lab-os was shut down or restarts (quick job 44: the page's cover isn't seen in
- * the headset, so the panel says it). `notSent`: a STOP that had no connection to the brain (issue #751):
+ * the headset, so the panel says it). `notSent`: a STOP that the brain did not answer (issues #751, #772):
  * {rows: its words (/web/words.js → STOP_NOT_SENT_ROWS), closable: a press on the panel closes it}. */
 export function panelText(feed, noController, source, moving = false, off = null, notSent = null) {
   if (off) {
