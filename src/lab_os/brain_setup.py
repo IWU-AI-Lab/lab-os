@@ -2,7 +2,7 @@
 (quick job 150). `scripts/install.sh` runs it at its end.
 
 It checks each part the brain needs and says in one line what it found or did. It does the steps
-that need no sudo itself (the `.env` file, scrcpy, the labels model, a robot's ssh name). It
+that need no sudo itself (the `.env` file, the downloads, the labels model, a robot's ssh name). It
 never runs sudo: it prints the exact commands at the end, for the builder to paste. Running it
 again is safe: a part that is ready stays as it is.
 
@@ -103,20 +103,28 @@ def check_labels_model(build: Callable[[], int] | None = None) -> Line:
     return Line(TODO, part, "the build failed (read its lines above)", run=object_labels.BUILD)
 
 
-def check_scrcpy(install: Callable[[], Path] | None = None) -> Line:
-    from lab_os import quest_view
+def check_downloads(entries: Callable[[], list] | None = None) -> list[Line]:
+    """The files that lab-os downloads by itself: the same list as the brain's start."""
+    from lab_os import downloads
 
-    part = "scrcpy (Quest view)"
-    found = quest_view.find_scrcpy()
-    if found:
-        return Line(OK, part, config.shown_path(found))
-    try:
-        program = (install or quest_view.install)()
-    except (quest_view.QuestViewError, OSError) as e:
-        return Line(
-            TODO, part, f"the download failed ({e})", run="uv run lab-os quest-view --install"
-        )
-    return Line(DONE, part, f"downloaded {quest_view.VERSION} to {config.shown_path(program)}")
+    lines = []
+    for d in (entries or downloads.needed)():
+        if found := d.found():
+            lines.append(Line(OK, d.title, config.shown_path(found)))
+            continue
+        size = d.size()
+        if not d.by_itself:
+            lines.append(Line(TODO, d.title, f"missing ({size})", run=d.command))
+            continue
+        print(f"Downloading {d.name} ({size})", flush=True)
+        try:
+            d.get()
+        except downloads.DownloadError as e:
+            lines.append(Line(TODO, d.title, f"the download failed ({e})", run=d.command))
+            continue
+        where = config.shown_path(d.found() or d.folder)
+        lines.append(Line(DONE, d.title, f"downloaded {size} to {where}"))
+    return lines
 
 
 def check_env_file(path: Path | None = None) -> list[Line]:
@@ -260,7 +268,7 @@ def all_checks(so101: bool = True) -> list[Line]:
     on = robot_plugins.active(registry)
     lines = [check_environment(), check_git_models(plugins=on)]
     lines += check_env_file()
-    lines.append(check_scrcpy())
+    lines += check_downloads()
     if any(p.labels for p in on):
         lines.append(check_labels_model())
     if not sys.platform.startswith("linux"):

@@ -189,8 +189,8 @@ voices:
   # Speaks on this computer, with no key and no internet: the first voice of every assistant
   # (issue #675). It only speaks: a persona can't use it as its `voice:`. `speak:` is the engine:
   # kokoro or piper (src/lab_os/ai/local_voice.py; add an engine there). A persona's `speakers:`
-  # names the voice for each engine (kokoro: bm_fable). Get the model files once:
-  #   uv run lab-os voice get kokoro          (about 350 MB, into downloads/voices/)
+  # names the voice for each engine (kokoro: bm_fable). The brain downloads
+  # Kokoro's model files by itself at its start (about 350 MB, into downloads/voices/).
   local:
     where: this computer
     service: local

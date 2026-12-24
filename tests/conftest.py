@@ -2,6 +2,10 @@
 starts with the repo's own config/ as the place, without the lab's own changes (config/local/: an
 empty folder instead), and nothing is written to the repo's logs/ (AI spend, kept chats)."""
 
+import hashlib
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 import pytest
 
 from lab_os import config
@@ -138,3 +142,55 @@ def _no_live_device_scan(monkeypatch):
     from lab_os.hub import live_devices_api
 
     monkeypatch.setattr(live_devices_api, "scan_system", lambda: ([], [], []))
+
+
+class FileServer:
+    """Files on this computer over HTTP, for the downloads: no test uses the internet."""
+
+    def __init__(self):
+        self.files: dict[str, bytes] = {}
+        self.asked: list[str] = []
+        self.short: set[str] = set()  # the connection ends in the middle of these
+        self.go = threading.Event()  # clear: each answer waits after its first byte
+        self.go.set()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.asked.append(self.path)
+                data = outer.files.get(self.path)
+                if data is None:
+                    return self.send_error(404)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data[:1])
+                self.wfile.flush()
+                outer.go.wait(10)
+                if self.path not in outer.short:
+                    self.wfile.write(data[1:])
+
+            def log_message(self, *args):
+                pass
+
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.http.daemon_threads = True
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+    def url(self, name: str, data: bytes) -> str:
+        self.files[f"/{name}"] = data
+        return f"http://127.0.0.1:{self.http.server_port}/{name}"
+
+    def file(self, name: str, data: bytes):
+        from lab_os.downloads import File
+
+        return File(name, self.url(name, data), len(data), hashlib.sha256(data).hexdigest())
+
+
+@pytest.fixture
+def file_server():
+    server = FileServer()
+    yield server
+    server.go.set()
+    server.http.shutdown()
+    server.http.server_close()

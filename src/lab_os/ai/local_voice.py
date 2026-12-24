@@ -3,23 +3,23 @@ need no key and no internet. Kokoro is the first voice of every assistant (issue
 
 One engine for each kind of model: `speak:` names it, `speaker:` names its voice. To add an engine
 (for example Phonon or Ming), write a class with `files()` and `speak()` like `Kokoro`, and add it
-to `ENGINES`. The model files are downloaded once with `lab-os voice get <engine> [voice]` into
-`downloads/voices/<engine>/` (not in git), so the voice works offline after that.
+to `ENGINES`. The model files go into `downloads/voices/<engine>/` (not in git), so the voice works
+offline after that. The brain downloads Kokoro's by itself (`lab_os.downloads`, issue #771); `lab-os
+voice get <engine> [voice]` does it by hand.
 
 The engines run in a thread of the brain, on the processor (Kokoro: about 0.5 s for a sentence and
 about 0.9 GB of memory, measured for issue #675).
 """
 
-import hashlib
 import io
 import logging
 import re
 import threading
-import urllib.request
 import wave
 from pathlib import Path
 
-from lab_os import REPO_ROOT
+from lab_os import REPO_ROOT, config
+from lab_os.downloads import Download, DownloadError, File
 
 log = logging.getLogger(__name__)
 
@@ -51,12 +51,12 @@ class Engine:
         self.folder = folder / self.name
         self._lock = threading.Lock()
 
-    def files(self, voice: str) -> list[tuple[str, str, str | None]]:
-        """The files that `voice` needs: (file name, URL, sha256 or None)."""
+    def files(self, voice: str) -> list[File]:
+        """The files that `voice` needs."""
         raise NotImplementedError
 
     def missing(self, voice: str) -> list[str]:
-        return [n for n, _, _ in self.files(voice) if not (self.folder / n).is_file()]
+        return [f.name for f in self.files(voice) if not (self.folder / f.name).is_file()]
 
     def speak(self, text: str, voice: str, speed: float | None = None) -> bytes:
         """`text` spoken by `voice`, as a WAV file (16-bit, mono)."""
@@ -81,14 +81,16 @@ class Kokoro(Engine):
     package = "kokoro_onnx"
     default_voice = "bm_fable"
     _URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
-    MODEL = (
+    MODEL = File(
         "kokoro-v1.0.onnx",
         _URL + "kokoro-v1.0.onnx",
+        325_505_369,
         "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
     )
-    VOICES = (
+    VOICES = File(
         "voices-v1.0.bin",
         _URL + "voices-v1.0.bin",
+        28_214_398,
         "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
     )
     # the first letter of a voice's name is its language (Kokoro's VOICES.md)
@@ -155,7 +157,7 @@ class Kokoro(Engine):
             return dict(cls.MEN)
         return dict(cls.WOMEN) if only == "women" else cls.WOMEN | cls.MEN
 
-    def files(self, voice: str) -> list[tuple[str, str, str | None]]:
+    def files(self, voice: str) -> list[File]:
         return [self.MODEL, self.VOICES]
 
     def _speak(self, text: str, voice: str, speed: float) -> bytes:
@@ -165,7 +167,9 @@ class Kokoro(Engine):
         if self._model is None:
             # its word library warns "words count mismatch" on each sentence: noise in the log
             logging.getLogger("phonemizer").setLevel(logging.ERROR)
-            self._model = Model(str(self.folder / self.MODEL[0]), str(self.folder / self.VOICES[0]))
+            self._model = Model(
+                str(self.folder / self.MODEL.name), str(self.folder / self.VOICES.name)
+            )
         if voice not in self._model.get_voices():
             raise LocalVoiceError(f"Kokoro has no voice called {voice!r}.")
         table = np.array(self._model.get_voice_style(voice))
@@ -197,7 +201,7 @@ class Piper(Engine):
         super().__init__(folder)
         self._voices: dict = {}
 
-    def files(self, voice: str) -> list[tuple[str, str, str | None]]:
+    def files(self, voice: str) -> list[File]:
         try:
             lang, name, quality = voice.split("-", 2)
         except ValueError:
@@ -206,8 +210,8 @@ class Piper(Engine):
             ) from None
         path = f"{self._URL}{lang.split('_')[0]}/{lang}/{name}/{quality}/{voice}"
         return [
-            (f"{voice}.onnx", f"{path}.onnx", None),
-            (f"{voice}.onnx.json", f"{path}.onnx.json", None),
+            File(f"{voice}.onnx", f"{path}.onnx"),
+            File(f"{voice}.onnx.json", f"{path}.onnx.json"),
         ]
 
     def _speak(self, text: str, voice: str, speed: float) -> bytes:
@@ -258,32 +262,39 @@ def speak(name: str, voice: str, text: str, speed: float | None = None) -> bytes
         raise LocalVoiceError(f"The local voice {name} didn't speak ({type(e).__name__}).") from e
 
 
+def download(name: str, voice: str = "", folder: Path | None = None) -> Download:
+    """The files that the engine `name` needs for `voice`, as an entry for `lab_os.downloads`."""
+    eng = engine(name, folder)
+    voice = voice or eng.default_voice
+    command = f"uv run lab-os voice get {name}"
+    return Download(
+        name=f"the {name.capitalize()} voice",
+        folder=eng.folder,
+        files=tuple(eng.files(voice)),
+        command=command if voice == eng.default_voice else f"{command} {voice}",
+    )
+
+
+def needed_downloads() -> list[Download]:
+    """Kokoro, when a voice of models.yaml speaks with it (`speak_order:`). Piper stays by hand."""
+    from lab_os.ai.voices import load_voices
+
+    speaking = [v for setup in load_voices().values() for v in setup.order]
+    uses = any(v.service == "local" and v.speak == Kokoro.name for v in speaking)
+    return [download(Kokoro.name)] if uses else []
+
+
 def get(name: str, voice: str = "", folder: Path | None = None) -> str:
     """Download the files that the engine `name` needs for `voice` (`lab-os voice get`). Returns
     a sentence for the terminal."""
-    eng = engine(name, folder)
-    voice = voice or eng.default_voice
-    eng.folder.mkdir(parents=True, exist_ok=True)
-    got = []
-    for file, url, sha in eng.files(voice):
-        target = eng.folder / file
-        if target.is_file():
-            continue
-        print(f"Downloading {file} …", flush=True)
-        part = target.with_suffix(target.suffix + ".part")
-        digest = hashlib.sha256()
-        with urllib.request.urlopen(url, timeout=60) as r, part.open("wb") as out:
-            while chunk := r.read(1 << 20):
-                digest.update(chunk)
-                out.write(chunk)
-        if sha and digest.hexdigest() != sha:
-            part.unlink()
-            raise LocalVoiceError(f"The download of {file} doesn't match its checksum: not kept.")
-        part.replace(target)
-        got.append(file)
-    where = (
-        eng.folder.relative_to(REPO_ROOT) if eng.folder.is_relative_to(REPO_ROOT) else eng.folder
-    )
-    if not got:
+    entry = download(name, voice, folder)
+    voice = voice or engine(name, folder).default_voice
+    where = config.shown_path(entry.folder)
+    if entry.found():
         return f"The {name} voice {voice} is ready in {where}."
+    print(f"Downloading {entry.name} ({entry.size()}) …", flush=True)
+    try:
+        got = entry.get()
+    except DownloadError as e:
+        raise LocalVoiceError(f"{entry.title} did not download ({e}).") from e
     return f"Downloaded {', '.join(got)} into {where}. The {name} voice {voice} is ready."

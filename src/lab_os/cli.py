@@ -11,7 +11,7 @@ import socket
 import sys
 from pathlib import Path
 
-from lab_os import brainlog, config, logparts, startup_summary, term
+from lab_os import brainlog, config, downloads, logparts, startup_summary, term
 from lab_os import plugins as robot_plugins
 from lab_os.devices import load_registry
 from lab_os.hub import launch, tls
@@ -318,8 +318,8 @@ def main(argv: list[str] | None = None) -> None:
     lb.add_argument("--config", help="the place's config folder (docs/dev/places.md)")
     vo = sub.add_parser(
         "voice",
-        help="get: download a local voice's model files once (the backup voice; config/models.yaml"
-        " → voices → local)",
+        help="get: download a local voice's model files by hand (config/models.yaml → voices → "
+        "local; the brain's start downloads Kokoro's by itself)",
     )
     vo.add_argument("action", choices=["get"])
     vo.add_argument("engine", nargs="?", default="kokoro", help="kokoro (default) or piper")
@@ -486,6 +486,7 @@ def main(argv: list[str] | None = None) -> None:
         find_arm=arm_finder() if getattr(args, "auto_arm", False) and args.arm == "fake" else None,
         # the Quest's browser reaches it by USB (quick job 73); the test mode opens no device
         adb_reverse=None if args.simulate else AdbReverse(args.port),
+        downloads=downloads.needed,  # the missing files come in the background (issue #771)
         plugins=plugins,
         # each plug-in's real robot from devices.yaml (the Raspbot's car); --fake: its fake one
         robots={p.name: p.connect(registry) for p in plugins if p.connect and p not in fakes},

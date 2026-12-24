@@ -1,9 +1,9 @@
 """What happened in the lab, newest first (quick job 149): for the Command Center's activity list.
 
 A short list in the brain's memory (not kept over a restart): a device connected or went, a screen
-opened a page or went back to the hub, STOP was pressed. The places that see the event add one line
-in plain words ("Pi 3 opened Arm Control", "so101-white connected", "STOP pressed on desk"). A
-device's name stays as it is, also at the start of a line.
+opened a page or went back to the hub, STOP was pressed, a file downloads. The places
+that see the event add one line in plain words ("Pi 3 opened Arm Control", "so101-white connected",
+"STOP pressed on desk"). A device's name stays as it is, also at the start of a line.
 """
 
 import re
@@ -18,7 +18,8 @@ MAX_EVENTS = 100
 
 class Activity:
     """The newest events first; each `{"t": seconds since 1970, "text": ..., "kind": ...}`.
-    `kind`: `device` (connected or went), `page` (a screen opened or closed a page), `stop`."""
+    `kind`: `device` (connected or went), `page` (a screen opened or closed a page), `stop`,
+    `download` (a file that lab-os needs)."""
 
     def __init__(self, clock: Callable[[], float] = time.time, size: int = MAX_EVENTS):
         self.clock = clock

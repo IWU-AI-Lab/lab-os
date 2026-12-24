@@ -94,6 +94,7 @@ Raspbot's /raspbot, /monitor/raspbot, /ws/raspbot; the SO-101's /training and /a
 """
 
 import asyncio
+import contextlib
 import logging
 import math
 import time
@@ -118,6 +119,8 @@ from lab_os.ai.tools import ChatTools
 from lab_os.ai.voices import VoiceSetup, load_voices
 from lab_os.asker import DRIVE_TAKEN
 from lab_os.devices import load_registry
+from lab_os.downloads import Download
+from lab_os.downloads import start as start_downloads
 from lab_os.hub import (
     ai_control_api,
     cameras_api,
@@ -804,6 +807,23 @@ async def _ai_task(app: web.Application):
     await brain.voice.close()
 
 
+def _downloads_task(entries: Callable[[], list[Download]]):
+    """Download the missing files in a thread of its own (issue #771): the brain never waits."""
+
+    async def task(app: web.Application):
+        loop = asyncio.get_running_loop()
+
+        def say(text: str) -> None:
+            with contextlib.suppress(RuntimeError):  # the brain ended: its loop is closed
+                loop.call_soon_threadsafe(note, app, text, "download")
+
+        stop = start_downloads(say, entries)
+        yield
+        stop.set()
+
+    return task
+
+
 async def _old_pictures_task(app: web.Application):
     """Delete the AI tasks' pictures after 1 hour, also when no task runs (issue #674)."""
 
@@ -969,6 +989,7 @@ def create_brain_app(
     quest_view: QuestView | None = None,
     find_arm: Callable | None = None,
     adb_reverse: AdbReverse | None = None,
+    downloads: Callable[[], list[Download]] | None = None,
     robots: dict | None = None,
     live_scan: Callable | None = None,
     seen_devices: SeenStore | None = None,
@@ -983,7 +1004,9 @@ def create_brain_app(
     local/hub-devices.yaml). `find_arm`: started on the fake arm with no --arm, take an SO-101
     plugged in later (`lab_os.teleop.cli.arm_finder`, quick job 73). `adb_reverse`: run `adb
     reverse` for each Quest connected by USB, also after the cable is plugged in again.
-    `plugins`: the robot plug-ins that are on (default: devices.yaml's; issue #477). `robots`:
+    `downloads`: the files that this computer needs (`lab_os.downloads.needed`); the missing ones
+    come in the background (default: none). `plugins`: the robot plug-ins that are on (default:
+    devices.yaml's; issue #477). `robots`:
     each plug-in's robot by its name (`lab-os serve` gives devices.yaml's car as "raspbot";
     default: the plug-in's fake one). `live_scan`: what the computer sees, for the live device
     list (default: `scan_system`); `seen_devices`: where its seen devices are kept (default: the
@@ -1203,6 +1226,8 @@ def create_brain_app(
     app.cleanup_ctx.append(_quest_view_task)
     app.cleanup_ctx.append(_new_arm_task)
     app.cleanup_ctx.append(_adb_reverse_task)
+    if downloads:
+        app.cleanup_ctx.append(_downloads_task(downloads))
     app.cleanup_ctx.append(_live_devices_task)
     app.cleanup_ctx.append(_card_reader_task)
     app.cleanup_ctx.append(_camera_feeds_task)

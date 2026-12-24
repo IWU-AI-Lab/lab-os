@@ -68,7 +68,7 @@ Run `./scripts/install.sh` in the repository folder (`README.md` → "Install").
 | LeRobot (the `so101` extra, ~5 GB) | the SO-101 arms (OpenCV is in the base install since issue #657) | `install.sh`; a plain `uv sync` removes it again |
 | The models in git (`models/openwakeword/`, `models/smart-turn/`, the robot models) | the wake word, the end of a spoken question, the 3D views | checks them |
 | The labels model (`models/labels/yoloe-26m.onnx`, not in git) | the Raspbot's labels | builds it when it is missing or the words changed (`lab-os labels build`: the internet, a few GB, some minutes) |
-| scrcpy (`downloads/scrcpy/`) | Quest view | downloads it (`lab-os quest-view --install`) |
+| The files on the list in `src/lab_os/downloads.py`: the Kokoro voice (`downloads/voices/`), scrcpy (`downloads/scrcpy/`) | the assistants' first voice, Quest view | downloads them. `lab-os serve` does it too, in the background (issue #771) |
 | `.env` and an AI key (`OPENAI_API_KEY` or `GEMINI_API_KEY`) | the chat and the voice | makes `.env` from `.env.example`; you put the real keys in it |
 | `ffmpeg`, `adb`, `lsof`, `ssh`, `rsync` (apt) | the Raspbot's `.mp4` recordings, the Quest, the check that no other program uses a port, the Raspbot | `sudo apt install …` |
 | A Chrome-like browser | the hub's own window (`lab-os serve --open`, the icon) | Google Chrome's `.deb` |
