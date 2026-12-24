@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-24 — A browser keeps a dead WebSocket open for some seconds, and `send` says nothing (issue #772)
+**What:** found by reading the code, not seen in the lab. When the Wi-Fi drops, `readyState` stays `OPEN`. `send()` puts the message in a buffer and gives no error. `close()` on this connection does not help at once: its `onclose` can come much later.
+**Fix:** the brain answers each STOP (`stop_received`). With no answer in 0.5 s, `link.js` (`renew`) leaves the old connection, ignores its later events, and opens a new one. The network can still deliver the first copy late, so each STOP has a number, and the brain counts it once.
+**Also:** `crypto.randomUUID()` does not exist on `http://192.168…` pages (only on https and localhost). `crypto.getRandomValues()` works on both.
+
 ### 2026-12-23 — GPT-Live says nothing without microphone audio, and Gemini Live accepts a wrong voice name at first
 **What:** for issue #675. (1) GPT-Live with no microphone audio sent no words and no sound in 20 s. (2) It speaks at normal speed, and no event says that the speech is over. (3) Gemini Live opened a session with a voice that does not exist, and ended it only when it had to speak. (4) The answer's cleaning removed each "_", so "wrist_roll" became "wristroll".
 **Fix:** (1) `gpt_live_voice.py` sends silence all the time. (2) The end is a pause of 0.5 s after the last word of its transcript. (3) To check a voice name, let it speak. (4) `plain_words` in `hub/voice.py` makes a space of it.

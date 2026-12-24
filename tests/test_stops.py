@@ -586,6 +586,95 @@ async def test_a_or_x_on_arm_control_stops_the_arm_and_both_stop_all(lab):
         assert MARKS.stopped(CAR)
 
 
+# ---------- the brain's answer to a STOP (issue #772) ----------
+
+
+async def answer(ws) -> str:
+    """The number of the next STOP that the brain says it received."""
+    return (await told(ws, "stop_received"))["number"]
+
+
+@pytest.mark.parametrize("button", [ALL, AI, ARM, CAR])
+async def test_each_stop_gets_its_answer(lab, button):
+    async with lab.client.ws_connect("/ws?role=monitor") as ws:  # it only watches
+        await ws.send_json({"type": "stop", "targets": [button], "number": "n1"})
+        assert await answer(ws) == "n1"
+        assert MARKS.stopped(button)
+
+
+async def test_a_slow_robot_does_not_delay_the_answer(lab, monkeypatch):
+    async def hangs():
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(lab.car.bot, "stop", hangs)
+    async with lab.client.ws_connect("/ws") as ws:
+        t0 = time.monotonic()
+        await ws.send_json({"type": "stop", "targets": [ALL], "number": "n1"})
+        assert await answer(ws) == "n1"
+        assert time.monotonic() - t0 < 0.5
+        await until(lambda: lab.app[STOP_DESK].state()["robots"][CAR]["failed"])
+
+
+@pytest.mark.parametrize("slow_page", [False, True])
+async def test_the_answer_goes_first_and_the_stop_command_does_not_wait(
+    lab, monkeypatch, slow_page
+):
+    """An arm's stop command can hold up the whole brain, so the answer is already on its way. A
+    page that takes nothing does not hold up the stop command."""
+    did, free = [], asyncio.Event()
+
+    class Page:
+        async def send_str(self, text):
+            did.append(json.loads(text))
+            if slow_page:
+                await free.wait()
+
+    monkeypatch.setattr(lab.app[LOOP].arm, "stop", lambda: did.append("stop command"))
+    srv.handle_message(lab.app, {"type": "stop", "targets": [ARM], "number": "n1"}, Page())
+    assert did == [{"type": "stop_received", "number": "n1"}, "stop command"]
+    free.set()
+
+
+async def test_the_same_number_counts_once_also_after_resume(lab):
+    msg = {"type": "stop", "targets": [ARM], "device": "pi7", "number": "n1"}
+    async with lab.client.ws_connect("/ws") as ws:
+        await ws.send_json(msg)
+        assert await answer(ws) == "n1" and MARKS.stopped(ARM)
+        await ws.send_json({"type": "resume", "targets": [ARM]})
+        await until(lambda: not MARKS.something)
+    async with lab.client.ws_connect("/ws") as ws:  # the copy, on the page's new connection
+        await ws.send_json(msg)
+        assert await answer(ws) == "n1"  # answered again
+        await asyncio.sleep(0.1)
+        assert not MARKS.something
+        await ws.send_json(msg | {"number": "n2"})  # another press
+        assert await answer(ws) == "n2" and MARKS.stopped(ARM)
+
+
+async def test_a_and_x_in_xr_input_get_an_answer(lab):
+    one, both = buttons(right=True) | {"stop": "n1"}, buttons(right=True, left=True)
+    both |= {"stop": "n2"}
+    async with lab.client.ws_connect("/ws") as ws:
+        await ws.send_json(one)
+        assert await answer(ws) == "n1"
+        assert MARKS.stopped(ARM) and not MARKS.stopped(ALL)
+        for msg in (one, one, both):  # held: no other answer
+            await ws.send_json(msg)
+        assert await answer(ws) == "n2" and MARKS.stopped(ALL)
+        await ws.send_json({"type": "resume", "targets": [ALL]})
+        await ws.send_json({"type": "resume", "targets": [ARM]})
+        await until(lambda: not MARKS.something)
+    async with lab.client.ws_connect("/ws") as ws:  # a new connection, and A and X still down
+        await ws.send_json({"type": "stop", "targets": [ALL], "number": "n2"})
+        await ws.send_json(both)
+        assert await answer(ws) == await answer(ws) == "n2"
+        await asyncio.sleep(0.1)
+        assert not MARKS.something
+        await ws.send_json(buttons() | {"stop": ""})
+        await ws.send_json(buttons(left=True) | {"stop": "n3"})  # the next press
+        assert await answer(ws) == "n3" and MARKS.stopped(ARM)
+
+
 @pytest.mark.skipif(NODE is None, reason="node isn't installed")
 def test_a_and_x_in_the_headsets_windows():
     """The page's part, for each window: the first press at once, the second one adds Stop All."""

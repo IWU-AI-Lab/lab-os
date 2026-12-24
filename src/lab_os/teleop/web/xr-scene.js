@@ -177,7 +177,7 @@ export class XRScene {
     // (2026-10-29: the builder got stuck in the page).
     const missing = !hands.right?.pos;
     const off = offMessage(); // lab-os was shut down: the panel says so (quick job 44)
-    const { notSent, closable } = unsentStops(); // STOP with no connection to the brain (issue #751)
+    const { notSent, closable } = unsentStops(); // STOP with no answer from the brain (issues #751, #772)
     const sent = notSent ? `${closable}` : "";
     if (sent !== this.panel.notSentKey) {
       this.panel.notSentKey = sent;
