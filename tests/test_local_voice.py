@@ -15,6 +15,7 @@ from aiohttp import web
 from lab_os.ai import local_voice
 from lab_os.ai.speech import Speech, VoiceError, hearing_for, speak_any
 from lab_os.ai.voices import NoVoice, VoiceSetup, load_voices, pick_voice
+from lab_os.downloads import File
 from lab_os.hub.voice import VoiceDesk
 from lab_os.personas import current_persona
 
@@ -188,8 +189,8 @@ def test_an_unknown_engine_or_missing_files_is_a_sentence(tmp_path, monkeypatch)
 def test_piper_voices_come_from_their_model_names(tmp_path):
     eng = local_voice.engine("piper", tmp_path)
     files = eng.files("en_GB-alan-medium")
-    assert [f for f, _, _ in files] == ["en_GB-alan-medium.onnx", "en_GB-alan-medium.onnx.json"]
-    assert files[0][1].endswith("/en/en_GB/alan/medium/en_GB-alan-medium.onnx")
+    assert [f.name for f in files] == ["en_GB-alan-medium.onnx", "en_GB-alan-medium.onnx.json"]
+    assert files[0].url.endswith("/en/en_GB/alan/medium/en_GB-alan-medium.onnx")
     with pytest.raises(local_voice.LocalVoiceError, match="isn't a Piper voice"):
         eng.files("alan")
 
@@ -216,8 +217,8 @@ def test_kokoro_speaks_british_for_a_british_voice(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "kokoro_onnx", types.SimpleNamespace(Kokoro=Model))
     eng = local_voice.Kokoro(tmp_path)
     eng.folder.mkdir(parents=True)
-    for name, _, _ in eng.files(""):
-        (eng.folder / name).write_bytes(b"x")
+    for file in eng.files(""):
+        (eng.folder / file.name).write_bytes(b"x")
     wav = eng.speak("Good evening.", "bm_fable", 1.1)
     assert asked["lang"] == "en-gb" and asked["speed"] == 1.1
     with wave.open(io.BytesIO(wav)) as w:
@@ -239,29 +240,22 @@ class Tiny(local_voice.Engine):
     name = "tiny"
     default_voice = "v"
     data = b"model bytes"
+    url = ""
 
     def files(self, voice):
-        return [("m.bin", "https://example.invalid/m.bin", hashlib.sha256(self.data).hexdigest())]
+        return [File("m.bin", self.url, len(self.data), hashlib.sha256(self.data).hexdigest())]
 
 
-def test_get_downloads_once_and_checks_the_checksum(tmp_path, monkeypatch):
-    opened = []
-
-    def urlopen(url, timeout):
-        opened.append(url)
-        return io.BytesIO(Tiny.data)
-
+def test_get_downloads_once_and_checks_the_checksum(tmp_path, monkeypatch, file_server):
     monkeypatch.setitem(local_voice.ENGINES, "tiny", Tiny)
-    monkeypatch.setattr(local_voice.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(Tiny, "url", file_server.url("m.bin", Tiny.data))
     assert "Downloaded m.bin" in local_voice.get("tiny", folder=tmp_path)
     assert (tmp_path / "tiny" / "m.bin").read_bytes() == Tiny.data
-    assert "is ready" in local_voice.get("tiny", folder=tmp_path) and len(opened) == 1
+    assert "is ready" in local_voice.get("tiny", folder=tmp_path)
+    assert file_server.asked == ["/m.bin"]
 
     monkeypatch.setattr(Tiny, "data", b"changed")  # the checksum no longer matches
     (tmp_path / "tiny" / "m.bin").unlink()
-    monkeypatch.setattr(
-        local_voice.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"other")
-    )
     with pytest.raises(local_voice.LocalVoiceError, match="checksum"):
         local_voice.get("tiny", folder=tmp_path)
     assert list((tmp_path / "tiny").iterdir()) == []  # nothing half-kept

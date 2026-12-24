@@ -1,8 +1,10 @@
 """What the Quest sees (quick job 36): scrcpy started and stopped from the hub, on the brain's
 computer only. No headset, no download: adb's list and the scrcpy process are stand-ins."""
 
+import hashlib
 import io
 import tarfile
+from dataclasses import replace
 
 import pytest
 
@@ -130,20 +132,23 @@ def _tarball() -> bytes:
     return buf.getvalue()
 
 
-def test_install_checks_the_download_and_remove_deletes_it(tmp_path, monkeypatch):
+def test_install_checks_the_download_and_remove_deletes_it(tmp_path, monkeypatch, file_server):
     data = _tarball()
+    monkeypatch.setattr(qv.shutil, "which", lambda name: None)
     monkeypatch.setattr(qv.platform, "system", lambda: "Linux")
     monkeypatch.setattr(qv.platform, "machine", lambda: "x86_64")
-    monkeypatch.setattr(qv.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(data))
+    pinned = qv.ASSETS[("Linux", "x86_64")]
+    here = replace(pinned, url=file_server.url(pinned.name, data))
+    monkeypatch.setitem(qv.ASSETS, ("Linux", "x86_64"), here)
     folder = tmp_path / "downloads" / "scrcpy"
     with pytest.raises(qv.QuestViewError, match="checksum"):  # the pinned sum isn't this file's
         qv.install(folder)
     assert qv.downloaded(folder) is None
-    name = qv.ASSETS[("Linux", "x86_64")][0]
-    monkeypatch.setitem(qv.ASSETS, ("Linux", "x86_64"), (name, qv.hashlib.sha256(data).hexdigest()))
+    here = replace(here, sha256=hashlib.sha256(data).hexdigest())
+    monkeypatch.setitem(qv.ASSETS, ("Linux", "x86_64"), here)
     program = qv.install(folder)
     assert program == qv.downloaded(folder) and program.read_bytes() == b"#!/bin/sh\n"
-    assert not (folder / name).exists()  # the archive itself isn't kept
+    assert [p.name for p in folder.iterdir()] == [program.parent.name]  # no archive, no part
     assert qv.remove(folder) and not folder.exists()
     assert not qv.remove(folder)
 

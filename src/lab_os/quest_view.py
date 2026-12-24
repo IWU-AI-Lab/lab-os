@@ -8,51 +8,59 @@ runs the same step from a button (`wifi_results`), with the steps beside it. A Q
 and no computer at all is not possible: adb needs the cable once after each restart (GOTCHAS
 2026-12-03).
 
-scrcpy (github.com/Genymobile/scrcpy, Apache 2.0) isn't installed system-wide: `lab-os quest-view
---install` downloads one pinned release into the repo's `downloads/scrcpy/` (no sudo, checked
-against its SHA-256), and `--remove` deletes that folder again. A scrcpy on the PATH works too.
+scrcpy (github.com/Genymobile/scrcpy, Apache 2.0) isn't installed system-wide: the
+brain's start (`lab_os.downloads`, issue #771) or `lab-os quest-view --install` downloads one pinned
+release into the repo's `downloads/scrcpy/` (no sudo, checked against its SHA-256), and `--remove`
+deletes that folder again. A scrcpy on the PATH works too.
 
 The release brings its own adb. Two different adb versions stop each other's server, which would
 drop teleop's `adb reverse`, so scrcpy is told to use the system's adb when there is one (`ADB`).
 """
 
-import hashlib
 import logging
 import os
 import platform
 import shutil
 import subprocess
-import tarfile
 import time
-import urllib.request
-import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from lab_os import REPO_ROOT
 from lab_os.devices import Registry, load_registry
+from lab_os.downloads import Download, DownloadError, File
 
 log = logging.getLogger(__name__)
 
 VERSION = "v5.0.1"  # 2026-10-08; v4.0 fixed mirroring a Meta Quest (scrcpy issue #5913)
 URL = "https://github.com/Genymobile/scrcpy/releases/download/{v}/{name}"
-# the release's SHA256SUMS.txt
+
+
+def _file(name: str, size: int, sha256: str) -> File:
+    return File(name, URL.format(v=VERSION, name=name), size, sha256, unpack=True)
+
+
+# (system, processor) → the release's file; the checksums are in its SHA256SUMS.txt
 ASSETS = {
-    ("Linux", "x86_64"): (
+    ("Linux", "x86_64"): _file(
         "scrcpy-linux-x86_64-v5.0.1.tar.gz",
+        17_883_742,
         "9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e",
     ),
-    ("Darwin", "arm64"): (
+    ("Darwin", "arm64"): _file(
         "scrcpy-macos-aarch64-v5.0.1.tar.gz",
+        12_565_912,
         "33611e51977a8289e2e124b220f727895181ef2eb9060e0987a4dc2db9cf0d6b",
     ),
-    ("Darwin", "x86_64"): (
+    ("Darwin", "x86_64"): _file(
         "scrcpy-macos-x86_64-v5.0.1.tar.gz",
+        13_478_118,
         "31a5467a9e907f162b093267cbbab1276b15c6e709c2ea8159566a8d165beb50",
     ),
-    ("Windows", "AMD64"): (
+    ("Windows", "AMD64"): _file(
         "scrcpy-win64-v5.0.1.zip",
+        11_264_634,
         "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5",
     ),
 }
@@ -68,7 +76,7 @@ class QuestViewError(Exception):
     """Why the view can't start (a full sentence for the page)."""
 
 
-def asset() -> tuple[str, str]:
+def asset() -> File:
     key = (platform.system(), platform.machine())
     if key not in ASSETS:
         raise QuestViewError(
@@ -78,26 +86,33 @@ def asset() -> tuple[str, str]:
     return ASSETS[key]
 
 
-def install(folder: Path = FOLDER) -> Path:
+def download(folder: Path | None = None) -> Download:
+    """The pinned scrcpy, as an entry for `lab_os.downloads`. One on the PATH counts too."""
+    folder = folder or FOLDER
+    return Download(
+        name="the Quest view program scrcpy",
+        folder=folder,
+        files=(asset(),),
+        command="uv run lab-os quest-view --install",
+        where=lambda: find_scrcpy(folder),
+    )
+
+
+def needed_downloads() -> list[Download]:
+    """scrcpy, on a computer that has a pinned download."""
+    return [download()] if (platform.system(), platform.machine()) in ASSETS else []
+
+
+def install(folder: Path | None = None) -> Path:
     """Download the pinned scrcpy into `folder`, check it, unpack it. Returns the scrcpy program."""
-    name, sha = asset()
-    folder.mkdir(parents=True, exist_ok=True)
-    archive = folder / name
-    with urllib.request.urlopen(URL.format(v=VERSION, name=name), timeout=60) as r:
-        data = r.read()
-    if hashlib.sha256(data).hexdigest() != sha:
-        raise QuestViewError(f"The download of {name} doesn't match its checksum: not unpacked.")
-    archive.write_bytes(data)
-    if name.endswith(".zip"):
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(folder)
-    else:
-        with tarfile.open(archive) as t:
-            t.extractall(folder, filter="data")
-    archive.unlink()
+    folder = folder or FOLDER
+    try:
+        download(folder).get()
+    except DownloadError as e:
+        raise QuestViewError(f"scrcpy did not download ({e}).") from e
     program = downloaded(folder)
     if program is None:
-        raise QuestViewError(f"Unpacked {name}, but there's no scrcpy program in it.")
+        raise QuestViewError(f"Unpacked {asset().name}, but there's no scrcpy program in it.")
     return program
 
 

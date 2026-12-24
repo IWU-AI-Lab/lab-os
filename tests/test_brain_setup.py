@@ -2,9 +2,11 @@
 the sudo commands to paste."""
 
 import os
+from dataclasses import replace
 
 from lab_os import brain_setup as bs
 from lab_os import object_labels, plugins
+from lab_os.downloads import LIMIT, Download
 from lab_os.plugins.raspbot import checks as raspbot_checks
 from lab_os.plugins.so101 import checks as so101_checks
 from lab_os.plugins.xarm import checks as xarm_checks
@@ -64,18 +66,20 @@ def test_a_real_key_counts(tmp_path, monkeypatch):
     assert lines[1].text == "GEMINI_API_KEY"
 
 
-def test_scrcpy_is_downloaded_when_missing(monkeypatch, tmp_path):
-    from lab_os import quest_view
-
-    monkeypatch.setattr(quest_view, "find_scrcpy", lambda: None)
-    line = bs.check_scrcpy(install=lambda: tmp_path / "scrcpy")
-    assert line.state == bs.DONE
-
-    def fails():
-        raise OSError("no internet")
-
-    line = bs.check_scrcpy(install=fails)
-    assert line.state == bs.TODO and "quest-view --install" in line.run
+def test_each_download_gives_one_line(tmp_path, file_server):
+    """The list of `lab_os.downloads`: got when missing, there the next time, a failure says how."""
+    file = file_server.file("a.bin", b"abc")
+    good = Download("the good file", tmp_path / "good", (file,), "get good")
+    gone = replace(file, url=file_server.url("a.bin", b"abc") + "-nothing")
+    bad = Download("the bad file", tmp_path / "bad", (gone,), "get bad")
+    large = replace(file, size=LIMIT + 1)
+    big = Download("the big file", tmp_path / "big", (large,), "get big")
+    lines = bs.check_downloads(lambda: [good, bad, big])
+    assert [line.state for line in lines] == [bs.DONE, bs.TODO, bs.TODO]
+    assert lines[0].part == "The good file" and "HTTP 404" in lines[1].text
+    assert [line.run for line in lines] == ["", "get bad", "get big"]
+    assert not (tmp_path / "big").exists()
+    assert bs.check_downloads(lambda: [good])[0].state == bs.OK
 
 
 def test_the_labels_model_is_built_when_missing(monkeypatch, tmp_path):

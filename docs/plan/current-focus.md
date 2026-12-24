@@ -36,7 +36,6 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
 
 ## Waiting on the builder
-- **The Kokoro files on each computer that runs the brain** (lab step VO.33). Without them, GPT-Live speaks, which costs money.
 - **The lab** is off over the winter break. Next semester, start with `docs/guides/lab-checklist.md` → "First: full runs by the AI". The Raspbot's calibration steps are RB.35 to RB.38.
 - **An `ANTHROPIC_API_KEY` in `.env`** (optional): the `claude` model setup for AI tasks is not tested without it.
 - **Yahboom's autostart on raspbot1** stays for now: after each start, both programs run and the Programs panel shows "Both programs". The builder stops one from the Raspbot Control page, and may turn the autostart off for good later.

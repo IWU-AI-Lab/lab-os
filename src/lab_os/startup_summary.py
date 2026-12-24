@@ -132,9 +132,12 @@ def _voice_files_missing(voice) -> str:
         engine = local_voice.engine(voice.speak)
         if not engine.missing(voice.speaker or engine.default_voice):
             return ""
+        entry = local_voice.download(voice.speak, voice.speaker)
     except local_voice.LocalVoiceError as e:
         return f". {e}"
-    return f". {voice.speak} has no files here. Run: uv run lab-os voice get {voice.speak}"
+    if entry.by_itself:  # the start gets it (lab_os.downloads)
+        return f". {entry.title} is not here yet: lab-os downloads it at the start"
+    return f". {entry.title} has no files here. Run: {entry.command}"
 
 
 def ai_lines(brain) -> list[Line]:

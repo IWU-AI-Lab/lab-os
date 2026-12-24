@@ -50,6 +50,7 @@ The green arms may be unplugged during lab-os testing. Don't assume they're ther
 - **Read the brain's log when a lab result says something went wrong** (quick job 85): `uv run lab-os logs --at 18:14` (the time the builder wrote) prints the minutes around it; `uv run lab-os logs` prints the end. Run it on the computer that ran the brain. The log is in `config/local/logs/` (not in git, 4 days kept).
 - **New ideas go into `docs/plan/ideas.md`, not code**, unless they are part of the current focus in `docs/plan/current-focus.md`. `docs/plan/ideas.md` is the single source of truth for ideas; don't list them in other docs. The long-term direction is `docs/plan/vision.md` (areas, not tasks).
 - **Secrets never in git**: real values in `.env` (gitignored); `.env.example` lists names with fake values.
+- **A feature that needs a downloaded file adds it to the one list** (issue #771): `needed()` in `src/lab_os/downloads.py`, with its size and SHA-256. It does not ask the builder to run a command.
 - **Works offline**: no CDN or internet-loaded code in the web pages. Browser libraries are vendored in `src/lab_os/web/vendor/` (versions + licenses in its README); robot models in `models/`.
 - **Shared joint names** for all arms (`shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`, degrees); each driver maps them to its own servos.
 - **Small commits, branch per feature**; `main` always runs. Demo only from a tagged version.
@@ -88,7 +89,7 @@ uv run lab-os logs --at 18:14              # the brain's log around a time (no -
 uv run lab-os usb                          # every USB device under its controller (docs/guides/plug-in.md)
 uv run lab-os raspbot deploy               # the Raspbot page's program to raspbot1 (docs/guides/raspbot.md)
 uv run lab-os labels build                 # the Raspbot labels' model from config/labels.yaml (models/labels/)
-uv run lab-os voice get kokoro             # the assistants' voice: its model files, once (downloads/voices/)
+uv run lab-os voice get kokoro             # the assistants' voice by hand (`serve` and `setup` download it by themselves)
 ```
 Message format between clients and the brain: `docs/dev/protocol.md`. Keep it updated when adding message types. The lab-os core (brain, slots, plug-ins) should grow out of the teleop code, not be designed up front.
 
