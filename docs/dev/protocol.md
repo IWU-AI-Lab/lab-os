@@ -53,6 +53,7 @@ Sent every XR frame (72–120 Hz on a Quest).
   `"webcam"` from the webcam page (`/webcam`, preview 2, 2026-11-19; `docs/archive/guides-2026-11-25/webcam-teleop.md`): the same as `"hands"` (`grip` = the left pinch or Space held), but only `hands.right`, no `frame` (relative only) and `quat` the hand's turn from the camera (since 2026-11-22, quick job 88; `[0, 0, 0, 1]` when it can't be measured, so the wrist holds). `pos` counts the hand's moves 0.8 times, toward and away 0.4 times (1.5 from quick job 88 to quick job 120). `pivot` is `"wrist"` (below). `trigger` is 1 from a right pinch or a fist, and stays 1 until the hand opens (quick job 120). `pos` is in metres estimated from one camera (toward/away from the hand's size in the picture). It's `null` while the right hand is out of the picture; after that the page sends `grip` 0 until the clutch is let go and pressed again. The server doesn't read `source`.
 - `pivot` (optional, since 2026-11-25, quick job 120): `"wrist"` when a turn of the hand turns the gripper about the wrist (the hand moves the wrist point; only `wrist_flex` moves for a tilt). Without it the gripper point stays and the whole arm moves to tilt it (the Quest). Only a relative grab on an arm with kinematics uses it.
 - `pos` / `quat` are `null` when tracking is lost. The arm holds. If the grip was held, the arm freezes, and the grip must be released and pressed again when tracking is back, as after STOP (issue #628). A missing hand key counts the same. With `source: "hands"`, the page also sends the right hand's `pos` and `quat` as `null` while the left hand (the pinch) is out of view.
+- `stop` (optional, issue #772): the number of the press of A or X, in each frame until one of the buttons is let go. The brain answers it with `stop_received`, as the `number` of a `stop`. A copy of this STOP comes as a `stop` message with the same number.
 - `estimated` (optional, per hand, issue #648): `true` while the headset's cameras do not see the controller or the hand, and `pos` is an estimate (WebXR's `emulatedPosition`). The arm holds at once. When the position is real again within 0.5 s and the grip is still held, the arm follows again from the new hand position (1:1: only with the hand within `capture_cm` of the gripper). After a longer gap, or with the hand too far in 1:1, the arm freezes and the grip must be released and pressed again. A release counts only with a real position. With `source: "hands"`, the right hand is `estimated` also while the left hand (the pinch) is. The buttons count as usual: A/X stops.
 - `trigger`, `grip`: 0..1 (analog).
 - `buttons.a` is the lower face button on **either** controller (A on the right, X on the left); `buttons.b` is the upper one (B / Y). With two arms, either one stops both arms. A press is the same as `stop`, from any page, also while the AI tools or another page have control (issue #628). The rest of the message is still ignored then.
@@ -94,12 +95,13 @@ The XR session ended (user exited, headset removed, Esc in desktop control). Fro
 ### `stop`
 A STOP button, from any page of any robot, also a view-only page (issue #750). `targets`: robots' names (`devices.yaml`), `"ai"` (Stop AI) or `"all"` (Stop All). With no target, or with a robot that is not here, it is Stop All. `device`: the screen's name.
 ```json
-{"type": "stop", "targets": ["so101-white"], "device": "pi7"}
+{"type": "stop", "targets": ["so101-white"], "device": "pi7", "number": "1f3k2-9qz-77ab-c04"}
 ```
 - `lab_os.stop_desk` does it. It sets the marks (`lab_os.stops`), then sends each robot's stop command at once. It waits for no running tool and no other robot. It always sends the command again, so a second STOP tries again (issue #623).
 - A STOP of `so101-green`, and Stop All, also end LeRobot Control, the trained policy and LeLab's movements. Stop AI ends only the trained policy and LeLab's inference. The brain sends LeLab's own stops (`POST /stop-teleoperation`, `/stop-recording`, `/stop-replay`, `/stop-inference` on port 8000), and asks its `…-status` calls. It never stops a training or LeLab itself.
 - A or X in an `xr_input` stops the arms of Arm Control. A and X together are Stop All.
-- The pages send every `stop` through `/web/stops.js` and `/web/stop.js` on this WebSocket. With no connection, the page says "STOP not sent" and keeps the STOP. It sends it when the connection comes back within 5 s, and never later (issue #751).
+- `number` (issue #772): no other STOP has it, also not from another page. The brain answers with `stop_received` before it does anything else. The same number counts once, also after a Resume: the brain answers again and presses nothing. A STOP that arrives late for the first time counts. With no number, there is no answer.
+- The pages send every `stop` through `/web/stops.js` and `/web/stop.js` on this WebSocket. The page says "STOP not sent" at once when it has no connection (issue #751), and 0.5 s after the press when no answer came (issue #772). Then it closes the connection, opens a new one and sends the same STOP again, with the same number. It does this only in the 5 s after the press, and never later. A `resume` has no number, and the page never sends it again.
 
 ### `resume`
 A Resume button. The brain takes it only from a screen that may drive. It moves nothing and starts nothing.
@@ -109,6 +111,13 @@ A Resume button. The brain takes it only from a screen that may drive. It moves 
 Each robot, and the AI, has two marks: stopped by its own button, and stopped by Stop All. Resume of a robot or of the AI clears both marks of that one. `"all"` clears only the marks of Stop All. After it, each page that holds a button, a stick, a grip or a key must let go first.
 
 ## Server → client
+
+### `stop_received`
+The answer to a `stop` with a `number`, or to an `xr_input` with a `stop` (issue #772). Only the page that sent it gets it, before all its waiting messages.
+```json
+{"type": "stop_received", "number": "1f3k2-9qz-77ab-c04"}
+```
+It says that the brain has the STOP. It does not say that a robot stopped: see `failed` in `stops`.
 
 ### `stops`
 What is stopped, and the words near each STOP (issue #750). It comes when a page connects, at once after a press, and at each change.

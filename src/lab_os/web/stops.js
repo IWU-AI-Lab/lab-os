@@ -2,7 +2,8 @@
 // is stopped (`lab_os.stops`) and tells each page (the `stops` message, docs/dev/protocol.md). STOP goes over the
 // page's shared link (/static/link.js), never over a robot's own socket and never over HTTP: a page's camera
 // streams can use up the browser's connections.
-//   pressStop(["raspbot1"])        a STOP: robots' names, AI or ALL. No connection: "STOP not sent" (/web/stop.js)
+//   pressStop(["raspbot1"])        a STOP: robots' names, AI or ALL. No answer: "STOP not sent" (/web/stop.js)
+//   sentStop(link, targets, number)   a STOP that went out in another message of this link, with its number
 //   pressResume(["raspbot1"])      its Resume; the brain takes it only from a screen that may drive
 //   onStops(fn)                    fn(state) now, and at each change; state is null before the brain's first word
 //   stopState(targets)             {stopped, said, failed, warning, name}: these targets together
@@ -14,6 +15,7 @@
 //                                  with a STOP button of its own (`quiet()`: the hub's open page has one)
 import { anyLink, getLink } from "/static/link.js";
 import { deviceName } from "/web/device.js";
+import { unsent } from "/web/stop.js";
 import { STOP_FAILED } from "/web/words.js";
 
 export const ALL = "all", AI = "ai";
@@ -36,11 +38,16 @@ function use() {
   return link;
 }
 
-/** The shared link's STOPs that did not go out (/web/stop.js), for the headset's own message. */
-export const unsentStops = () => use().stops;
+/** The page's STOPs that the brain did not answer (/web/stop.js), for the headset's own message. */
+export const unsentStops = () => unsent;
 
-export function pressStop(targets) {
-  return use().stops.send({ targets, device: deviceName() });
+/** `number`: the press has one already (A or X in the headset). */
+export function pressStop(targets, number = "") {
+  return use().stops.send({ targets, device: deviceName(), number });
+}
+
+export function sentStop(on, targets, number) {
+  on.stops.sent({ targets, device: deviceName(), number });
 }
 
 export function pressResume(targets) {

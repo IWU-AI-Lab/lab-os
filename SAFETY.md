@@ -33,7 +33,7 @@ A STOP never closes LeLab. LeLab does not know about Resume: it can move the arm
 
 **When a page shows red words:**
 - **STOP not confirmed:** the robot can still move. Press STOP again. If the words stay, switch off the robot's power.
-- **STOP not sent:** the page has no connection to the brain. Press STOP on another screen. The page sends that STOP only if the connection comes back within 5 seconds.
+- **STOP not sent:** the brain did not answer. The page has no connection, or no answer came in 0.5 seconds. Press STOP on another screen. The page sends that STOP again only in the 5 seconds after the press. When the brain has it, the words go away. This does not say that the robot stopped: look at the robot.
 - **"The green arm may still hold or move":** LeRobot did not end in its normal way. Hold the arm, and switch off its power.
 
 **The brain's end:** `Ctrl+C` in the brain's terminal, or **Shut down lab-os** (only on the brain's computer), makes an SO-101 go **limp**. Hold it, or park it low first.

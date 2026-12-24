@@ -29,8 +29,8 @@ export const STOP_FAILED = "STOP not confirmed: press STOP again";
 /** The same for a pill in a page's bar: longer words moved the STOP button to a second row. */
 export const STOP_FAILED_PILL = "STOP not confirmed";
 
-/** STOP pressed while the page has no connection to the brain (issue #751; /web/stop.js): it did not go out. */
-export const STOP_NOT_SENT_ROWS = ["STOP not sent: no connection to the brain.", "Press STOP on another screen."];
+/** A STOP that the brain did not answer: no connection (issue #751), or no answer in 0.5 s (issue #772; /web/stop.js). */
+export const STOP_NOT_SENT_ROWS = ["STOP not sent: no answer from the brain.", "Press STOP on another screen."];
 export const STOP_NOT_SENT = STOP_NOT_SENT_ROWS.join(" ");
 
 /** A frozen arm's pill: `arm` has `stop_failed`, `stopped` (which STOP is on, issue #750) and `needs_release` (the
