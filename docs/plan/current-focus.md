@@ -5,12 +5,10 @@
 **The goal (the builder):** elegant, streamlined and modular. Simple, but not so simple that it misses the need. The order below is flexible, and independent parts run in parallel.
 
 ## Now
-1. **Small safety fixes.** Lane 1: #728 (a task on the fake arm and a real arm plugged in later), #753 (the test mode never opens a brain with real robots). Lane 2: #729 (two texts in the headset), #752 (a program moves only its task's robot). Lane 3: #751 (STOP with no connection says so).
-2. **The STOP overhaul** (#750, after #751): Stop All, Stop for each robot and Stop AI, each with its Resume. One rule: a STOP stops exactly what its name says. It stops only what moves a robot: training, the conversation and pages continue. The builder agreed to its tables on 2026-12-23. Lane 2.
-3. **The voice** (#675, lane 3): OpenAI stops `tts-1-hd` on **2027-01-06** and `gpt-4o-mini-transcribe` on 2027-02-26. The speaking is built (2026-12-23): Kokoro, then GPT-Live, then Gemini. The hearing stays open.
-4. **The Helios Core** (#755, lane 4): on the hub, beside Classic, for each device. Then the builder looks, and we change it together.
-5. **The live mode** (#756, lane 5): the hub's tools only, no robot, with Gemini and OpenAI from the start.
-6. **One speed scale,** then **permissions for each device and robot,** with the guest QR code and the screen locks. Each part replaces old settings; it does not add a second system beside them.
+**Done on 2026-12-23 and 2026-12-24, not tried with the real robots:** the small safety fixes, the STOP overhaul (#750, #751, #772), the voice (#675: the hearing stays open, OpenAI stops `gpt-4o-mini-transcribe` on 2027-02-26), the Helios Core (#755), the live mode's first job (#756) and the downloads at the start (#771). Lab steps: SD.65 to SD.71 and VO.33 to VO.37.
+
+**Next:**
+1. **One speed scale,** then **permissions for each device and robot,** with the guest QR code and the screen locks. Each part replaces old settings; it does not add a second system beside them.
    - To replace: `--speed`, the venue's `max_speed_scale`, the Raspbot's Max Speed and the ROS 2 maxima; May drive, Full Access, The Assistant May Move the Arm, AI Tasks and `drive_from`.
    - To keep: the freeze when the input stops, the soft limits, the floor, one controller for each robot, and the green arms' rules.
    - The arms start with a Custom maximum of 50 %, and the Raspbots get 100 %.
@@ -24,11 +22,11 @@ Grow out of the existing code. Fake first and offline first. Claim only what is 
 ## Steps
 The Current Project panel reads this list: each step's **bold title** is what the hub shows. A finished step gets `(done YYYY-MM-DD)` right after its title.
 
-1. **Small safety fixes.** #728, #729, #751 to #753.
-2. **The STOP overhaul.** #750.
-3. **The new voice.** #675, before 2027-01-06.
-4. **The Helios Core.** #755. Classic stays.
-5. **The live mode, first job.** #756. The hub's tools, no robot.
+1. **Small safety fixes.** (done 2026-12-23) #728, #729, #751 to #753.
+2. **The STOP overhaul.** (done 2026-12-23) #750.
+3. **The new voice.** (done 2026-12-23) #675. The hearing stays open, before 2027-02-26.
+4. **The Helios Core.** (done 2026-12-23) #755. Classic stays.
+5. **The live mode, first job.** (done 2026-12-23) #756. The hub's tools, no robot.
 6. **One speed scale.**
 7. **Permissions for each device and robot.** With guests and screen locks.
 
@@ -36,6 +34,8 @@ The Current Project panel reads this list: each step's **bold title** is what th
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
 
 ## Waiting on the builder
+- **A look at the Helios Core and a try of the live mode,** then the choices for the next jobs.
+- **Lab step SD.71 before a real robot relies on the new STOP.**
 - **The lab** is off over the winter break. Next semester, start with `docs/guides/lab-checklist.md` → "First: full runs by the AI". The Raspbot's calibration steps are RB.35 to RB.38.
 - **An `ANTHROPIC_API_KEY` in `.env`** (optional): the `claude` model setup for AI tasks is not tested without it.
 - **Yahboom's autostart on raspbot1** stays for now: after each start, both programs run and the Programs panel shows "Both programs". The builder stops one from the Raspbot Control page, and may turn the autostart off for good later.
