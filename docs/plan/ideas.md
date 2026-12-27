@@ -39,6 +39,25 @@ From the first draft of the core focus (2026-10-30); the builder chose the hub f
 - **Robots report in:** a stand-in "network robot" over a WebSocket on `localhost` first, then real ones over the router. **`xarm1` is the second robot through the core.**
   - **Why it matters now (the builder, 2026-11-12):** the brain desktop's USB is full (6 rear USB-A + 1 front: keyboard and mouse, the 2 green cameras, the 2 green arms, the xArm in the front one; the Quest on USB-C), so the white arm and its cameras can only go in by unplugging the greens. Arms (white, green or xArm) could hang off a Pi, a Jetson, an unused ThinkCentre or the other desktop, with a small lab-os "robot node" running there (deployed by rsync, robots stay thin) and driven from the brain or any screen. Someone reportedly had trouble with arms on a Jetson (to check: the USB-serial driver for the arms' CH340 chips on the Jetson's kernel). The green arms only through the training launcher's rules.
 
+### Offline lite mode: local hearing (speech-to-text)
+The offline lite mode is a decided plan (`docs/plan/log.md` → "Mobility, portability & remote access"): the assistant still works with no internet. **Hearing is the part that is missing** (the builder, 2026-12-27; not now, after the UI and UX overhaul).
+
+| Part of a question | With no internet today |
+|---|---|
+| The wake word | Works: openWakeWord on the brain |
+| **Hearing (speech to text)** | **Does not work: `gpt-transcribe` and its backup, Gemini, are both services** |
+| The answer | Only by hand: the `local` setup (Ollama, `qwen3:4b`, `docs/dev/chat.md`). Nothing changes to it by itself. How well it uses the hub's tools is not tested |
+| Speaking | Works: Kokoro on the brain |
+
+- **What:** a speech-to-text model on the brain. First as the backup when a service cannot hear, before Gemini. It can become the default if it hears as well, as Kokoro did for speaking. The cost is not a reason (an hour of speech costs about $0.27); no internet and privacy are.
+- **First step:** a comparison with `gpt-transcribe`, on the builder's own recordings with the robots' names ("Raspbot", "xArm", "SO-101") and with the lab's noise. Measure the errors, the time on the processor and on the graphics card, and the memory. Change nothing until the builder chooses. Look at the ranking again first: new models come every few weeks.
+- **Candidates (the web, 2026-12-27; nothing was tested here).** Words wrong, Artificial Analysis AA-WER v2.2, each model's best result. `gpt-transcribe`: 3.3 %.
+  - Small enough for the brain, probably: **Parakeet TDT 0.6B v3** (NVIDIA, 4.5 %; probably fast enough on the processor, with `onnx-asr`; lab-os has onnxruntime already), **Whisper Large v3** (3.9 %), **Qwen3-ASR 1.7B** (not in this ranking; near the top of the Open ASR Leaderboard).
+  - Better than `gpt-transcribe`, but too large for a 12 GB graphics card (an estimate): Salesforce SOV-Transcribe-1 (2.2 %; it takes a list of special words), Mistral Voxtral Small (2.7 %), NVIDIA Nemotron 3.5 Transcribe (2.8 %).
+  - Not a part for lab-os: FluidVoice, a dictation app with these models inside. No way was found to send it sound from another program.
+- **Watch out:** the graphics card is shared with training. Whisper can write words when nobody talks (`docs/dev/GOTCHAS.md`, search "push-to-talk press of 0.5 s"): the guard in `src/lab_os/ai/speech.py` must catch it. Check each license. The model's files go in the one list of downloads (`src/lab_os/downloads.py`).
+- **Plugs into:** `config/models.yaml` → `voices` (`hear`), `src/lab_os/ai/speech.py`, and `docs/dev/voice-models.md` for the results.
+
 ### Troubleshooting suite
 Was "Up next" after teleop (decision 2026-10-24); the builder chose the core first (2026-10-30). Its roll call / health checks start in the core focus; the rest waits here: microphone (level meter, noise, record + play back), cameras (live view, "is it sending images?"), robots (live joints; a test wiggle only with the builder's OK), network (reachable? delay?), accounts (API keys present and working, credits), Quest connected. Each check writes a **report file** humans and agents can read. *Why:* the roll call will find problems, and the builder, a future maintainer or an AI agent need an easy way to diagnose them.
 
@@ -567,7 +586,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 
 ### Voice beyond push-to-talk
 - **Built (focus step 7, 2026-11-12):** push-to-talk, dictation and the wake word through the speech-to-text → chat → text-to-speech pipeline (`docs/archive/guides-2026-11-25/voice.md`). The routes and prices compared on 2026-11-10 (OpenAI, Gemini, local, realtime): `docs/archive/focus-2026-11-13-hub-voice-ai.md` → "Step 7, concretely".
-- **What stays here:** a realtime service for demos (faster, handles interruptions); a **local** speech-to-text → model → text-to-speech pipeline (e.g. faster-whisper + Piper on the brain) as the **offline lite mode** fallback; tool calls from the voice model through our tools + safety layer; venues need internet for cloud voices.
+- **What stays here:** a realtime service for demos (faster, handles interruptions); the local pipeline for no internet is now "Offline lite mode: local hearing" above; tool calls from the voice model through our tools + safety layer; venues need internet for cloud voices.
 - **Other triggers later:** a big USB button, or an IR remote (like the builder's Raspbot voice project).
 - **Plugs into:** triggers slot, conversation manager, model router.
 
