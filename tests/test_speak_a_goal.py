@@ -52,7 +52,7 @@ async def brain(aiohttp_server, aiohttp_client, tmp_path, key, monkeypatch):
     arm.connect()
     b.app = create_brain_app(
         TeleopLoop(arm=arm, inputs=InputState()),
-        Venue("v", ("fake-arm",), True, 0.5),
+        Venue("v", ("fake-arm",), True),
         chat=chat,
         persona=lambda: Persona(id="p", display_name="P", voice="test", wake_word="hey_jarvis"),
         voices=lambda: {"test": voice},
@@ -259,9 +259,9 @@ async def test_the_assistant_hears_which_setting_is_missing(brain, another_scree
 
 async def test_no_motion_and_a_public_venue(brain):
     arm = brain.app[TOOLS].name
-    brain.app[BRAIN].venue = Venue("v", ("fake-arm",), True, 0.5, public=True)
+    brain.app[BRAIN].venue = Venue("v", ("fake-arm",), True, public=True)
     assert "public venue" in await brain.refused(arm)
-    brain.app[BRAIN].venue = Venue("v", ("fake-arm",), False, 0.5)
+    brain.app[BRAIN].venue = Venue("v", ("fake-arm",), False)
     assert "Robots May Move" in await brain.refused()
 
 

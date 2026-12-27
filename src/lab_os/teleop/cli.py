@@ -19,6 +19,8 @@ from lab_os.devices import PortNotAllowed, load_registry, plugged_in_arms, table
 from lab_os.kinematics import kinematics_for
 from lab_os.robots.base import Arm, MotorsNotAnswering
 from lab_os.robots.fake import FakeArm
+from lab_os.robots.profiles import profile_for
+from lab_os.speeds import LIMITS, START_SPEED
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.mapping import MODES, ClutchMapper, MappingConfig
 from lab_os.teleop.messages import JointFrame, parse_frame, parse_joint_frame
@@ -185,7 +187,7 @@ def _open_arm(option: str, name: str, venue) -> Arm:
 
 
 def _arm_loop(arm: Arm, venue, speed: float, inputs: InputState, hand: str) -> TeleopLoop:
-    """One arm's teleop loop under the venue's caps, following the `hand` controller."""
+    """One arm's teleop loop under the venue's limits, following the `hand` controller."""
     kin = kinematics_for(arm.model)
     log.info(
         "mapping: %s for model %s",
@@ -208,9 +210,9 @@ def _arm_loop(arm: Arm, venue, speed: float, inputs: InputState, hand: str) -> T
             config=MappingConfig(hand=hand, floor_m=teleop_floor_m(venue, arm.name)),
             kinematics=kin,
         ),
-        speed_scale=speed,
-        max_speed_scale=venue.speed_cap_scale,
-        one_to_one_deg_per_s=venue.one_to_one_cap,
+        speed_scale=speed,  # the loop keeps it at or below the arm's limit
+        follow_deg_per_s=profile_for(arm.model).follow_deg_per_s,
+        one_to_one=venue.one_to_one,
         # real servos: temperature, load and voltage every 5 s, one file per run (not in git)
         health_log=HEALTH_DIR / f"{datetime.now():%Y-%m-%d_%H%M%S}_{arm.name}.jsonl"
         if hasattr(arm, "read_health")
@@ -224,6 +226,7 @@ def make_loop(args) -> TeleopLoop:
     (`TeleopLoop.left`)."""
     try:
         venue = load_venue(args.venue)
+        LIMITS.load(venue.name)  # each robot's Max Speed here, and the Master Max Speed
     except config.ConfigError as e:
         raise SystemExit(str(e)) from None
     args.auto_arm = (
@@ -243,8 +246,7 @@ def make_loop(args) -> TeleopLoop:
     left_name = getattr(args, "left_arm", None)
     if left_name and left_name == args.arm and not args.arm.startswith("fake"):
         raise SystemExit(f"--left-arm {left_name}: that's --arm too. Choose another arm.")
-    # the venue's top speed is where it starts; with the speed cap off, --speed may go higher
-    speed = min(args.speed, venue.speed_cap_scale) if args.speed else venue.max_speed_scale
+    speed = args.speed or START_SPEED
     try:
         arm = _open_arm("--arm", args.arm, venue)
     except SystemExit as e:
@@ -265,7 +267,7 @@ def make_loop(args) -> TeleopLoop:
     log.info(
         "venue %s: speed scale %s, arm: %s (joints: %s)",
         venue.name,
-        speed,
+        min(speed, LIMITS.limit(arm.name)),
         arm.name,
         ", ".join(arm.joint_names),
         extra=term.ROUTINE,
@@ -472,7 +474,7 @@ def add_arm_args(parser: argparse.ArgumentParser) -> None:
         "--arm. fake = a second software SO-101 (docs/guides/quest-setup.md → Two arms at once)",
     )
     parser.add_argument(
-        "--speed", type=float, help="speed scale, capped at the venue's max_speed_scale"
+        "--speed", type=float, help="Speed at the start, up to the robot's limit (0.5 = 50 %%)"
     )
 
 

@@ -115,6 +115,15 @@ dl.facts dd { margin: 0; font: 500 0.95rem/1.4 var(--f-ui); color: var(--text); 
 select, input[type="number"], input[type="text"] { font: 500 0.9rem/1.2 var(--f-ui); color: var(--text); background: color-mix(in srgb, var(--bg) 70%, transparent); border: 1px solid var(--line); padding: 0.45rem 0.6rem; min-height: 2.3rem; }
 select:focus-visible, input:focus-visible { outline: 1px solid var(--c); border-color: var(--c); }
 input[type="range"] { accent-color: var(--c); }
+/* the Speed slider and the Max Speed box of every robot's page (/web/speed.js) */
+.speed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+.speed input { width: 100%; min-height: 2.6rem; margin: 0; }
+.speed output { font-variant-numeric: tabular-nums; color: var(--c); }
+.max-speed { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+.max-speed > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.max-speed input[type="number"] { width: 4.8rem; min-width: 0; flex: none; text-align: right; margin-left: auto; }
+.limited { display: block; margin-top: 0.25rem; font: var(--w-lines) 0.8rem/1.3 var(--f-lines); color: var(--accent); }
+.limited:empty { display: none; }
 input[type="checkbox"] { accent-color: var(--c); width: 1.05rem; height: 1.05rem; }
 kbd { display: inline-block; min-width: 1.7em; padding: 0.1em 0.4em; margin-right: 0.15em; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); font: 0.78rem/1.5 var(--f-mono); text-align: center; color: var(--hot); }
 /* the key that presses STOP, on the button itself: small dim text, "(X)" (quick job 164; quick job 161 drew a key,

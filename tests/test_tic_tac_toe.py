@@ -60,7 +60,7 @@ async def make():
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    venue = Venue("test", ("fake-arm",), True, 1.0, ai_tools={"deg_per_s": 900})
+    venue = Venue("test", ("fake-arm",), True, ai_tools={"deg_per_s": 900})
     return RobotTools(loop, venue, {"ws": None}), asyncio.create_task(loop.run())  # real poses
 
 
@@ -178,7 +178,7 @@ def snap(tmp_path, monkeypatch):
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    return RobotTools(loop, Venue("lab", (), True, 0.5), {"ws": None}, poses={})
+    return RobotTools(loop, Venue("lab", (), True), {"ws": None}, poses={})
 
 
 async def test_camera_snapshot_with_the_board(snap, monkeypatch, tmp_path):

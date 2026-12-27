@@ -49,6 +49,7 @@ from lab_os.plugins.raspbot.calibration import (
 )
 from lab_os.plugins.raspbot.driver import INPUT_STOPPED, NO_READING, TURN, RaspbotDesk, percent
 from lab_os.plugins.raspbot.moves import Move, Mover, now
+from lab_os.speeds import LIMITS
 
 log = logging.getLogger(__name__)
 
@@ -181,7 +182,7 @@ class Calibrator:
         """For the Calibration panel."""
         desk, cal = self.desk, self._kept if self.running else self.desk.calibration
         top = min((cal.top(d) for d in (*TURNS, *DRIVES)), default=0)
-        above = cal.measured and desk.max_speed > top + 0.005
+        above = cal.measured and desk.limit > top + 0.005
         return {
             "running": self.running,
             "step": self.steps[self.step] if self.running else "",
@@ -263,7 +264,7 @@ class Calibrator:
             desk._ai_tools.discard(AI_TOOL.get())
             if desk.person_limit is None:  # no person moved the slider since
                 desk.person_limit = limit
-                desk._change_speed(min(speed, desk.max_speed))
+                desk._change_speed(min(speed, desk.limit))
             log.info("raspbot: the calibration, %.0f s: %s", now() - started, self.message)
 
     def _keep(self, cal: Calibration) -> None:
@@ -342,7 +343,7 @@ class Calibrator:
     async def _wall(self) -> None:
         """The start: the wall is at the right distance."""
         self.heading = 0.0  # how far the car is turned from the start
-        self.top = self.desk.max_speed
+        self.top = self.desk.limit
         self.home_mm = await self._distance()
         if self.home_mm is None or not WALL_MM[0] <= self.home_mm <= WALL_MM[1]:
             seen = "no wall" if self.home_mm is None else f"something at {self.home_mm / 10:.0f} cm"
@@ -370,7 +371,8 @@ class Calibrator:
             return f"The car does not {what} reliably at 100 %. Charge the battery."
         return (
             f"The car does not {what} reliably at {top}. Charge the battery. If that does not "
-            f"help, it needs a Max Speed of about {percent(needs)} %: set it, then start again."
+            f"help, it needs a {LIMITS.limit_name(self.desk.name)} of about {percent(needs)} %: "
+            "set it, then start again."
         )
 
     def _check(self) -> None:
@@ -379,8 +381,8 @@ class Calibrator:
         if why:
             stop = why[0] == "stopped"
             raise Ended("STOP ended the calibration." if stop else why[1])
-        if self.desk.max_speed != self.top:
-            raise Ended("Max Speed changed during the calibration. Start it again.")
+        if self.desk.limit != self.top:
+            raise Ended("The speed limit changed during the calibration. Start it again.")
         if self.desk.person_limit is not None:
             raise Ended("A person moved the Speed slider during the calibration. Start it again.")
 

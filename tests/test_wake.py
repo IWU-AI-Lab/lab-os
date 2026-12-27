@@ -156,7 +156,7 @@ def test_the_turn_timing_line():
 
 def test_the_venue_decides():
     def venue(**kw):
-        return Venue("v", (), True, 0.5, **kw)
+        return Venue("v", (), True, **kw)
 
     assert venue().wake_word_on and not venue(public=True).wake_word_on
     assert venue(public=True, wake_word=True).wake_word_on

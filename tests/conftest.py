@@ -93,6 +93,17 @@ def _nothing_stopped_and_no_lelab(monkeypatch):
     MARKS.__init__()
 
 
+@pytest.fixture(autouse=True)
+def _every_robot_at_100_percent(_no_env_file_and_default_place):
+    """No speed limit of an earlier test stays on (`lab_os.speeds.LIMITS` is for the whole process),
+    and each test reads its own place's files (issue #776)."""
+    from lab_os.speeds import LIMITS
+
+    LIMITS.__init__()
+    yield
+    LIMITS.__init__()
+
+
 @pytest.fixture
 def locked():
     """A registry with off-limits devices: the lab has none since step 11 (the green arms are

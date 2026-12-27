@@ -62,7 +62,7 @@ MISSING = {
     BRAIN: "only the brain's own computer may do this",
 }
 ANY_SCREEN = {"open_on_device", "bring_back", "set_up_the_room", "say_aloud"}
-DRIVING_SCREEN = {"teleop_speed", "teleop_mode", "change_device_setting"}
+DRIVING_SCREEN = {"teleop_speed", "teleop_mode", "change_device_setting", "set_max_speed"}
 
 
 def _moves_a_robot(ann) -> bool:  # mcp_server.MOVE

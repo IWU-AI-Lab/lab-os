@@ -1,6 +1,7 @@
 """Venue profiles (<place>/venues/<name>.yaml, with the place's local/venues/<name>.yaml merged over
 it): which devices are active, how cautious to be."""
 
+import logging
 import math
 import os
 from dataclasses import dataclass, field
@@ -8,27 +9,25 @@ from pathlib import Path
 
 from lab_os import config
 
+log = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class Venue:
     name: str
     active_devices: tuple[str, ...]
     motion_allowed: bool
-    max_speed_scale: float
     reset_after_s: float | None = None  # hub: back to the start screen; None = the theme's value
     ai_tools: dict = field(default_factory=dict)  # limits for the AI tools (lab_os.tools.robot)
     public: bool = False  # a public screen: the hub hides internal details (AI spend, later IPs)
     persona: str | None = None  # this venue's persona; None (`default` or left out) = the place's
-    # teleop's 1:1 mode: the fastest a joint may turn (°/s). 0 = no 1:1 here; inf = no software cap
-    # (the servos' own top speed). `one_to_one_max_deg_per_s` in the venue file.
-    one_to_one_deg_per_s: float = 0.0
+    one_to_one: bool = False  # Arm Control's 1:1 mode is available here (left out = off)
     # the wake word on screens that chose it; None (`default`) = off on a public venue
     wake_word: bool | None = None
     # Safety limits that can be switched off (`limits:` in the venue file; on by default). Never off
     # on a public venue or one with `limits_locked: true`. The soft joint limits and one
     # controller at a time can't be switched off at all.
     per_move_limit: bool = True  # the AI tools: max_joint_change_deg / max_move_cm per call
-    speed_cap: bool = True  # max_speed_scale and one_to_one_max_deg_per_s
     floor: bool = True  # the AI tools' min_z_cm and teleop's floor (the same number)
     limits_locked: bool = False
     # a venue for visitors (quick job 35): the hub hides Settings and the AI spend, shows the
@@ -52,44 +51,14 @@ class Venue:
 
     @property
     def limits_off(self) -> list[str]:
-        """Which switchable limits are off: `per_move`, `speed_cap`, `floor`."""
-        on = {"per_move": self.per_move_limit, "speed_cap": self.speed_cap, "floor": self.floor}
+        """Which switchable limits are off: `per_move`, `floor`."""
+        on = {"per_move": self.per_move_limit, "floor": self.floor}
         return [name for name, is_on in on.items() if not is_on]
-
-    @property
-    def speed_cap_scale(self) -> float:
-        """The highest speed scale teleop and the AI tools may use (1 = the cap is off)."""
-        return self.max_speed_scale if self.speed_cap else 1.0
-
-    @property
-    def one_to_one_cap(self) -> float:
-        """Arm Control 1:1's top joint speed: the venue's, or none (inf) with the cap off. 1:1
-        that's switched off (`off`, 0) stays off: that's a mode, not a limit."""
-        if self.speed_cap or self.one_to_one_deg_per_s == 0:
-            return self.one_to_one_deg_per_s
-        return math.inf
 
     @property
     def floor_cm(self) -> float:
         """The lowest the gripper and wrist may go (cm above the table); -inf with the floor off."""
         return float(self.ai_tools.get("min_z_cm", 1.0)) if self.floor else -math.inf
-
-
-def one_to_one_speed(value) -> float:
-    """`one_to_one_max_deg_per_s`: a number (°/s), `off` (or left out, 0) or `none` (no cap)."""
-    if value is None or value is False:
-        return 0.0
-    text = str(value).strip().lower()
-    if text in ("", "off", "0"):
-        return 0.0
-    if text == "none":
-        return float("inf")
-    speed = float(text)
-    if speed < 0:
-        raise config.ConfigError(
-            f"one_to_one_max_deg_per_s must be ≥ 0, off or none, not {value!r}"
-        )
-    return speed
 
 
 def _on_off(value, key: str) -> bool | None:
@@ -104,15 +73,38 @@ def _on_off(value, key: str) -> bool | None:
     raise config.ConfigError(f"{key} must be on, off or default, not {value!r}")
 
 
-LIMITS = ("per_move", "speed_cap", "floor")
+LIMITS = ("per_move", "floor")
+# Before issue #776 the venue had the speed limits. A place that still has them starts: they do
+# nothing. Each robot has its Max Speed now, and the place has the Master Max Speed (lab_os.speeds).
+OLD_SPEED_KEYS = ("max_speed_scale", "one_to_one_max_deg_per_s")
+OLD_SPEED_LIMIT = "speed_cap"
+_said_old: set[tuple[str, ...]] = set()  # the venues whose old keys are in the log
+
+
+def _old_speed_keys(raw: dict, folder: Path, name: str) -> None:
+    """Say once in the log that a venue's old speed keys are not used."""
+    limits = raw.get("limits")
+    old = [k for k in OLD_SPEED_KEYS if k in raw]
+    if isinstance(limits, dict) and OLD_SPEED_LIMIT in limits:
+        old.append(f"limits.{OLD_SPEED_LIMIT}")
+    said = (str(folder), name, *old)
+    if not old or said in _said_old:
+        return
+    _said_old.add(said)
+    log.warning(
+        "venue %s: %s: not used any more. Each robot has its Max Speed on its page, and "
+        "⚙ → Robots has the Master Max Speed and Arm Control 1:1 (`one_to_one`).",
+        name,
+        ", ".join(old),
+    )
 
 
 def _limits(raw: dict, name: str, fixed: bool) -> dict[str, bool]:
     """The venue file's `limits:` section: each `on` (default) or `off`."""
     given = raw.get("limits") or {}
     if not isinstance(given, dict):
-        raise config.ConfigError(f"venue {name}: limits must be a section (per_move, speed_cap, …)")
-    if unknown := set(given) - set(LIMITS):
+        raise config.ConfigError(f"venue {name}: limits must be a section (per_move, floor)")
+    if unknown := set(given) - {*LIMITS, OLD_SPEED_LIMIT}:
         raise config.ConfigError(
             f"venue {name}: unknown limit {', '.join(sorted(unknown))} (known: {', '.join(LIMITS)})"
         )
@@ -181,20 +173,19 @@ def load_venue(name: str | None = None, config_dir: Path | None = None) -> Venue
         raise config.ConfigError(f"no venue {name!r} in {folder / 'venues'} (there: {known})")
     raw = config.load_yaml(f"venues/{name}.yaml", folder)
     public, locked = bool(raw.get("public", False)), bool(raw.get("limits_locked", False))
+    _old_speed_keys(raw, folder, raw["name"])
     limits = _limits(raw, raw["name"], public or locked)
     return Venue(
         name=raw["name"],
         active_devices=tuple(raw.get("active_devices") or ()),
         motion_allowed=bool(raw.get("motion_allowed", False)),
-        max_speed_scale=float(raw.get("max_speed_scale", 0.3)),
         reset_after_s=float(raw["reset_after_s"]) if raw.get("reset_after_s") else None,
         ai_tools=dict(raw.get("ai_tools") or {}),
         public=public,
         persona=_persona(raw.get("persona")),
-        one_to_one_deg_per_s=one_to_one_speed(raw.get("one_to_one_max_deg_per_s")),
+        one_to_one=bool(_on_off(raw.get("one_to_one"), "one_to_one")),
         wake_word=_on_off(raw.get("wake_word"), "wake_word"),
         per_move_limit=limits["per_move"],
-        speed_cap=limits["speed_cap"],
         floor=limits["floor"],
         limits_locked=locked,
         visitors=bool(raw.get("visitors", False)),

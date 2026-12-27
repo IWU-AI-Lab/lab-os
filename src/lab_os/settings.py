@@ -24,6 +24,7 @@ from ruamel.yaml import YAML
 
 from lab_os import config
 
+MASTER_MAX_SPEED = "place:master_max_speed"  # one for the lab; only a person changes it
 QUALITY = ("maximal", "full", "reduced", "minimal")
 
 
@@ -436,23 +437,26 @@ SECTIONS: list[Section] = [
                 applies="next",
             ),
             Field(
-                "venue",
-                "max_speed_scale",
-                "Top Speed",
+                "place",
+                "master_max_speed",
+                "Master Max Speed",
                 "number",
-                "A share of each arm's full speed (1 = full).",
-                min=0.05,
-                max=1,
-                step=0.05,
-                applies="restart",
+                "No robot goes faster than this share of its top speed. In every venue, at once. "
+                "Each robot also has its own Max Speed, on its page.",
+                default=100,
+                min=1,
+                max=100,
+                step=1,
+                unit="%",
+                applies="next",
             ),
             Field(
                 "venue",
-                "one_to_one_max_deg_per_s",
-                "Arm Control 1:1 Top Joint Speed",
-                "choice",
-                "Degrees per second. None: the servos' own top speed. Off: relative only.",
-                choices=("off", "90", "120", "180", "240", "none"),
+                "one_to_one",
+                "Arm Control 1:1",
+                "bool",
+                "On: the arm can follow the hand 1:1. Off: relative only, and slower.",
+                default=False,
                 applies="restart",
             ),
             Field(
@@ -482,7 +486,7 @@ SECTIONS: list[Section] = [
                 applies="restart",
             ),
         ),
-        help="In this venue. These apply when the brain restarts.",
+        help="In this venue. Most of these apply when the brain restarts.",
     ),
     Section(
         "limits",
@@ -494,15 +498,6 @@ SECTIONS: list[Section] = [
                 "AI: Limit Each Move",
                 "bool",
                 "Off: an AI tool may move any distance in one call.",
-                applies="restart",
-                safety=True,
-            ),
-            Field(
-                "venue",
-                "limits.speed_cap",
-                "Speed Cap",
-                "bool",
-                "Off: up to each arm's full speed, and 1:1 at the servos' top speed.",
                 applies="restart",
                 safety=True,
             ),

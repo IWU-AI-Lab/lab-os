@@ -324,6 +324,7 @@ PLACE_FIELDS = {
     "start_off",
     "trained_policy",  # read by lab_os.trained_policy (quick job 172)
     "hear_in",  # read by lab_os.hub.voice: what every device expects (issue #453)
+    "master_max_speed",  # read by lab_os.speeds (issue #776)
     "ai_tasks",  # read by ai_tasks(): the AI Control page's tasks (issue #567)
 }
 

@@ -9,6 +9,7 @@ import pytest
 
 from lab_os.kinematics import so101_kinematics
 from lab_os.robots.fake import SO101_READY, FakeArm, so101_limits
+from lab_os.speeds import LIMITS as SPEED_LIMITS
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.mapping import ClutchMapper, MappingConfig
 from lab_os.teleop.messages import ControllerState, parse_frame
@@ -138,7 +139,7 @@ def make_loop():
         arm=arm,
         inputs=InputState(),
         mapper=ClutchMapper(kinematics=KIN),
-        one_to_one_deg_per_s=180.0,  # the lab venue's
+        follow_deg_per_s=180.0,  # the SO-101's
     )
     loop.speed_scale = 1.0
     return loop, arm
@@ -253,18 +254,19 @@ def test_the_loop_sends_the_venues_speed_to_the_arm_while_following_1to1():
     for i, p in enumerate([t0] * 3 + [add(t0, (0.02, 0, 0))] * 5):
         loop.inputs.update(parse_frame(quest(p)), now=i * DT)
         loop.step(i * DT, DT)
-    assert seen and set(seen) == {180.0}
+    assert seen and set(seen) == {180.0 * loop.speed_scale}
     assert loop.status()["one_to_one_deg_per_s"] == 180.0
 
 
 def test_a_venue_with_1to1_off_offers_relative_only():
     loop, _ = make_loop()
-    loop.one_to_one_deg_per_s = 0.0
-    assert loop.status()["modes"] == ["relative"]
+    loop.one_to_one = False
+    s = loop.status()
+    assert s["modes"] == ["relative"] and s["one_to_one_deg_per_s"] == 0
     with pytest.raises(ValueError, match="isn't available"):
         loop.set_mode("one_to_one")
-    loop.one_to_one_deg_per_s = math.inf
-    assert loop.status()["one_to_one_deg_per_s"] is None  # "none": no software cap
+    loop.one_to_one, loop.follow_deg_per_s = True, 0.0  # an arm with no 1:1 mode
+    assert loop.modes() == ["relative"]
 
 
 def test_servo_health_is_logged_and_hot_servos_slow_1to1(tmp_path):
@@ -290,17 +292,31 @@ def test_servo_health_is_logged_and_hot_servos_slow_1to1(tmp_path):
 # and the 1:1 follow speed, scaled by the speed control; the old 45°/s left the arm behind.
 
 
-def test_relative_follow_speed_is_the_1to1_speed_scaled_by_the_speed_control():
+def test_relative_follow_speed_is_the_1to1_speed_times_speed():
+    """Issue #776: 50 % is 90°/s, whatever the limit is (before, it was the share of the cap)."""
     loop, _ = make_loop()
-    loop.max_speed_scale = 0.5  # the lab venue's
+    loop.set_speed(1.0)
+    assert loop.relative_cap() == 180.0
     loop.set_speed(0.5)
-    assert loop.relative_cap() == 180.0  # speed control at its top = the follow speed
-    loop.set_speed(0.25)
-    assert loop.relative_cap() == 90.0  # half way = half
-    loop.one_to_one_deg_per_s = math.inf  # speed cap switched off
-    assert loop.relative_cap() == math.inf
-    loop.one_to_one_deg_per_s = 0.0  # visit day: 1:1 off → the old relative speed
+    assert loop.relative_cap() == 90.0
+    SPEED_LIMITS.set_max(loop.arm.name, 0.5)
+    assert loop.relative_cap() == 90.0  # at its limit now: the same speed
+    loop.one_to_one = False  # 1:1 off in the venue: the slower relative speed
     assert loop.relative_cap() is None
+
+
+def test_1to1_follows_the_limit_and_not_speed():
+    loop, _ = make_loop()
+    loop.set_speed(0.1)
+    assert loop.one_to_one_cap() == 180.0
+    SPEED_LIMITS.set_max(loop.arm.name, 0.5)
+    assert loop.one_to_one_cap() == 90.0 and loop.status()["one_to_one_deg_per_s"] == 90.0
+    SPEED_LIMITS.set_master(0.25)
+    assert loop.one_to_one_cap() == 45.0
+    loop.health = {"elbow_flex": {"temp_c": 61.0}}  # hot: from 90°/s, not 180
+    assert loop.one_to_one_cap() == 22.5
+    loop.set_speed(0.2)
+    assert loop.relative_cap() == 18.0
 
 
 def test_a_relative_grab_drives_the_arm_at_the_follow_speed():
@@ -314,7 +330,7 @@ def test_a_relative_grab_drives_the_arm_at_the_follow_speed():
         loop.inputs.update(parse_frame(quest(p)), now=i * DT)
         loop.step(i * DT, DT)
     assert loop.mapper.engaged and not loop.mapper.absolute
-    assert seen and set(seen) == {180.0}
+    assert seen and set(seen) == {180.0 * loop.speed_scale}
 
 
 def test_relative_keeps_up_with_a_quick_hand():

@@ -12,13 +12,13 @@ from test_ai_task import call, ended, scripted, setup_for, task_app
 from test_hub_server import SRC, make_app
 from test_robot_tools import _free_port
 
-from lab_os import config, settings
+from lab_os import config
 from lab_os.devices import Device, Registry
 from lab_os.hub.server import BRAIN, ROBOT_TOOLS
 from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.plugins.raspbot import moves
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk, TcpRaspbot
-from lab_os.plugins.raspbot.page import RASPBOT
+from lab_os.speeds import LIMITS
 from lab_os.teleop import server as teleop
 from lab_os.tools.mcp_server import McpHttp
 
@@ -37,11 +37,14 @@ async def until(check, timeout: float = 3.0) -> None:
 
 
 async def status_with(ws, **want) -> dict:
-    """The page's next status that has these values."""
+    """The page's next status that has these values (`max_speed`: the car's own)."""
     async with asyncio.timeout(3):
         while True:
             m = await ws.receive_json()
-            if m["type"] == "raspbot_status" and all(m[k] == v for k, v in want.items()):
+            if m["type"] != "raspbot_status":
+                continue
+            shown = m["speeds"][0] | m
+            if all(shown[k] == v for k, v in want.items()):
                 return m
 
 
@@ -57,73 +60,74 @@ def car_app():
 async def test_max_speed_limits_a_page_and_the_quest_and_the_slider_jumps(aiohttp_client):
     app, desk, _ = car_app()
     client = await aiohttp_client(app)
+    url = f"/api/speed/{desk.name}"
     async with (
         client.ws_connect("/ws/raspbot") as page,
         client.ws_connect("/ws/raspbot") as quest,
     ):
-        await status_with(page, max_speed=0.5, speed=0.5)
-        await page.send_json({"type": "set_speed", "speed": 0.9})  # past Max Speed: the brain says
+        await status_with(page, max_speed=1.0, speed=0.5)
+        await page.send_json({"type": "set_speed", "speed": 0.9})
         await page.send_json({"type": "drive", "dir": "forward"})
-        await until(lambda: desk.bot.last == ("drive", 0.5, 0.5, 0.5, 0.5))
+        await until(lambda: desk.bot.last == ("drive", 0.9, 0.9, 0.9, 0.9))
         # valid at once, while it drives, and the slider jumps on both pages
-        await quest.send_json({"type": "set_max_speed", "max_speed": 0.3})
+        await client.post(url, json={"max_speed": 0.3})
         await status_with(page, max_speed=0.3, speed=0.3)
         await status_with(quest, max_speed=0.3, speed=0.3)
+        await page.send_json({"type": "set_speed", "speed": 0.9})  # past the limit: the brain says
         await page.send_json({"type": "drive", "dir": "forward"})
         await until(lambda: desk.bot.last == ("drive", 0.3, 0.3, 0.3, 0.3))
         await page.send_json({"type": "release"})
         await until(lambda: desk.driver is None)
         await quest.send_json({"type": "drive", "dir": "stick", "stick": [1, 0, 0]})  # full stick
         await until(lambda: desk.bot.last == ("drive", 0.3, 0.3, 0.3, 0.3))
-        await quest.send_json({"type": "set_max_speed", "max_speed": 0.8})
+        await client.post(url, json={"max_speed": 0.8})
         await status_with(quest, max_speed=0.8, speed=0.3)  # a higher Max Speed moves no slider
 
 
-def test_max_speed_is_kept_after_a_restart():
-    assert RaspbotDesk(FakeRaspbot()).max_speed == 0.5
-    RaspbotDesk(FakeRaspbot()).set_max_speed(0.35)
+def test_the_old_max_speed_moves_to_the_car_in_each_venue():
+    """Before issue #776 it was one value for every venue, in local/raspbot.yaml."""
     registry = Registry({"r": Device("raspbot1", "raspbot", host="10.0.0.5", speed=0.5)})
+    old = config.local_dir() / raspbot.OLD_MAX_SPEED_FILE
+    LIMITS.load("lab")
+    assert raspbot.from_registry(registry).limit == 1.0  # nobody changed it
+    LIMITS.set_max("raspbot1", 0.8)  # changed in one venue since: that one stays
+    old.write_text("max_speed: 0.35\n")
+    assert raspbot.from_registry(registry).limit == 0.8 and not old.exists()
+    LIMITS.__init__()
+    LIMITS.load("visit-day")  # the next start
     desk = raspbot.from_registry(registry)
-    assert desk.max_speed == 0.35 and desk.speed == 0.35
+    assert desk.limit == 0.35 and desk.speed == 0.35
+
+
+def test_an_old_max_speed_that_cannot_be_read_stops_nothing(caplog):
+    registry = Registry({"r": Device("raspbot1", "raspbot", host="10.0.0.5", speed=0.5)})
+    old = config.local_dir() / raspbot.OLD_MAX_SPEED_FILE
     for bad in ("max_speed: fast", "max_speed: .nan", "max_speed", "{"):
-        (config.local_dir() / raspbot.MAX_SPEED_FILE).write_text(bad)
-        assert RaspbotDesk(FakeRaspbot()).max_speed == 0.5
-
-
-def test_max_speed_stays_a_number_from_1_to_100_percent():
-    desk = RaspbotDesk(FakeRaspbot())
-    assert desk.set_max_speed(7) == 1.0 and desk.set_max_speed(-1) == 0.01
-    for bad in (float("nan"), float("inf"), "x", None):
-        with pytest.raises((ValueError, TypeError)):
-            desk.set_max_speed(bad)
-    assert desk.max_speed == 0.01
-
-
-async def test_a_limit_that_cannot_be_saved_is_still_valid(monkeypatch, tmp_path):
-    (tmp_path / "file").write_text("")
-    monkeypatch.setattr(config, "local_dir", lambda: tmp_path / "file")
-    desk = RaspbotDesk(FakeRaspbot())
-    assert desk.set_max_speed(0.2) == 0.2 and desk.speed == 0.2
+        old.write_text(bad)
+        assert raspbot.from_registry(registry).limit == 1.0 and old.exists()
+        assert "no Max Speed to move" in caplog.text
+        caplog.clear()
 
 
 async def test_only_a_screen_that_may_drive_changes_max_speed(aiohttp_client, monkeypatch):
     desk = RaspbotDesk(TcpRaspbot("raspbot1", "127.0.0.1", 9))
     app = make_app(robots={"raspbot": desk})
     client = await aiohttp_client(app)
-    url = "/api/raspbot/max-speed"
-    assert await (await client.get(url)).json() == {"max_speed": 0.5, "may_change": True}
+    url = "/api/speed/raspbot1"
+    got = await (await client.get(url)).json()
+    assert got["max_speed"] == 1.0 and got["may_change"] is True
     r = await client.post(url, json={"max_speed": 0.6})
-    assert await r.json() == {"ok": True, "max_speed": 0.6}
-    for bad in ({}, {"max_speed": None}, {"max_speed": "x"}, []):
+    assert r.status == 200 and (await r.json())["max_speed"] == 0.6
+    for bad in ({}, {"max_speed": None}, {"max_speed": "x"}, {"max_speed": True}, []):
         assert (await client.post(url, json=bad)).status == 400
     monkeypatch.setattr("lab_os.plugins.raspbot.page.is_local", lambda request: False)
+    monkeypatch.setattr(teleop, "is_local", lambda request: False)
     assert (await (await client.get(url)).json())["may_change"] is False
     assert (await client.post(url, json={"max_speed": 1})).status == 403
     async with client.ws_connect("/ws/raspbot") as ws:
-        await ws.send_json({"type": "set_max_speed", "max_speed": 1})
         await ws.send_json({"type": "set_speed", "speed": 0})
         await asyncio.sleep(0.1)
-    assert desk.max_speed == 0.6 and desk.speed == 0.5
+    assert LIMITS.own("raspbot1") == 0.6 and desk.speed == 0.5
     app[teleop.DRIVE_FROM].add("127.0.0.1")  # May drive for that screen
     assert (await client.post(url, json={"max_speed": 0.7})).status == 200
 
@@ -133,6 +137,7 @@ async def test_only_a_screen_that_may_drive_changes_max_speed(aiohttp_client, mo
 
 async def test_the_ai_starts_slow_and_goes_up_to_max_speed():
     _, desk, car = car_app()
+    LIMITS.set_max(desk.name, 0.5)
     out = await car.call("drive", direction="back", cm=0.1)
     assert out["speed_pct"] == 25 and "speed_note" not in out
     assert desk.bot.sent[-2] == ("drive", -0.25, -0.25, -0.25, -0.25)
@@ -146,11 +151,16 @@ async def test_the_ai_starts_slow_and_goes_up_to_max_speed():
     status = await car.call("status")
     assert status["speed_pct"] == 50 and status["max_speed_pct"] == 50
     assert status["person_set_limit"] is False and status["person_limit_pct"] is None
+    LIMITS.set_master(0.3)  # the answers name what limits the car
+    out = await car.call("drive", direction="back", cm=0.1, speed_pct=90)
+    assert out["speed_pct"] == 30 and "raise Master Max Speed" in out["speed_note"]
+    status = await car.call("status")
+    assert (status["speed_limit_pct"], status["master_max_speed_pct"]) == (30, 30)
 
 
 async def test_the_ai_starts_at_a_lower_max_speed():
     _, desk, car = car_app()
-    desk.set_max_speed(0.1)
+    LIMITS.set_max(desk.name, 0.1)
     assert (await car.call("turn", direction="left", degrees=0.5))["speed_pct"] == 10
 
 
@@ -193,9 +203,9 @@ async def test_a_person_lowers_the_slider_during_an_ai_move(aiohttp_client):
         await until(lambda: desk.bot.last == ("drive", 0.1, 0.1, 0.1, 0.1))
         assert not move.done()  # the same move goes on, slower
         # a new Max Speed is valid during the move too
-        await ws.send_json({"type": "set_max_speed", "max_speed": 0.05})
+        LIMITS.set_max(desk.name, 0.05)
         await until(lambda: desk.bot.last == ("drive", 0.05, 0.05, 0.05, 0.05))
-        await ws.send_json({"type": "set_max_speed", "max_speed": 0.5})
+        LIMITS.set_max(desk.name, 0.5)
         await ws.send_json({"type": "set_speed", "speed": 0.1})
         await until(lambda: desk.bot.last == ("drive", 0.1, 0.1, 0.1, 0.1))
         desk.bot.distance_mm = 150
@@ -246,9 +256,6 @@ async def test_a_new_ai_task_starts_at_25_percent_and_ends_the_persons_limit(
     desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
     app, task = task_app(setup_for(server), raspbot=desk)
     await aiohttp_client(app)
-    robots = {r["name"]: r["max_speed_api"] for r in task.status()["robots"]}
-    assert robots[desk.bot.name] == "/api/raspbot/max-speed"
-    assert not any(api for name, api in robots.items() if name != desk.bot.name)
     desk._ai_tools.add("")  # the AI drove before, and a person set a limit
     desk.set_speed(0.1)
     assert desk.person_limit == 0.1
@@ -331,20 +338,18 @@ async def test_each_ai_tools_first_move_starts_at_25_percent():
         await asyncio.wait_for(serving, 5)
 
 
-async def test_the_ai_has_no_way_to_change_max_speed():
+async def test_a_program_has_no_way_to_change_max_speed():
+    """The AI's one way is the tool set_max_speed, which only lowers it (test_speed.py)."""
     app, desk, car = car_app()
     server = app[BRAIN].chat.tools.server  # every tool, as with Full Access
     tools = await server.list_tools()
-    assert not [t.name for t in tools if "max_speed" in json.dumps(t.input_schema).lower()]
-    assert not [t.name for t in tools if "max" in t.name]
-    keys = [f["key"] for s in settings.read("lab") for f in s["fields"]]
-    assert not [k for k in keys if "raspbot" in k.lower()]
+    assert [t.name for t in tools if "max_speed" in t.name] == ["set_max_speed"]
     for name in ("set_max_speed", "start_task", "desk"):
         with pytest.raises(Exception, match="has no"):
             await car.call(name)
     out = await server.call_tool("run_program", {"code": "set_max_speed(1)"})
     assert "NameError" in out.content[0].text
-    assert desk.max_speed == 0.5
+    assert desk.limit == 1.0
     assert "Please raise Max Speed" in server.instructions
 
 
@@ -393,16 +398,3 @@ def test_the_max_speed_box_sends_a_finished_number_and_shows_the_brains():
     )
     got = json.loads(out.stdout)
     assert got == {"sent": [60], "seen": [40, 6, 60, 60, 30, 30], "formSubmits": False}
-
-
-async def test_both_pages_have_the_max_speed_box(aiohttp_client):
-    app = make_app()
-    client = await aiohttp_client(app)
-    raspbot_page = await (await client.get("/raspbot")).text()
-    ai_page = await (await client.get("/ai")).text()
-    for html in (raspbot_page, ai_page):
-        assert "Max Speed <input" in html or "<span>Max Speed</span><input" in html
-    assert 'id="speed" type="range" min="0" max="100"' in raspbot_page  # the slider's scale stays
-    # the arrow keys change the number in the box: they do not drive the car then
-    assert "e.target === speed || e.target === maxSpeed" in raspbot_page
-    assert app[RASPBOT].max_speed == 0.5

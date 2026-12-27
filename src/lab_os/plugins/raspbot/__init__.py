@@ -41,8 +41,8 @@ direction and go on. A small, low or thin thing (a cable, a chair's leg) can be 
 the front distance is long: look at the floor in the picture. Keep away from people, cables, stairs
 and table edges. Choose your speed with speed_pct: you start at 25 %, and Max Speed is your limit.
 From 1 m before an object, the brain drives slower by itself. A person can change the speed at any
-time with the Speed slider. You cannot change Max Speed: when a task needs more speed, ask for it in
-words ("Please raise Max Speed to 60 %.").
+time with the Speed slider. You can lower Max Speed (set_max_speed), but only a person can raise it:
+when a task needs more speed, ask for it in words ("Please raise Max Speed to 60 %.").
 Do not resume after a stop unless the user asks. Use raspbot_stop for STOP."""
 
 
@@ -64,6 +64,7 @@ PLUGIN = RobotPlugin(
     kinds=("raspbot",),
     stop=_hook("stop"),
     live_kind="robot",
+    top_speeds=_hook("top_speeds"),
     pages=(
         Page(
             "raspbot",

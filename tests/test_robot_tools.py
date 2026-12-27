@@ -24,7 +24,7 @@ FAST = {"deg_per_s": 900}  # tests don't wait for real-time motion
 
 
 def venue(motion_allowed=True, **ai_tools):
-    return Venue("test", ("fake-arm",), motion_allowed, 1.0, ai_tools=FAST | ai_tools)
+    return Venue("test", ("fake-arm",), motion_allowed, ai_tools=FAST | ai_tools)
 
 
 @pytest.fixture
@@ -459,7 +459,7 @@ def test_every_named_pose_is_inside_the_limits_and_above_the_floor():
 
 
 def test_unknown_ai_tools_settings_are_ignored_not_fatal(caplog):
-    v = Venue("x", (), True, 0.5, ai_tools={"max_move_cm": 5, "teleport": True})
+    v = Venue("x", (), True, ai_tools={"max_move_cm": 5, "teleport": True})
     assert AiLimits.from_venue(v).max_move_cm == 5
     assert "teleport" in caplog.text
 
@@ -623,7 +623,7 @@ async def test_ready_to_home_stays_above_the_floor_all_the_way(table_z_cm):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
     lab = load_venue("lab")
-    v = Venue("test", ("fake-arm",), True, 1.0, ai_tools=FAST | {"min_z_cm": lab.floor_cm})
+    v = Venue("test", ("fake-arm",), True, ai_tools=FAST | {"min_z_cm": lab.floor_cm})
     tools = RobotTools(loop, v, {"ws": None}, table_z_cm=table_z_cm)
     seen = []
     step = loop.step

@@ -310,11 +310,13 @@ async def test_settings_that_need_a_restart_are_listed(aiohttp_client, monkeypat
 
     monkeypatch.setattr(settings, "write", lambda key, value, venue=None: value)
     client = await aiohttp_client(make_app())
-    for key in ("venue:max_speed_scale", "theme:clock", "venue:max_speed_scale"):
-        value = 0.4 if key.endswith("scale") else "24h"
+    for key in ("venue:ai_tools.max_move_cm", "theme:clock", "venue:ai_tools.max_move_cm"):
+        value = 12 if key.endswith("cm") else "24h"
         assert (await client.post("/api/settings", json={"key": key, "value": value})).status == 200
     s = await (await client.get("/api/settings")).json()
-    assert s["restart_needed"] == ["Top Speed"]  # the clock applies at once; listed once
+    assert s["restart_needed"] == [
+        "AI: Largest Gripper Move"
+    ]  # the clock applies at once; listed once
 
 
 def test_a_restart_doesnt_open_the_hub_again():
@@ -331,19 +333,20 @@ async def test_a_setting_set_back_needs_no_restart(aiohttp_client, monkeypatch):
     monkeypatch.setattr(settings, "write", lambda key, value, venue=None: value)
     client = await aiohttp_client(make_app())
     s = await (await client.get("/api/settings")).json()
+    key = "venue:ai_tools.max_move_cm"
     running = next(
         f["value"]
         for sec in s["sections"]
         for f in sec["fields"]
-        if f["key"] == "venue:max_speed_scale"
+        if f["key"] == "venue:ai_tools.max_move_cm"
     )
     r = await (
-        await client.post("/api/settings", json={"key": "venue:max_speed_scale", "value": 0.3})
+        await client.post("/api/settings", json={"key": "venue:ai_tools.max_move_cm", "value": 12})
     ).json()
-    assert r["restart_needed"] == ["Top Speed"] and r["restart_keys"] == ["venue:max_speed_scale"]
-    r = await (
-        await client.post("/api/settings", json={"key": "venue:max_speed_scale", "value": running})
-    ).json()
+    assert r["restart_needed"] == ["AI: Largest Gripper Move"] and r["restart_keys"] == [
+        "venue:ai_tools.max_move_cm"
+    ]
+    r = await (await client.post("/api/settings", json={"key": key, "value": running})).json()
     assert r["restart_needed"] == [] and r["restart_keys"] == []
     assert (await (await client.get("/api/settings")).json())["restart_needed"] == []
 

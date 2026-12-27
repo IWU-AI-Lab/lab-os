@@ -36,7 +36,7 @@ async def make(arm=None, **ai_tools):
     arm = arm or FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    venue = Venue("test", ("fake-arm",), True, 1.0, ai_tools=FAST | ai_tools)
+    venue = Venue("test", ("fake-arm",), True, ai_tools=FAST | ai_tools)
     return RobotTools(loop, venue, {"ws": None}, poses={}), asyncio.create_task(loop.run())
 
 

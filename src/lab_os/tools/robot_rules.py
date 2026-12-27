@@ -53,7 +53,7 @@ class AiLimits:
     max_joint_change_deg: float = 30.0
     max_move_cm: float = 10.0
     min_z_cm: float = 1.0
-    deg_per_s: float = 60.0  # the fastest joint's speed at speed scale 1 (venue scale on top)
+    deg_per_s: float = 60.0  # the fastest joint's speed at Speed 100 %
 
     @classmethod
     def from_venue(cls, venue: Venue) -> "AiLimits":

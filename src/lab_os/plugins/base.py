@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -103,6 +103,25 @@ def stop_arms(app, models: tuple[str, ...], why: str = "STOP") -> None:
             each.stop(why)
 
 
+def arm_top_speeds(model: str) -> dict[str, str]:
+    """What 100 % means for an arm of this driver model: `RobotPlugin.top_speeds` of an arm."""
+    from lab_os.robots.profiles import profile_for
+    from lab_os.teleop.jog import JogMapper
+    from lab_os.teleop.mapping import MappingConfig
+    from lab_os.tools.robot_rules import AiLimits
+
+    out = {
+        "Keys and mouse": f"{JogMapper().jog_deg_per_s:g}°/s for a joint",
+        "AI moves and named poses": f"{AiLimits().deg_per_s:g}°/s for a joint",
+    }
+    if follow := profile_for(model).follow_deg_per_s:
+        out["Relative mode and 1:1"] = f"{follow:g}°/s for a joint"
+        out["Relative mode with no 1:1"] = f"{MappingConfig().max_deg_per_s:g}°/s for a joint"
+    else:
+        out["Relative mode"] = f"{MappingConfig().max_deg_per_s:g}°/s for a joint"
+    return out
+
+
 async def _no_stop(_app) -> None:  # pragma: no cover (a plug-in must give its own)
     return None
 
@@ -121,6 +140,10 @@ class RobotPlugin:
     # the names of its robots that have a STOP. Default: the robot tools that `start` returned, else
     # its devices in devices.yaml. The arms of the teleop loop need no hook
     robots: Callable[[Any], Iterable[str]] | None = None
+    # what Speed 100 % means, for each way to drive: {"Drive": "0.2 m/s"}, or a function of the
+    # robot's name. With it, its robots have the Speed slider and the Max Speed box (issue #776;
+    # lab_os.speed_desk)
+    top_speeds: Mapping[str, str] | Callable[[str], dict[str, str]] = field(default_factory=dict)
     # the programs that move its robots past the brain now: what the pages say near STOP
     programs: Callable[[Any], list[Program]] | None = None
     # a STOP: end the programs that move this robot. Gets the app, the robot, the words of the STOP

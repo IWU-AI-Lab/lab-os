@@ -97,8 +97,8 @@ def test_gripper_and_speed():
     assert p["gripper"] == 42 and p["speed"] == {"label": "Speed", "value": 50, "unit": "%"}
     one = panel(status=STATUS | {"mode": "one_to_one"})
     assert one["speed"] == {"label": "Speed 1:1", "value": 180, "unit": "°/s top"}
-    no_cap = panel(status=STATUS | {"mode": "one_to_one", "one_to_one_deg_per_s": None})
-    assert no_cap["speed"]["value"] is None and no_cap["speed"]["unit"] == "servo max"
+    slow = panel(status=STATUS | {"mode": "one_to_one", "one_to_one_deg_per_s": 4.5})
+    assert slow["speed"]["value"] == 5 and slow["speed"]["unit"] == "°/s top"
     assert panel(status=None)["gripper"] is None and panel(status=None)["speed"] is None
 
 

@@ -93,11 +93,6 @@
     .model-preview canvas { display: block; width: 100%; height: clamp(4.3rem, 15vh, 9rem); }
     .model-preview canvas[hidden] { display: none; }
     .raspbot-phone .model-preview canvas { height: clamp(4.3rem, calc(var(--control-h) / 5), 8rem); }
-    .speed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
-    .speed input { width: 100%; min-height: 2.6rem; margin: 0; }
-    .max-speed { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
-    .max-speed input { width: 4.2rem; min-width: 0; text-align: right; margin-left: auto; }
-    .speed output { font-variant-numeric: tabular-nums; color: var(--c); }
     .diagnostics { margin-top: 0.5rem; }
     .diagnostics .in { padding: 0.55rem clamp(0.55rem, 1.6vw, 1.1rem); }
     .diagnostics .facts { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.6rem 0.75rem; margin: 0; }
@@ -174,7 +169,8 @@
   Wi-Fi), and the program on the Raspbot stops it after 0.5 s without a command. Stop raspbot1 (or Space)
   works from every page, also a page that only watches. One page drives at a time. Speed: 0 % (the
   wheels don't turn) to 100 % (the program's own cap); one speed for every page, kept by the brain. The
-  slider cannot go past Max Speed, the limit for everyone, and it moves with the AI's speed (issue #665).
+  slider ends at the car's limit (its Max Speed, or the lower Master Max Speed; issue #776), and it moves
+  with the AI's speed (issue #665).
 -->
 <body class="raspbot">
 <div class="page">
@@ -207,7 +203,7 @@
           </div>
         </div>
         <label class="speed"><span>Speed</span><input id="speed" type="range" min="0" max="100" step="1" value="50" disabled><output id="speed-out" for="speed">50%</output></label>
-        <label class="max-speed" title="The limit for the pages, the Quest and the AI. The AI cannot change it."><span>Max Speed</span><input id="max-speed" type="number" min="1" max="100" step="1" value="50" inputmode="numeric" disabled><span>%</span></label>
+        <div id="max-speed"></div>
       </div></section>
       <section class="card"><div class="in">
         <h2>Camera</h2>
@@ -303,7 +299,7 @@
   import { raspbotMotion } from "/plugins/raspbot/raspbot-status.js";
   import { labelsSwitch } from "/web/object-labels.js";
   import { bindPad } from "/web/hold-pad.js";
-  import { numberBox } from "/web/number-box.js";
+  import { maxSpeedBoxes, speedSlider } from "/web/speed.js";
   import { onStops, stopButton, stopState } from "/web/stops.js";
 
   const $ = (s) => document.querySelector(s);
@@ -351,24 +347,12 @@
   onStops(() => { if (lastStatus) showDrive(lastStatus); });
   $("#picture").onclick = () => send({ type: "picture" });
   $("#record").onclick = () => send({ type: "record", on: !recording });
-  let sliding = false, slidAt = -Infinity;
-  const speed = $("#speed");
-  const maxSpeed = $("#max-speed");
-  const maxBox = numberBox(maxSpeed, (pct) => send({ type: "set_max_speed", max_speed: pct / 100 }));
-  speed.addEventListener("input", () => {
-    const most = Math.round((lastStatus?.max_speed ?? 1) * 100);
-    if (Number(speed.value) > most) speed.value = most;  // it cannot go past Max Speed
-    slidAt = performance.now();
-    $("#speed-out").textContent = `${speed.value}%`;
-    send({ type: "set_speed", speed: Number(speed.value) / 100 });
-  });
-  speed.addEventListener("pointerdown", () => { sliding = true; });
-  for (const ev of ["pointerup", "pointercancel", "change"]) speed.addEventListener(ev, () => { sliding = false; });
-  speed.addEventListener("pointerup", () => speed.blur());  // the arrow keys drive the car again
+  const slider = speedSlider($("#speed"), $("#speed-out"), (speed) => send({ type: "set_speed", speed }));
+  const maxSpeed = maxSpeedBoxes($("#max-speed"), (text) => { error = text; errorAt = Date.now(); });
   const keyName = (e) => e.key.length === 1 ? e.key.toLowerCase() : e.key;
   addEventListener("keydown", (e) => {
     if (e.key === " ") { e.preventDefault(); if (!e.repeat) stop(); return; }
-    if (e.target === speed || e.target === maxSpeed) return;
+    if (e.target.matches?.("input")) return;  // the slider and the box use the arrow keys
     const key = keyName(e);
     const dir = KEYS[key];
     if (dir) {
@@ -481,12 +465,8 @@
     $("#moving").textContent = raspbotMotion(s);
     $("#distance").textContent = s.connected && s.distance_mm != null ? `${s.distance_mm / 10} cm` : "Unavailable";
     showDrive(s);
-    speed.disabled = maxSpeed.disabled = !s.connected || !s.may_drive;
-    maxBox.show(Math.round(s.max_speed * 100));
-    if (!sliding && performance.now() - slidAt > 400) {  // another page or the AI moved it
-      speed.value = Math.round(s.speed * 100);
-      $("#speed-out").textContent = `${speed.value}%`;
-    }
+    slider.show(s.speeds, s.connected && s.may_drive);
+    maxSpeed.show(s.speeds, s.may_drive);
     if (!s.camera) $("#cam-why").textContent = s.fake ? "The fake Raspbot has no camera." : "No camera picture.";
     camera(s.camera && s.connected);
     const recent = error && Date.now() - errorAt < 3000 ? error : "";
@@ -523,7 +503,8 @@
       $("#moving").textContent = "Unavailable";
       $("#distance").textContent = "Unavailable";
       $("#msg").textContent = "";
-      speed.disabled = maxSpeed.disabled = true;
+      slider.show(null);
+      maxSpeed.show(null);
       for (const b of document.querySelectorAll(".pad button[data-dir], #look-centre")) b.disabled = true;
       camera(false);
       showMedia(null);

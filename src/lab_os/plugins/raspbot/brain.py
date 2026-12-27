@@ -30,6 +30,11 @@ def connect(registry) -> RaspbotDesk:
     return from_registry(registry)
 
 
+def top_speeds(_name: str) -> dict[str, str]:
+    """What Speed 100 % means."""
+    return {"Drive and turn": "the car program's own cap"}
+
+
 async def stop(app: web.Application) -> None:
     desk = app.get(RASPBOT)
     if desk is not None:

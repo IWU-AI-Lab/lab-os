@@ -2,7 +2,7 @@
 
 Plain logic with no MCP in it; lab_os.tools.mcp_server offers these as MCP tools. Every move runs
 through the teleop loop (`Motion`), so it takes the same path to the arm as teleop: the driver's
-limits, the venue's speed scale, a capped speed per tick. On top of that the brain clips and
+limits, the arm's Speed and its limit, a capped speed per tick. On top of that the brain clips and
 refuses; it never trusts the numbers it's given:
 
 - **refused** (nothing moves, the message says why): the venue doesn't allow motion; the arm is
@@ -63,6 +63,7 @@ import asyncio
 import contextlib
 import logging
 import math
+import time
 from collections.abc import Awaitable, Callable
 
 from lab_os.asker import AI_TOOL, ASKER, DRIVE_TAKEN, drive_taken
@@ -71,6 +72,7 @@ from lab_os.new_arm import NEW_ARM, START_ARM, StartArm, started_on
 from lab_os.object_labels import shared_detector
 from lab_os.robots.base import JointLimit
 from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
+from lab_os.speeds import LIMITS
 from lab_os.stops import MARKS
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
 from lab_os.teleop.mapping import soft_bounds
@@ -108,6 +110,7 @@ from lab_os.venues import Venue
 
 log = logging.getLogger(__name__)
 
+WAIT_STEP_S = 0.25  # a move's time limit follows the arm's Speed this often
 STILL_DEG = 0.5  # a joint that turned more during a wrist picture: the arm moved
 ENDED = ("stopped", "disconnected")  # a move that ended so: nothing more moves
 SEARCH = "search_for_object"  # it moves too: pictures before and after (issue #692)
@@ -340,6 +343,9 @@ class RobotTools(PickTools, FindTools):
                 "motion_allowed": self.venue.motion_allowed,
                 "speed_scale": self.loop.speed_scale,
                 "per_call": self.limits.per_call(),
+            }
+            | LIMITS.for_ai(self.arm.name)
+            | {
                 "frame": "cm from the arm's base: x forward, y left, z up from the table "
                 "(0 = the table" + self._plate() + "); "
                 "tool angle 0 = up, 90 = forward, 180 = straight down",
@@ -662,14 +668,11 @@ class RobotTools(PickTools, FindTools):
             pendulum=pendulum,
             asker=ASKER.get(),
         )
-        speed = self.limits.deg_per_s * max(self.loop.speed_scale, 0.01)
         self.loop.start_motion(motion)
         ramps = RAMP_S if smooth else 0.0  # a smooth move takes RAMP_S longer
         swing = math.pi / 2 if pendulum else 1.0  # a pendulum move takes π/2 times as long
         try:
-            await asyncio.wait_for(
-                motion.done.wait(), swing * motion.travel_deg / speed + ramps + 5.0
-            )
+            await self._until_done(motion, swing * motion.travel_deg, ramps + 5.0)
         except TimeoutError:
             self.loop.stop()
             notes.append("took far longer than expected, so it was stopped")
@@ -694,6 +697,22 @@ class RobotTools(PickTools, FindTools):
             )
             return {"result": "stopped", "clipped": notes} | self._where()
         return None
+
+    async def _until_done(self, motion: Motion, travel_deg: float, spare_s: float) -> None:
+        """Wait for the move's end. TimeoutError when it takes `spare_s` longer than its way needs
+        at the arm's Speed, which can go down during the move (issue #776)."""
+        before = time.monotonic()
+        while not motion.done.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(motion.done.wait(), WAIT_STEP_S)
+            now = time.monotonic()
+            if travel_deg > 0:
+                travel_deg -= motion.deg_per_s * max(self.loop.speed_scale, 0.01) * (now - before)
+            else:
+                spare_s -= now - before
+            before = now
+            if spare_s <= 0 and not motion.done.is_set():
+                raise TimeoutError
 
     async def _trim(self, target: dict, joints: dict, aim: tuple | None) -> dict | None:
         """One small correction when the arm stands still off target (issue #693; the profile's

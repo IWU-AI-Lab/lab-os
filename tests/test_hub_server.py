@@ -11,9 +11,7 @@ from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import Venue
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "lab_os"
-VENUE = Venue(
-    name="test-venue", active_devices=("fake-arm",), motion_allowed=True, max_speed_scale=0.5
-)
+VENUE = Venue(name="test-venue", active_devices=("fake-arm",), motion_allowed=True)
 FRAME = {"type": "joint_input", "t": 1, "rates": {"gripper": 0.5}}
 
 
@@ -126,7 +124,7 @@ def test_reset_time_venue_wins_over_theme():
     theme = {"hub": {"reset_after_s": 120}}
     assert reset_after_s(theme, VENUE) == 120
     assert reset_after_s({}, VENUE) == 1800
-    hallway = Venue("hallway", (), False, 0.3, reset_after_s=60)
+    hallway = Venue("hallway", (), False, reset_after_s=60)
     assert reset_after_s(theme, hallway) == 60
 
 
