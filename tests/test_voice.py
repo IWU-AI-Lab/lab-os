@@ -159,7 +159,18 @@ def test_models_yaml_voices():
     assert voices["main"].speed is None  # normal pace (quick job 111: 1.15 was too fast)
     assert voices["main"].service == "openai" and voices["main"].fallback == "backup"
     assert voices["backup"].service == "gemini" and voices["backup"].key_env == "GEMINI_API_KEY"
-    assert voices["main"].cost(60, 60) == pytest.approx(0.053)
+    assert voices["main"].hear == "gpt-transcribe"
+    assert voices["main"].cost(60, 0) == pytest.approx(0.0045)
+    assert voices["main"].cost(60, 60) == pytest.approx(0.0545)
+
+
+def test_nothing_uses_the_hearing_models_that_openai_stops():
+    """OpenAI stops them on 2027-02-26 (issue #675)."""
+    files = [SRC.parents[1] / "config" / "models.yaml", *SRC.rglob("*.py")]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for name in ("gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"):
+            assert name not in text, f"{path} uses {name}"
 
 
 def test_voice_fallback_and_sentences(monkeypatch):
@@ -1193,6 +1204,28 @@ async def test_a_transcript_that_is_the_hint_is_dropped(aiohttp_server, key):
         h.assistant_name = "Lab Assistant"
         h.feed(SECOND)
         assert await h.finish() == ""
+
+
+async def test_a_press_with_no_words_gives_no_question(aiohttp_server, key):
+    """Issue #675: a press of 0.5 s. A quiet one is not sent. One with a click is sent, and the
+    hint that comes back is not a question."""
+    from lab_os.ai.speech import hear_prompt, hearing_for
+
+    seen = []
+    hint = hear_prompt("en", "J.A.R.V.I.S.")
+    server = await aiohttp_server(fake_voice(seen=seen, heard=hint))
+    quiet = SILENCE[:16_000]
+    click = SILENCE[:12_800] + b"\x00\x10\x00\xf0" * 800
+    async with __import__("aiohttp").ClientSession() as session:
+        for pcm, sent in ((quiet, False), (click, True)):
+            words = []
+            h = hearing_for(session, openai_setup(server), words.append, "en")
+            h.assistant_name = "J.A.R.V.I.S."
+            h.feed(pcm)
+            assert await h.finish() == ""
+            assert not any(words)
+            assert any("transcribe" in e for e in seen) == sent
+    assert {"prompt": hint} in seen
 
 
 def test_a_pause_in_the_middle_of_a_sentence_waits_longer():
