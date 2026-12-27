@@ -13,7 +13,7 @@ The folder's `__init__.py` makes one `RobotPlugin` called `PLUGIN` (`src/lab_os/
 | Part | Field | Example |
 |---|---|---|
 | Its name, its words, its `kind:` values | `name`, `title`, `kinds` | `"raspbot"`, `"Raspbot"`, `("raspbot",)` |
-| How its robots stop (needed): it gets the app and the robot's name, or `""` for all of them | `stop` | the Raspbot's STOP; an arm's: `stop_arms(app, ("xarm1s",))` |
+| How its robots stop (needed): it gets the app and the robot's name, or `""` for all of them | `stop` | the Raspbot's STOP; an arm's: `stop_arms(app, ("xarm1s",), robot)` |
 | Every robot of its kinds in `devices.yaml` | `connect` | a list with a controller for each Raspbot |
 | Its robots that have a STOP (only if `start` returns no tools and `devices.yaml` does not name them) | `robots` | `so101-green`, also while only LeRobot moves it |
 | A program that moves its robot past the brain: what runs now, with the warning near STOP, and how a STOP ends it | `programs`, `end_programs` | the SO-101's LeRobot Control, trained policy and LeLab's movements |

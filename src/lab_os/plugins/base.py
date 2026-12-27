@@ -123,13 +123,13 @@ class Program:
     stop_failed: bool = False
 
 
-def stop_arms(app, models: tuple[str, ...], why: str = "STOP") -> None:
-    """An arm plug-in's stop: the shared teleop loop freezes each arm of these driver models (the
-    driver must let go and take the clutch again)."""
+def stop_arms(app, models: tuple[str, ...], robot: str, why: str = "STOP") -> None:
+    """An arm plug-in's stop: the shared teleop loop freezes the arm with this name, or with "" each
+    arm of these driver models (the driver must let go and take the clutch again)."""
     from lab_os.teleop.server import ARMS
 
     for each in app.get(ARMS) or ():
-        if each.arm.model in models:
+        if each.arm.model in models and robot in ("", each.arm.name):
             each.stop(why)
 
 

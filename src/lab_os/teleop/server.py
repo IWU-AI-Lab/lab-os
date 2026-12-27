@@ -409,7 +409,10 @@ def _release_control(app: web.Application, ws) -> None:
 
 
 def _drives_arm(app: web.Application, ws, arm: str) -> bool:
-    """This page may drive the arm of this name now."""
+    """This page may drive the arm of this name now. An arm that is not open yet is a real one: its
+    screen needs the permission, also while the brain drives only software arms."""
+    if ws in app[ARM_PAGES] and arm not in app[ARMS]:
+        return app[ARM_PAGES][ws](arm)
     if not app[LOCAL_CONTROL_ONLY]["on"] or ws not in app[ARM_PAGES]:  # no page: the brain itself
         return True
     return app[ARM_PAGES][ws](arm)
@@ -492,10 +495,14 @@ MAY_NOT_CHOOSE = "Only a screen that may drive {arms} can make this choice."
 
 def _why_no_choice(app: web.Application, ws, right: str, left: str) -> str:
     """Why this page can't change the arms of the hands now, or ""."""
+    if ws not in app[ARM_PAGES]:  # a page that only watches never chooses
+        return MAY_NOT_CHOOSE.format(arms="the arms")
     changed = app[ARMS].changed(right, left)
-    held = sorted(n for n in changed if not _drives_arm(app, ws, n))
-    if held or ws not in app[ARM_PAGES]:  # a page that only watches never chooses
-        return MAY_NOT_CHOOSE.format(arms=" and ".join(held) or "the arms")
+    # a real arm that opens now: from then on each arm needs the permission, so ask for all before
+    opens = any(n not in app[ARMS] for n in changed)
+    may = app[ARM_PAGES][ws] if opens else lambda n: _drives_arm(app, ws, n)
+    if held := sorted(n for n in changed if not may(n)):
+        return MAY_NOT_CHOOSE.format(arms=" and ".join(held))
     if app[ARMS].motion_active:
         return AI_MOVES
     driver = app[CONTROL].get("ws")

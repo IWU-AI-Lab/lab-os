@@ -273,6 +273,28 @@ async def test_stop_is_for_the_two_hands_and_stop_all_for_every_arm(aiohttp_clie
     assert all(x.stops for x in arms) and all(MARKS.why_not(n) for n in arms.names())
 
 
+@pytest.mark.parametrize("name", [WHITE, GREEN, XARM])
+async def test_an_arms_own_stop_stops_no_other_arm(aiohttp_client, name):
+    """Also an arm of the same model, and through the plug-in's own stop (so101-green has one)."""
+    arms = three()
+    arms.add(loop_of(xarm.PLUGIN.simulated_arm("xarm2")))
+    app = create_brain_app(arms, VENUE, internet=None)
+    await aiohttp_client(app)
+    app[srv.STOP_DESK].stop([name])
+    for p in app[srv.ROBOT_PLUGINS]:
+        if p.live_kind == "arm":
+            await p.stop(app, name)
+    await asyncio.sleep(0.1)  # the plug-ins' own stops run in tasks
+    assert {x.arm.name for x in arms if x.stops} == {name}
+
+
+async def test_a_plug_ins_stop_with_no_name_stops_each_of_its_arms():
+    arms = three()
+    app = srv.create_app(arms)
+    await plugins.discover()["so101"].stop(app, "")
+    assert {x.arm.name for x in arms if x.stops} == {WHITE, GREEN}
+
+
 # ---------- the AI ----------
 
 
@@ -412,6 +434,32 @@ async def test_a_green_arm_that_lelab_uses_stays_closed(
     assert finder.opened == [] and GREEN not in app[srv.ARMS]
     choice = next(c for c in app[srv.ARMS].choices() if c["name"] == GREEN)
     assert "lelab (pid 42)" in choice["why"]
+
+
+@pytest.mark.parametrize("robots", [[], [WHITE], [GREEN]], ids=["none", "another", "only-it"])
+async def test_a_screen_without_the_permission_does_not_open_the_green_arm(
+    aiohttp_client, monkeypatch, looks_only_when_asked, robots
+):
+    """The brain runs on the software arm, which every screen may drive. The green arm must not open
+    for a choice that is refused after it."""
+    finder = Finder(monkeypatch, [GREEN])
+    app = make_app(venue=load_venue("lab"), find_arm=finder)
+    client = await aiohttp_client(app)
+    await new_arms.take_new_arms(app)
+    monkeypatch.setattr(srv, "is_local", lambda request: False)
+    if robots:
+        app[srv.DRIVE_FROM].add("127.0.0.1", robots)
+    assert not app[srv.LOCAL_CONTROL_ONLY]["on"]
+    page = await client.ws_connect("/ws")
+    async with asyncio.timeout(5):
+        while (m := await page.receive_json())["type"] != "status":
+            pass
+    assert (GREEN in m["may_drive_arms"]) == (GREEN in robots)  # the lists say it too
+    assert "Only a screen that may drive" in await answer(page, GREEN)  # fake-arm leaves the hand
+    assert finder.opened == [] and GREEN not in app[srv.ARMS]
+    said = await answer(page, "fake-arm", GREEN)  # the left hand is free: only the green arm counts
+    assert (said == "") == (GREEN in robots)
+    assert finder.opened == ([GREEN] if GREEN in robots else [])
 
 
 async def test_the_green_arm_opens_for_an_ai_task(

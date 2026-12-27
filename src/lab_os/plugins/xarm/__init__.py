@@ -10,9 +10,9 @@ from pathlib import Path
 from lab_os.plugins.base import MonitorKind, Requirements, RobotPlugin, arm_top_speeds, stop_arms
 
 
-async def _stop(app, _robot: str) -> None:
+async def _stop(app, robot: str) -> None:
     """Its arms stop through the shared teleop loop (STOP, the freeze)."""
-    stop_arms(app, ("xarm1s",), "STOP")
+    stop_arms(app, ("xarm1s",), robot)
 
 
 def _fake(name: str = "fake-xarm1"):
