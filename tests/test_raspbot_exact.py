@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 from raspbot_room import Car, play
+from robots_of import the_car
 from test_hub_server import make_app
 
 from lab_os import config
@@ -26,7 +27,6 @@ from lab_os.plugins.raspbot.calibration import (
 )
 from lab_os.plugins.raspbot.driver import CALIBRATES, FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.moves import Move
-from lab_os.plugins.raspbot.page import CALIBRATOR
 from lab_os.plugins.raspbot.steer import BACK_S, SURE_S, Steering
 from lab_os.plugins.raspbot.tools import RaspbotTools, Refused
 from lab_os.plugins.raspbot.world import RoomRaspbot
@@ -953,7 +953,7 @@ async def test_find_object_gives_the_direction_from_the_cars_front():
 
 async def test_the_calibration_panel(aiohttp_client):
     desk = RaspbotDesk(RoomRaspbot())
-    app = make_app(robots={"raspbot": desk})
+    app = make_app(robots={"raspbot": [desk]})
     client = await aiohttp_client(app)
     html = await (await client.get("/raspbot")).text()
     assert 'id="calibrate-straight"' in html and 'only: "straight"' in html
@@ -1002,9 +1002,9 @@ async def test_only_a_screen_that_may_drive_starts_a_calibration(aiohttp_client,
         is_fake = False
 
     monkeypatch.setattr("lab_os.teleop.server.is_local", lambda request: False)
-    app = make_app(robots={"raspbot": RaspbotDesk(Real())})
+    app = make_app(robots={"raspbot": [RaspbotDesk(Real())]})
     client = await aiohttp_client(app)
-    calibrator = app[CALIBRATOR]
+    calibrator = the_car(app).calibrator
     async with client.ws_connect("/ws/raspbot") as ws:
         await ws.send_json({"type": "calibrate"})
         await asyncio.sleep(0.1)

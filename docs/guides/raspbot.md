@@ -1,6 +1,7 @@
 # The Raspbot Control page
 
-The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, through the brain.
+The Raspbot Control page (`/raspbot`) drives a Raspbot (a Yahboom Raspbot v2, for example raspbot1) through the brain.
+- With more than one Raspbot, the **Robot** list at the top selects the car. See [More than one Raspbot](#more-than-one-raspbot).
 - Hold an arrow under **Drive** to move straight, sideways or diagonally. Hold a curved arrow to turn in place. Let go to stop.
 - Hold an arrow under **Pan and Tilt** to turn the camera. The centre button between the arrows turns the camera straight ahead.
 - **Speed** sets the speed from 0 % to 100 % of the top speed. The slider ends at the car's limit: its **Max Speed**, or the **Master Max Speed** (⚙ → Robots) if that is lower.
@@ -12,7 +13,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - A small program runs on the Raspbot: `robots/raspbot/lab_os_raspbot.py`. It uses Yahboom's own motor and servo library (`Raspbot_Lib`). The car moves only when the brain sends a command.
 - The brain connects to the program on port 8765. The program sends the camera's picture on port 8766. The brain passes the picture on to the pages, the recordings and the labels, with one connection to the camera.
 - **The key:** the program accepts only the brain. The brain makes a random key at its first start with a Raspbot and keeps it in `.env` (`LAB_OS_RASPBOT_KEY`). **Deploy** copies the key to `~/.config/lab-os/raspbot-keys` on the Raspbot. The program refuses a connection with no key or a wrong key, for the commands and for the camera, and writes it to its log.
-- The Raspbot's address and the starting speed are in `config/devices.yaml` → `raspbot1` (`host`, `speed`).
+- The Raspbot's address and the starting speed are in `config/devices.yaml` → `raspbot1` (`host`, `speed`). Each Raspbot has its own entry.
 - Without a Raspbot in `devices.yaml`, the brain has no Raspbot pages (issue #477). To try the page without the car, run `uv run lab-os serve --fake raspbot`: the page drives a fake Raspbot in a small room. It has a camera picture and a front distance, and you can try the calibration with it.
 
 ## Safety
@@ -42,7 +43,7 @@ Use the Programs panel on the Raspbot Control page, on the brain's computer:
 
 The backup, when the page does not work:
 1. Run `ssh raspbot1 sh /home/pi/project_demo/raspbot/killprocess.sh`. This stops the Yahboom program until the next start.
-2. In `~/lab-os`, run `uv run lab-os raspbot deploy`. It copies the program to `~/lab-os/` on the Raspbot and starts it as the user service `lab-os-raspbot`.
+2. In `~/lab-os`, run `uv run lab-os raspbot deploy`. With more than one Raspbot, add the car's name: `uv run lab-os raspbot deploy raspbot2`. It copies the program to `~/lab-os/` on the Raspbot and starts it as the user service `lab-os-raspbot`.
 
 At the next start of the Raspbot, both programs start, and **Runs now** shows "Both programs". Press **Start** beside the program you want. To stop the Yahboom program for good, remove `~/.config/autostart/start_raspbot.desktop` on the Raspbot. The builder decides this: the Yahboom phone app then does not work.
 
@@ -51,7 +52,7 @@ raspbot1 logs in by itself when it starts, so the lab-os program starts with it.
 ## The Raspbot's Wi-Fi at start
 With lab-os's Wi-Fi service, raspbot1 looks for the router's Wi-Fi (GL-B7-5G) for up to 60 seconds at start, and joins it. It starts its own "Raspbot" hotspot only when it does not find the router. Then connect to the hotspot to reach it.
 
-Install it once (`uv run lab-os raspbot deploy` copies the files first):
+Install it once (`uv run lab-os raspbot deploy` copies the files first; for another car, use its name in each command):
 1. Run `ssh -t raspbot1 sudo sh lab-os/install-wifi.sh`. Type raspbot1's password.
 2. Run `ssh raspbot1 sudo reboot`. Wait 1 minute.
 3. Run `ssh raspbot1 systemctl status lab-os-wifi`. The last line says "joined GL-B7-5G" or "on GL-B7-5G".
@@ -63,6 +64,18 @@ The service works only at start. When the router's Wi-Fi goes away later, raspbo
 2. Open **All Pages** → **Raspbot** → **Open** on the brain's computer.
 3. Set **Speed**. Start low.
 4. Hold a button, or an arrow key (or W, A, S, D). Let go to stop.
+
+## More than one Raspbot
+To add a car, follow `docs/dev/add-a-robot.md` → "Another robot of a type that lab-os knows".
+
+With two or more cars in `devices.yaml`, Raspbot Control, Raspbot Monitor and the window in VR and AR have a **Robot** list. The page opens with the first car that is connected. Its address names the car (`/raspbot?robot=raspbot2`), so a bookmark and a reload keep it.
+1. Select the car in **Robot**. The page lets go of the car that it showed, and that car stops.
+2. Read the name on the **Stop** button. The page's STOP is for that car only.
+3. Press a drive button again. A button that you still hold does not drive the new car.
+
+- Two screens can drive two cars at the same time.
+- Each car has its own Speed, Max Speed, AI mode, calibration, camera and notes of the AI.
+- **Stop All** and **Stop AI** include every car.
 
 ## Calibrate the car
 The car has no gyroscope and no wheel counters. In the calibration, it measures itself with its camera and its front distance sensor. The AI can then turn by degrees and drive by centimetres. You need no ruler. It takes 10 to 25 minutes.

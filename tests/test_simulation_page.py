@@ -6,13 +6,13 @@ import asyncio
 import shutil
 
 import pytest
+from robots_of import the_car
 
 from lab_os import REPO_ROOT, camera_feed, config, devices, simulation
 from lab_os.hub import live_devices_api, room, server
 from lab_os.hub.hub_devices import HUB_DEVICES, HubDevices, NoPage
 from lab_os.hub.live_devices import SeenStore
 from lab_os.plugins.raspbot import driver as raspbot
-from lab_os.plugins.raspbot.page import RASPBOT
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import load_venue
@@ -218,7 +218,7 @@ async def test_unplug_a_robot_and_a_camera(sim, aiohttp_client):
         assert (await r.json())["ok"]
     loop = app[server.LOOP]
     assert loop.left.arm.plugged is False and loop.arm.plugged is True
-    assert app[RASPBOT].bot.connected is False
+    assert the_car(app).desk.bot.connected is False
     with pytest.raises(LookupError, match="plugged in"):
         devices.camera_device("so101-white-cam-stand")
     assert not camera_feed.TestPicture("so101-white-cam-stand").grab()

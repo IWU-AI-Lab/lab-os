@@ -10,6 +10,7 @@ import json
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image, ImageDraw
+from robots_of import the_car
 from test_arm_desk import STAND, desk  # noqa: F401 (desk: a fixture)
 from test_hub_server import make_app
 from test_table_map import _plain_map
@@ -17,7 +18,6 @@ from test_table_map import _plain_map
 from lab_os.hub.server import BRAIN, ROBOT_TOOLS
 from lab_os.object_labels import NO_MODEL
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.raspbot.page import CAMERA
 from lab_os.tools import colour_search
 from lab_os.tools import find_object as finder
 from lab_os.tools.mcp_server import create_mcp_server
@@ -206,14 +206,16 @@ async def test_the_raspbot_finds_an_object_in_its_own_picture():
     class Bot(FakeRaspbot):
         host = "fake-camera"
 
-    app = make_app(robots={"raspbot": RaspbotDesk(Bot(distance_mm=500, camera_port=8766), speed=1)})
+    app = make_app(
+        robots={"raspbot": [RaspbotDesk(Bot(distance_mm=500, camera_port=8766), speed=1)]}
+    )
     server = app[BRAIN].chat.tools.server
     jpeg = table_picture(CUP)
 
     async def frames(url):
         yield jpeg
 
-    app[CAMERA].frames = frames
+    the_car(app).camera.frames = frames
     car = app[ROBOT_TOOLS][0]
     car.detector = ColourDetector
     assert "raspbot_find_object" in car.ai_tools()

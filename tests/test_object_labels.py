@@ -13,6 +13,7 @@ import subprocess
 import numpy as np
 import pytest
 from PIL import Image
+from robots_of import the_car
 from test_hub_server import make_app
 
 from lab_os import REPO_ROOT, object_labels
@@ -26,7 +27,6 @@ from lab_os.object_labels import (
     letterbox,
     load_words,
 )
-from lab_os.plugins.raspbot.page import LABELS
 
 WEB = REPO_ROOT / "src/lab_os/web"
 MODULE = WEB / "object-labels.js"
@@ -186,7 +186,7 @@ async def test_no_camera_or_no_model_is_a_sentence_for_the_page():
 async def test_the_socket_sends_labels_to_the_page_that_asked(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
-    feed = app[LABELS]
+    feed = the_car(app).labels
     feed.frames, feed.make, feed.words = camera(), FakeDetector, lambda: ["cup"]
     async with client.ws_connect("/ws/raspbot?role=monitor") as ws:  # a watcher may see them too
         await ws.send_json({"type": "labels", "on": True})
@@ -195,10 +195,10 @@ async def test_the_socket_sends_labels_to_the_page_that_asked(aiohttp_client):
                 pass
         assert m["found"][0]["name"] == "cup"
     for _ in range(100):  # the page closed: the detector stops
-        if not app[LABELS].pages:
+        if not the_car(app).labels.pages:
             break
         await asyncio.sleep(0.01)
-    assert not app[LABELS].pages
+    assert not the_car(app).labels.pages
 
 
 def test_the_build_runs_outside_lab_os_environment(monkeypatch, tmp_path):

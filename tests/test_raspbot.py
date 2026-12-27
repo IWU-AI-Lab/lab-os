@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from robots_of import the_car
 from test_hub_server import SRC, make_app
 
 from lab_os.devices import Device, Registry
@@ -21,7 +22,7 @@ from lab_os.hub.server import BRAIN
 from lab_os.plugins.desk import LET_GO_S
 from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk, TcpRaspbot
-from lab_os.plugins.raspbot.page import CAMERA, RASPBOT, CameraShare
+from lab_os.plugins.raspbot.page import CameraShare
 from lab_os.stops import MARKS
 from lab_os.teleop.server import STOP_DESK
 
@@ -97,10 +98,10 @@ async def test_not_connected_says_why():
 
 def test_devices_yaml_gives_the_real_raspbot_else_the_fake():
     reg = Registry({"r": Device("raspbot1", "raspbot", host="10.0.0.5", port=8765, speed=0.3)})
-    desk = raspbot.from_registry(reg)
+    (desk,) = raspbot.from_registry(reg)
     assert isinstance(desk.bot, TcpRaspbot) and desk.bot.host == "10.0.0.5"
     assert desk.speed == 0.3
-    assert isinstance(raspbot.from_registry(Registry({})).bot, FakeRaspbot)
+    assert raspbot.from_registry(Registry({})) == []  # the plug-in's start makes the fake one
 
 
 def test_deploy_copies_and_restarts_the_service():
@@ -311,7 +312,7 @@ async def test_the_page_drives_the_fake_raspbot(aiohttp_client):
     client = await aiohttp_client(app)
     html = await (await client.get("/raspbot")).text()
     assert 'id="stop"' in html and 'data-dir="forward"' in html
-    bot = app[RASPBOT].bot
+    bot = the_car(app).desk.bot
     async with client.ws_connect("/ws/raspbot") as ws:
         status = await ws.receive_json()
         assert status["type"] == "raspbot_status" and status["may_drive"] and status["fake"]
@@ -371,7 +372,7 @@ async def test_the_status_comes_at_once_when_the_wheels_change(aiohttp_client, m
 async def test_raspbot_monitor_can_stop_and_cannot_drive(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
-    desk = app[RASPBOT]
+    desk = the_car(app).desk
     async with client.ws_connect("/ws/raspbot?role=monitor") as monitor:
         status = await monitor.receive_json()
         assert status["fake"] and not status["may_drive"]
@@ -398,7 +399,7 @@ async def test_raspbot_monitor_can_stop_and_cannot_drive(aiohttp_client):
 async def test_a_real_raspbot_is_view_only_from_another_computer(aiohttp_client):
     from lab_os.plugins.raspbot import page as raspbot_page
 
-    app = make_app(robots={"raspbot": RaspbotDesk(TcpRaspbot("raspbot1", "127.0.0.1", 9))})
+    app = make_app(robots={"raspbot": [RaspbotDesk(TcpRaspbot("raspbot1", "127.0.0.1", 9))]})
     client = await aiohttp_client(app)
     req = type("R", (), {"app": app, "remote": "192.168.8.50"})()
     assert not raspbot_page.may_drive(req)
@@ -554,7 +555,7 @@ async def test_the_camera_picture_is_relayed(aiohttp_client, tmp_path):
             return False
 
     bot = Bot(camera_port=port)
-    client = await aiohttp_client(make_app(robots={"raspbot": RaspbotDesk(bot)}))
+    client = await aiohttp_client(make_app(robots={"raspbot": [RaspbotDesk(bot)]}))
     try:
         resp = await client.get("/api/raspbot/camera.mjpg")
         assert resp.status == 200 and "multipart/x-mixed-replace" in resp.headers["Content-Type"]
@@ -640,7 +641,7 @@ async def test_the_speed_slider_from_none_to_the_cap(aiohttp_client):
             status = await ws.receive_json()
             if status.get("speed") == 0.25:
                 break
-        assert app[RASPBOT].speed == 0.25
+        assert the_car(app).desk.speed == 0.25
     html = (SRC / "plugins" / "raspbot" / "web" / "raspbot.html").read_text()
     assert 'id="speed"' in html and '"set_speed"' in html
 
@@ -774,13 +775,13 @@ async def test_touch_camera_controls_hold_at_the_limit_and_reverse_at_once(aioht
         for _ in range(3):
             await ws.send_json({"type": "look", "pan": 0, "tilt": 4, "relative": True})
         await ws.send_json({"type": "look", "pan": -4, "tilt": -4, "relative": True})
-        bot = app[RASPBOT].bot
+        bot = the_car(app).desk.bot
         async with asyncio.timeout(2):
             while (status := await ws.receive_json())["pan_deg"] != 16:
                 pass
         assert status["tilt_deg"] == 81
         assert bot.looked == (16, 81)
-        assert not bot.sent and app[RASPBOT].driver is None
+        assert not bot.sent and the_car(app).desk.driver is None
         # the page's centre button (issue #545): absolute pan 0 and tilt 0
         await ws.send_json({"type": "look", "pan": 0, "tilt": 0, "relative": False})
         async with asyncio.timeout(2):
@@ -827,7 +828,6 @@ def test_split_jpegs_keeps_a_part_picture_for_the_next_read():
 
 
 async def test_pictures_and_recordings_are_saved_here(aiohttp_client, tmp_path):
-    from lab_os.plugins.raspbot.page import CAMERA
 
     jpeg = b"\xff\xd8pic\xff\xd9"
 
@@ -841,8 +841,8 @@ async def test_pictures_and_recordings_are_saved_here(aiohttp_client, tmp_path):
     bot.camera_port = 8766
     bot._writer = type("W", (), {"is_closing": lambda self: False})()  # connected
     bot.run = lambda: asyncio.Event().wait()  # no reconnect tries in this test
-    app = make_app(robots={"raspbot": RaspbotDesk(bot)})
-    cam = app[CAMERA]
+    app = make_app(robots={"raspbot": [RaspbotDesk(bot)]})
+    cam = the_car(app).camera
     cam.folder, cam.frames = (lambda: tmp_path), frames
     converted = []
 
@@ -958,7 +958,7 @@ async def test_ai_approaches_object_and_reads_the_same_camera():
 
     bot = Bot(distance_mm=500, camera_port=8766)
     desk = full_speed(bot)
-    app = make_app(robots={"raspbot": desk})
+    app = make_app(robots={"raspbot": [desk]})
     server = app[BRAIN].chat.tools.server
     rgb = Image.new("RGB", (8, 8))
     image = io.BytesIO()
@@ -969,7 +969,7 @@ async def test_ai_approaches_object_and_reads_the_same_camera():
         assert url == "http://fake-camera:8766/camera.mjpg"
         yield jpeg
 
-    app[CAMERA].frames = frames
+    the_car(app).camera.frames = frames
     picture = await server.call_tool("raspbot_camera", {})
     assert base64.b64decode(picture.content[0].data) == jpeg
     status = await _raspbot_tool(server, "raspbot_status")
@@ -995,7 +995,7 @@ async def test_ai_approaches_object_and_reads_the_same_camera():
 async def test_ai_drive_stops_from_the_page_and_when_cancelled(aiohttp_client):
     bot = FakeRaspbot(distance_mm=1000)
     desk = RaspbotDesk(bot)
-    app = make_app(robots={"raspbot": desk})
+    app = make_app(robots={"raspbot": [desk]})
     server = app[BRAIN].chat.tools.server
     client = await aiohttp_client(app)
     async with await client.ws_connect("/ws?role=monitor") as ws:
@@ -1026,7 +1026,7 @@ async def test_ai_drive_stops_from_the_page_and_when_cancelled(aiohttp_client):
 async def test_ai_drive_refuses_forward_without_distance_or_control():
     bot = FakeRaspbot()
     desk = RaspbotDesk(bot)
-    server = make_app(robots={"raspbot": desk})[BRAIN].chat.tools.server
+    server = make_app(robots={"raspbot": [desk]})[BRAIN].chat.tools.server
     out = await _raspbot_tool(server, "raspbot_drive", direction="forward", cm=5)
     assert out["result"] == "refused" and "distance" in out["message"]
     assert not bot.sent

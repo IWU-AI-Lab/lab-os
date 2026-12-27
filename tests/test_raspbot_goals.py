@@ -26,7 +26,7 @@ from lab_os.ai.task_loop import FINISH, NOTE, TIME_OVER, TaskLoop
 from lab_os.ai.tools import ChatTools
 from lab_os.plugins.raspbot import INSTRUCTIONS, follow, marks, sight
 from lab_os.plugins.raspbot.moves import Move
-from lab_os.plugins.raspbot.tools import AWAY_DEG, Refused, add_raspbot_tools
+from lab_os.plugins.raspbot.tools import AWAY_DEG, RaspbotTools, Refused, add_raspbot_tools
 from lab_os.plugins.raspbot.trip import BLOCKED_DRIVES, STILL_MOVES, Trip
 from lab_os.plugins.raspbot.world import Room, Thing
 from lab_os.tools.calllog import CallLog
@@ -70,9 +70,10 @@ class Brain:
         car.desk.calibration = known()
         server = MCPServer(name="t")
         self.detector = ColourDetector()
-        self.tools = add_raspbot_tools(
-            server, car.desk, self.snapshot, self.calls, lambda: True, car.bot.pictures
+        self.tools = RaspbotTools(
+            car.desk, self.snapshot, self.calls, lambda: True, car.bot.pictures
         )
+        add_raspbot_tools(server, [self.tools])
         self.tools.mover.compute = at_once
         self.tools.detector = lambda: self.detector
         setup = Setup("test", "http://none", "test-model", None, "Test AI", 0.1, 0.5)

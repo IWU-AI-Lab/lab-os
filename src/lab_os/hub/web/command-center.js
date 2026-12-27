@@ -26,6 +26,7 @@
 
 import { KEEP_OPEN, PAGE_GROUPS, VIEW_ICON } from "./page-groups.js";
 import { PLUGINS } from "/plugins.js";
+import { withRobot } from "/web/robot-list.js";
 import { screenPreview, screenTitle as shows } from "/hub/screen-preview.js";
 import { getLink } from "/static/link.js";
 import { swipeKeys } from "./card-keys.js";
@@ -1161,8 +1162,10 @@ function pluginModules(d) {
 }
 // the modules that match a device: its plug-in's first, then its kind's
 function modulesOf(d) {
-  return [...pluginModules(d), ...(KIND_MODULES[d.kind] || [])].map((id) => S.views.find((v) => v.id === id)).filter((v) => v?.page)
-    .map((v) => (v.id === "diagnostics" ? { ...v, page: `${v.page}?show=${encodeURIComponent(d.id)}` } : v));
+  const own = pluginModules(d);
+  return [...own, ...(KIND_MODULES[d.kind] || [])].map((id) => S.views.find((v) => v.id === id)).filter((v) => v?.page)
+    .map((v) => (v.id === "diagnostics" ? { ...v, page: `${v.page}?show=${encodeURIComponent(d.id)}` }
+      : d.kind === "robot" && own.includes(v.id) ? { ...v, page: withRobot(v.page, d.id) } : v)); // its page, with this robot (issue #781)
 }
 function moduleButtons(box, mods) {
   for (const v of mods) {

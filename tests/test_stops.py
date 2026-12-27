@@ -13,6 +13,7 @@ import time
 import pytest
 from headless import launch
 from mcp import Client
+from robots_of import the_car, the_ros2
 from test_ai_task import call, ended, scripted, setup_for, task_app
 from test_hub_server import VENUE, make_app
 from test_robot_tools import _free_port
@@ -26,8 +27,6 @@ from lab_os.devices import Device, Registry
 from lab_os.hub import shutdown_api
 from lab_os.hub.server import AI_TASK, BRAIN, LOOP, TOOLS, create_brain_app
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.raspbot.page import RASPBOT
-from lab_os.plugins.ros2.page import ROS2
 from lab_os.plugins.so101 import training
 from lab_os.robots.fake import FakeArm
 from lab_os.stops import AI, ALL, MARKS, Stops
@@ -128,7 +127,7 @@ class Lab:
 
     def __init__(self, client, desk):
         self.client, self.app, self.car = client, client.app, desk
-        self.ros = client.app[ROS2]
+        self.ros = the_ros2(client.app)
         self.page = {CAR: object(), ROS: object()}
         self.said: dict[str, str] = {}
 
@@ -179,7 +178,7 @@ async def lab(aiohttp_client):
         ["raspbot", "ros2"],
     )
     desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
-    client = await aiohttp_client(make_app(robots={"raspbot": desk}, plugins=on))
+    client = await aiohttp_client(make_app(robots={"raspbot": [desk]}, plugins=on))
     out = Lab(client, desk)
     await until(lambda: out.ros.robot.connected)
     out.ros.robot.stop_check = "ok"
@@ -721,9 +720,9 @@ BUTTONS = """() => [...document.querySelectorAll('button')]
 async def test_each_page_has_stop_all_and_its_own_stop_with_resume(aiohttp_server, path, own):
     on = plugins.active(Registry({ARM: Device(ARM, "fake")}), ["raspbot", "ros2", "so101"])
     desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
-    app = make_app(robots={"raspbot": desk}, plugins=on)
+    app = make_app(robots={"raspbot": [desk]}, plugins=on)
     server = await aiohttp_server(app)
-    own = app[ROS2].name if own == ROS else own
+    own = the_ros2(app).name if own == ROS else own
     p, browser = await launch("--enable-unsafe-swiftshader")
     try:
         page = await browser.new_page(viewport={"width": 1000, "height": 640})
@@ -774,13 +773,13 @@ async def test_one_button_stops_both_arms_and_the_keyboard_stops_the_pages_robot
         )
         await page.click("#stop")
         await until(lambda: MARKS.own_mark("arm-1") and MARKS.own_mark("arm-2"), 5)
-        assert not MARKS.stopped(ALL) and not MARKS.stopped(app[RASPBOT].name)
+        assert not MARKS.stopped(ALL) and not MARKS.stopped(the_car(app).desk.name)
         await page.goto(f"http://127.0.0.1:{server.port}/raspbot")
         await page.wait_for_function(
             "() => !document.querySelector('#stop').hidden", timeout=20_000
         )
         await page.keyboard.press("Space")
-        await until(lambda: MARKS.own_mark(app[RASPBOT].name), 5)
+        await until(lambda: MARKS.own_mark(the_car(app).desk.name), 5)
         assert not MARKS.stopped(ALL)
     finally:
         await browser.close()
@@ -791,4 +790,6 @@ async def test_the_task_desk_and_the_car_use_the_same_marks():
     """One place keeps them: no second list of STOPs beside it."""
     app = make_app()
     app[STOP_DESK].stop([AI], "")
-    assert app[AI_TASK] is not None and app[RASPBOT].stops == MARKS.count(app[RASPBOT].name)
+    assert app[AI_TASK] is not None and the_car(app).desk.stops == MARKS.count(
+        the_car(app).desk.name
+    )

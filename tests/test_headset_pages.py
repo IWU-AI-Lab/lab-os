@@ -224,7 +224,7 @@ async def test_another_device_that_drives_does_not_count(aiohttp_client):
 
 async def test_the_raspbot_too(aiohttp_client):
     desk = RaspbotDesk(FakeRaspbot())
-    app, client, ws = await arm_client(aiohttp_client, robots={"raspbot": desk})
+    app, client, ws = await arm_client(aiohttp_client, robots={"raspbot": [desk]})
     hub = app[HUB_DEVICES]
     car = await client.ws_connect("/ws/raspbot", headers=at(QUEST))
     await settle(client)

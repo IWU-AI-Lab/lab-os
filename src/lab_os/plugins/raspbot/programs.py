@@ -142,7 +142,7 @@ class RaspbotPrograms:
         if proc.returncode == 255:  # ssh's own error: no route, no answer, no key
             raise OSError(err.decode(errors="replace").strip()[-200:])
         if proc.returncode != 0:
-            log.info("raspbot programs: %s ended with %s: %s", cmd[:2], proc.returncode, err[-200:])
+            log.info("%s: %s ended with %s: %s", self.host, cmd[0], proc.returncode, err[-200:])
         return out.decode(errors="replace")
 
     async def _script(self, action: str, timeout: float) -> str:
@@ -155,7 +155,7 @@ class RaspbotPrograms:
         try:
             _, runs = parse(await self._script("state", STATE_TIMEOUT_S))
         except (OSError, TimeoutError) as e:
-            log.debug("raspbot programs: %s", e)
+            log.debug("%s: programs: %s", self.host, e)
             self.runs, self.said = "", self.no_answer
             return
         self.runs, self.said = runs or "", "" if runs else self.no_answer
@@ -171,14 +171,14 @@ class RaspbotPrograms:
             try:
                 said = await self._act(action)
             except (OSError, TimeoutError) as e:
-                log.info("raspbot programs: %s: %s", action, e)
+                log.info("%s: programs: %s: %s", self.host, action, e)
                 self.runs, self.said = "", self.no_answer
                 return self.no_answer
             finally:
                 self.busy = False
             if not said and action.startswith("start"):
                 said = f"The {YAHBOOM if action == 'start-yahboom' else LAB} already runs."
-            log.info("raspbot programs: %s: %s", action, said)
+            log.info("%s: programs: %s: %s", self.host, action, said)
             return said
 
     async def _act(self, action: str) -> str:

@@ -42,7 +42,7 @@ def arm_loop(name: str = "arm-1", **kw) -> TeleopLoop:
 
 def lab_app(**kw):
     """The hub with the fake arm and the fake car."""
-    return make_app(robots={"raspbot": RaspbotDesk(FakeRaspbot(distance_mm=1000))}, **kw)
+    return make_app(robots={"raspbot": [RaspbotDesk(FakeRaspbot(distance_mm=1000))]}, **kw)
 
 
 def server_of(app) -> LabServer:
@@ -287,7 +287,7 @@ async def test_a_new_robot_type_gives_only_its_top_speeds(aiohttp_client):
     """A made-up plug-in with no page, no desk and no start: it has the slider's and the box's
     data, and its driver reads its Speed."""
 
-    async def stop(_app):
+    async def stop(_app, _robot):
         return None
 
     blimp = RobotPlugin("blimp", "Blimp", ("blimp",), stop, top_speeds={"Fly": "2 m/s"})
@@ -338,7 +338,9 @@ async def test_one_car_with_two_names_has_one_max_speed(monkeypatch):
     ros2 = Ros2Desk(Ros2Robot("raspbot1-ros", "ws://10.0.0.5:9090", FAKE_SETTINGS))
     car = RaspbotDesk(FakeRaspbot(name="raspbot1"))
     kinds = plugins.discover()
-    app = make_app(plugins=[kinds["raspbot"], kinds["ros2"]], robots={"raspbot": car, "ros2": ros2})
+    app = make_app(
+        plugins=[kinds["raspbot"], kinds["ros2"]], robots={"raspbot": [car], "ros2": [ros2]}
+    )
     LIMITS.set_max("raspbot1-ros", 0.2)
     assert (car.speed, ros2.speed) == (0.2, 0.2)
     ros2.set_speed(0.1)

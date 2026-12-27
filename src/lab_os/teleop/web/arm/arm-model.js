@@ -119,10 +119,11 @@ export function material(color) {
 // ---- Entry point ----------------------------------------------------------------------------
 export const MODEL_CHOICES = CHOICES; // every plug-in's arm models: { kind, style, label }
 
-/** A robot's 3D model by its driver's `model` ("so101", "xarm1s", "raspbot"): its plug-in's script. */
-export async function loadArmModel(kind, { style } = {}) {
+/** A robot's 3D model by its driver's `model` ("so101", "xarm1s", "raspbot"): its plug-in's script.
+ * `robot`: the robot's name, for a kind whose robots can look different (ROS 2). */
+export async function loadArmModel(kind, { style, robot } = {}) {
   const url = MODELS[kind];
   if (!url) throw new Error(`no 3D model for arm kind "${kind}"`);
   const m = await import(url);
-  return m.loadModel(kind, { style });
+  return m.loadModel(kind, { style, robot });
 }

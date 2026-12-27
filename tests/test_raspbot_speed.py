@@ -50,7 +50,7 @@ async def status_with(ws, **want) -> dict:
 
 def car_app():
     desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
-    app = make_app(robots={"raspbot": desk})
+    app = make_app(robots={"raspbot": [desk]})
     return app, desk, app[ROBOT_TOOLS][0]
 
 
@@ -89,13 +89,13 @@ def test_the_old_max_speed_moves_to_the_car_in_each_venue():
     registry = Registry({"r": Device("raspbot1", "raspbot", host="10.0.0.5", speed=0.5)})
     old = config.local_dir() / raspbot.OLD_MAX_SPEED_FILE
     LIMITS.load("lab")
-    assert raspbot.from_registry(registry).limit == 1.0  # nobody changed it
+    assert raspbot.from_registry(registry)[0].limit == 1.0  # nobody changed it
     LIMITS.set_max("raspbot1", 0.8)  # changed in one venue since: that one stays
     old.write_text("max_speed: 0.35\n")
-    assert raspbot.from_registry(registry).limit == 0.8 and not old.exists()
+    assert raspbot.from_registry(registry)[0].limit == 0.8 and not old.exists()
     LIMITS.__init__()
     LIMITS.load("visit-day")  # the next start
-    desk = raspbot.from_registry(registry)
+    (desk,) = raspbot.from_registry(registry)
     assert desk.limit == 0.35 and desk.speed == 0.35
 
 
@@ -104,14 +104,14 @@ def test_an_old_max_speed_that_cannot_be_read_stops_nothing(caplog):
     old = config.local_dir() / raspbot.OLD_MAX_SPEED_FILE
     for bad in ("max_speed: fast", "max_speed: .nan", "max_speed", "{"):
         old.write_text(bad)
-        assert raspbot.from_registry(registry).limit == 1.0 and old.exists()
+        assert raspbot.from_registry(registry)[0].limit == 1.0 and old.exists()
         assert "no Max Speed to move" in caplog.text
         caplog.clear()
 
 
 async def test_only_a_screen_that_may_drive_changes_max_speed(aiohttp_client, monkeypatch):
     desk = RaspbotDesk(TcpRaspbot("raspbot1", "127.0.0.1", 9))
-    app = make_app(robots={"raspbot": desk})
+    app = make_app(robots={"raspbot": [desk]})
     client = await aiohttp_client(app)
     url = "/api/speed/raspbot1"
     got = await (await client.get(url)).json()

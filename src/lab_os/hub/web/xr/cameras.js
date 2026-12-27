@@ -69,7 +69,7 @@ export class CamerasModule {
       const cam = { id: c.id, title: c.title || c.id, img, ok: false, busy: false, stream: c.stream || "" };
       img.onload = () => { cam.ok = true; cam.busy = false; this.seq++; };
       img.onerror = () => { cam.ok = false; cam.busy = false; this.seq++; };
-      if (cam.stream) img.src = `${cam.stream}?t=${Date.now()}`; // raspbot1: a stream, drawn as it comes
+      if (cam.stream) img.src = `${cam.stream}${cam.stream.includes("?") ? "&" : "?"}t=${Date.now()}`; // raspbot1: a stream, drawn as it comes
       return cam;
     });
     this.said = this.cams.length ? "" : "There is no camera plugged in now. A camera shows here a few seconds after you plug it in.";

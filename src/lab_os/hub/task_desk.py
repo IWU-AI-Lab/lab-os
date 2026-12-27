@@ -47,7 +47,9 @@ decides and moves). Use it when someone gives a robot a goal ("drive the Raspbot
 the Raspbot look around the room"). Do not use it for what another tool of yours does in one call (a
 named pose, handing over the cube, letting go, the wave), also when that tool is missing now, and
 not for a question. If the person names no robot and the goal does not make it clear, ask which
-robot first. The robots:
+robot first. When the words fit more than one connected robot ("the Raspbot", and two are
+connected), ask which one, with their names. When only one of them is connected, use that one. The
+robots:
 {robots}
 {now}
 For "what is the robot doing?", answer from this."""
@@ -123,7 +125,9 @@ class TaskDesk:
     def about(self) -> str:
         """The robots and the task now (or the last one), for the assistant's instructions."""
         robots = "\n".join(
-            f"- {r.name}: {r.profile.title} ({', '.join(r.profile.skills)})" for r in self._robots()
+            f"- {r.name}: {r.profile.title} ({', '.join(r.profile.skills)}), "
+            f"{'connected' if r.connected else 'not connected'}"
+            for r in self._robots()
         )
         status = self.task().status()
         t = status["task"]

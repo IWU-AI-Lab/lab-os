@@ -18,7 +18,7 @@ import * as THREE from "three";
 import { ChosenCore } from "./cores/cores-3d.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { loadArmModel } from "/static/arm/arm-model.js";
-import { MODELS } from "/plugins.js";
+import { MODELS, PLUGINS } from "/plugins.js";
 import { drawRes } from "/web/screen.js";
 import { loadPrefs, prefs } from "/web/device.js";
 import { color, theme } from "/web/theme.js";
@@ -104,10 +104,13 @@ const TRACE_POINTS = 25;  // the trace as a polyline, so it can draw itself in
 // every robot plug-in's 3D models, by devices.yaml kind (issue #477)
 const modelTypes = Object.fromEntries(Object.keys(MODELS).map((k) => [k, k]));
 const models = new Map();
-function modelFor(type) {
-  if (!models.has(type)) {
-    const load = loadArmModel(type);
-    models.set(type, load.then(({ object }) => {
+// a robot with its own page has its own model: two ROS 2 robots can look different (issue #781)
+const ownModel = new Set(PLUGINS.filter((p) => p.live_kind === "robot").flatMap((p) => p.kinds));
+function modelFor(type, robot) {
+  const key = ownModel.has(type) ? `${type} ${robot}` : type;
+  if (!models.has(key)) {
+    const load = loadArmModel(type, { robot });
+    models.set(key, load.then(({ object }) => {
       object.updateMatrixWorld(true);
       const bounds = new THREE.Box3().setFromObject(object);
       const center = bounds.getCenter(new THREE.Vector3());
@@ -118,7 +121,7 @@ function modelFor(type) {
       return object;
     }).catch(() => null));
   }
-  return models.get(type);
+  return models.get(key);
 }
 
 function glowTexture() {
@@ -793,7 +796,7 @@ export function createMap(canvas, labels, onSelect) {
     node.label = label;
     nodes.set(device.id, node);
     const type = Object.hasOwn(modelTypes, device.model) ? modelTypes[device.model] : null;
-    if (type) modelFor(type).then((object) => {
+    if (type) modelFor(type, device.id).then((object) => {
       if (!object || nodes.get(device.id) !== node) return;
       // The model turns on its base: it sits in a pivot at the base's centre.
       const pivot = new THREE.Group();

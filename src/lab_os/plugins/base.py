@@ -22,9 +22,41 @@ from pathlib import Path
 from typing import Any
 
 from lab_os import REPO_ROOT
+from lab_os.asker import TASK_ROBOT
 
 # the pages' controls and the AI tools say it alike (issue #624)
 NO_MOTION = "This venue does not permit motion."
+# the `robot` of a plug-in's AI tools (issue #781)
+ROBOT_FIELD = (
+    "The robot's name. Leave it out when there is only one robot of this type, and in a task."
+)
+
+
+class WhichRobot(ValueError):
+    """A page or an AI does not say which robot, or names one that is not there: the message says
+    what to do."""
+
+
+def which_robot(names: Iterable[str], asked: str | None, title: str) -> str:
+    """The robot that an AI's tool call is for (issue #781). `names`: every robot of the plug-in;
+    `asked`: the call's `robot`. Left out: the AI task's robot, or the only one. It never picks one
+    of several."""
+    names, mine = list(names), TASK_ROBOT.get()
+    listed = ", ".join(names)
+    if asked and asked not in names:
+        raise WhichRobot(f"There is no {title} robot called {asked!r}. The robots: {listed}.")
+    if mine and (asked or mine) != mine or mine and mine not in names:
+        raise WhichRobot(f"This task is for {mine}: its tools use no other robot.")
+    if asked or mine:
+        return asked or mine
+    if len(names) == 1:
+        return names[0]
+    raise WhichRobot(f"Give the robot's name in `robot`. The {title} robots: {listed}.")
+
+
+def devices_of(registry, kind: str) -> list:
+    """Every device of this kind in devices.yaml, in its order: a robot for each (issue #781)."""
+    return [d for d in registry.devices.values() if d.kind == kind and not d.off_limits]
 
 
 @dataclass(frozen=True)
@@ -75,7 +107,8 @@ class Parts:
     server: Any  # the MCP server (tools.mcp_server.LabServer): the plug-in adds its tools
     calls: Any  # the AI tools' call log (lab_os.tools.calllog.CallLog)
     motion_allowed: Callable[[], bool]  # the venue allows motion now
-    robot: Any = None  # its robot from `lab-os serve` (`connect`); None: start makes its fake
+    # its robots from `lab-os serve` (`connect`), one for each device; empty: start makes its fake
+    robots: list = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -122,7 +155,7 @@ def arm_top_speeds(model: str) -> dict[str, str]:
     return out
 
 
-async def _no_stop(_app) -> None:  # pragma: no cover (a plug-in must give its own)
+async def _no_stop(_app, _robot) -> None:  # pragma: no cover (a plug-in must give its own)
     return None
 
 
@@ -134,9 +167,10 @@ class RobotPlugin:
     name: str  # its folder: "raspbot"
     title: str  # as a page says it: "Raspbot"
     kinds: tuple[str, ...]  # the `kind:` values in devices.yaml that turn it on
-    # how its robots stop (STOP, the brain's end): the shared layer calls it, always. It returns
-    # False when the command did not go out: the pages say "STOP not confirmed"
-    stop: Callable[[Any], Awaitable[bool | None]]
+    # how its robots stop (STOP, the brain's end): the shared layer calls it, always. It gets the
+    # app and the robot's name, or "" for all of them. It returns False when the command did not go
+    # out: the pages say "STOP not confirmed"
+    stop: Callable[[Any, str], Awaitable[bool | None]]
     # the names of its robots that have a STOP. Default: the robot tools that `start` returned, else
     # its devices in devices.yaml. The arms of the teleop loop need no hook
     robots: Callable[[Any], Iterable[str]] | None = None
@@ -163,10 +197,12 @@ class RobotPlugin:
     tool_titles: dict[str, str] = field(default_factory=dict)  # AI Control's words for its tools
     remote_refused: frozenset[str] = frozenset()  # chat actions only from the brain's computer
     web: Path | None = None  # its web/ folder: served at /plugins/<name>/
-    # the brain starts it: routes, tasks and AI tools. Returns its robot tools (or None).
-    start: Callable[[Any, Parts], Any] | None = None
-    # `lab-os serve`: its real robot from devices.yaml (or None); start gets it in Parts.robot
-    connect: Callable[[Any], Any] | None = None
+    # the brain starts it: routes, tasks and AI tools. Returns the robot tools of each of its robots
+    # ([] or None: it has none)
+    start: Callable[[Any, Parts], list | None] | None = None
+    # `lab-os serve`: every robot of its kinds in devices.yaml, connected or not (issue #781); start
+    # gets them in Parts.robots
+    connect: Callable[[Any], list] | None = None
     diagnostics: Callable[[Any], list[dict]] | None = None  # its Diagnostics cards
     cameras: Callable[[Any], list[dict]] | None = None  # its Cameras page entries
     # its devices on the live device list (gets the app and the registry)

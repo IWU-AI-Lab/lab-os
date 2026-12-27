@@ -5,6 +5,7 @@ import asyncio
 import dataclasses
 
 import pytest
+from robots_of import the_ros2
 from test_hub_server import VENUE, _app_with_a_new_arm, make_app  # same folder
 from test_ros2_plugin import brain as ros2_brain
 from test_ros2_plugin import until
@@ -15,7 +16,6 @@ from lab_os.hub.server import BRAIN, take_new_arm
 from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot import page as raspbot_page
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.ros2 import page as ros2_page
 from lab_os.stops import ALL, MARKS
 from lab_os.teleop import server as srv
 
@@ -128,7 +128,7 @@ async def test_arm_control_loses_may_drive_while_it_drives(aiohttp_client):
 
 async def test_raspbot_control_loses_may_drive_while_it_drives(aiohttp_client):
     desk = RaspbotDesk(RealRaspbot())
-    app = make_app(robots={"raspbot": desk}, drive_from=frozenset({HERE}))
+    app = make_app(robots={"raspbot": [desk]}, drive_from=frozenset({HERE}))
     client = await aiohttp_client(app)
     desk.INPUT_TIMEOUT_S = 60  # the stop below is May drive's, not the missing input's
     async with client.ws_connect("/ws/raspbot") as ws:
@@ -155,7 +155,7 @@ async def test_raspbot_control_loses_may_drive_while_it_drives(aiohttp_client):
 async def test_another_pages_drive_goes_on(aiohttp_client):
     """Only the screen that lost May drive stops: another page keeps the car."""
     desk = RaspbotDesk(RealRaspbot())
-    app = make_app(robots={"raspbot": desk}, drive_from=frozenset({HERE}))
+    app = make_app(robots={"raspbot": [desk]}, drive_from=frozenset({HERE}))
     client = await aiohttp_client(app)
     async with client.ws_connect("/ws/raspbot") as ws:
         await ws.receive_json()
@@ -169,7 +169,7 @@ async def test_another_pages_drive_goes_on(aiohttp_client):
 async def ros2(aiohttp_client):
     app = ros2_brain(Registry({"fake-arm": Device("fake-arm", "fake")}), ["ros2"])
     client = await aiohttp_client(app)
-    desk = app[ros2_page.ROS2]
+    desk = the_ros2(app)
     await until(lambda: desk.robot.connected)
     desk.robot.is_fake = False  # counts as a real one
     app[srv.DRIVE_FROM].add(HERE)
@@ -180,7 +180,7 @@ async def test_ros2_control_loses_may_drive_while_it_drives(ros2):
     client, desk = ros2
     desk.robot.stop_check = "ok"
     desk.INPUT_TIMEOUT_S = 60
-    fake = client.app[ros2_page.FAKE]
+    fake = the_ros2(client.app).fake_bridge
     async with client.ws_connect("/ws/ros2") as ws:
         await ws.send_json({"type": "drive", "dir": "forward"})
         await until(lambda: desk.moving == "forward")
@@ -195,7 +195,7 @@ async def test_ros2_control_loses_may_drive_while_it_drives(ros2):
 async def test_ros2_stop_check_ends_when_its_page_loses_may_drive(ros2):
     """The stop check moves the robot too, before the page has control."""
     client, desk = ros2
-    fake = client.app[ros2_page.FAKE]
+    fake = the_ros2(client.app).fake_bridge
     async with client.ws_connect("/ws/ros2") as ws:
         await ws.send_json({"type": "drive", "dir": "forward"})
         await until(lambda: fake.commands and fake.commands[-1] != (0.0, 0.0))
@@ -226,7 +226,7 @@ async def test_arm_control_refuses_when_the_venue_permits_no_motion(aiohttp_clie
 
 async def test_raspbot_control_refuses_when_the_venue_permits_no_motion(aiohttp_client):
     desk = RaspbotDesk(FakeRaspbot())
-    app = make_app(robots={"raspbot": desk})
+    app = make_app(robots={"raspbot": [desk]})
     client = await aiohttp_client(app)
     async with client.ws_connect("/ws/raspbot") as ws:
         await ws.send_json({"type": "drive", "dir": "forward"})

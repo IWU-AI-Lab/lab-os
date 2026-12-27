@@ -17,6 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from lab_os.asker import DRIVE_TAKEN
 from lab_os.new_arm import NEW_ARM
+from lab_os.plugins.base import WhichRobot
 from lab_os.tools.shots import META
 
 log = logging.getLogger(__name__)
@@ -183,7 +184,8 @@ class ChatTools:
         return self._needs.get(name) == DRIVE
 
     def robot_of(self, name: str, arguments: str) -> str:
-        """The one robot that this call is for, "" when it has none (a program)."""
+        """The one robot that this call is for, "" when it has none (a program) or does not say
+        which one (the call itself then refuses)."""
         try:
             args = json.loads(arguments or "{}")
         except ValueError:
@@ -191,7 +193,11 @@ class ChatTools:
         if not isinstance(args, dict):
             return ""
         find = getattr(self.server, "robot_of", lambda _tool, _args: "")
-        return find(name, args) or (str(args.get("robot") or "") if name == MAX_SPEED else "")
+        try:
+            robot = find(name, args)
+        except WhichRobot:
+            return ""
+        return robot or (str(args.get("robot") or "") if name == MAX_SPEED else "")
 
     async def call(self, name: str, arguments: str) -> str:
         """Run a listed tool; the result (or the reason it failed) as text for the model."""

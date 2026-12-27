@@ -22,7 +22,10 @@ drive takes a camera picture before and after (in the AI tool log).
 
 The AI chooses its speed, up to Max Speed and a person's Speed slider (issue #665). It can lower Max
 Speed with the tool set_max_speed, for every robot; to raise it, a person
-says yes each time (issue #777)."""
+says yes each time (issue #777).
+
+Each car has its own `RaspbotTools` (its path, what it saw, its moves). The MCP tools are one set
+for all of them, and `robot` says which car (issue #781, `which_robot`)."""
 
 import asyncio
 import contextlib
@@ -36,6 +39,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from lab_os.object_labels import shared_detector
+from lab_os.plugins.base import ROBOT_FIELD, WhichRobot, which_robot
 from lab_os.plugins.raspbot import marks, sight
 from lab_os.plugins.raspbot.calibration import KIND, SIDES, TURNS
 from lab_os.plugins.raspbot.driver import RaspbotDesk, percent
@@ -59,6 +63,7 @@ Degrees = Annotated[float, Field(gt=0, le=MAX_DEG, allow_inf_nan=False)]
 Centimetres = Annotated[float, Field(gt=0, le=MAX_CM, allow_inf_nan=False)]
 LookDegrees = Annotated[float, Field(gt=0, le=MAX_LOOK_DEG, allow_inf_nan=False)]
 SpeedPct = Annotated[float, Field(ge=1, le=100, allow_inf_nan=False)]
+RobotName = Annotated[str | None, Field(description=ROBOT_FIELD)]
 # raspbot_drive's directions → the controller's
 DRIVE_DIRECTIONS = {
     "forward": "forward",
@@ -179,7 +184,7 @@ class RaspbotTools:
         """What the task's model gets after each step."""
         return f"{self.trip.words()} {THERE}"
 
-    robot_arg = None  # its MCP tools take no robot name: there is one car (issue #567)
+    robot_arg = "robot"  # its MCP tools' argument that names it (issue #781)
     # The tools for looking: a recovery does not check them (#569)
     look_tools = frozenset(
         (
@@ -438,7 +443,7 @@ class RaspbotTools:
     async def look_around(self, behind: bool = False) -> dict:
         """Pictures of every side, with their directions: the camera turns, and for `behind` the car
         turns too. The JPEGs are under "images_jpeg", and what their labels need (`Shot`) under
-        "shots"."""
+        "shots"; "camera" is the car's name."""
         args = {"behind": behind}
         for skill in ("look", "camera", *(("turn",) if behind else ())):
             self._need(skill, "raspbot_look_around", args)
@@ -479,7 +484,8 @@ class RaspbotTools:
         if behind:
             out["turned"] = side(turned)
         self.calls.write("raspbot_look_around", args, result, out)
-        return out | {"images_jpeg": [jpeg for _, jpeg in shots], "shots": about}
+        jpegs = [jpeg for _, jpeg in shots]
+        return out | {"camera": self.name, "images_jpeg": jpegs, "shots": about}
 
     async def _turn_to_the_back(self, stops: int) -> tuple[float, tuple[str, str] | None]:
         """Turn the car around in a few moves. Returns how far it came, and why it ended early."""
@@ -814,27 +820,21 @@ class RaspbotTools:
             return await getattr(self, tool)(**args)
 
 
-def add_raspbot_tools(
-    server: MCPServer,
-    desk: RaspbotDesk,
-    snapshot: Callable[[], Awaitable[bytes]],
-    calls: CallLog,
-    may_move: Callable[[], bool],
-    stream: Callable[[], AsyncIterator[bytes]] = _no_camera,
-) -> RaspbotTools:
-    """Register tools that share the page's controller and stream; returns the car's tools."""
-    car = RaspbotTools(desk, snapshot, calls, may_move, stream)
+def add_raspbot_tools(server: MCPServer, cars: list[RaspbotTools]) -> None:
+    """Register the tools, one set for every car. They share each page's controller and stream."""
+    by_name = {car.name: car for car in cars}
 
-    async def run(tool: str, **args) -> dict:
+    async def run(tool: str, robot: str | None, **args) -> dict:
         try:
+            car = by_name[which_robot(by_name, robot, "Raspbot")]
             return await car.call(tool, **args)
-        except NoSkill as e:
+        except (NoSkill, WhichRobot) as e:
             raise ToolError(f"Refused: {e}") from e
         except Refused as e:
             raise ToolError(str(e)) from e
 
     @server.tool(annotations=READ)
-    async def raspbot_status() -> dict:
+    async def raspbot_status(robot: RobotName = None) -> dict:
         """Read the Raspbot's connection, control, motion, camera and front distance in mm,
         and its skills (drive, turn, look, approach, camera): a tool it has no skill for is refused.
         Also the speed (speed_pct), your limit (speed_limit_pct: the lower of the car's Max
@@ -844,19 +844,19 @@ def add_raspbot_tools(
         move is refused, because the car does not move each time. "drive_directions": what
         raspbot_drive can do now. "camera_direction" and "camera_up_deg": where the camera looks
         from the car's front."""
-        return await run("status")
+        return await run("status", robot)
 
     @server.tool(annotations=READ)
-    async def raspbot_camera() -> Image:
+    async def raspbot_camera(robot: RobotName = None) -> Image:
         """See one JPEG picture from the Raspbot's camera. Keep the robot still while looking.
         Under the picture is a scale: the degrees to the left and right of the car's front, and the
         front distance. To go to a thing that you see, read the degrees under its middle, and turn
         by them with raspbot_turn. What you see counts more than the object detector."""
-        r = await run("camera")
+        r = await run("camera", robot)
         return Shot(r["image_jpeg"], r["camera"], r["direction"], r["taken"])
 
     @server.tool(annotations=READ)
-    async def raspbot_find_object(label: str) -> dict:
+    async def raspbot_find_object(label: str, robot: RobotName = None) -> dict:
         """Find an object by its name ("cup", "blue cube") in the Raspbot's camera picture, with
         the brain's object detector. Returns each match, the surest first, with its place in the
         picture ("picture_px", the box's middle, and "box_px") and its direction from the car's
@@ -864,32 +864,41 @@ def add_raspbot_tools(
         has no table map. A name the detector has no word for is refused with its words.
         The detector makes mistakes. No match means that the detector did not find it, not that it
         is not there: a thing that is very near is hard for it. Look at a picture yourself."""
-        return await run("find_object", label=label)
+        return await run("find_object", robot, label=label)
 
     @server.tool(annotations=MOVE)
     async def raspbot_look(
-        ctx: Context, direction: LookDirection, degrees: LookDegrees | None = None
+        ctx: Context,
+        direction: LookDirection,
+        degrees: LookDegrees | None = None,
+        robot: RobotName = None,
     ) -> dict:
         """Turn only the camera by degrees, from where it looks now: left, right, up or down. The
         car does not move. "ahead" (no degrees): straight ahead. A turn and a drive first turn the
         camera straight ahead by themselves. Returns where the camera looks from the car's front."""
         mark_ai_tool(ctx)
-        return await run("look", direction=direction, degrees=degrees)
+        return await run("look", robot, direction=direction, degrees=degrees)
 
     @server.tool(annotations=MOVE)
-    async def raspbot_look_around(ctx: Context, behind: bool = False) -> list:
+    async def raspbot_look_around(
+        ctx: Context, behind: bool = False, robot: RobotName = None
+    ) -> list:
         """Look around in one call: 3 pictures (left, ahead, right), each with its direction from
         the car's front and a scale in degrees. Only the camera turns. behind true: the car also
         turns around on the spot (the sides must be clear), and you get 3 more pictures. The car
         then looks to where its back was; every direction is from its front as it is now."""
         mark_ai_tool(ctx)
-        out = await run("look_around", behind=behind)
-        images = zip(out.pop("images_jpeg"), out.pop("shots"), strict=True)
-        return [out, *(Shot(jpeg, car.name, **about) for jpeg, about in images)]
+        out = await run("look_around", robot, behind=behind)
+        images, name = zip(out.pop("images_jpeg"), out.pop("shots"), strict=True), out.pop("camera")
+        return [out, *(Shot(jpeg, name, **about) for jpeg, about in images)]
 
     @server.tool(annotations=MOVE)
     async def raspbot_turn(
-        ctx: Context, direction: TurnDirection, degrees: Degrees, speed_pct: SpeedPct | None = None
+        ctx: Context,
+        direction: TurnDirection,
+        degrees: Degrees,
+        speed_pct: SpeedPct | None = None,
+        robot: RobotName = None,
     ) -> dict:
         """Turn the car on the spot to the left or right by degrees, then stop. The brain follows
         the turn in the camera pictures, and turns the rest when the car stopped too early. One turn
@@ -901,7 +910,7 @@ def add_raspbot_tools(
         To turn to a thing in a picture: read the degrees under its middle on the scale. For
         example, its middle is above "10° right": direction "right", degrees 10."""
         mark_ai_tool(ctx)
-        return await run("turn", direction=direction, degrees=degrees, speed_pct=speed_pct)
+        return await run("turn", robot, direction=direction, degrees=degrees, speed_pct=speed_pct)
 
     @server.tool(annotations=MOVE)
     async def raspbot_drive(
@@ -909,6 +918,7 @@ def add_raspbot_tools(
         direction: DriveDirection,
         cm: Centimetres,
         speed_pct: SpeedPct | None = None,
+        robot: RobotName = None,
     ) -> dict:
         """Drive straight by centimetres, then stop: forward or back, and sideways when
         raspbot_status lists it in "drive_directions". The brain holds the direction with the
@@ -925,10 +935,12 @@ def add_raspbot_tools(
         (set_max_speed). When the task needs more speed, raise it with the same tool: the brain asks
         a person each time."""
         mark_ai_tool(ctx)
-        return await run("drive", direction=direction, cm=cm, speed_pct=speed_pct)
+        return await run("drive", robot, direction=direction, cm=cm, speed_pct=speed_pct)
 
     @server.tool(annotations=MOVE)
-    async def raspbot_drive_to(ctx: Context, label: str, speed_pct: SpeedPct | None = None) -> list:
+    async def raspbot_drive_to(
+        ctx: Context, label: str, speed_pct: SpeedPct | None = None, robot: RobotName = None
+    ) -> list:
         """Drive to an object by its name ("chair", "backpack"; the names of raspbot_find_object, so
         "chair" and not "red chair": with more than one chair, turn to the red one first).
         The brain finds it in the camera's picture, turns to it, and steers so that it stays in the
@@ -946,14 +958,16 @@ def add_raspbot_tools(
         further away, turn to it by the scale under the picture, and use raspbot_drive.
         speed_pct: as for raspbot_drive."""
         mark_ai_tool(ctx)
-        out = await run("drive_to", label=label, speed_pct=speed_pct)
+        out = await run("drive_to", robot, label=label, speed_pct=speed_pct)
         if "image_jpeg" not in out:
             return [out]
         about = {k: out.pop(k) for k in ("camera", "direction", "taken")}
         return [out, Shot(out.pop("image_jpeg"), **about)]
 
     @server.tool(annotations=MOVE)
-    async def raspbot_approach(ctx: Context, speed_pct: SpeedPct | None = None) -> dict:
+    async def raspbot_approach(
+        ctx: Context, speed_pct: SpeedPct | None = None, robot: RobotName = None
+    ) -> dict:
         """Drive straight toward an object already aligned ahead, with no distance to give (for a
         distance, use raspbot_drive; for an object that the detector knows, raspbot_drive_to).
         Stop at the front sensor's 20 cm threshold, on loss of the reading, or after at most 10
@@ -961,12 +975,10 @@ def add_raspbot_tools(
         may be a different one. From 1 m before it, the car drives slower.
         speed_pct: as for raspbot_drive."""
         mark_ai_tool(ctx)
-        return await run("approach", speed_pct=speed_pct)
+        return await run("approach", robot, speed_pct=speed_pct)
 
     @server.tool(annotations=STOP)
-    async def raspbot_stop() -> dict:
+    async def raspbot_stop(robot: RobotName = None) -> dict:
         """Stop the Raspbot now, whoever has control. Only this robot stops. It does not press a
         person's STOP button, and it cannot press a Resume."""
-        return await run("stop")
-
-    return car
+        return await run("stop", robot)

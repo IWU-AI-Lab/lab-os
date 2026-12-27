@@ -30,6 +30,11 @@ The Calibration panel (issue #657): {"type": "calibrate"} starts the car's own m
 that measures only the straight drive (issue #705). The status's "calibration" says how far
 it is and what it found. STOP ends it, and so does the page when it closes or may not drive.
 
+More than one Raspbot (issue #781): `?robot=raspbot2` in the address of the page, of the WebSocket
+and of the camera's stream says which one. Without it: the first one that is connected, else the
+first in devices.yaml. The status's "robots" lists them for the page's Robot list. Each car has its
+own controller, camera, labels, programs and calibration (`Car`).
+
 Who may drive: the same rule as the arm (`lab_os.permissions`). A page on this computer, or on a
 screen that may drive this robot (the Command Center; `drive_from` in place.yaml), drives the real
 Raspbot; any other page watches and can press STOP. An open page follows a change of May drive at
@@ -52,10 +57,11 @@ from aiohttp import WSMsgType, web
 
 from lab_os.config import recordings_dir
 from lab_os.object_labels import LabelFeed
-from lab_os.plugins.base import NO_MOTION
+from lab_os.plugins.base import NO_MOTION, WhichRobot
 from lab_os.plugins.raspbot.calibrate import Calibrator
 from lab_os.plugins.raspbot.driver import RaspbotDesk
-from lab_os.plugins.raspbot.programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
+from lab_os.plugins.raspbot.programs import ACTIONS, BUSY, for_bot
+from lab_os.plugins.robot_pages import http_robot, no_robot, page_robot, robot_list
 from lab_os.teleop.server import (
     MOTION_ALLOWED,
     SPEED_DESK,
@@ -67,7 +73,6 @@ from lab_os.teleop.server import (
 
 log = logging.getLogger(__name__)
 
-RASPBOT = web.AppKey("raspbot", RaspbotDesk)
 PAGE = Path(__file__).parent / "web" / "raspbot.html"
 MONITOR_PAGE = PAGE.with_name("raspbot-monitor.html")
 STATUS_S = 0.2
@@ -240,7 +245,7 @@ class RaspbotCamera:
                 async for jpeg in frames:
                     return jpeg
         except (aiohttp.ClientError, TimeoutError, OSError) as e:
-            log.info("raspbot picture: %s", e)
+            log.info("%s: picture: %s", self.desk.name, e)
         raise LookupError("The Raspbot's camera does not answer.")
 
     async def picture(self) -> Path:
@@ -248,7 +253,7 @@ class RaspbotCamera:
         jpeg = await self.snapshot()
         path = self._path("jpg")
         path.write_bytes(jpeg)
-        log.info("raspbot: picture saved: %s", path)
+        log.info("%s: picture saved: %s", self.desk.name, path)
         return path
 
     def start(self, page) -> Path:
@@ -259,7 +264,7 @@ class RaspbotCamera:
         self.recording, self.by = self._path("mjpeg"), page
         self._started_at, self._count = time.monotonic(), 0
         self._task = asyncio.create_task(self._record(url, self.recording))
-        log.info("raspbot: recording to %s", self.recording)
+        log.info("%s: recording to %s", self.desk.name, self.recording)
         return self.recording
 
     async def _record(self, url: str, path: Path) -> None:
@@ -270,7 +275,7 @@ class RaspbotCamera:
                         f.write(jpeg)
                         self._count += 1
         except (aiohttp.ClientError, TimeoutError, OSError) as e:
-            log.info("raspbot recording ended: %s", e)
+            log.info("%s: recording ended: %s", self.desk.name, e)
         if self.recording == path:  # the camera stopped by itself: the recording ends and is saved
             self.recording, self.by, self._task = None, None, None
             with contextlib.suppress(LookupError):
@@ -281,10 +286,11 @@ class RaspbotCamera:
         count, seconds = self._count, time.monotonic() - self._started_at
         if count == 0:
             path.unlink(missing_ok=True)
-            log.info("raspbot: recording %s had no pictures, deleted", path.name)
+            log.info("%s: recording %s had no pictures, deleted", self.desk.name, path.name)
             raise LookupError("The recording has no pictures. The Raspbot's camera sent none.")
         saved = await self.convert(path, count, seconds)
-        log.info("raspbot: recording saved: %s (%d pictures in %.1f s)", saved, count, seconds)
+        name = self.desk.name
+        log.info("%s: recording saved: %s (%d pictures in %.1f s)", name, saved, count, seconds)
         return saved
 
     async def stop(self, page=None) -> Path | None:
@@ -309,10 +315,29 @@ class RaspbotCamera:
         }
 
 
-CAMERA = web.AppKey("raspbot_camera", RaspbotCamera)
-LABELS = web.AppKey("raspbot_labels", LabelFeed)
-PROGRAMS = web.AppKey("raspbot_programs", RaspbotPrograms)
-CALIBRATOR = web.AppKey("raspbot_calibrator", Calibrator)
+class Car:
+    """One Raspbot, with everything that is its own (issue #781)."""
+
+    def __init__(self, desk: RaspbotDesk, may_move: Callable[[], bool]) -> None:
+        self.desk = desk
+        self.camera = RaspbotCamera(desk)
+        self.labels = LabelFeed(self.camera.stream)
+        self.programs = for_bot(desk.bot)
+        self.calibrator = Calibrator(desk, self.camera.stream, may_move)
+
+    async def end(self) -> None:
+        """The brain ends."""
+        for part in (self.calibrator.end, self.desk.stop, self.camera.stop, self.labels.stop):
+            with contextlib.suppress(Exception):
+                await part()
+
+
+# every Raspbot by its name, in the order of devices.yaml
+CARS = web.AppKey("raspbots", dict)
+
+
+def desks(app: web.Application) -> dict[str, RaspbotDesk]:
+    return {name: car.desk for name, car in app[CARS].items()}
 
 
 async def raspbot_page(_request: web.Request) -> web.FileResponse:
@@ -323,20 +348,19 @@ async def monitor_page(_request: web.Request) -> web.FileResponse:
     return web.FileResponse(MONITOR_PAGE)
 
 
-def may_drive(request: web.Request) -> bool:
-    desk = request.app[RASPBOT]
-    return robot_may_drive(request, desk.name, desk.bot.is_fake)
-
-
 async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
-    desk, cam, labels = request.app[RASPBOT], request.app[CAMERA], request.app[LABELS]
-    programs, calibrator = request.app[PROGRAMS], request.app[CALIBRATOR]
+    try:
+        desk = page_robot(desks(request.app), request)
+    except WhichRobot as e:
+        return await no_robot(request, desks(request.app), e)
+    car = request.app[CARS][desk.name]
+    cam, labels, programs, calibrator = car.camera, car.labels, car.programs, car.calibrator
     ws = web.WebSocketResponse(heartbeat=5.0)
     await ws.prepare(request)
     monitor = request.query.get("role") == "monitor"
 
     def drives() -> bool:  # asked each time: the Command Center can change it
-        return not monitor and may_drive(request)
+        return not monitor and robot_may_drive(request, desk.name, desk.is_fake)
 
     may_program = not monitor and is_local(request)  # the Programs panel (issue #626)
 
@@ -348,13 +372,14 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                 await cam.stop(ws)  # its recording ends and is saved, as when the page closes
 
     if not drives() and not monitor:
-        log.info("raspbot page from %s connected view-only", request.remote)
+        log.info("%s: the page from %s connected view-only", desk.name, request.remote)
 
     async def send_status():
         while not ws.closed:
             msg = desk.status(ws) | {"may_drive": drives()} | cam.status()
             msg |= {"programs": programs.status(), "may_program": may_program}
             msg["calibration"] = calibrator.status()
+            msg["robots"] = robot_list(desks(request.app))  # the Robot list
             msg["speeds"] = [request.app[SPEED_DESK].state(desk.name)]  # the slider and the box
             if not msg["may_drive"] and not monitor:
                 msg["address"] = request.remote or ""
@@ -436,7 +461,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
                     saves.add(task)
                     task.add_done_callback(saves.discard)
             except (ValueError, TypeError, AttributeError, KeyError) as e:
-                log.warning("raspbot page: ignored a bad message: %s", e)
+                log.warning("%s: the page: ignored a bad message: %s", desk.name, e)
     finally:
         remove_robot_page(request.app, ws)
         status.cancel()
@@ -465,13 +490,13 @@ async def _save(cam: RaspbotCamera, page, kind: str, raw: dict) -> dict:
 
 async def raspbot_camera(request: web.Request) -> web.StreamResponse:
     """The Raspbot's picture as MJPEG, from the brain's one connection to the camera."""
-    bot = request.app[RASPBOT].bot
+    bot = http_robot(desks(request.app), request).bot
     if not bot.camera_port or not bot.connected:
         raise web.HTTPNotFound(text=NO_CAMERA)
     url = f"http://{bot.host}:{bot.camera_port}/camera.mjpg"
     resp = None
     try:
-        async with contextlib.aclosing(request.app[CAMERA].frames(url)) as frames:
+        async with contextlib.aclosing(request.app[CARS][bot.name].camera.frames(url)) as frames:
             async for jpeg in frames:
                 if resp is None:
                     resp = web.StreamResponse(
@@ -484,37 +509,26 @@ async def raspbot_camera(request: web.Request) -> web.StreamResponse:
                 head = b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n"
                 await resp.write(head % len(jpeg) + jpeg + b"\r\n")
     except (aiohttp.ClientError, TimeoutError, OSError) as e:  # OSError: the page left
-        log.info("raspbot camera: %s", e)
+        log.info("%s: camera: %s", bot.name, e)
     if resp is None:
         raise web.HTTPBadGateway(text="The Raspbot's camera does not answer.")
     return resp
 
 
-async def _desk_tasks(app: web.Application):
-    desk = app[RASPBOT]
-    tasks = [asyncio.create_task(desk.run()), asyncio.create_task(desk.bot.run())]
-    tasks.append(asyncio.create_task(app[PROGRAMS].run()))
+async def _car_tasks(app: web.Application):
+    cars = list(app[CARS].values())
+    works = [w for c in cars for w in (c.desk.run(), c.desk.bot.run(), c.programs.run())]
+    tasks = [asyncio.create_task(w) for w in works]
     yield
-    with contextlib.suppress(Exception):
-        await app[CALIBRATOR].end()
-    with contextlib.suppress(Exception):
-        await desk.stop()
-    with contextlib.suppress(Exception):
-        await app[CAMERA].stop()
-    with contextlib.suppress(Exception):
-        await app[LABELS].stop()
+    await asyncio.gather(*(car.end() for car in cars))  # no car waits for another one
     for t in tasks:
         t.cancel()
 
 
-def add_raspbot(app: web.Application, desk: RaspbotDesk) -> None:
-    app[RASPBOT] = desk
-    app[CAMERA] = RaspbotCamera(desk)
-    app[LABELS] = LabelFeed(app[CAMERA].stream)
-    app[PROGRAMS] = for_bot(desk.bot)
-    app[CALIBRATOR] = Calibrator(desk, app[CAMERA].stream, lambda: app[MOTION_ALLOWED]())
+def add_raspbots(app: web.Application, robots: list[RaspbotDesk]) -> None:
+    app[CARS] = {desk.name: Car(desk, lambda: app[MOTION_ALLOWED]()) for desk in robots}
     app.router.add_get("/raspbot", raspbot_page)
     app.router.add_get("/monitor/raspbot", monitor_page)
     app.router.add_get("/ws/raspbot", raspbot_ws)
     app.router.add_get("/api/raspbot/camera.mjpg", raspbot_camera)
-    app.cleanup_ctx.append(_desk_tasks)
+    app.cleanup_ctx.append(_car_tasks)

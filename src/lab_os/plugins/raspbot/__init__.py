@@ -10,7 +10,10 @@ from pathlib import Path
 from lab_os.plugins.base import Page, Requirements, RobotPlugin
 
 INSTRUCTIONS = """\
-Raspbot: when asked to drive raspbot1, start with raspbot_status and raspbot_camera. Use
+Raspbot (a car, for example raspbot1): each raspbot_ tool takes `robot`, the car's name. With one
+car, leave it out. With more than one, always give it: a tool without it is refused with the names.
+When the person does not say which car and more than one is connected, ask which one.
+When asked to drive a car, start with raspbot_status and raspbot_camera. Use
 raspbot_turn to turn by degrees and raspbot_drive to drive by centimetres, and check the picture
 between moves. raspbot_find_object gives an object's direction in degrees from the car's front:
 turn by that. raspbot_look turns only the camera. Read what each move really did ("turned_deg",
@@ -70,7 +73,7 @@ PLUGIN = RobotPlugin(
             "raspbot",
             "/raspbot",
             "Raspbot Control",
-            "Drive raspbot1: forward, back, turn, STOP, and its camera.",
+            "Drive a Raspbot: forward, back, turn, STOP, and its camera.",
             icon="i-pi",
             keep_open=True,
             vr="/plugins/raspbot/xr/raspbot.js",

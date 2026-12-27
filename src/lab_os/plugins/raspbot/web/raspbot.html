@@ -163,14 +163,14 @@
   </style>
 </head>
 <!--
-  Raspbot (quick job 72): drive raspbot1 through the brain (lab_os/plugins/raspbot/page.py). Hold a
+  Raspbot (quick job 72): drive a Raspbot through the brain (lab_os/plugins/raspbot/page.py). Hold a
   button (or an arrow key) to drive; the page sends it again every 100 ms while it is held. Let go,
   and the car stops. The brain stops the car when the input stops for 0.3 s (a page that hangs, lost
   Wi-Fi), and the program on the Raspbot stops it after 0.5 s without a command. Stop raspbot1 (or Space)
   works from every page, also a page that only watches. One page drives at a time. Speed: 0 % (the
   wheels don't turn) to 100 % (the program's own cap); one speed for every page, kept by the brain. The
   slider ends at the car's limit (its Max Speed, or the lower Master Max Speed; issue #776), and it moves
-  with the AI's speed (issue #665).
+  with the AI's speed (issue #665). More than one Raspbot: the Robot list at the top (issue #781).
 -->
 <body class="raspbot">
 <div class="page">
@@ -183,6 +183,7 @@
     <button id="stop" class="stop" type="button" data-hub-stop title="Stop the Raspbot (Space on the keyboard)">Stop<span class="key" aria-hidden="true">(Space)</span></button>
   </header>
   <main class="bot">
+    <label id="robot-list" class="robot-list" title="The robot that this page shows and drives" hidden></label>
     <div class="controller">
       <section class="card"><div class="in">
         <h2>Drive</h2>
@@ -299,6 +300,7 @@
   import { raspbotMotion } from "/plugins/raspbot/raspbot-status.js";
   import { labelsSwitch } from "/web/object-labels.js";
   import { bindPad } from "/web/hold-pad.js";
+  import { robotList } from "/web/robot-list.js";
   import { maxSpeedBoxes, speedSlider } from "/web/speed.js";
   import { onStops, stopButton, stopState } from "/web/stops.js";
 
@@ -337,6 +339,7 @@
       if (document.fullscreenElement) screen.orientation?.lock?.("landscape").catch(() => {});
     });
   }
+  const list = robotList($("#robot-list"), releasePads);  // more than one Raspbot (issue #781)
   // Stop <robot> with its Resume (issue #750). The pad's STOP and Space are the same button
   let robot = "";
   const robots = () => (robot ? [robot] : []);
@@ -371,7 +374,7 @@
     const img = $("#cam");
     img.hidden = !on;
     $("#cam-why").hidden = on;
-    img.src = on ? `/api/raspbot/camera.mjpg?t=${Date.now()}` : "";
+    img.src = on ? list.url(`/api/raspbot/camera.mjpg?t=${Date.now()}`) : "";
   }
   $("#cam").onerror = () => { camOn = false; $("#cam").hidden = true; $("#cam-why").hidden = false; $("#cam-why").textContent = "The camera does not answer."; };
 
@@ -451,6 +454,7 @@
   }
   function show(s) {
     lastStatus = s;
+    list.show(s.robots, s.name);
     if (s.name !== robot) { robot = s.name; stopUi.show(); }
     showPrograms(s);
     showCalibration(s);
@@ -475,10 +479,12 @@
       : s.message || recent;
   }
   function connect() {
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/raspbot`);
+    let gone = "";
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${list.url("/ws/raspbot")}`);
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === "raspbot_status") show(m);
+      else if (m.type === "no_robot") { gone = m.message; list.show(m.robots, ""); }
       else if (m.type === "labels") labels.message(m);
       else if (m.type === "saved") {
         $("#media-msg").textContent = m.what === "picture" ? `Picture saved: ${m.path}`
@@ -511,6 +517,7 @@
       programsSaid = "";
       showPrograms(null);
       showCalibration(null);
+      if (gone) { $("#state").textContent = "No robot"; $("#msg").textContent = gone; return; } // the person chooses one
       setTimeout(connect, 2000);
     };
   }

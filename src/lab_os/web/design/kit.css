@@ -116,6 +116,9 @@ select, input[type="number"], input[type="text"] { font: 500 0.9rem/1.2 var(--f-
 select:focus-visible, input:focus-visible { outline: 1px solid var(--c); border-color: var(--c); }
 input[type="range"] { accent-color: var(--c); }
 /* the Speed slider and the Max Speed box of every robot's page (/web/speed.js) */
+/* the Robot list at the top of a page with several robots (/web/robot-list.js) */
+.robot-list { display: flex; align-items: center; gap: 0.6rem; grid-column: 1 / -1; margin-bottom: 0.5rem; font: 600 0.9rem/1.2 var(--f-ui); }
+.robot-list[hidden] { display: none; }
 .speed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
 .speed input { width: 100%; min-height: 2.6rem; margin: 0; }
 .speed output { font-variant-numeric: tabular-nums; color: var(--c); }

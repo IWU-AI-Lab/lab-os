@@ -70,7 +70,7 @@ async def lab(aiohttp_client):
     """A brain with the fake arm and a car that counts as a real one."""
     car = RaspbotDesk(RealRaspbot(distance_mm=1000))
     on = plugins.active(Registry({ARM: Device(ARM, "fake")}), ["raspbot"])
-    app = make_app(robots={"raspbot": car}, plugins=on, local_control_only=True)
+    app = make_app(robots={"raspbot": [car]}, plugins=on, local_control_only=True)
     client = await aiohttp_client(app)
     server = app[BRAIN].chat.tools.server
     return SimpleNamespace(app=app, client=client, car=car, loop=app[LOOP], server=server)
@@ -583,7 +583,7 @@ async def assistant(aiohttp_server, aiohttp_client, tmp_path, key):
         srv.TeleopLoop(arm=arm, inputs=make_app()[LOOP].inputs),
         Venue("v", (ARM,), True),
         chat=chat,
-        robots={"raspbot": RaspbotDesk(FakeRaspbot(distance_mm=1000))},
+        robots={"raspbot": [RaspbotDesk(FakeRaspbot(distance_mm=1000))]},
     )
     task = app[AI_TASK]
     task.settings = lambda: config.AI_TASKS_DEFAULTS | {"on": True, "model": "arm"}

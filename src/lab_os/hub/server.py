@@ -197,6 +197,7 @@ from lab_os.new_arm import StartArm
 from lab_os.permissions import PERMISSIONS
 from lab_os.personas import Persona, current_persona
 from lab_os.plugins import Parts, RobotPlugin
+from lab_os.plugins.base import devices_of
 from lab_os.quest_view import (
     AdbReverse,
     QuestView,
@@ -1020,15 +1021,16 @@ def _tool_names(server) -> set[str]:
     return {t.name for t in server._tool_manager.list_tools()}
 
 
-def _robot_names(app: web.Application, plugin: RobotPlugin, tools) -> list[str]:
+def _robot_names(app: web.Application, plugin: RobotPlugin, tools: list) -> list[str]:
     """The names of a plug-in's robots that have a STOP (`RobotPlugin.robots`)."""
     if plugin.robots is not None:
         return list(plugin.robots(app))
-    if tools is not None:
-        return [tools.name]
+    if tools:
+        return [t.name for t in tools]
     if plugin.live_kind == "arm":
         return []  # the teleop loop's arms have theirs
-    names = [d.name for d in load_registry().devices.values() if d.kind in plugin.kinds]
+    registry = load_registry()
+    names = [d.name for kind in plugin.kinds for d in devices_of(registry, kind)]
     return names or [plugin.name]  # `--fake`: no device, and it must have a STOP too
 
 
@@ -1080,10 +1082,10 @@ def create_brain_app(
     `downloads`: the files that this computer needs (`lab_os.downloads.needed`); the missing ones
     come in the background (default: none). `plugins`: the robot plug-ins that are on (default:
     devices.yaml's; issue #477). `robots`:
-    each plug-in's robot by its name (`lab-os serve` gives devices.yaml's car as "raspbot";
-    default: the plug-in's fake one). `live_scan`: what the computer sees, for the live device
-    list (default: `scan_system`); `seen_devices`: where its seen devices are kept (default: the
-    place's local/seen-devices.yaml)."""
+    each plug-in's robots by the plug-in's name (`lab-os serve` gives every car of devices.yaml
+    as "raspbot"; default: the plug-in's fake one). `live_scan`: what the computer sees, for the
+    live device list (default: `scan_system`); `seen_devices`: where its seen devices are
+    kept (default: the place's local/seen-devices.yaml)."""
     app = create_app(
         loop,
         recorder,
@@ -1280,21 +1282,23 @@ def create_brain_app(
             if page.file and p.web is not None:
                 app.router.add_get(page.path, _plugin_page(p.web / page.file))
         if p.start is None:
-            app[SPEED_DESK].add_robots(p, _robot_names(app, p, None), None, speeds)
+            app[SPEED_DESK].add_robots(p, _robot_names(app, p, []), None, speeds)
             continue
-        parts = Parts(server, calls, app[MOTION_ALLOWED], robots.get(p.name))
+        parts = Parts(server, calls, app[MOTION_ALLOWED], robots.get(p.name) or [])
         had = _tool_names(server)
-        tools = p.start(app, parts)
-        if tools is not None:
-            app[ROBOT_TOOLS].append(tools)
-        names = _robot_names(app, p, tools)
-        there = _port_there(ports)
-        if hasattr(tools, "connected"):
-            there = lambda _name, t=tools: t.connected  # noqa: E731
-        app[STOP_DESK].add_robots(p, names, getattr(tools, "desk", None), hosts, there)
-        app[SPEED_DESK].add_robots(p, names, getattr(tools, "desk", None), speeds)
-        if len(names) == 1:  # a STOP of this robot refuses its tools (issue #750)
-            server.plugin_tools |= dict.fromkeys(_tool_names(server) - had, names[0])
+        tools = p.start(app, parts) or []  # one for each robot (issue #781)
+        app[ROBOT_TOOLS] += tools
+        names, by_name = _robot_names(app, p, tools), {t.name: t for t in tools}
+        for name in names:
+            mine = by_name.get(name)
+            there, desk = _port_there(ports), getattr(mine, "desk", None)
+            if hasattr(mine, "connected"):
+                there = lambda _name, t=mine: t.connected  # noqa: E731
+            app[STOP_DESK].add_robots(p, [name], desk, hosts, there)
+            app[SPEED_DESK].add_robots(p, [name], desk, speeds)
+        if names:  # a STOP of the robot that a call names refuses the tool (issue #750)
+            new = _tool_names(server) - had
+            server.plugin_tools |= dict.fromkeys(new, (p.title, names))
     if config.simulating():  # the Simulation page: only in the test mode (issue #564)
         simulation_page.add_routes(app, HUB_WEB_DIR, lambda: look_at_devices(app))
     # AI Control's Task panel (issue #567): its own tool list (the chat's ChatTools has its own)

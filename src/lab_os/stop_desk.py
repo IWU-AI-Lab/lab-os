@@ -137,9 +137,9 @@ class StopDesk:
                     log.exception("%s: STOP failed", each.arm.name)
         for name, (plugin, desk) in self._robots.items():
             if name in robots:
-                self._start(name, desk.stop(by) if desk else plugin.stop(self.app))
+                self._start(name, desk.stop(by) if desk else plugin.stop(self.app, name))
             elif ai and plugin.live_kind != "arm":  # with no desk, nobody knows who moves it
-                self._start(name, desk.stop_ai(by) if desk else plugin.stop(self.app))
+                self._start(name, desk.stop_ai(by) if desk else plugin.stop(self.app, name))
             if plugin.end_programs and (name in robots or ai):
                 only_ai = name not in robots
                 self._run(plugin.end_programs(self.app, name, by, only_ai), f"{name}: programs")

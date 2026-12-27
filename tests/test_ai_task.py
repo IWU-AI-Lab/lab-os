@@ -7,6 +7,7 @@ import time
 
 import pytest
 from aiohttp import web
+from robots_of import the_car
 from test_hub_server import make_app
 
 from lab_os import config
@@ -15,7 +16,6 @@ from lab_os.ai.models import Setup, load_setups
 from lab_os.ai.task_loop import SESSION, TaskRefused, _arguments, _finish
 from lab_os.hub.server import AI_TASK, LOOP, PROGRAMS, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.raspbot.page import RASPBOT
 from lab_os.teleop.server import STOP_DESK
 
 
@@ -79,7 +79,7 @@ def started(aiohttp_client):
 
 
 def task_app(setup, raspbot=None, **settings):
-    app = make_app(robots={"raspbot": raspbot}) if raspbot else make_app()
+    app = make_app(robots={"raspbot": [raspbot]}) if raspbot else make_app()
     task = app[AI_TASK]
     task.settings = lambda: config.AI_TASKS_DEFAULTS | {"on": True} | settings
     task.setups = lambda: {setup.name: setup}
@@ -172,7 +172,7 @@ async def test_stop_on_the_raspbot_page_does_not_end_an_arm_task(aiohttp_server,
     await started(app)
     task.start("Look", "arm", app[TOOLS].name)
     await asyncio.sleep(0.2)
-    app[STOP_DESK].stop([app[RASPBOT].name], "pi7")
+    app[STOP_DESK].stop([the_car(app).desk.name], "pi7")
     await asyncio.sleep(0.3)
     assert task.running
     app[STOP_DESK].stop([app[TOOLS].name], "pi7")

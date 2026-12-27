@@ -90,8 +90,9 @@ class Move:
 class _Eye:
     """Reads the camera during a move and follows it. Without a picture it stays blind."""
 
-    def __init__(self, stream, track: sight.Track, compute) -> None:
+    def __init__(self, stream, track: sight.Track, compute, robot: str) -> None:
         self.stream, self.track, self.compute = stream, track, compute
+        self.robot = robot
         self.pictures = 0
         self._news = asyncio.Event()
         self._task: asyncio.Task | None = None
@@ -106,9 +107,9 @@ class _Eye:
                     self.pictures += 1
                     self._news.set()
         except (LookupError, OSError, TimeoutError, aiohttp.ClientError) as e:
-            log.info("raspbot: no picture for the move: %s", e)
+            log.info("%s: no picture for the move: %s", self.robot, e)
         except Exception:  # the move goes on without the pictures
-            log.exception("raspbot: the pictures of the move")
+            log.exception("%s: the pictures of the move", self.robot)
         finally:
             self._news.set()
 
@@ -242,7 +243,7 @@ class Mover:
         cal, kind = self.desk.calibration, KIND[direction]
         move.track = sight.Track(kind, cal.focal)
         ranger = _Ranger(self.desk.bot)
-        async with _Eye(self.stream, move.track, self.compute) as eye:
+        async with _Eye(self.stream, move.track, self.compute, self.desk.name) as eye:
             until = now() + FIRST_PICTURE_S
             while eye.open and not eye.pictures and now() < until and not self.why_not(stops):
                 await eye.next(0.2)
