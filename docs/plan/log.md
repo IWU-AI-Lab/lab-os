@@ -174,6 +174,9 @@ The hub's built-in chat stays in the read tier (anyone in the room can type into
 ## Decisions
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-26 | **The Command Center opens with a PIN or a card** (#785), only on the brain's own computer. After it, that computer can have a screen lock too. | Visitors can use that computer. |
+| 2026-12-26 | **Any number of arms, also of different models** (#784): a person chooses on Arm Control which arm each hand drives, with no restart. Two arms never move for two drivers at the same time, because nothing keeps them apart yet (the planning session's choice, as today). | The same modularity as #781. |
+| 2026-12-26 | **The builder wants a large UI and UX overhaul** after a review of every page. The present jobs come first, so that the review sees the finished parts. The time is open. | One review of all pages, not a patch for each. |
 | 2026-12-26 | **A Master Max Speed limits every robot** (#776). It replaces the "Default Max Speed" of the row below from the same day: a robot's limit is the lower of its own Max Speed and the master. Both are 100 % at first. No default beside it. | The builder asked for a master. One change can slow every robot, for example for visitors. |
 | 2026-12-26 | **lab-os never assumes one robot of each type** (#781): another robot of a known type is only an entry in `devices.yaml`. raspbot2 is the first proof. The arms (two at most today) are a separate job. | The builder: modularity is the goal, not the second Raspbot. |
 | 2026-12-26 | **Screen locks are a job** (#782), with the three modes agreed on 2026-12-21. Only the Command Center locks and unlocks. The brain's own computer cannot be locked until a card or a PIN can open the Command Center (the planning session's choice; the builder can change it). | A lock is only for navigation. |
