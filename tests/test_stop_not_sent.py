@@ -10,6 +10,7 @@ import subprocess
 
 import pytest
 from headless import launch
+from playwright.async_api import TimeoutError
 from test_ros2_plugin import brain
 
 from lab_os import REPO_ROOT
@@ -252,22 +253,119 @@ def test_arm_controls_status_box_in_the_headset_says_it(closable):
 
 
 # the page's connections to the brain, held here: no new one opens while `down` is true. `lose()`:
-# the network is gone, and the browser still thinks that the connections of now are open
+# the network is gone, and the browser still thinks that the connections of now are open. The times
+# are the page's own `Date.now()`, the clock of stop.js: `pressed` (each STOP), `opened` (the shared
+# connection: link.js sends its first `watch` in `onopen`, just before stop.js sends the STOPs
+# again; no other connection sends one), `sent` (`live`: not into a lost network) and `answers`
 SOCKETS = """(() => {
-  const Real = WebSocket, all = [], dead = new Set();
-  window.net = { down: false, sent: [],
+  const Real = WebSocket, all = [], dead = new Set(), told = new Set();
+  window.net = { down: false, pressed: [], opened: [], sent: [], answers: [],
     drop() { this.down = true; for (const w of all) w.close(); },
-    lose() { this.down = true; for (const w of all) dead.add(w); } };
+    lose() { this.down = true; for (const w of all) dead.add(w); },
+    press(selector) { this.pressed.push(Date.now()); document.querySelector(selector).click(); } };
   window.WebSocket = class extends Real {
-    constructor(url) { super(net.down ? "ws://127.0.0.1:9/" : url); all.push(this); }
-    send(m) { if (String(m).includes('"stop"')) net.sent.push(JSON.parse(m));
-      if (!dead.has(this)) super.send(m); }
+    constructor(url) {
+      super(net.down ? "ws://127.0.0.1:9/" : url);
+      all.push(this);
+      this.addEventListener("message", (e) => {
+        if (String(e.data).includes('"stop_received"'))
+          net.answers.push({ at: Date.now(), number: JSON.parse(e.data).number });
+      });
+    }
+    send(m) {
+      const at = Date.now(), live = !dead.has(this), text = String(m);
+      if (text.includes('"watch"') && !told.has(this)) { told.add(this); net.opened.push(at); }
+      if (text.includes('"stop"')) net.sent.push({ at, live, msg: JSON.parse(m) });
+      if (live) super.send(m);
+    }
   };
 })()"""
 NOTE = """(text) => { const n = document.querySelector('#stop-note');
   const r = n?.getBoundingClientRect();
   return !!r && r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
     && n.querySelector('span').textContent === text; }"""
+HIDDEN = "() => document.querySelector('#stop-note').hidden"
+CLOSABLE = """() => !document.querySelector('#stop-note').hidden
+  && !document.querySelector('#stop-note button').hidden"""
+BACK = "() => net.opened.some((at) => at >= net.pressed[0])"
+PRESS = "net.press('#stop, .stop-all')"
+# press STOP with no connection; the network is back after `ms`. How many STOPs went out at once?
+PRESS_AND_BACK = f"""(ms) => {{ {PRESS}; setTimeout(() => {{ net.down = false; }}, ms);
+  return net.sent.length; }}"""
+RESEND_MS = 5000  # as in stop.js
+# The page reads the clock some ms after `pressed` and after `opened`. So between 4.75 s and 5.25 s
+# both results are right, and what the page did says which one the test must see.
+SLACK_MS = 250
+SLOW_MS = 60_000  # a slow computer reads the brain's answer many seconds late (docs/dev/GOTCHAS.md)
+
+
+async def times(page) -> str:
+    """What happened in the page and when, for the message of a test that fails."""
+    net = await page.evaluate("JSON.parse(JSON.stringify(net))")
+    start = net["pressed"][0] if net["pressed"] else 0
+    now = await page.evaluate("Date.now()")
+
+    def ms(ats):
+        return ", ".join(f"{at - start} ms" for at in ats) or "never"
+
+    lost = [x["at"] for x in net["sent"] if not x["live"]]
+    return (
+        f"from the first press: presses {ms(net['pressed'])}; connection {ms(net['opened'])}; "
+        f"STOP out {ms(x['at'] for x in net['sent'] if x['live'])}; STOP lost {ms(lost)}; "
+        f"answers {ms(x['at'] for x in net['answers'])}; now {now - start} ms"
+    )
+
+
+async def wait(page, js: str, what: str, timeout: int = SLOW_MS) -> None:
+    try:
+        await page.wait_for_function(js, timeout=timeout)
+    except TimeoutError:
+        pytest.fail(f"not in {timeout / 1000:g} s: {what}. {await times(page)}")
+
+
+async def stops_out(page) -> list[dict]:
+    """The STOPs that went out to the brain."""
+    return await page.evaluate("net.sent.filter((x) => x.live).map((x) => x.msg)")
+
+
+async def open_page(browser, server, path):
+    page = await browser.new_page(viewport={"width": 800, "height": 480})
+    await page.add_init_script(SOCKETS)
+    await page.goto(f"http://127.0.0.1:{server.port}{path}", wait_until="load")
+    await wait(page, "() => net.opened.length > 0", "the page's first connection")
+    await page.wait_for_timeout(500)  # its scripts have run
+    return page
+
+
+async def stays_unsent(page) -> None:
+    """The connection came back too late: no STOP goes out, and the note stays with its ×."""
+    for _ in range(2):
+        assert await stops_out(page) == [], await times(page)
+        assert await page.evaluate(NOTE, WORDS), await times(page)
+        assert await page.evaluate(CLOSABLE), await times(page)
+        await page.wait_for_timeout(1000)
+
+
+async def back_in_time_or_too_late(page, press: str) -> None:
+    """The network is back. The page has only two right results: its connection came back within
+    5 s of the press, or later (issue #807)."""
+    await wait(page, BACK, "the page's connection after the press")
+    age = await page.evaluate("net.opened.find((at) => at >= net.pressed[0]) - net.pressed[0]")
+    at_the_limit = abs(age - RESEND_MS) <= SLACK_MS
+    in_time = bool(await stops_out(page)) if at_the_limit else age < RESEND_MS
+    if in_time:
+        await wait(page, HIDDEN, "the note goes away")
+        assert len(await stops_out(page)) == 1, await times(page)
+        return
+    await stays_unsent(page)
+    old = await page.evaluate("net.sent.map((x) => x.msg.number)")
+    await page.evaluate(press)
+    await wait(page, HIDDEN, "the note goes away after the second press")
+    out = await stops_out(page)
+    # one STOP has one number. With no answer in 0.5 s the page sends that STOP one more time, and
+    # the brain counts it once: a computer that is slow enough to come here can need it
+    assert len({m["number"] for m in out}) == 1 and len(out) <= 2, await times(page)
+    assert out[0]["number"] not in old, await times(page)
 
 
 @pytest.mark.parametrize(
@@ -288,20 +386,34 @@ async def test_every_page_with_stop_says_it(aiohttp_server, path):
     server = await aiohttp_server(brain(Registry({}), ("so101", "raspbot", "ros2")))
     p, browser = await launch("--enable-unsafe-swiftshader")
     try:
-        page = await browser.new_page(viewport={"width": 800, "height": 480})
-        await page.add_init_script(SOCKETS)
-        await page.goto(f"http://127.0.0.1:{server.port}{path}", wait_until="load")
-        await page.wait_for_timeout(500)  # its scripts have run
+        page = await open_page(browser, server, path)
         await page.evaluate("net.drop()")
         await page.wait_for_timeout(300)
-        await page.evaluate("document.querySelector('#stop, .stop-all').click()")
-        assert await page.evaluate(NOTE, WORDS)
-        assert await page.evaluate("net.sent.length") == 0
-        await page.evaluate("net.down = false")  # back within 5 s
-        await page.wait_for_function(
-            "() => document.querySelector('#stop-note').hidden", timeout=10_000
-        )
-        assert await page.evaluate("net.sent.length") == 1
+        # the network is back 0.6 s after the press: the page has then asked for its one new
+        # connection (0.5 s), so the STOP goes out only one time, also on a slow computer
+        assert await page.evaluate(PRESS_AND_BACK, 600) == 0, await times(page)
+        assert await page.evaluate(NOTE, WORDS), await times(page)
+        await back_in_time_or_too_late(page, PRESS)
+    finally:
+        await browser.close()
+        await p.stop()
+
+
+async def test_a_connection_back_after_6_s_sends_no_stop(aiohttp_server):
+    """An old STOP must not surprise a person: the note stays until a person closes it."""
+    server = await aiohttp_server(brain(Registry({}), ("so101", "raspbot", "ros2")))
+    p, browser = await launch("--enable-unsafe-swiftshader")
+    try:
+        page = await open_page(browser, server, "/raspbot")
+        await page.evaluate("net.drop()")
+        await page.wait_for_timeout(300)
+        assert await page.evaluate(PRESS_AND_BACK, 6000) == 0, await times(page)
+        assert await page.evaluate(NOTE, WORDS), await times(page)
+        await wait(page, BACK, "the page's connection after the press")
+        await stays_unsent(page)
+        await page.click("#stop-note button")
+        assert await page.evaluate(HIDDEN), await times(page)
+        assert await stops_out(page) == [], await times(page)
     finally:
         await browser.close()
         await p.stop()
@@ -312,20 +424,19 @@ async def test_a_page_whose_network_is_gone_says_it_in_half_a_second(aiohttp_ser
     server = await aiohttp_server(brain(Registry({}), ("so101", "raspbot", "ros2")))
     p, browser = await launch("--enable-unsafe-swiftshader")
     try:
-        page = await browser.new_page(viewport={"width": 800, "height": 480})
-        await page.add_init_script(SOCKETS)
-        await page.goto(f"http://127.0.0.1:{server.port}/monitor/raspbot", wait_until="load")
-        await page.wait_for_timeout(500)  # its scripts have run
+        page = await open_page(browser, server, "/monitor/raspbot")
         await page.evaluate("net.lose()")
-        await page.evaluate("document.querySelector('.stop-all').click()")
-        assert not await page.evaluate(NOTE, WORDS)
-        await page.wait_for_function(NOTE, arg=WORDS, timeout=2_000)
-        await page.evaluate("net.down = false")  # the network is back within 5 s
-        await page.wait_for_function(
-            "() => document.querySelector('#stop-note').hidden", timeout=10_000
-        )
-        first, again = await page.evaluate("net.sent")
-        assert first == again and first["number"]
+        press = "net.press('.stop-all')"
+        # the press and the look in one step: a slow computer can need 0.5 s between two steps
+        shown = await page.evaluate(f"(text) => {{ {press}; return ({NOTE})(text); }}", WORDS)
+        assert not shown, await times(page)
+        await wait(page, f"() => ({NOTE})({json.dumps(WORDS)})", "the note appears", 2_000)
+        await page.evaluate("net.down = false")  # the network is back
+        first = await page.evaluate("net.sent[0].msg")
+        assert first["number"]
+        await back_in_time_or_too_late(page, press)
+        if await page.evaluate("net.pressed.length") == 1:  # in time: the same STOP again
+            assert await stops_out(page) == [first], await times(page)
     finally:
         await browser.close()
         await p.stop()

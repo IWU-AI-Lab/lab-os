@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-27 — A slow browser reads the brain's answer late, so a test with a short wait fails while the page is correct (issue #807)
+**What:** `test_every_page_with_stop_says_it` failed sometimes on GitHub, on `/arm-control` and `/webcam`. It waited 10 s for the note "STOP not sent" to go away. In a browser slowed 60 times, the STOP went out after 1.6 s, but these heavy pages read the brain's answer only after 7 s and 18 s. Also, when the connection comes back later than 5 s after the press, that STOP never goes out, and the note correctly stays.
+**Fix:** only the test changed. It measures the press and the connection in the page, with the page's own clock, and accepts the one right result for that time. It waits up to 60 s for the note to go away. When it fails, its message gives the times.
+**Also:** in a test of a heavy page, do not use a short wait for something that the page does after a message from the brain.
+
 ### 2026-12-27 — A dataclass with `==` in a list of loops compares every field (issue #784)
 **What:** `x in chosen` on a list of `TeleopLoop`s compared the arms field by field, and `Arms` and its loops refer to each other.
 **Fix:** `TeleopLoop` has `eq=False`: a loop is only equal to itself.
