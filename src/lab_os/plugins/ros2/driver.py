@@ -26,13 +26,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import dataclasses
 import logging
 import math
 import time
 from dataclasses import dataclass
 
 from lab_os import logparts
+from lab_os.plugins.base import devices_of
 from lab_os.plugins.desk import Desk
 from lab_os.plugins.ros2.rosbridge import Rosbridge
 from lab_os.speeds import percent
@@ -291,6 +291,7 @@ class Ros2Desk(Desk):
 
     def __init__(self, robot: Ros2Robot, speed: float = 0.5) -> None:
         self.robot = robot
+        self.fake_bridge = None  # a fake robot's own rosbridge (fake.FakeRosbridge)
         super().__init__(speed)
         self.moving = ""
         self._last_input = 0.0
@@ -307,6 +308,10 @@ class Ros2Desk(Desk):
     @property
     def is_fake(self) -> bool:
         return self.robot.is_fake
+
+    @property
+    def connected(self) -> bool:
+        return self.robot.connected
 
     @property
     def mover(self) -> object | None:
@@ -446,33 +451,25 @@ class Ros2Desk(Desk):
             await self.tick()
 
 
-def from_registry(registry) -> Ros2Desk | None:
-    """The first `kind: ros2` device in devices.yaml. The test mode (`lab-os serve --simulate`):
-    None, so the plug-in starts its fake rosbridge with that device's name."""
+def from_registry(registry) -> list[Ros2Desk]:
+    """Every `kind: ros2` device in devices.yaml (issue #781), connected or not: each one connects
+    by itself (`Ros2Robot.run`), so a robot that is off slows nothing. The test mode (`lab-os serve
+    --simulate`): a fake one for each device."""
     from lab_os import config
 
-    for d in registry.devices.values():
-        if d.kind == "ros2" and not d.off_limits:
-            if config.simulating():
-                return None
-            url = f"ws://{d.host or d.name}:{d.port or PORT}"
-            try:
-                settings = Settings.from_pairs(d.ros2)
-            except ValueError as e:
-                raise ValueError(f"devices.yaml, {d.name}: {e}") from None
-            return Ros2Desk(Ros2Robot(d.name, url, settings), d.speed)
-    return None
+    if config.simulating():
+        from lab_os.plugins.ros2.fake import fake_desks
 
-
-def device_settings(registry) -> tuple[str, Settings, float]:
-    """The fake's name, settings and speed: the first ROS 2 device's, or the fake's own. The fake
-    driver always has odometry (on /odom when the device has none), so the stop check measures
-    the fake driver's cmd_vel timeout."""
-    for d in registry.devices.values():
-        if d.kind == "ros2" and not d.off_limits:
-            s = Settings.from_pairs(d.ros2)
-            return d.name, dataclasses.replace(s, odom=s.odom or "/odom"), d.speed
-    return "fake-ros2", FAKE_SETTINGS, 0.5
+        return fake_desks(registry)
+    out = []
+    for d in devices_of(registry, "ros2"):
+        url = f"ws://{d.host or d.name}:{d.port or PORT}"
+        try:
+            settings = Settings.from_pairs(d.ros2)
+        except ValueError as e:
+            raise ValueError(f"devices.yaml, {d.name}: {e}") from None
+        out.append(Ros2Desk(Ros2Robot(d.name, url, settings), d.speed))
+    return out
 
 
 FAKE_SETTINGS = Settings(
@@ -488,19 +485,22 @@ FAKE_SETTINGS = Settings(
 )
 
 
-def _summary(start: logparts.Start) -> logparts.Line | None:
-    """The ROS 2 robot's line in the startup summary (issue #604). None while its plug-in is off."""
+def _summary(start: logparts.Start) -> list[logparts.Line]:
+    """The startup summary's line for each ROS 2 robot (issue #604). None while the plug-in is
+    off."""
     from lab_os import config
     from lab_os.plugins.ros2.page import ROS2
 
+    def line(robot: Ros2Robot) -> logparts.Line:
+        if not robot.is_fake:
+            return logparts.Line("ok", "ROS 2", f"{robot.name} at {robot.url}")
+        if config.simulating():
+            return logparts.Line("ok", "ROS 2", f"{robot.name} (simulated)")
+        return logparts.Line("off", "ROS 2", "The fake one (--fake ros2).")
+
     if start.app is None or ROS2 not in start.app:
-        return None
-    robot = start.app[ROS2].robot
-    if not robot.is_fake:
-        return logparts.Line("ok", "ROS 2", f"{robot.name} at {robot.url}")
-    if config.simulating():
-        return logparts.Line("ok", "ROS 2", f"{robot.name} (simulated)")
-    return logparts.Line("off", "ROS 2", "The fake one (--fake ros2).")
+        return []
+    return [line(desk.robot) for desk in start.app[ROS2].values()]
 
 
 # The ROS 2 plug-in's part of the terminal log: its tag, colour and summary line (issue #604).

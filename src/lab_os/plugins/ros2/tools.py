@@ -17,7 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from lab_os.permissions import PERMISSIONS
-from lab_os.plugins.base import NO_MOTION
+from lab_os.plugins.base import NO_MOTION, ROBOT_FIELD, WhichRobot, which_robot
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.robots.profiles import profile_for
 from lab_os.speeds import LIMITS
@@ -28,6 +28,7 @@ from lab_os.tools.shots import Shot
 
 Direction = Literal["forward", "back", "left", "right"]
 DriveSeconds = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+RobotName = Annotated[str | None, Field(description=ROBOT_FIELD)]
 TOOLS = ("status", "camera", "drive", "stop")
 SKILL_TOOLS = {"camera": "ros2_camera", "drive": "ros2_drive", "turn": "ros2_drive"}
 CHECK_WAIT_S = 3.0  # a drive waits this long for the stop check before the first move
@@ -50,7 +51,7 @@ class Ros2Tools:
     def connected(self) -> bool:
         return self.desk.robot.connected
 
-    robot_arg = None  # one ROS 2 robot: its tools take no robot name
+    robot_arg = "robot"  # its MCP tools' argument that names it (issue #781)
     look_tools = frozenset(("ros2_status", "ros2_camera"))
 
     def look_now(self) -> list[tuple[str, dict]]:
@@ -143,40 +144,41 @@ class Ros2Tools:
             return await getattr(self, tool)(**args)
 
 
-def add_ros2_tools(
-    server: MCPServer, desk: Ros2Desk, calls: CallLog, may_move: Callable[[], bool]
-) -> Ros2Tools:
-    robot = Ros2Tools(desk, calls, may_move)
+def add_ros2_tools(server: MCPServer, robots: list[Ros2Tools]) -> None:
+    """Register the tools, one set for every ROS 2 robot: `robot` says which (issue #781)."""
+    by_name = {r.name: r for r in robots}
 
-    async def run(tool: str, **args) -> dict:
+    async def run(tool: str, robot: str | None, **args) -> dict:
         try:
-            return await robot.call(tool, **args)
+            return await by_name[which_robot(by_name, robot, "ROS 2")].call(tool, **args)
+        except WhichRobot as e:
+            raise ToolError(f"Refused: {e}") from e
         except Refused as e:
             raise ToolError(str(e)) from e
 
     @server.tool(annotations=READ)
-    async def ros2_status() -> dict:
+    async def ros2_status(robot: RobotName = None) -> dict:
         """Read the ROS 2 robot: its connection, control, motion, front distance in mm, battery
         in volts, whether it stops when the commands stop (stop_check), and its skills."""
-        return await run("status")
+        return await run("status", robot)
 
     @server.tool(annotations=READ)
-    async def ros2_camera() -> Image:
+    async def ros2_camera(robot: RobotName = None) -> Image:
         """See one JPEG picture from the ROS 2 robot's camera. Keep the robot still while
         looking."""
-        r = await run("camera")
+        r = await run("camera", robot)
         return Shot(r["image_jpeg"], r["camera"])
 
     @server.tool(annotations=MOVE)
-    async def ros2_drive(direction: Direction, seconds: DriveSeconds = 0.5) -> dict:
+    async def ros2_drive(
+        direction: Direction, seconds: DriveSeconds = 0.5, robot: RobotName = None
+    ) -> dict:
         """Drive the ROS 2 robot forward or back, or turn it left or right on the spot, for up to
         one second, then stop. Check the camera and the distance first."""
-        return await run("drive", direction=direction, seconds=seconds)
+        return await run("drive", robot, direction=direction, seconds=seconds)
 
     @server.tool(annotations=STOP)
-    async def ros2_stop() -> dict:
+    async def ros2_stop(robot: RobotName = None) -> dict:
         """Stop the ROS 2 robot now, whoever has control. Only this robot stops. It does not press
         a person's STOP button, and it cannot press a Resume."""
-        return await run("stop")
-
-    return robot
+        return await run("stop", robot)

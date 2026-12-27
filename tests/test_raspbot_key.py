@@ -163,12 +163,12 @@ def test_the_brain_makes_the_key_once_and_keeps_it_in_env(monkeypatch):
     env = config.env_file()
     env.write_text(f"OPENAI_API_KEY=fake-openai-key\n{KEY_NAME}=")  # empty, and no last new line
     reg = Registry({"r": Device("raspbot1", "raspbot", host="10.0.0.5")})
-    key = raspbot.from_registry(reg).bot.key
+    key = raspbot.from_registry(reg)[0].bot.key
     assert len(key) >= 40 and not set(key) & set(" \n\"'#")
     assert env.read_text() == f"OPENAI_API_KEY=fake-openai-key\n{KEY_NAME}={key}\n"
     monkeypatch.delenv(KEY_NAME)  # the next start, and `lab-os raspbot deploy`
     config.load_env(env)
-    assert raspbot.from_registry(reg).bot.key == key == raspbot.brain_key()
+    assert raspbot.from_registry(reg)[0].bot.key == key == raspbot.brain_key()
 
 
 def test_a_new_env_file_is_only_for_its_user():

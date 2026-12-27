@@ -1,4 +1,4 @@
-// The hub's VR and AR Raspbot (quick job 107; a new window in issue #458): drive raspbot1 with its camera as
+// The hub's VR and AR Raspbot (quick job 107; a new window in issue #458): drive a Raspbot with its camera as
 // your eyes. One window, like a cockpit, that you can move (xr/grab.js):
 //   - In the middle, the camera's picture, with the window bar over it (the title, then ⏻, EXIT and ×) and the
 //     status line under it. The grab bar under the status line moves the window, as the grip does anywhere on it.
@@ -7,6 +7,8 @@
 //     front, what the car does, and who has control.
 //   - On the right wing, the controls, large and apart: STOP over the full width, then HEAD, CENTRE, LABELS,
 //     LEGACY, PICTURE and RECORD, two to a row, each with its state. Under them, what the sticks do now.
+//   - Over the left wing, with more than one Raspbot only (issue #781): the Robot list. A press on a name lets go of
+//     the car that the window shows, and shows that one. The sticks must be let go before they drive it.
 // Driving:
 //   - The left stick drives forward, back and sideways. The right stick turns the car.
 //     LEGACY switches to the earlier controls: the left stick drives and the right stick looks.
@@ -29,6 +31,7 @@ import { cutRect, drawWay, wayAt, wayWidth } from "/hub/xr/way.js";
 import { drawLabels, frontIndex, seeThrough } from "/web/object-labels.js";
 import { stopState, unsentStops } from "/web/stops.js";
 import { resumePlane, stopLine } from "/web/stops-xr.js";
+import { withRobot } from "/web/robot-list.js";
 import { theme } from "/web/theme.js";
 import { STOP_NOT_SENT } from "/web/words.js";
 import { raspbotMotion } from "/plugins/raspbot/raspbot-status.js";
@@ -52,6 +55,7 @@ const TOP = VY + VH / 2 + GAP + BAR_H, BOTTOM = VY - VH / 2 - GAP - LINE_H;
 const WING_H = TOP - BOTTOM, WING_Y = (TOP + BOTTOM) / 2;
 const U = 200; // a wing is drawn 200 units across
 const UH = (U * WING_H) / WING_W;
+const ROW_H = 0.052; // a row of the Robot list, metres
 // the controls on the right wing: STOP, then two to a row
 export const TILES = [
   { kind: "rasp", op: "head", label: "HEAD", ico: "i-hand", toggle: true },
@@ -136,12 +140,14 @@ export class RaspbotModule {
     this.coreDock.position.set(VW / 2 - 0.04, BOTTOM - 0.05, 0.03);
     this.group.add(this.coreDock);
     this.hover = null;
+    this.robot = ""; // the Raspbot that a person chose, or that the brain gave first
+    this.list = null; // the Robot list's plane
   }
   /** What STOP on the right wing (hub.js presses it) and A or X (xr-hub.js) stop: the car. */
   stopTargets() { return this.status?.name ? [this.status.name] : []; }
   /** A stick drives the car now: no page opens over this window from another device (issue #795). */
   get driving() { return !!this.sent?.driving; }
-  targets() { return [...(this.resume.visible ? [this.resume] : []), this.bar.mesh, this.ctl.p.mesh, this.video.mesh, this.info.p.mesh, this.line.mesh, this.grabBar.mesh]; }
+  targets() { return [...(this.resume.visible ? [this.resume] : []), ...(this.list ? [this.list.mesh] : []), this.bar.mesh, this.ctl.p.mesh, this.video.mesh, this.info.p.mesh, this.line.mesh, this.grabBar.mesh]; }
   /** The window bar: ⏻, EXIT and × at its right end (hub.js does what they do), the title elsewhere. */
   _barAt(u, v) {
     const bh = BAR_H * 0.74, x0 = VW - wayWidth(bh) - BAR_H * 0.13;
@@ -171,8 +177,7 @@ export class RaspbotModule {
     this.img.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
     this.img.onerror = () => { this.imgOk = false; this.retry = setTimeout(() => this._camera(), 3000); };
     this.img.onload = () => { this.imgOk = true; };
-    document.body.appendChild(this.img);
-    this._camera();
+    document.body.appendChild(this.img); // its picture comes with the first status, which names the car
   }
   close() {
     this.closed = true;
@@ -180,12 +185,16 @@ export class RaspbotModule {
     if (this.ws) { this._send({ type: "release" }); this.ws.close(); this.ws = null; } // the car stops
     if (this.img) { this.img.onload = this.img.onerror = null; this.img.removeAttribute("src"); this.img.remove(); this.img = null; }
   }
-  _camera() { if (this.img) { this.imgOk = false; this.img.src = `/api/raspbot/camera.mjpg?t=${Date.now()}`; } }
+  _camera() {
+    if (!this.img || !this.status) return;
+    this.imgOk = false;
+    this.img.src = withRobot(`/api/raspbot/camera.mjpg?t=${Date.now()}`, this.status.name);
+  }
   _connect() {
     this.closed = false;
     this.sent = { look: null, lookT: 0, driveT: 0, driving: false };
-    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/raspbot`);
-    ws.onmessage = (e) => this._message(JSON.parse(e.data));
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${withRobot("/ws/raspbot", this.robot)}`);
+    ws.onmessage = (e) => { if (this.ws === ws) this._message(JSON.parse(e.data)); }; // not from a car that was let go
     ws.onopen = () => { if (this.labels.on) this._send({ type: "labels", on: true }); }; // after a reconnect
     ws.onclose = () => {
       if (this.ws !== ws || this.closed) return;
@@ -195,6 +204,20 @@ export class RaspbotModule {
     };
     this.ws = ws;
   }
+  /** Another Raspbot in this window: the old one is let go and holds still; nothing of it stays here. */
+  _choose(name) {
+    if (name === this.status?.name) return;
+    this._send({ type: "release" });
+    const old = this.ws;
+    this.ws = null;
+    old?.close();
+    clearTimeout(this.retry);
+    this.img?.removeAttribute("src");
+    Object.assign(this, { robot: name, status: null, imgOk: false, waitForNeutral: true, centre: null, stick: { pan: 0, tilt: 0 } });
+    this.labels = { on: false, found: [], t: -Infinity };
+    this._say(`${name}: let go of the sticks, then drive.`);
+    this._connect();
+  }
   _send(m) { if (this.ws?.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify(m));
     return true; }
@@ -203,7 +226,13 @@ export class RaspbotModule {
     if (m.type === "raspbot_status") {
       const hadCam = this.status?.camera;
       this.status = m;
+      this.robots = m.robots || [];
+      if (this.robots.length > 1) this.robot = m.name; // after a lost connection, the same car
       if (m.camera && !hadCam && !this.imgOk) this._camera();
+    } else if (m.type === "no_robot") { // this car is gone from devices.yaml: a person chooses another one
+      this.robots = m.robots;
+      this._say(m.message, true);
+      this.ws = null;
     } else if (m.type === "labels") this._labels(m);
     else if (m.type === "error") this._say(m.message, true);
     else if (m.type === "saved") {
@@ -227,7 +256,8 @@ export class RaspbotModule {
 
   /** A press on a control (`what`: {kind: "rasp", op}). STOP goes through hub.js. */
   press(what) {
-    if (what.op === "centre") {
+    if (what.op === "robot") this._choose(what.name);
+    else if (what.op === "centre") {
       this.centre = null;
       this.stick = { pan: 0, tilt: 0 };
       this._say(this.headOn ? "The camera's centre is where you look now." : "Camera centred.");
@@ -341,6 +371,7 @@ export class RaspbotModule {
     this._paintBar();
     this._paintControls();
     this._paintInfo();
+    this._paintRobots(hits);
     this._paintTally();
     this._paintLine();
     this.resume.userData.hover = hits.some((h) => h.obj === this.resume);
@@ -476,6 +507,44 @@ export class RaspbotModule {
         g.fillText(value, U - pad, y + rowH / 2, U - 2 * pad - 70);
       });
     }, key);
+  }
+  /** The Robot list over the left wing: a row for each Raspbot. With one car there is none. */
+  _paintRobots(hits) {
+    const robots = this.robots || [], n = robots.length > 1 || (robots.length && !this.ws) ? robots.length : 0;
+    if ((this.list?.rows || 0) !== n) {
+      if (this.list) { this.list.mesh.removeFromParent(); this.list.mesh.geometry.dispose(); this.list.mat.dispose(); this.list.tex.dispose(); }
+      this.list = null;
+      if (n) {
+        const h = ROW_H * (n + 0.7);
+        this.list = new CanvasPlane(WING_W, h, PX);
+        this.list.rows = n;
+        this.list.mesh.position.set(-WING_W / 2, TOP + GAP + h / 2, 0);
+        this.list.mesh.userData.hit = { hit: (u, v) => {
+          const row = Math.floor(((1 - v) * h) / ROW_H - 0.7), r = this.robots[row];
+          return r ? { kind: "rasp", op: "robot", name: r.name } : { kind: "page" };
+        } };
+        this.info.hinge.add(this.list.mesh);
+      }
+    }
+    if (!this.list) return;
+    const over = hits.find((h) => h.obj === this.list.mesh)?.what?.name || "", now = this.status?.name || this.robot;
+    this.list.paint((g, w, h) => {
+      const row = h / (n + 0.7), pad = row * 0.25;
+      cutRect(g, 0, 0, w, h, row * 0.22); g.fillStyle = rgba(C.bg, 0.9); g.fill();
+      g.textBaseline = "middle"; g.textAlign = "left";
+      g.font = `600 ${row * 0.3}px ${FONT.ui}`; spaced(g, 0.16); g.fillStyle = C.dim;
+      g.fillText("ROBOT", pad, row * 0.4); spaced(g, 0);
+      robots.forEach((r, i) => {
+        const y = row * (i + 0.7), on = r.name === now;
+        cutRect(g, pad / 2, y + 3, w - pad, row - 6, row * 0.16);
+        g.fillStyle = rgba(C.primary, r.name === over ? 0.34 : on ? 0.2 : 0.04); g.fill();
+        g.strokeStyle = on ? C.primary : rgba(C.primary, 0.42); g.lineWidth = on ? 2.4 : 1.2; g.stroke();
+        g.fillStyle = r.connected ? C.ok : C.dim;
+        g.beginPath(); g.arc(pad * 2, y + row / 2, row * 0.1, 0, Math.PI * 2); g.fill();
+        g.font = `600 ${row * 0.38}px ${FONT.ui}`; g.fillStyle = on ? C.hot : C.text;
+        g.fillText(r.connected ? r.name : `${r.name} (Not connected)`, pad * 3, y + row / 2, w - pad * 4);
+      });
+    }, JSON.stringify([robots, now, over]));
   }
   _paintTally() {
     this.tally.mesh.visible = !!this.status?.recording;

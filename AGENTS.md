@@ -87,7 +87,7 @@ uv run lab-os serve --simulate             # the test mode: every robot and came
 uv run lab-os icon --device desk           # the "Start lab-os" icon (devices: docs/archive/guides-2026-11-25/hub.md)
 uv run lab-os logs --at 18:14              # the brain's log around a time (no --at: the end)
 uv run lab-os usb                          # every USB device under its controller (docs/guides/plug-in.md)
-uv run lab-os raspbot deploy               # the Raspbot page's program to raspbot1 (docs/guides/raspbot.md)
+uv run lab-os raspbot deploy raspbot1      # the Raspbot page's program to that car (docs/guides/raspbot.md)
 uv run lab-os labels build                 # the Raspbot labels' model from config/labels.yaml (models/labels/)
 uv run lab-os voice get kokoro             # the assistants' voice by hand (`serve` and `setup` download it by themselves)
 ```

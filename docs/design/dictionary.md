@@ -82,6 +82,7 @@ One rule: a STOP stops exactly what its name says (issue #750, `SAFETY.md` → "
 | **Resume All**, **Resume <robot>**, **Resume AI** | The green button beside a STOP while it is on. It moves nothing. | unlock, start again, continue |
 | **May Drive** | The robots that a device may drive, in the Command Center's Inspector: All Robots, or a switch for each robot. | drive permission, teleop permission, can control |
 | **AI mode** | What each AI may do with one robot: Default, Auto, Ask or Read-only. In AI Control's Task panel, beside Robot. | permission mode, autonomy |
+| **Robot list** | The list at the top of Raspbot Control, Raspbot Monitor and ROS 2 Control that selects the robot of the page. It shows only with two or more robots of the type. In VR: over the left part of the Raspbot window. AI Control's Task panel has one too. | robot menu, robot picker |
 | **AI Control of Robots** | The default AI mode, for each robot without its own. In ⚙ → Robots. | the AI default |
 | **Question** | The box in which an AI asks a person before it moves a robot, with Allow and Don't Allow. | approval, prompt, pop-up, dialog |
 

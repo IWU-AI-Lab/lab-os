@@ -8,6 +8,7 @@ import asyncio
 import time
 
 import pytest
+from robots_of import the_ros2
 
 from lab_os import plugins
 from lab_os.devices import Device, Registry, load_registry
@@ -15,7 +16,7 @@ from lab_os.hub.app_state import ROBOT_TOOLS
 from lab_os.hub.server import BRAIN, create_brain_app
 from lab_os.plugins.ros2.driver import FAKE_SETTINGS, Ros2Desk, Ros2Robot, Settings
 from lab_os.plugins.ros2.fake import FakeRosbridge
-from lab_os.plugins.ros2.page import FAKE, ROS2
+from lab_os.plugins.ros2.page import ROS2
 from lab_os.plugins.ros2.tools import Ros2Tools
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
@@ -232,7 +233,7 @@ async def test_fake_ros2_on_the_hub_with_its_page_tools_and_card(aiohttp_client)
     client = await aiohttp_client(
         brain(Registry({"fake-arm": Device("fake-arm", "fake")}), ["ros2"])
     )
-    desk = client.app[ROS2]
+    desk = the_ros2(client.app)
     await until(lambda: desk.robot.connected)
     hub = await (await client.get("/api/hub")).json()
     assert "/ros2" in {p["path"] for p in hub["pages"]}
@@ -250,7 +251,7 @@ async def test_fake_ros2_on_the_hub_with_its_page_tools_and_card(aiohttp_client)
     desk.robot.is_fake = False
     try:
         assert hooks.live(client.app, Registry())[0]["model"] == "ros2"
-        assert hooks.cameras(client.app)[0]["stream"] == "/api/ros2/camera.mjpg"
+        assert hooks.cameras(client.app)[0]["stream"] == f"/api/ros2/camera.mjpg?robot={desk.name}"
     finally:
         desk.robot.is_fake = True
     status = await (await client.get("/api/ros2/status")).json()
@@ -280,7 +281,7 @@ async def test_the_page_cancels_its_stop_check(aiohttp_client, how):
     client = await aiohttp_client(
         brain(Registry({"fake-arm": Device("fake-arm", "fake")}), ["ros2"])
     )
-    desk, fake = client.app[ROS2], client.app[FAKE]
+    desk, fake = the_ros2(client.app), the_ros2(client.app).fake_bridge
     fake.timeout_s = None  # only the brain's zero velocity stops the robot
     await until(lambda: desk.robot.connected)
     async with client.ws_connect("/ws/ros2") as ws:
@@ -300,11 +301,13 @@ def test_its_startup_summary_line_and_log_tag(monkeypatch):
     from lab_os.plugins.ros2.driver import _summary
 
     assert logparts.tag_of("lab_os.plugins.ros2.rosbridge") == "ROS2"
-    assert _summary(logparts.Start(app={})) is None  # the plug-in is off
+    assert _summary(logparts.Start(app={})) == []  # the plug-in is off
     real = Ros2Desk(Ros2Robot("robot1", "ws://robot1:9090", FAKE_SETTINGS))
-    line = _summary(logparts.Start(app={ROS2: real}))
+    (line,) = _summary(logparts.Start(app={ROS2: {"robot1": real}}))
     assert line == logparts.Line("ok", "ROS 2", "robot1 at ws://robot1:9090")
     fake = Ros2Desk(Ros2Robot("fake-ros2", "", FAKE_SETTINGS, fake=True))
-    assert _summary(logparts.Start(app={ROS2: fake})).mark == "off"
+    assert _summary(logparts.Start(app={ROS2: {"fake-ros2": fake}}))[0].mark == "off"
     monkeypatch.setattr(config, "simulating", lambda: True)
-    assert _summary(logparts.Start(app={ROS2: fake})).text == "fake-ros2 (simulated)"
+    assert (
+        _summary(logparts.Start(app={ROS2: {"fake-ros2": fake}}))[0].text == "fake-ros2 (simulated)"
+    )

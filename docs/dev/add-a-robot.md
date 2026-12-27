@@ -4,6 +4,8 @@ Since issue #477 (2026-12-05). Each kind of robot is a plug-in: one folder in `s
 
 The kinds now: `raspbot/` (the Raspbot), `so101/` (the SO-101 arms and leaders), `xarm/` (the xArm 1S), `ros2/` (a robot with a ROS 2 driver, through rosbridge). The sample in `tests/sample_robot/` is the smallest plug-in. `tests/test_plugins.py` checks it.
 
+**Another robot of a kind that is here needs no code:** go to "Another robot of a type that lab-os knows".
+
 ## What a plug-in is
 
 The folder's `__init__.py` makes one `RobotPlugin` called `PLUGIN` (`src/lab_os/plugins/base.py`). The description imports nothing heavy. Each hook imports the kind's own modules only when the brain calls it.
@@ -11,7 +13,8 @@ The folder's `__init__.py` makes one `RobotPlugin` called `PLUGIN` (`src/lab_os/
 | Part | Field | Example |
 |---|---|---|
 | Its name, its words, its `kind:` values | `name`, `title`, `kinds` | `"raspbot"`, `"Raspbot"`, `("raspbot",)` |
-| How its robot stops (needed) | `stop` | the Raspbot's STOP; an arm's: `stop_arms(app, ("xarm1s",))` |
+| How its robots stop (needed): it gets the app and the robot's name, or `""` for all of them | `stop` | the Raspbot's STOP; an arm's: `stop_arms(app, ("xarm1s",))` |
+| Every robot of its kinds in `devices.yaml` | `connect` | a list with a controller for each Raspbot |
 | Its robots that have a STOP (only if `start` returns no tools and `devices.yaml` does not name them) | `robots` | `so101-green`, also while only LeRobot moves it |
 | A program that moves its robot past the brain: what runs now, with the warning near STOP, and how a STOP ends it | `programs`, `end_programs` | the SO-101's LeRobot Control, trained policy and LeLab's movements |
 | What Speed 100 % means | `top_speeds` | `{"Drive": "0.2 m/s", "Turn": "1 rad/s"}` |
@@ -19,7 +22,7 @@ The folder's `__init__.py` makes one `RobotPlugin` called `PLUGIN` (`src/lab_os/
 | An arm's Monitor page | `monitor` (`MonitorKind`) | `/monitor/xarm` |
 | Its Command Center modules | `modules` | `("raspbot",)` |
 | Its 3D model | `models` | `{"raspbot": "/plugins/raspbot/raspbot-model.js"}` |
-| Its routes, tasks and AI tools | `start` | the camera relay and the `raspbot_*` tools |
+| Its routes, tasks and AI tools, for all its robots (`Parts.robots`) | `start` | the camera relays and the `raspbot_*` tools |
 | Its lines for the AI | `instructions` | how to drive the car |
 | Its devices on the live list, its cards | `live`, `diagnostics`, `cameras` | raspbot1, its Diagnostics card, its camera |
 | Its setup lines | `setup`, `requirements` | `ssh raspbot1`; `ffmpeg`, `ssh`, `rsync` |
@@ -38,12 +41,17 @@ The web files are in the folder's `web/`. The brain serves them at `/plugins/<na
 5. Add the pages: a `Page` for each. Put a simple page's HTML in `web/` and give its name in `file`.
 6. Add the 3D model's script in `web/`. It exports `loadModel(model, { style })` and returns an object with `object` (a three.js object). Put the model files in `models/<name>/`.
    - A page with a VR version: give its `Page` a `vr` (a script in `web/` that exports `VrModule`). The VR hub then has its button, and the headset puts the page in the list that it sends to the brain. So the Command Center and the assistant can open it on the headset with no other change (issue #795). If the window drives the robot, give `VrModule` a `driving` getter: true while a hand drives (example: `plugins/raspbot/web/xr/raspbot.js`).
-7. Add the AI tools in `start`: `parts.server.tool()` adds a tool. Return the robot's tools if a program or an AI task may drive it.
-8. Add `live` and `diagnostics`, so that the Command Center, the System Map and Diagnostics show the robot.
-9. Add a device of the new kind to `config/devices.yaml`.
-10. Start the brain with the fake robot: `uv run lab-os serve --fake <name>`.
-11. Give the plug-in its tag in the terminal log and its line in the startup summary. Call `logparts.add_part(...)` in its driver with the package's name (`lab_os.plugins.<name>`) and a `summary` (`docs/dev/dev-setup.md` → "The terminal log"). An arm plug-in has the `ARM` tag and the summary's Arms line instead (`src/lab_os/logparts.py`). The test `test_each_plug_in_has_its_log_tag_and_summary_line` in `tests/test_plugins.py` fails when a plug-in has no tag or no summary line.
-12. Add a test like `tests/test_plugins.py` → the sample plug-in.
+7. Take every robot of your kind (issue #781). Never use only the first one: a test fails then (`tests/test_many_robots.py`).
+   - `connect(registry)` returns a list: a robot for each device (`devices_of`, `lab_os.plugins.base`), connected or not. In the test mode, return a simulated one for each device. Do not wait for a robot here: each one connects in its own task.
+   - `start` gets the list in `parts.robots`. It is empty with `--fake`: then make your fake robot. Keep the robots by their names (`app[MINE] = {robot.name: robot}`).
+   - The page's address names its robot (`?robot=<name>`). Use `page_robot`, `robot_list` and `no_robot` (`lab_os.plugins.robot_pages`) in its WebSocket, and `robotList` (`/web/robot-list.js`) on the page. With one robot, the page has no list.
+   - `live`, `diagnostics`, `cameras`, `simulate` and the startup summary give one item for each robot. A camera's `stream` has `?robot=<name>`.
+8. Add the AI tools in `start`: `parts.server.tool()` adds a tool. Make one set of tools. Give each tool an argument `robot`, and find the robot with `which_robot` (`lab_os.plugins.base`): it takes the task's robot or the only one, and never picks one of several. Return a list with the tools of each robot, if a program or an AI task may drive them.
+9. Add `live` and `diagnostics`, so that the Command Center, the System Map and Diagnostics show the robot.
+10. Add a device of the new kind to `config/devices.yaml`.
+11. Start the brain with the fake robot: `uv run lab-os serve --fake <name>`.
+12. Give the plug-in its tag in the terminal log and its line in the startup summary. Call `logparts.add_part(...)` in its driver with the package's name (`lab_os.plugins.<name>`) and a `summary` (`docs/dev/dev-setup.md` → "The terminal log"). An arm plug-in has the `ARM` tag and the summary's Arms line instead (`src/lab_os/logparts.py`). The test `test_each_plug_in_has_its_log_tag_and_summary_line` in `tests/test_plugins.py` fails when a plug-in has no tag or no summary line.
+13. Add a test like `tests/test_plugins.py` → the sample plug-in.
 
 ## The sample
 
@@ -61,6 +69,7 @@ PLUGIN = RobotPlugin(
     modules=("sample",),
     models={"sample-bot": "/plugins/sample/model.js"},
     web=Path(__file__).parent / "web",
+    connect=connect,
     start=start,
     live=live,
     diagnostics=diagnostics,
@@ -68,6 +77,35 @@ PLUGIN = RobotPlugin(
 ```
 
 With a `sample-bot` device in the registry, the hub lists Sample Control, the Command Center shows `sample1` with the Sample Control module, and the System Map draws its box.
+
+## Another robot of a type that lab-os knows
+
+Since issue #781. A second, third or tenth robot of a type needs only an entry in `config/devices.yaml`. All of them work at the same time. This part adds `raspbot2`, a second Raspbot, as the example. (More than two arms: issue #784.)
+
+1. Switch the car on, and connect it to the router's Wi-Fi.
+2. On the router's page, find the car in the list of clients. Reserve its address, so that it stays the same. Write the address down.
+3. Add the entry to `config/devices.yaml`. The name is the robot's name on each page, and its `ssh` name:
+
+   ```yaml
+     raspbot2:
+       kind: raspbot
+       host: <the reserved address>
+       port: 8765
+       speed: 0.5
+       notes: Yahboom Raspbot v2, the second one. ssh raspbot2.
+       ports: []
+   ```
+
+4. Run `uv run lab-os setup`. It adds the name `raspbot2` to `~/.ssh/config`. It prints the command for the ssh key (`ssh-copy-id raspbot2`) if the car does not know this computer.
+5. Run `uv run lab-os raspbot deploy raspbot2`. It copies lab-os's program and the brain's key to the car, and starts the program. The car does not move. All cars use the one key of the brain.
+6. Start the brain again. The startup summary has a line for each Raspbot.
+7. Open **Raspbot Control**. Select `raspbot2` in the **Robot** list at the top. The address of the page is then `/raspbot?robot=raspbot2`: you can keep it as a bookmark.
+8. Calibrate the car (`docs/guides/raspbot.md` → "Calibrate the car"). Each car has its own calibration. A car without one drives with estimates.
+9. Set its **Max Speed** on the page. Set its **AI mode** in AI Control's Task panel. In the Command Center, **May Drive** has a switch for it.
+
+A car that is off is "Not connected". It does not slow the brain or the other cars. For the car's Wi-Fi at its start, see `docs/guides/raspbot.md`.
+
+A robot with a ROS 2 driver works in the same way: add another `kind: ros2` entry (the next part). If its `host` is the address of a Raspbot, the two names are one robot: they have one STOP, one Max Speed and one AI mode.
 
 ## A robot with a ROS 2 driver
 
@@ -101,7 +139,7 @@ Do not install anything on a robot without asking the builder. On raspbot1, Yahb
       cmd_vel_timeout_s: 0               # see "The stop check"
 ```
 
-Leave out a topic that the robot does not have. The brain uses the first `kind: ros2` device. `lab-os serve --fake ros2` starts a fake rosbridge with recorded messages (`fake.py`, `recorded.json`) in place of the robot. The test mode does the same.
+Leave out a topic that the robot does not have. The brain drives every `kind: ros2` device. `lab-os serve --fake ros2` starts a fake rosbridge with recorded messages (`fake.py`, `recorded.json`) for each one, in place of the robot. The test mode does the same.
 
 ### The stop check
 

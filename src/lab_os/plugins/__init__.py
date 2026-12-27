@@ -201,7 +201,7 @@ async def stop_every_robot(app, plugins: Iterable[RobotPlugin]) -> None:
     stop; one that fails does not keep the next one from stopping."""
     for p in plugins:
         try:
-            await p.stop(app)
+            await p.stop(app, "")
         except Exception as e:  # noqa: BLE001 (the others must still stop)
             log.warning("%s: STOP failed: %s", p.title, e)
 

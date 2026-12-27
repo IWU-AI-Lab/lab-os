@@ -30,7 +30,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 8. **The hearing.** (done 2026-12-26) #675. Lab step VO.38.
 9. **The chosen Core everywhere.** #778. The 3D System Map and the headset.
 10. **Smoother AI arm moves.** (done 2026-12-26) #779. The simulated arm only: `docs/dev/motion-executor.md` says what `so101-white` needs.
-11. **Any number of robots of each type.** #781.
+11. **Any number of robots of each type.** (done 2026-12-27) #781. Lab steps RB.54 and RB.55.
 12. **Screen locks.** (done 2026-12-26) #782. Lab step SD.72.
 13. **A PIN or a card for the Command Center.** (done 2026-12-26) #785. Lab step SD.73.
 14. **Any number of arms.** #784.

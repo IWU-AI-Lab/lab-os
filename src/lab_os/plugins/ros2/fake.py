@@ -15,13 +15,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import dataclasses
 import json
 import time
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from lab_os.plugins.ros2.driver import Settings
+from lab_os.plugins.base import devices_of
+from lab_os.plugins.ros2.driver import FAKE_SETTINGS, Ros2Desk, Ros2Robot, Settings
 
 RECORDED = Path(__file__).with_name("recorded.json")
 TICK_S = 0.05
@@ -134,3 +136,22 @@ class FakeRosbridge:
                 out = {"op": "publish", "topic": topic, "msg": self.message(role)}
                 await ws.send_str(json.dumps(out))
                 await asyncio.sleep(every)
+
+
+def fake_desk(name: str, settings: Settings, speed: float = 0.5) -> Ros2Desk:
+    """A fake robot behind a fake rosbridge of its own. Its address is set when the brain starts the
+    fake rosbridge."""
+    desk = Ros2Desk(Ros2Robot(name, "", settings, fake=True), speed)
+    desk.fake_bridge = FakeRosbridge(settings)
+    return desk
+
+
+def fake_desks(registry) -> list[Ros2Desk]:
+    """A fake robot for each ROS 2 device, with its name, topics and speed. With no device: one with
+    the fake's own. The fake driver always has odometry (on /odom when the device has none), so the
+    stop check measures the fake driver's cmd_vel timeout."""
+    out = []
+    for d in devices_of(registry, "ros2"):
+        s = Settings.from_pairs(d.ros2)
+        out.append(fake_desk(d.name, dataclasses.replace(s, odom=s.odom or "/odom"), d.speed))
+    return out or [fake_desk("fake-ros2", FAKE_SETTINGS)]

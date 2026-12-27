@@ -57,6 +57,10 @@ class CallLog:
                 f.write(json.dumps(entry, default=str) + "\n")
         return entry
 
+    def of(self, robot: str, robots: list[str]) -> "CallLog | RobotCalls":
+        """The log for one robot's tools. Its plug-in has more than one: each entry says which."""
+        return self if len(robots) == 1 else RobotCalls(self, robot)
+
     # ---------- a move's before and after pictures ----------
 
     @property
@@ -93,3 +97,16 @@ class CallLog:
     def picture_path(self, name: str) -> str:
         """Where a saved picture is, for the AI: the file's full path (or its name in memory)."""
         return str(self.picture_dir / name) if self.picture_dir else name
+
+
+class RobotCalls:
+    """The same log for the tools of one of several robots (issue #781): each entry names it."""
+
+    def __init__(self, log: CallLog, robot: str) -> None:
+        self.log, self.robot = log, robot
+
+    def write(self, tool: str, args: dict, *more, **kw) -> dict:
+        return self.log.write(tool, args | {"robot": self.robot}, *more, **kw)
+
+    def __getattr__(self, name: str):
+        return getattr(self.log, name)

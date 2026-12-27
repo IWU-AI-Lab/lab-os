@@ -12,7 +12,9 @@ from pathlib import Path
 from lab_os.plugins.base import Page, RobotPlugin
 
 INSTRUCTIONS = """\
-ROS 2 robot: when asked to drive the ROS 2 robot, start with ros2_status and ros2_camera. Use
+ROS 2 robot: each ros2_ tool takes `robot`, the robot's name. With one ROS 2 robot, leave it out.
+With more than one, always give it, and ask the person which one when they do not say it.
+When asked to drive a ROS 2 robot, start with ros2_status and ros2_camera. Use
 ros2_drive for short moves and check the picture between moves. ros2_drive refuses when the
 robot's driver does not stop by itself when the commands stop (stop_check). It drives at the Speed
 that the person set. Use ros2_stop for STOP."""

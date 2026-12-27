@@ -27,6 +27,7 @@ from mcp.types import ToolAnnotations
 
 from lab_os.asker import AI_TOOL
 from lab_os.permissions import PERMISSIONS, REQUEST, AiRequest, ai_request
+from lab_os.plugins.base import WhichRobot, which_robot
 from lab_os.robots.profiles import ARM_SKILLS
 from lab_os.stops import MARKS, STOP_ENDED
 from lab_os.tools.calllog import PROGRAM, CallLog
@@ -200,7 +201,8 @@ class LabServer(MCPServer):
         self.mcp_sessions: set[str] = set()  # the MCP sessions that called a tool so far
         # a move tool's robot: (tool, arguments) → its name, "" when the tool has none of its own
         self.robot_of: Callable[[str, dict], str] = lambda _tool, _args: ""
-        self.plugin_tools: dict[str, str] = {}  # each plug-in's tool → its robot's name
+        # each plug-in's tool → the plug-in's title and the names of all its robots (issue #781)
+        self.plugin_tools: dict[str, tuple[str, list[str]]] = {}
         self.clients: dict[str, AiRequest] = {}  # each MCP session → what a person permitted it
 
     def check_stop(self, tool: str, args: dict, robot: str = "") -> None:
@@ -244,7 +246,11 @@ class LabServer(MCPServer):
         if moves:
             arguments = dict(arguments)
             goal = str(arguments.pop(GOAL, "") or "") or in_words(name, arguments)
-        robot = self.robot_of(name, arguments) if moves else ""
+        try:
+            robot = self.robot_of(name, arguments) if moves else ""
+        except WhichRobot as e:
+            self.calls.write(name, arguments, "refused", str(e))
+            raise ToolError(f"Refused: {e}") from e
         if moves:
             self.check_stop(name, arguments, robot)
             if MARKS.ended(robot):
@@ -287,9 +293,11 @@ def create_mcp_server(
         return tools
 
     def robot_of(tool: str, args: dict) -> str:
-        """The one robot that a move tool is for: an arm's by its name, a plug-in's own."""
+        """The one robot that a move tool is for: an arm's by its name, a plug-in's by its
+        `robot`. WhichRobot: the call does not say which one of several."""
         if tool in server.plugin_tools:
-            return server.plugin_tools[tool]
+            title, names = server.plugin_tools[tool]
+            return which_robot(names, args.get("robot"), title)
         arm = tool in ARM_SKILLS or tool in (SEARCH, WAVE)
         return pick(args.get("arm")).name if arm else ""
 

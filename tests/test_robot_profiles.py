@@ -13,7 +13,7 @@ from mcp.server.mcpserver import MCPServer
 
 from lab_os import REPO_ROOT
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.raspbot.tools import add_raspbot_tools
+from lab_os.plugins.raspbot.tools import RaspbotTools, add_raspbot_tools
 from lab_os.plugins.xarm.driver import load_limits
 from lab_os.robots import profiles
 from lab_os.robots.fake import FakeArm
@@ -200,7 +200,8 @@ async def test_the_raspbot_tools_read_its_profile(monkeypatch):
     ):
         server = MCPServer(name="t")
         calls = CallLog()
-        add_raspbot_tools(server, RaspbotDesk(bot), snapshot, calls, lambda: True)
+        car = RaspbotTools(RaspbotDesk(bot), snapshot, calls, lambda: True)
+        add_raspbot_tools(server, [car])
         result = await server.call_tool("raspbot_status", {})
         status = result.structured_content or json.loads(result.content[0].text)
         if skills:

@@ -5,6 +5,7 @@ import io
 from dataclasses import replace
 
 from PIL import Image
+from robots_of import the_car
 from test_ai_pictures import clock, url  # noqa: F401
 from test_ai_task import ended, setup_for, started, task_app  # noqa: F401
 from test_thinking_task import DONE, thinking
@@ -12,7 +13,6 @@ from test_thinking_task import DONE, thinking
 from lab_os.ai.models import load_setups
 from lab_os.ai.pictures import GONE, PictureStore, TaskPictures, drop_older, how_many
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.raspbot.page import CAMERA
 
 
 class CameraBot(FakeRaspbot):
@@ -31,7 +31,7 @@ def car_app(setup, **settings):
         Image.new("RGB", (16, 12), (count[0] * 40 % 256, 0, 0)).save(image, format="JPEG")
         yield image.getvalue()
 
-    app[CAMERA].frames = frames
+    the_car(app).camera.frames = frames
     return app, task, bot
 
 

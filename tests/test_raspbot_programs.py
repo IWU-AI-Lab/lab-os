@@ -5,11 +5,12 @@ import shutil
 import subprocess
 
 import pytest
+from robots_of import the_car
 from test_hub_server import SRC, make_app
 
 from lab_os.plugins.raspbot import programs as rp
 from lab_os.plugins.raspbot.driver import FakeRaspbot, TcpRaspbot
-from lab_os.plugins.raspbot.page import BRAIN_ONLY, PROGRAMS, RASPBOT
+from lab_os.plugins.raspbot.page import BRAIN_ONLY
 
 
 def test_the_script_output_says_what_it_did_and_what_runs():
@@ -119,7 +120,7 @@ async def _reply(ws, kind):
 async def test_the_page_starts_a_program_and_the_car_stops_first(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
-    desk, programs = app[RASPBOT], app[PROGRAMS]
+    desk, programs = the_car(app).desk, the_car(app).programs
     async with client.ws_connect("/ws/raspbot") as ws:
         status = await ws.receive_json()
         assert status["programs"] == {"runs": "lab", "busy": False, "message": ""}
@@ -144,7 +145,7 @@ async def test_a_page_that_only_watches_cannot_press_them(aiohttp_client):
         await monitor.send_json({"type": "program", "action": "stop-lab"})
         await monitor.send_json({"type": "drive", "dir": "forward"})
         assert (await _reply(monitor, "error"))["message"] == "View only."
-    assert app[PROGRAMS].calls == [] and app[PROGRAMS].runs == "lab"
+    assert the_car(app).programs.calls == [] and the_car(app).programs.runs == "lab"
 
 
 def test_the_page_disables_them_for_a_page_that_only_watches():

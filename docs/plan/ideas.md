@@ -128,7 +128,7 @@ The builder's full description is in §13: an "audio mode" in the Command Center
 - **From the earlier entries:** the room has one conversation today, and "Bring back" returns it for 30 minutes; the rules are hard to follow, and stay until this redo. A project list also explains why a device is in use ("Used by: SO-101 training").
 
 ### Smaller ones
-- **Add a robot (§14):** by hand, with no network discovery. A second unit of a known kind is only configuration. Today the Raspbot plug-in takes the first car only, so raspbot2 needs work. For a new kind, a coding agent writes the plug-in, the fake robot and the tests.
+- **Add a robot (§14):** by hand, with no network discovery. A second unit of a known kind is only configuration. Since issue #781, this is so for the Raspbot and ROS 2 (`docs/dev/add-a-robot.md`); the arms are #784. For a new kind, a coding agent writes the plug-in, the fake robot and the tests.
 - **A guide for a new person (§15):** a short "Start here" beside the launcher. Test: someone new starts lab-os and prepares the Quest demo without help. Wait for the stable version (the guides are paused).
 - **Failing tests on `main` (§15):** GitHub opens one issue, and an agent looks at it.
 - **Virtual to Real (§20; low priority):** scan, change or design an object, then print it. Try the phone, the Kinect and the Quest first, and compare with real measurements. See "The assistant works in the engineers' programs".

@@ -128,7 +128,7 @@ async def test_a_task_still_reads_another_robot(lab):
 
 
 async def test_a_cars_task_moves_no_arm(lab):
-    app = await lab(robots={"raspbot": RaspbotDesk(FakeRaspbot(distance_mm=1000))})
+    app = await lab(robots={"raspbot": [RaspbotDesk(FakeRaspbot(distance_mm=1000))]})
     before = pans(app)
     with for_task_robot("fake-raspbot"):
         out = await run(app, MOVE)
@@ -164,7 +164,7 @@ async def test_a_name_outside_a_task_moves_that_robot(lab):
 
 
 async def test_only_one_robot_with_the_skill_needs_no_name(lab, monkeypatch):
-    app = await lab(robots={"raspbot": RaspbotDesk(FakeRaspbot(distance_mm=1000))})
+    app = await lab(robots={"raspbot": [RaspbotDesk(FakeRaspbot(distance_mm=1000))]})
     out = await run(app, "result = turn('right', 2)['result']")  # two arms, one car
     assert out["result"] == "done" and out["value"] == "done", out
     connected = property(lambda robot: robot.name == "fake-left")  # only the second arm

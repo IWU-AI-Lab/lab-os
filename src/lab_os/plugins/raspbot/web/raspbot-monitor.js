@@ -1,5 +1,6 @@
 import { labelsSwitch } from "/web/object-labels.js";
 import { raspbotMotion, watchRaspbot } from "/plugins/raspbot/raspbot-status.js";
+import { robotList } from "/web/robot-list.js";
 import { stopButton } from "/web/stops.js";
 
 const $ = (id) => document.getElementById(id);
@@ -7,6 +8,7 @@ const unavailable = "Unavailable";
 const image = $("camera");
 const placeholder = $("camera-status");
 let latest, model, retryAt = 0, robot = "";
+const list = robotList($("robot-list")); // more than one Raspbot (issue #781)
 const stopUi = stopButton($("stop"), () => (robot ? [robot] : []));
 
 import("/plugins/raspbot/raspbot-view.js")
@@ -27,7 +29,7 @@ function showCamera(status) {
   document.querySelector(".monitor-body").classList.toggle("no-camera", !(status?.connected && status.camera));
   if (status?.connected && status.camera) {
     if (!image.hasAttribute("src") && Date.now() >= retryAt) {
-      image.src = `/api/raspbot/camera.mjpg?t=${Date.now()}`;
+      image.src = list.url(`/api/raspbot/camera.mjpg?t=${Date.now()}`);
     }
     return;
   }
@@ -39,6 +41,7 @@ function showCamera(status) {
 
 function show(status) {
   latest = status;
+  if (status) list.show(status.robots, status.name);
   if (status?.name && status.name !== robot) { robot = status.name; stopUi.show(); }
   model?.update(status);
   showCamera(status);
@@ -58,7 +61,11 @@ function show(status) {
 
 // Labels (quick job 128): the brain finds the objects in the camera's picture; this page draws the boxes.
 let labels;
-const link = watchRaspbot(show, { onMessage: (m) => m.type === "labels" && labels?.message(m), onOpen: () => labels?.reconnect() });
+const link = watchRaspbot(show, { url: list.url, onMessage: (m) => m.type === "labels" && labels?.message(m), onOpen: () => labels?.reconnect(), onGone: (m) => {
+  list.show(m.robots, "");
+  $("state").textContent = "No robot";
+  placeholder.textContent = m.message;
+} });
 labels = labelsSwitch({
   button: $("labels-btn"), canvas: $("labels"), img: image, send: link.send, status: () => latest,
   say: (text) => { $("labels-msg").textContent = text; },

@@ -6,6 +6,7 @@ import asyncio
 from collections import deque
 
 import pytest
+from robots_of import the_car
 from test_full_access import MOVES, PICTURES, SYSTEM, chat_app, offered
 from test_hub_server import make_app
 from test_voice import SECOND, key, until, voice_app  # noqa: F401 (key: a fixture)
@@ -153,7 +154,7 @@ async def test_the_raspbots_programs_only_on_the_brains_computer(aiohttp_client,
             while (reply := await ws.receive_json())["type"] != "programs":
                 pass
             assert reply["message"] == raspbot_page.BRAIN_ONLY
-    assert app[raspbot_page.PROGRAMS].calls == []
+    assert the_car(app).programs.calls == []
 
 
 async def test_forget_needs_may_drive(aiohttp_client, another_screen):

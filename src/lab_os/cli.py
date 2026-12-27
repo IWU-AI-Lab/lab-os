@@ -509,7 +509,7 @@ def main(argv: list[str] | None = None) -> None:
         adb_reverse=None if args.simulate else AdbReverse(args.port),
         downloads=downloads.needed,  # the missing files come in the background (issue #771)
         plugins=plugins,
-        # each plug-in's real robot from devices.yaml (the Raspbot's car); --fake: its fake one
+        # each plug-in's real robots, all of devices.yaml's (issue #781); --fake: its fake one
         robots={p.name: p.connect(registry) for p in plugins if p.connect and p not in fakes},
     )
     if args.record:

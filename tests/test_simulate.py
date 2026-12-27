@@ -139,7 +139,7 @@ def test_the_simulated_xarm_is_the_xarm_model(sim):
 
 
 def test_the_raspbot_is_simulated(sim):
-    desk = raspbot.from_registry(devices.load_registry())
+    (desk,) = raspbot.from_registry(devices.load_registry())
     assert isinstance(desk.bot, raspbot.FakeRaspbot) and desk.bot.name == "raspbot1"
 
 
@@ -226,7 +226,7 @@ def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, caplog):
     assert config.simulating()
     assert seen["loop"].arm.name == "so101-white" and seen["loop"].left.arm.name == "so101-green"
     assert seen["adb_reverse"] is None and seen["find_arm"] is None
-    assert isinstance(seen["robots"]["raspbot"].bot, raspbot.FakeRaspbot)
+    assert isinstance(seen["robots"]["raspbot"][0].bot, raspbot.FakeRaspbot)
     assert "TEST MODE" in caplog.text  # the log file; the startup summary says it (#593)
     assert not (lab / "local").exists()  # nothing written to the real folder
 

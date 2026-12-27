@@ -8,6 +8,7 @@ from collections import deque
 from types import SimpleNamespace
 
 import pytest
+from robots_of import the_car
 from test_ai_task import call, ended, scripted
 from test_ai_task import setup_for as task_setup
 from test_arm_desk import ai_service
@@ -26,7 +27,6 @@ from lab_os.hub.task_desk import GOAL, TASK, result_words, spoken
 from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.personas import Persona
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.raspbot.page import RASPBOT
 from lab_os.robots.fake import FakeArm
 from lab_os.stops import ALL
 from lab_os.teleop import server as srv
@@ -56,7 +56,7 @@ async def brain(aiohttp_server, aiohttp_client, tmp_path, key):
         chat=chat,
         persona=lambda: Persona(id="p", display_name="P", voice="test", wake_word="hey_jarvis"),
         voices=lambda: {"test": voice},
-        robots={"raspbot": RaspbotDesk(b.bot)},
+        robots={"raspbot": [RaspbotDesk(b.bot)]},
     )
     b.chat, b.task, b.voice = chat, b.app[AI_TASK], b.app[BRAIN].voice
     setup = task_setup(await aiohttp_server(scripted(b.steps, b.task_seen)))
@@ -196,7 +196,7 @@ async def test_what_is_the_raspbot_doing(brain):
     brain.script.append(("words", "It still drives to the door."))
     await brain.ask("turn the Raspbot around")
     assert "A task is running" in brain.seen[-1]["messages"][-1]["content"]
-    await brain.app[RASPBOT].stop("a page")
+    await the_car(brain.app).desk.stop("a page")
     assert (await ended(brain.task))["result"] == "stopped"
 
 

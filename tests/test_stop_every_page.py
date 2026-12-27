@@ -7,6 +7,7 @@ import shutil
 import subprocess
 
 import pytest
+from robots_of import the_ros2
 from test_hub_server import SRC, make_app  # same folder
 from test_ros2_plugin import brain as ros2_brain
 from test_ros2_plugin import robot_and_fake, stays_still, until  # noqa: F401 (a fixture)
@@ -15,7 +16,6 @@ from test_teleop_server import make_app as arm_app
 from lab_os.devices import Device, Registry
 from lab_os.plugins.raspbot import page as raspbot_page
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.ros2 import page as ros2_page
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop import server as srv
@@ -91,7 +91,7 @@ async def two_held_pages(client, path, desk, moves):
 async def test_raspbot_control_pages(aiohttp_client):
     desk = RaspbotDesk(FakeRaspbot())
     desk.INPUT_TIMEOUT_S = 60  # the stop below is STOP's, not the missing input's
-    client = await aiohttp_client(make_app(robots={"raspbot": desk}))
+    client = await aiohttp_client(make_app(robots={"raspbot": [desk]}))
 
     def moves():
         return sum(m[0] == "drive" for m in desk.bot.sent)
@@ -103,9 +103,9 @@ async def test_a_view_only_page_that_held_at_stop_must_let_go(aiohttp_client, mo
     """May drive comes after STOP, with the button still held."""
     desk = RaspbotDesk(FakeRaspbot())
     desk.INPUT_TIMEOUT_S = 60
-    client = await aiohttp_client(make_app(robots={"raspbot": desk}))
+    client = await aiohttp_client(make_app(robots={"raspbot": [desk]}))
     allowed = False
-    monkeypatch.setattr(raspbot_page, "may_drive", lambda request: allowed)
+    monkeypatch.setattr(raspbot_page, "robot_may_drive", lambda request, robot, fake: allowed)
     async with client.ws_connect("/ws/raspbot") as ws:
         await ws.send_json({"type": "drive", "dir": "forward"})
         await until(lambda: desk.held)
@@ -128,7 +128,7 @@ def test_the_vr_window_waits_for_its_sticks_after_a_reconnect():
     connect = js[js.index("  _connect() {") : js.index("  _say(text")]
     drive = js[js.index("    const driving = !!(") : js.index("  /** The window in front of the")]
     code = """
-      const sockets = [], DRIVE_MS = 100;
+      const sockets = [], DRIVE_MS = 100, withRobot = (path) => path;
       globalThis.location = { protocol: "http:", host: "x" };
       globalThis.WebSocket = class { static OPEN = 1; readyState = 1; sent = [];
         constructor() { sockets.push(this); } send(m) { this.sent.push(JSON.parse(m).type); } };
@@ -158,7 +158,7 @@ def test_the_vr_window_waits_for_its_sticks_after_a_reconnect():
 async def test_ros2_control_pages(aiohttp_client):
     app = ros2_brain(Registry({"fake-arm": Device("fake-arm", "fake")}), ["ros2"])
     client = await aiohttp_client(app)
-    desk, fake = app[ros2_page.ROS2], app[ros2_page.FAKE]
+    desk, fake = the_ros2(app), the_ros2(app).fake_bridge
     await until(lambda: desk.robot.connected)
     desk.robot.stop_check = "ok"
     desk.INPUT_TIMEOUT_S = 60

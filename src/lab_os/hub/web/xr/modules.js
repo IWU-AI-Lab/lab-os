@@ -17,7 +17,7 @@
 //     (issue #458: xr/grab.js moves the module windows).
 //   - ExitButton: leaves VR or AR (quick job 78), under the hub on every page and on the off card.
 //   - a robot plug-in's own window (Page.vr, issue #477): the Raspbot's (plugins/raspbot/web/xr/raspbot.js,
-//     quick job 107) drives raspbot1 with its camera as your eyes.
+//     quick job 107) drives a Raspbot with its camera as your eyes.
 //   - CamerasModule (xr/cameras.js, quick job 157): every camera's picture, as the Cameras page.
 // The buttons are the flat hub's modules (`hub.modules`), less what VR cannot show (quick job 157):
 // Training (LeLab on the desktop) and System Map (a 3D page made for a screen) have no VR version.

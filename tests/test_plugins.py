@@ -176,7 +176,7 @@ async def test_a_sample_plug_in_shows_on_the_hub_command_center_and_system_map(
         assert (await client.get("/plugins/sample/model.js")).status == 200
         # its AI tool, its own STOP, and the brain's stop at its end
         assert "sample_status" in seen["tools"]
-        bot, desk = client.app[sample_robot.BOT], client.app[STOP_DESK]
+        bot, desk = client.app[sample_robot.BOTS]["sample1"], client.app[STOP_DESK]
         call = client.app[BRAIN].chat.tools.server.call_tool
         assert "sample1" in desk.names()
         await call("sample_drive", {})

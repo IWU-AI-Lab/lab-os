@@ -10,8 +10,9 @@ export function raspbotMotion(status) {
 }
 
 /** The Monitor's socket (role=monitor): onStatus(status | null); onMessage(m) gets the other messages
- * (labels), onOpen() each time it connects. */
-export function watchRaspbot(onStatus, { onMessage, onOpen } = {}) {
+ * (labels), onOpen() each time it connects. url(path): the address for the page's robot (/web/robot-list.js).
+ * onGone(m): there is no robot of that name, and it does not connect again. */
+export function watchRaspbot(onStatus, { onMessage, onOpen, onGone, url = (path) => path } = {}) {
   let socket;
   function send(msg) {
     if (socket?.readyState !== WebSocket.OPEN) return false;
@@ -20,15 +21,18 @@ export function watchRaspbot(onStatus, { onMessage, onOpen } = {}) {
   }
   function connect() {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-    socket = new WebSocket(`${scheme}//${location.host}/ws/raspbot?role=monitor`);
+    let gone = null;
+    socket = new WebSocket(`${scheme}//${location.host}${url("/ws/raspbot?role=monitor")}`);
     socket.onopen = () => onOpen?.();
     socket.onmessage = (event) => {
       const m = JSON.parse(event.data);
       if (m.type === "raspbot_status") onStatus(m);
+      else if (m.type === "no_robot") gone = m;
       else onMessage?.(m);
     };
     socket.onclose = () => {
       onStatus(null);
+      if (gone) { onGone?.(gone); return; }
       setTimeout(connect, 2000);
     };
   }
@@ -36,7 +40,7 @@ export function watchRaspbot(onStatus, { onMessage, onOpen } = {}) {
   return { send };
 }
 
-/** The Monitor page's card (issue #477): show(n), how many Raspbots are connected (0 or 1). */
+/** The Monitor page's card (issue #477): show(n), how many Raspbots are connected. */
 export function watchCount(show) {
-  watchRaspbot((status) => show(status?.connected ? 1 : 0));
+  watchRaspbot((status) => show((status?.robots || []).filter((r) => r.connected).length));
 }

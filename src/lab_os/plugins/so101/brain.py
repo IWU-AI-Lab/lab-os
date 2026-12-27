@@ -6,7 +6,7 @@ from aiohttp import web
 from lab_os.plugins.base import Parts, Program, stop_arms
 
 
-async def stop(app: web.Application) -> None:
+async def stop(app: web.Application, _robot: str) -> None:
     """Its arms stop through the shared teleop loop (STOP, the freeze)."""
     stop_arms(app, ("so101",), "STOP")
 

@@ -222,7 +222,7 @@ class Calibrator:
         self.owner = desk.reserved = object()
         self.stops = desk.stops
         self._task = asyncio.create_task(self._run(straight))
-        log.info("raspbot: the calibration starts%s", " (Straight only)" if straight else "")
+        log.info("%s: the calibration starts%s", desk.name, " (Straight only)" if straight else "")
         return ""
 
     async def end(self, page=None, why: str = "") -> None:
@@ -255,7 +255,7 @@ class Calibrator:
         except OSError as e:
             self.message = f"The brain cannot save the calibration: {e}. {self._keeps()}"
         except Exception:
-            log.exception("raspbot: the calibration")
+            log.exception("%s: the calibration", desk.name)
             self.message = f"The calibration failed. The brain's log says why. {self._keeps()}"
         finally:
             desk.calibration = self._kept
@@ -265,7 +265,7 @@ class Calibrator:
             if desk.person_limit is None:  # no person moved the slider since
                 desk.person_limit = limit
                 desk._change_speed(min(speed, desk.limit))
-            log.info("raspbot: the calibration, %.0f s: %s", now() - started, self.message)
+            log.info("%s: calibration, %.0f s: %s", desk.name, now() - started, self.message)
 
     def _keep(self, cal: Calibration) -> None:
         """Save it: the car uses a copy, so a later step cannot change it."""
@@ -358,7 +358,7 @@ class Calibrator:
 
     def _at(self, step: str) -> None:
         self.step = self.steps.index(step)
-        log.info("raspbot: the calibration: %s", step)
+        log.info("%s: the calibration: %s", self.desk.name, step)
 
     def _too_slow(self, what: str) -> str:
         """The car did not move reliably up to Max Speed: which Max Speed it needs."""
@@ -404,7 +404,7 @@ class Calibrator:
             if not sensor and not late:
                 break
             why = "a distance reading was missing" if sensor else "the brain was late"
-            log.info("raspbot: the calibration: %s, the car stopped (%s)", why, direction)
+            log.info("%s: calibration: %s, the car stopped (%s)", self.desk.name, why, direction)
             if KIND[direction] == "turn":
                 self.heading += move.amount * (1 if direction == "right" else -1)
             else:
@@ -805,7 +805,8 @@ class Calibrator:
             turns += [-steady(m, m.turns)[0] for m in moves["back"]]
             tries.append((gap, fmean(turns)))
             log.info(
-                "raspbot: the calibration: straight at %g %%, gap %.3f: %.1f degrees/s",
+                "%s: the calibration: straight at %g %%, gap %.3f: %.1f degrees/s",
+                self.desk.name,
                 percent(speed),
                 *tries[-1],
             )
@@ -849,7 +850,8 @@ class Calibrator:
             fronts.append((self.trim[1], turn))
             diagonals.append((self.trim[2], ahead))
             log.info(
-                "raspbot: the calibration: front %.3f: %.1f degrees/s; diagonal %.3f: %.1f cm/s",
+                "%s: the calibration: front %.3f: %.1f degrees/s; diagonal %.3f: %.1f cm/s",
+                self.desk.name,
                 *(*fronts[-1], *diagonals[-1]),
             )
             good = abs(turn) <= STRAIGHT_DEG_S and abs(ahead) <= STRAIGHT_PART * abs(rate)

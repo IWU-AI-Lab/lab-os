@@ -6,6 +6,7 @@ import asyncio
 import json
 
 import pytest
+from robots_of import the_ros2
 from test_ai_task import call, ended, scripted, setup_for, task_app
 from test_drive_permission import HERE, may_drive
 from test_hub_server import _app_with_a_new_arm, make_app
@@ -22,7 +23,6 @@ from lab_os.hub import chat_api, settings_api, voice
 from lab_os.hub.server import AI_TASK, BRAIN, LOOP, ROBOT_TOOLS, TOOLS, WAVES, take_new_arm
 from lab_os.permissions import PERMISSIONS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.plugins.ros2 import page as ros2_page
 from lab_os.teleop import server as srv
 
 OTHER = "192.168.8.77"  # another screen that loses May drive
@@ -230,7 +230,7 @@ async def test_a_spoken_question_has_its_screen(
 
 async def test_the_raspbots_ai_drive_ends(aiohttp_client):
     desk = RaspbotDesk(FakeRaspbot(distance_mm=1000))
-    app = make_app(robots={"raspbot": desk})
+    app = make_app(robots={"raspbot": [desk]})
     await aiohttp_client(app)
     car = next(r for r in app[ROBOT_TOOLS] if r.name == desk.bot.name)
     await drive_ends(car, desk, "turn", "degrees", 60, 2)
@@ -240,12 +240,12 @@ async def test_the_raspbots_ai_drive_ends(aiohttp_client):
 async def test_the_ros2_robots_ai_drive_ends(aiohttp_client):
     app = ros2_brain(Registry({"fake-arm": Device("fake-arm", "fake")}), ["ros2"])
     await aiohttp_client(app)
-    desk = app[ros2_page.ROS2]
+    desk = the_ros2(app)
     await until(lambda: desk.robot.connected)
     desk.robot.stop_check = "ok"
     [robot] = app[ROBOT_TOOLS]
     await drive_ends(robot, desk, "drive", "seconds", 1, 0.1)
-    await until(lambda: app[ros2_page.FAKE].commands[-1] == (0.0, 0.0))
+    await until(lambda: the_ros2(app).fake_bridge.commands[-1] == (0.0, 0.0))
 
 
 async def drive_ends(robot, desk, tool: str, arg: str, long: float, short: float) -> None:

@@ -1199,7 +1199,8 @@ def _arguments(call, robot, params: dict, remaining_s: float) -> str:
         return call.arguments  # the tool call says it isn't valid JSON
     if not isinstance(args, dict):
         return call.arguments
-    if robot.robot_arg and robot.robot_arg in params.get(call.name, {}):
+    # set_max_speed says its robot itself: another robot's is refused there, not changed to this one
+    if robot.robot_arg in params.get(call.name, {}) and call.name != MAX_SPEED:
         args[robot.robot_arg] = robot.name
     if call.name == "run_program":
         asked = args.get("time_limit_s")

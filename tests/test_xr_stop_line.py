@@ -65,7 +65,7 @@ def stop_app(names, model="so101", stop_failed=True):
             each._freeze()
             assert each.stop_failed == stop_failed
     on = robot_plugins.active(Registry(), ["so101", "xarm", "raspbot"])
-    robots = {"raspbot": RaspbotDesk(FakeRaspbot())}
+    robots = {"raspbot": [RaspbotDesk(FakeRaspbot())]}
     return create_brain_app(loop, VENUE, internet=None, plugins=on, robots=robots)
 
 

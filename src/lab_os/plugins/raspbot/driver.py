@@ -35,6 +35,7 @@ import yaml
 
 from lab_os import REPO_ROOT, config, logparts
 from lab_os.asker import AI_TOOL
+from lab_os.plugins.base import devices_of
 from lab_os.plugins.desk import Desk
 from lab_os.plugins.raspbot import calibration
 from lab_os.plugins.raspbot.calibration import KIND
@@ -368,6 +369,10 @@ class RaspbotDesk(Desk):
     def is_fake(self) -> bool:
         return self.bot.is_fake
 
+    @property
+    def connected(self) -> bool:
+        return self.bot.connected
+
     def status(self, page=None) -> dict:
         has = self.driver or self.reserved
         control = "free" if has is None else "you" if has is page else "other"
@@ -463,7 +468,7 @@ class RaspbotDesk(Desk):
             )
         if self.driver is None:
             self.driver = page
-            log.info("raspbot: control taken by %s", "an AI tool" if ai else "a page")
+            log.info("%s: control taken by %s", self.name, "an AI tool" if ai else "a page")
         self._last_input = time.monotonic()
         self.moving = direction
         self._set_wheels(self._power(forward, sideways, turn, steer, min(self.speed, most)))
@@ -600,7 +605,7 @@ class RaspbotDesk(Desk):
         """The car stops now (a STOP button, or an AI's own stop); every page that holds a button
         must let go and press again, not only the driver (issue #647)."""
         self.driver = self.reserved = None
-        log.info("raspbot: STOP pressed%s", f" ({by})" if by else "")
+        log.info("%s: STOP pressed%s", self.name, f" ({by})" if by else "")
         return await self._halt(always=True)
 
     async def _halt(self, always: bool = False) -> bool | None:
@@ -633,7 +638,7 @@ class RaspbotDesk(Desk):
     async def tick(self) -> None:
         """The freeze: the driver's input stopped coming, so the car stops (it keeps control)."""
         if self.moving and time.monotonic() - self._last_input > self.INPUT_TIMEOUT_S:
-            log.info("raspbot: input stopped, the car stops")
+            log.info("%s: input stopped, the car stops", self.name)
             await self._halt()
 
     async def run(self) -> None:
@@ -642,35 +647,36 @@ class RaspbotDesk(Desk):
             await self.tick()
 
 
-def from_registry(registry) -> RaspbotDesk:
-    """The first `kind: raspbot` device in devices.yaml, or the fake one when there is none (only
-    with `lab-os serve --fake raspbot`: the plug-in is off without a device). The
-    test mode (`lab-os serve --simulate`, issue #563): a fake one with that device's name."""
+def from_registry(registry) -> list[RaspbotDesk]:
+    """Every `kind: raspbot` device in devices.yaml (issue #781), connected or not: each one
+    connects by itself (`TcpRaspbot.run`), so a car that is off slows nothing. The test mode
+    (`lab-os serve --simulate`, issue #563): a fake one for each device, in a room of its own."""
     from lab_os.plugins.raspbot.world import RoomRaspbot
 
-    for d in registry.devices.values():
-        if d.kind == "raspbot":
-            move_old_max_speed(d.name)
-        if d.kind == "raspbot" and config.simulating():
-            return RaspbotDesk(RoomRaspbot(d.name), d.speed)
-        if d.kind == "raspbot":
-            bot = TcpRaspbot(d.name, d.host or d.name, d.port or PORT, brain_key())
-            return RaspbotDesk(bot, d.speed)
-    return RaspbotDesk(RoomRaspbot())
-
-
-def _summary(start: logparts.Start) -> logparts.Line | None:
-    """The Raspbot's line in the startup summary (issue #593). None while its plug-in is off."""
-    from lab_os.plugins.raspbot.page import RASPBOT
-
-    if RASPBOT not in start.app:
-        return None
-    bot = start.app[RASPBOT].bot
-    if isinstance(bot, TcpRaspbot):
-        return logparts.Line("ok", "Raspbot", f"{bot.name} at {bot.host}:{bot.port}")
+    cars = devices_of(registry, "raspbot")
+    if cars:  # it is from the time of one car: the first one
+        move_old_max_speed(cars[0].name)
     if config.simulating():
-        return logparts.Line("ok", "Raspbot", f"{bot.name} (simulated)")
-    return logparts.Line("off", "Raspbot", "The fake one (--fake raspbot).")
+        return [RaspbotDesk(RoomRaspbot(d.name), d.speed) for d in cars]
+    key = brain_key() if cars else ""
+    return [
+        RaspbotDesk(TcpRaspbot(d.name, d.host or d.name, d.port or PORT, key), d.speed)
+        for d in cars
+    ]
+
+
+def _summary(start: logparts.Start) -> list[logparts.Line]:
+    """The startup summary's line for each Raspbot (issue #593). None while the plug-in is off."""
+    from lab_os.plugins.raspbot.page import CARS
+
+    def line(bot) -> logparts.Line:
+        if isinstance(bot, TcpRaspbot):
+            return logparts.Line("ok", "Raspbot", f"{bot.name} at {bot.host}:{bot.port}")
+        if config.simulating():
+            return logparts.Line("ok", "Raspbot", f"{bot.name} (simulated)")
+        return logparts.Line("off", "Raspbot", "The fake one (--fake raspbot).")
+
+    return [line(car.desk.bot) for car in start.app[CARS].values()] if CARS in start.app else []
 
 
 # The Raspbot's part of the terminal log: its tag, colour and summary line (issue #593)
@@ -725,7 +731,7 @@ def deploy_commands(host: str) -> list[list[str]]:
     ]
 
 
-def deploy(host: str = "raspbot1") -> int:
+def deploy(host: str) -> int:
     """`lab-os raspbot deploy`: 0 when the program runs on the Raspbot."""
     key_cmd, key_line = key_command(host)
     for cmd, stdin in [(key_cmd, key_line), *((c, None) for c in deploy_commands(host))]:

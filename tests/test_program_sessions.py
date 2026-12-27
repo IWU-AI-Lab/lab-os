@@ -212,7 +212,7 @@ async def test_a_program_offers_only_the_robots_skills(rig):
 
 async def test_a_program_drives_the_fake_raspbot():
     bot = FakeRaspbot(distance_mm=1000)
-    app = make_app(robots={"raspbot": RaspbotDesk(bot)})
+    app = make_app(robots={"raspbot": [RaspbotDesk(bot)]})
     server = app[BRAIN].chat.tools.server
     out = await run(server, "r = turn('right', 2)\nresult = r['result']")
     assert out["result"] == "done" and out["value"] == "done", out
@@ -232,7 +232,7 @@ async def test_stop_ends_a_program_between_two_drives(button):
     next move of the Raspbot (issue #750)."""
     bot = FakeRaspbot(distance_mm=1000)
     car = RaspbotDesk(bot)
-    app = make_app(robots={"raspbot": car})
+    app = make_app(robots={"raspbot": [car]})
     server = app[BRAIN].chat.tools.server
     code = "print('waits')\nwait(1.5)\nturn('right', 2)"  # STOP comes during the wait
     task = asyncio.create_task(run(server, code))
