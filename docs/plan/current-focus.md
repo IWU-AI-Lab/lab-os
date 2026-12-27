@@ -7,12 +7,10 @@
 ## Now
 **Done on 2026-12-23 and 2026-12-24, not tried with the real robots:** the small safety fixes, the STOP overhaul (#750, #751, #772), the voice (#675: the hearing stays open, OpenAI stops `gpt-4o-mini-transcribe` on 2027-02-26), the Helios Core (#755), the live mode's first job (#756) and the downloads at the start (#771). Lab steps: SD.65 to SD.71 and VO.33 to VO.37.
 
-**Next:**
-1. **One speed scale,** then **permissions for each device and robot,** with the guest QR code and the screen locks. Each part replaces old settings; it does not add a second system beside them.
-   - To replace: `--speed`, the venue's `max_speed_scale`, the Raspbot's Max Speed and the ROS 2 maxima; May drive, Full Access, The Assistant May Move the Arm, AI Tasks and `drive_from`.
-   - To keep: the freeze when the input stops, the soft limits, the floor, one controller for each robot, and the green arms' rules.
-   - The arms start with a Custom maximum of 50 %, and the Raspbots get 100 %.
-   - raspbot2 needs the Raspbot plug-in to work with more than one car.
+**Next** (issues since 2026-12-26; the decisions are in `docs/plan/log.md`):
+1. **One speed system** (#776), then **permissions for each robot** (#777), both in lane 2. Each one replaces old settings; it does not add a second system beside them.
+2. At the same time: the hearing (#675, lane 3), the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
+3. **Not written yet:** guests with their QR code, the screen locks, and raspbot2 (the Raspbot plug-in takes only one car today). Each one needs the builder's answers first.
 
 One cleanup round every 20 to 30 merged issues.
 
@@ -27,8 +25,11 @@ The Current Project panel reads this list: each step's **bold title** is what th
 3. **The new voice.** (done 2026-12-23) #675. The hearing stays open, before 2027-02-26.
 4. **The Helios Core.** (done 2026-12-23) #755. Classic stays.
 5. **The live mode, first job.** (done 2026-12-23) #756. The hub's tools, no robot.
-6. **One speed scale.**
-7. **Permissions for each device and robot.** With guests and screen locks.
+6. **One speed system.** #776.
+7. **Permissions for each robot.** #777. Guests and screen locks come after it.
+8. **The hearing.** #675, before 2027-02-26.
+9. **The chosen Core everywhere.** #778. The 3D System Map and the headset.
+10. **Smoother AI arm moves.** #779. The simulated arm only.
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
