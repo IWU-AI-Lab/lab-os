@@ -47,9 +47,9 @@ from lab_os.plugins.raspbot.calibration import (
     save,
     wheel_factors,
 )
-from lab_os.plugins.raspbot.driver import INPUT_STOPPED, NO_READING, TURN, RaspbotDesk, percent
+from lab_os.plugins.raspbot.driver import INPUT_STOPPED, NO_READING, TURN, RaspbotDesk
 from lab_os.plugins.raspbot.moves import Move, Mover, now
-from lab_os.speeds import LIMITS
+from lab_os.speeds import LIMITS, percent
 
 log = logging.getLogger(__name__)
 

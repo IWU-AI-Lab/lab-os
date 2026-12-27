@@ -42,13 +42,13 @@ from lab_os.object_labels import shared_detector
 from lab_os.plugins.base import ROBOT_FIELD, WhichRobot, which_robot
 from lab_os.plugins.raspbot import marks, sight
 from lab_os.plugins.raspbot.calibration import KIND, SIDES, TURNS
-from lab_os.plugins.raspbot.driver import RaspbotDesk, percent
+from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.plugins.raspbot.follow import LOST_S, Follower
 from lab_os.plugins.raspbot.moves import APPROACH_MAX_S, LEAST_S, MOVE_MAX_S, Move, Mover
 from lab_os.plugins.raspbot.moves import now as clock
 from lab_os.plugins.raspbot.trip import Trip, side, wrap
 from lab_os.robots.profiles import profile_for
-from lab_os.speeds import LIMITS
+from lab_os.speeds import LIMITS, percent
 from lab_os.stops import MARKS
 from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
