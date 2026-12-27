@@ -246,9 +246,8 @@ async def api_layout(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "layout": layout})
 
 
-async def _addresses_body(request: web.Request) -> tuple[list[str], bool, dict] | web.Response:
-    """{"addresses": [...], "allowed": bool}, checked, and the whole body; a Response when no
-    address is right."""
+async def _addresses_body(request: web.Request) -> tuple[list[str], bool] | web.Response:
+    """{"addresses": [...], "allowed": bool}, checked; a Response when no address is right."""
     try:
         body = await request.json()
     except ValueError:
@@ -258,7 +257,7 @@ async def _addresses_body(request: web.Request) -> tuple[list[str], bool, dict] 
     addresses = [str(a) for a in body.get("addresses") or [] if ADDRESS.match(str(a))]
     if not addresses:
         return web.json_response({"ok": False, "message": "No device address."}, status=400)
-    return addresses, body["allowed"], body
+    return addresses, body["allowed"]
 
 
 async def api_drive(request: web.Request) -> web.Response:
@@ -269,8 +268,9 @@ async def api_drive(request: web.Request) -> web.Response:
     got = await _addresses_body(request)
     if isinstance(got, web.Response):
         return got
-    addresses, allowed, body = got
-    app, robot = request.app, str(body.get("robot") or ALL_ROBOTS)
+    addresses, allowed = got
+    app = request.app
+    robot = str((await request.json()).get("robot") or ALL_ROBOTS)
     if robot != ALL_ROBOTS and robot not in robots_to_choose(app):
         return web.json_response({"ok": False, "message": f"No robot called {robot}."}, status=404)
     # the open pages first (issue #624): the saving looks names up, which can take seconds
@@ -293,7 +293,7 @@ async def api_may_start(request: web.Request) -> web.Response:
     got = await _addresses_body(request)
     if isinstance(got, web.Response):
         return got
-    addresses, allowed, _ = got
+    addresses, allowed = got
     hub = request.app[HUB_DEVICES]
     try:
         for a in addresses:

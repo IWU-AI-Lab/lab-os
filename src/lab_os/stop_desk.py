@@ -34,7 +34,7 @@ class StopDesk:
         self.app, self.loop = app, loop
         self._robots: dict[str, tuple[RobotPlugin, Desk | None]] = {}
         self._hosts: dict[str, str] = {}
-        self._connected: dict[str, Callable[[], bool]] = {}
+        self._connected: dict[str, Callable[[str], bool]] = {}
         self.failed: set[str] = set()  # the plug-in robots whose stop is not confirmed
         self.changed = asyncio.Event()  # a press: the pages get the news at once
         self._tasks: set[asyncio.Task] = set()
@@ -53,10 +53,10 @@ class StopDesk:
         names: Iterable[str],
         desk=None,
         hosts: Mapping[str, str] = EMPTY,
-        connected: Callable[[], bool] = lambda: True,
+        connected: Callable[[str], bool] = lambda name: True,
     ) -> None:
         """The brain started this plug-in. `desk`: its robot's `Desk`, when it has one. `hosts`:
-        the robots' addresses in devices.yaml. `connected`: are its robots there now?"""
+        the robots' addresses in devices.yaml. `connected(name)`: is this robot there now?"""
         for name in names:
             self._robots[name] = (plugin, desk if isinstance(desk, Desk) else None)
             self._hosts[name] = hosts.get(name, "")
@@ -72,7 +72,7 @@ class StopDesk:
     def connected(self) -> list[str]:
         """The robots that are connected now: Resume All and Resume AI are for all of them."""
         arms = {x.arm.name: x.arm_connected for x in self._arms()}
-        return [n for n in self.names() if (arms[n] if n in arms else self._connected[n]())]
+        return [n for n in self.names() if (arms[n] if n in arms else self._connected[n](n))]
 
     def desks(self) -> list[Desk]:
         return list({id(d): d for _, d in self._robots.values() if d is not None}.values())

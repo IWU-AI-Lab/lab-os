@@ -1001,7 +1001,7 @@ async def test_only_a_screen_that_may_drive_starts_a_calibration(aiohttp_client,
     class Real(RoomRaspbot):
         is_fake = False
 
-    monkeypatch.setattr("lab_os.plugins.raspbot.page.is_local", lambda request: False)
+    monkeypatch.setattr("lab_os.teleop.server.is_local", lambda request: False)
     app = make_app(robots={"raspbot": RaspbotDesk(Real())})
     client = await aiohttp_client(app)
     calibrator = app[CALIBRATOR]

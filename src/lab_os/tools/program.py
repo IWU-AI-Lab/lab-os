@@ -632,7 +632,10 @@ class ProgramRunner:
                     return here[0]
             return (able or robots)[0]  # none can: it refuses with its own sentence
 
-        waited = [0.0]
+        waited, waiting = [0.0], []  # for a person's answer: so far, and since when now
+
+        def waited_s() -> float:
+            return waited[0] + sum(time.monotonic() - at for at in waiting)
 
         def permit(r: ProgramRobot, tool: str, args: dict) -> None:
             """Before a move of a robot in Ask mode, wait for a person's yes (issue #777)."""
@@ -642,13 +645,15 @@ class ProgramRunner:
                     return await PERMISSIONS.ask(r.name)
 
             session.robots.add(r.name)  # its STOP ends the program, also during the question
-            began = time.monotonic()
+            waiting.append(time.monotonic())
             fut = asyncio.run_coroutine_threadsafe(ask(), self.loop)
-            while not concurrent.futures.wait([fut], STOP_LOOK_S).done:
-                if why := why_stop():
-                    fut.cancel()
-                    raise Stopped(why)
-            waited[0] += time.monotonic() - began
+            try:
+                while not concurrent.futures.wait([fut], STOP_LOOK_S).done:
+                    if why := why_stop():
+                        raise Stopped(why)
+            finally:
+                fut.cancel()  # nothing to do when it has its answer
+                waited[0], waiting[:] = waited_s(), []
             if why := fut.result(0):
                 if ended := why_stop():
                     raise Stopped(ended)
@@ -757,7 +762,7 @@ class ProgramRunner:
                 time.sleep(0.05)
 
         functions = self.functions(use, snapshot, crop, wait)
-        out = run_restricted(code, functions, limit, why_stop, session.glb, lambda: waited[0])
+        out = run_restricted(code, functions, limit, why_stop, session.glb, waited_s)
         if out["result"] != "done":
             log.info("program: %s (%s)", out["result"], out.get("error"))
         kept = variables(session.glb)

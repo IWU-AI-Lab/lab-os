@@ -69,7 +69,8 @@ def another_screen(monkeypatch):
 async def lab(aiohttp_client):
     """A brain with the fake arm and a car that counts as a real one."""
     car = RaspbotDesk(RealRaspbot(distance_mm=1000))
-    app = make_app(robots={"raspbot": car}, local_control_only=True)
+    on = plugins.active(Registry({ARM: Device(ARM, "fake")}), ["raspbot"])
+    app = make_app(robots={"raspbot": car}, plugins=on, local_control_only=True)
     client = await aiohttp_client(app)
     server = app[BRAIN].chat.tools.server
     return SimpleNamespace(app=app, client=client, car=car, loop=app[LOOP], server=server)

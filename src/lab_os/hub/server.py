@@ -111,6 +111,7 @@ from lab_os import (
     camera_feed,
     config,
 )
+from lab_os import devices as devices_on_usb
 from lab_os import plugins as robot_plugins
 from lab_os.activity import ACTIVITY, Activity, note
 from lab_os.ai.assistant import ASSISTANT_STATES, Assistant  # noqa: F401 (used by tests)
@@ -1030,6 +1031,14 @@ def _robot_names(app: web.Application, plugin: RobotPlugin, tools) -> list[str]:
     return names or [plugin.name]  # `--fake`: no device, and it must have a STOP too
 
 
+def _port_there(name: str) -> bool:
+    """A plug-in's robot that the brain has no connection to (the green arm, which LeRobot's own
+    programs drive): is its USB port there? One with no port counts as connected."""
+    device = load_registry().devices.get(name)
+    ports = device.ports if device else ()
+    return not ports or any(devices_on_usb.port_exists(p) for p in ports)
+
+
 def create_brain_app(
     loop: TeleopLoop,
     venue: Venue,
@@ -1273,7 +1282,9 @@ def create_brain_app(
         if tools is not None:
             app[ROBOT_TOOLS].append(tools)
         names = _robot_names(app, p, tools)
-        there = (lambda t=tools: t.connected) if hasattr(tools, "connected") else (lambda: True)
+        there = _port_there
+        if hasattr(tools, "connected"):
+            there = lambda _name, t=tools: t.connected  # noqa: E731
         app[STOP_DESK].add_robots(p, names, getattr(tools, "desk", None), hosts, there)
         app[SPEED_DESK].add_robots(p, names, getattr(tools, "desk", None), speeds)
         if len(names) == 1:  # a STOP of this robot refuses its tools (issue #750)

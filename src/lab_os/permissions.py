@@ -397,7 +397,8 @@ class Permissions:
             if q.allowed is False:
                 request.no[key] = time.monotonic()
         finally:
-            q.why = q.why or ("" if q.allowed else SAID_NO)
+            if not q.allowed:  # None: the AI's call was cut off, for example at a STOP
+                q.why = q.why or (SAID_NO if q.allowed is False else "The question ended.")
             self.questions.remove(q)
             self.changed()
             log.info("question %d: %s", q.id, "allowed" if q.allowed else q.why)
