@@ -52,7 +52,7 @@ def server_of(app) -> LabServer:
 
 async def ai_sets(app, robot: str, percent: float) -> dict:
     out = await server_of(app).call_tool("set_max_speed", {"robot": robot, "percent": percent})
-    return out.structured_content
+    return json.loads(out.content[0].text)
 
 
 # ---- the limits ----

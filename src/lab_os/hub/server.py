@@ -1201,6 +1201,7 @@ def create_brain_app(
             if page.file and p.web is not None:
                 app.router.add_get(page.path, _plugin_page(p.web / page.file))
         if p.start is None:
+            app[SPEED_DESK].add_robots(p, _robot_names(app, p, None), None, speeds)
             continue
         parts = Parts(server, calls, app[MOTION_ALLOWED], robots.get(p.name))
         had = _tool_names(server)
