@@ -306,7 +306,6 @@ def test_one_to_one_is_a_choice_of_the_venue(home):
     (home / "local" / "venues" / "home.yaml").write_text("one_to_one: on\n")
     assert load_venue("home").one_to_one
     assert load_venue("lab", config.DEFAULT_DIR).one_to_one
-    assert load_venue("visit-day", config.DEFAULT_DIR).one_to_one  # 2026-11-18
 
 
 def test_a_port_in_use_stops_serve_with_a_sentence(no_run, monkeypatch):

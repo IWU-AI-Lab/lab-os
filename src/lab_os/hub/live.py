@@ -449,7 +449,8 @@ class LiveDesk:
         shown: Callable[[str], str] = lambda device: device,
         services: Callable[[], dict[str, LiveSetup]] = load_live,
     ):
-        """`hides_cost`: a public venue. `shown`: a device's name as people read it."""
+        """`hides_cost`: visitor mode hides the AI spend now. `shown`: a device's name as people
+        read it."""
         self.server, self.chat, self.internet = server, chat, internet
         self.hides_cost, self.shown, self.services = hides_cost, shown, services
         self.on: LiveCall | None = None

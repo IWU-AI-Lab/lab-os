@@ -16,7 +16,7 @@ The place has a default persona, and each venue can have its own (decisions 2026
 4. `persona: jarvis` in the place's `place.yaml` (the lab: `config/place.yaml`, `lab-assistant`);
 5. otherwise the plain `lab-assistant`.
 
-For example, to make visit days J.A.R.V.I.S.: `persona: jarvis` in `config/venues/visit-day.yaml`.
+For example, to make the lab's venue J.A.R.V.I.S.: `persona: jarvis` in `config/venues/lab.yaml`. Visitor mode does not change the persona.
 
 **Switching is a config edit + reload:** change `persona:` in the venue's file or `place.yaml` (or edit a persona file), then reload the hub page. No restart: the brain re-reads the files on every request. The status strip shows `Assistant: <name>`. An unknown or broken persona in the files falls back to `lab-assistant` with a warning in the brain's output, so the hub keeps working; a mistyped `--persona` stops the brain at start with the list of personas.
 

@@ -19,35 +19,20 @@ class Venue:
     motion_allowed: bool
     reset_after_s: float | None = None  # hub: back to the start screen; None = the theme's value
     ai_tools: dict = field(default_factory=dict)  # limits for the AI tools (lab_os.tools.robot)
-    public: bool = False  # a public screen: the hub hides internal details (AI spend, later IPs)
     persona: str | None = None  # this venue's persona; None (`default` or left out) = the place's
     one_to_one: bool = False  # Arm Control's 1:1 mode is available here (left out = off)
-    # the wake word on screens that chose it; None (`default`) = off on a public venue
+    # the wake word on screens that chose it; None (`default`) = on
     wake_word: bool | None = None
     # Safety limits that can be switched off (`limits:` in the venue file; on by default). Never off
-    # on a public venue or one with `limits_locked: true`. The soft joint limits and one
-    # controller at a time can't be switched off at all.
+    # on a venue with `limits_locked: true`. The soft joint limits and one controller at a time
+    # can't be switched off at all.
     per_move_limit: bool = True  # the AI tools: max_joint_change_deg / max_move_cm per call
     floor: bool = True  # the AI tools' min_z_cm and teleop's floor (the same number)
     limits_locked: bool = False
-    # a venue for visitors (quick job 35): the hub hides Settings and the AI spend, shows the
-    # "try this" cards, and the wave works. "Say hello to our visitors" switches to it.
-    visitors: bool = False
-    cards: tuple[dict, ...] = ()  # the "try this" cards: {"say", "ask"?, "line"?} (`try_this:`)
 
     @property
     def wake_word_on(self) -> bool:
-        return (not self.public) if self.wake_word is None else self.wake_word
-
-    @property
-    def hides_spend(self) -> bool:
-        """The hub doesn't say what the AI costs here (a public screen, or visitors)."""
-        return self.public or self.visitors
-
-    @property
-    def limits_fixed(self) -> bool:
-        """The limits can't be switched off here (a public venue, or `limits_locked: true`)."""
-        return self.public or self.limits_locked
+        return self.wake_word is not False
 
     @property
     def limits_off(self) -> list[str]:
@@ -99,7 +84,7 @@ def _old_speed_keys(raw: dict, folder: Path, name: str) -> None:
     )
 
 
-def _limits(raw: dict, name: str, fixed: bool) -> dict[str, bool]:
+def _limits(raw: dict, name: str, locked: bool) -> dict[str, bool]:
     """The venue file's `limits:` section: each `on` (default) or `off`."""
     given = raw.get("limits") or {}
     if not isinstance(given, dict):
@@ -109,23 +94,13 @@ def _limits(raw: dict, name: str, fixed: bool) -> dict[str, bool]:
             f"venue {name}: unknown limit {', '.join(sorted(unknown))} (known: {', '.join(LIMITS)})"
         )
     out = {k: _on_off(given.get(k), f"limits.{k}") is not False for k in LIMITS}
-    if fixed and not all(out.values()):
+    if locked and not all(out.values()):
         off = ", ".join(k for k, v in out.items() if not v)
         raise config.ConfigError(
-            f"venue {name}: the limits can't be switched off here (a public venue or "
-            f"limits_locked: true), but limits.{off} is off. Set it to on."
+            f"venue {name}: the limits can't be switched off here (limits_locked: true), but "
+            f"limits.{off} is off. Set it to on."
         )
     return out
-
-
-def _cards(raw: dict, name: str) -> tuple[dict, ...]:
-    """`try_this:` the hub's cards while visitors are here: what to say (`say`), what tapping the
-    card asks (`ask`, optional: without it the card is only read), a short line (`line`)."""
-    given = raw.get("try_this") or []
-    if not isinstance(given, list) or not all(isinstance(c, dict) and c.get("say") for c in given):
-        raise config.ConfigError(f'venue {name}: try_this must be a list of {{say: "..."}} cards')
-    keep = ("say", "ask", "line")
-    return tuple({k: str(c[k]) for k in keep if c.get(k)} for c in given)
 
 
 def _persona(value) -> str | None:
@@ -136,14 +111,6 @@ def _persona(value) -> str | None:
 def venue_names(config_dir: Path | None = None) -> list[str]:
     folder = (config_dir or config.active_dir()) / "venues"
     return sorted(p.stem for p in folder.glob("*.yaml"))
-
-
-def visitors_venue_name(config_dir: Path | None = None) -> str | None:
-    """The place's venue for visitors (`visitors: true`; the first by name), or None."""
-    for name in venue_names(config_dir):
-        if config.load_yaml(f"venues/{name}.yaml", config_dir).get("visitors"):
-            return name
-    return None
 
 
 def default_venue_name(config_dir: Path | None = None) -> str:
@@ -172,22 +139,19 @@ def load_venue(name: str | None = None, config_dir: Path | None = None) -> Venue
         known = ", ".join(venue_names(folder)) or "none"
         raise config.ConfigError(f"no venue {name!r} in {folder / 'venues'} (there: {known})")
     raw = config.load_yaml(f"venues/{name}.yaml", folder)
-    public, locked = bool(raw.get("public", False)), bool(raw.get("limits_locked", False))
+    locked = bool(raw.get("limits_locked", False))
     _old_speed_keys(raw, folder, raw["name"])
-    limits = _limits(raw, raw["name"], public or locked)
+    limits = _limits(raw, raw["name"], locked)
     return Venue(
         name=raw["name"],
         active_devices=tuple(raw.get("active_devices") or ()),
         motion_allowed=bool(raw.get("motion_allowed", False)),
         reset_after_s=float(raw["reset_after_s"]) if raw.get("reset_after_s") else None,
         ai_tools=dict(raw.get("ai_tools") or {}),
-        public=public,
         persona=_persona(raw.get("persona")),
         one_to_one=bool(_on_off(raw.get("one_to_one"), "one_to_one")),
         wake_word=_on_off(raw.get("wake_word"), "wake_word"),
         per_move_limit=limits["per_move"],
         floor=limits["floor"],
         limits_locked=locked,
-        visitors=bool(raw.get("visitors", False)),
-        cards=_cards(raw, raw["name"]),
     )

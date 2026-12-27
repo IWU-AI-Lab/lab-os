@@ -92,13 +92,14 @@ This is also true for a real arm that you plug in after the start. When you take
 - **The hub's moves to a named pose** ("move the arm to ready", and the poses of "Hand me the cube"): only as the arm's AI mode permits, and only from the brain's own computer. The hand-over and "let go" are one task, with one question. One move all the way, with a gentle start and end. It keeps the soft limits, the floor, the speed limit, STOP and one controller at a time.
 - **The correction after an AI move** (an SO-101, issue #693): when the arm stands more than 0.3 cm from where it was sent, one small move follows, at most 4° for each joint. It keeps the soft limits, the floor, the speed limit, STOP and one controller at a time. It never goes below the floor. There is no correction when a joint's load says that something is in the way.
 - **The motion executor** (issue #779, the simulated arm only): an AI's new move can replace the target of its own move. Each step keeps STOP, the speed, the soft limits and the floor. When the speed limit goes down during a move, the arm slows down smoothly to it, in about 0.2 s. The brain's code refuses a real arm there; no setting changes this. A real arm's moves work as before.
-- **Limits that can be switched off:** the AI tools' limit for each call and the floor, each `on` by default (`limits:` in the venue file, or ⚙ → Safety Limits and Shut Down; the brain prints `LIMITS OFF …` at the restart). Never on a public venue or one with `limits_locked: true`. **Always kept:** each STOP on every screen, the soft joint limits, one controller at a time.
+- **Limits that can be switched off:** the AI tools' limit for each call and the floor, each `on` by default (`limits:` in the venue file, or ⚙ → Safety Limits and Shut Down; the brain prints `LIMITS OFF …` at the restart). Never on a venue with `limits_locked: true`. **Always kept:** each STOP on every screen, the soft joint limits, one controller at a time.
 - **No snapping:** relative (clutch) control, gentle ramps, start from the arm's current pose.
 
 ## Visitors
 - One person at the controls; others stay outside the arm's reach.
 - An operator stands next to the arm with the stop within reach at all times.
 - Only approved demo commands; no free-form AI control of motion with visitors.
+- **Visitor mode** changes what the hub shows, and nothing about a robot (issue #805). Robots May Move, each Max Speed, 1:1, the floor, the limit for each move and the AI modes stay as a person set them. Set them for the visit before you start it.
 
 ## AI tools
 An AI tool (Claude Code, Codex, …) moves a robot only through the brain's tools on the brain's own computer: the same limits as Arm Control, and small steps for each call. Claude Code itself does not ask before each move (the move tools are on the repository's allow list). The brain asks, as the robot's AI mode says ("Who may drive"). `search_for_object` (issue #692) moves the arm to look for an object only through `move_joints` calls, with the same checks. A coding session still asks before it runs anything that moves a real arm (`AGENTS.md`). Someone stays near the robot with STOP in reach.

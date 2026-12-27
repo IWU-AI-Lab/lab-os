@@ -27,7 +27,7 @@ from lab_os.devices import load_registry
 from lab_os.hub.app_state import AI_TASK, BRAIN, FIND_ARM, OPENING, PROGRAMS, TOOLS
 from lab_os.robots.profiles import Profile, profile_for
 from lab_os.teleop.arms import CannotChoose
-from lab_os.teleop.cli import ArmNotOpened, teleop_floor_m
+from lab_os.teleop.cli import ArmNotOpened
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.server import ARMS, CONTROL, only_listed_drive
 
@@ -112,9 +112,6 @@ async def _open(app: web.Application, name: str) -> TeleopLoop:
     if arms.shutting_down:
         await asyncio.to_thread(loop.arm.close)
         raise CannotChoose(f"{arms.shutting_down}.")
-    if (now := app[BRAIN].venue) is not venue:  # the venue changed meanwhile
-        loop.use_one_to_one(now.one_to_one)
-        loop.mapper.config.floor_m = teleop_floor_m(now, name)
     return loop
 
 

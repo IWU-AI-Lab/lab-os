@@ -329,7 +329,7 @@ def test_spend_says_it_is_an_estimate_and_marks_the_less_exact_entries(tmp_path)
 # ---------- the hub: endpoints and page ----------
 
 
-def make_app(conv, venue=None):
+def make_app(conv):
     from lab_os.hub.server import create_brain_app
     from lab_os.robots.fake import FakeArm
     from lab_os.teleop.loop import InputState, TeleopLoop
@@ -337,7 +337,7 @@ def make_app(conv, venue=None):
 
     arm = FakeArm()
     arm.connect()
-    venue = venue or Venue("test", ("fake-arm",), True)
+    venue = Venue("test", ("fake-arm",), True)
     return create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), venue, chat=conv)
 
 
@@ -361,12 +361,10 @@ async def test_chat_endpoints(aiohttp_client, aiohttp_server, key, tmp_path):
     assert (await client.post("/api/chat", data="not json")).status == 400
 
 
-async def test_a_public_venue_hides_spend(aiohttp_client, tmp_path):
-    from lab_os.venues import Venue
-
+async def test_visitor_mode_hides_spend(aiohttp_client, tmp_path):
     conv = conversation(Setup("main", "http://x/v1", "m"), tmp_path)
-    venue = Venue("hallway", ("fake-arm",), True, public=True)
-    client = await aiohttp_client(make_app(conv, venue))
+    client = await aiohttp_client(make_app(conv))
+    await client.post("/api/visitor-mode", json={"on": True})
     assert await (await client.get("/api/spend")).json() == {"available": False}
 
 

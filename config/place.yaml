@@ -25,6 +25,14 @@ ai_modes:             # what each AI may do with a robot (issue #777): auto (it 
   default: ask        # each robot without its own mode, also one that is added later
   robots:
     raspbot1: auto
+visitor_mode:         # what the hub shows while visitors are here, in any venue (issue #805). It changes nothing
+                      # about a robot. ⚙ → Visitor Mode starts and exits it, and has a switch for each line below.
+  hide_settings: true   # ⚙ shows only the way out, and every change is refused
+  hide_ai_spend: true   # the hub does not say what the AI costs
+  cards:              # the hub's cards, each with an id (no dots). say = the words on the card; ask = what
+                      # tapping it asks (left out: the card is only read); line = a short line under it
+    wave: {show: true, say: "Ask me to wave", ask: "Please wave hello to us"}
+    vr-hub: {show: true, say: "Open the VR hub", line: "Put on the headset, then say it"}
 drive_from:           # other devices that may drive real robots, by name or address; read when the brain
                       # starts, the same as `lab-os serve --drive-from` (quick job 95). The rest only watch.
                       # A name alone: every robot. Only some robots: `- 192.168.8.50: [raspbot1]` (issue #777).

@@ -46,7 +46,20 @@ The starter has:
 | `venues/home.yaml` | how cautious to be here (motion allowed, 1:1, the limits, active devices). It has no speed limit: that is `master_max_speed`, and each robot's Max Speed |
 | `.env.example` | copy to `.env` in the same folder (your place's folder, not lab-os's `src/lab_os/place_template/`) and put your own API keys in it |
 
-`place.yaml` may also say what the place is, in a few words (`about: "a lab where students build robots"`): the visitors' welcome uses it ("Welcome to the AI Comp Lab, a lab where …"; `docs/archive/guides-2026-11-25/hub.md` → "Visitor mode"). A venue with `visitors: true` is the one visitor mode switches to ("hey Jarvis, it's demo time", or ⚙ → Visitor mode); its `try_this:` lists the hub's cards then. A fixed move like the wave is in `gestures.yaml` (shared, like `poses.yaml`).
+`place.yaml` may also say what the place is, in a few words (`about: "a lab where students build robots"`): the visitors' welcome uses it ("Welcome to the AI Comp Lab, a lab where …"; `docs/archive/guides-2026-11-25/hub.md` → "Visitor mode"). A fixed move like the wave is in `gestures.yaml` (shared, like `poses.yaml`).
+
+**Visitor mode** (issue #805) is a switch on top of any venue ("hey Jarvis, it's demo time", or ⚙ → Visitor Mode). It changes what the hub shows, and nothing about a robot: the venue, the limits, the speeds, the AI modes and the persona stay as they are. A restart ends it. `place.yaml` → `visitor_mode` says what it does here, and ⚙ → Visitor Mode has a switch for each line:
+
+```yaml
+visitor_mode:
+  hide_settings: true   # ⚙ shows only the way out, and every change is refused
+  hide_ai_spend: true   # the hub does not say what the AI costs
+  cards:                # an id for each card (no dots)
+    wave: {show: true, say: "Ask me to wave", ask: "Please wave hello to us"}
+    vr-hub: {show: true, say: "Open the VR hub", line: "Put on the headset, then say it"}
+```
+
+`say`: the words on the card, and the label of its switch. `ask`: what a tap asks (without it, the card is only read). `line`: a short line under it. The two `hide_` lines are on when they are left out. With no cards, visitor mode still works: the hub shows none, and the welcome names none.
 
 ## Which file comes from where
 - **Place files** are only ever read from the place's own folder (and its `local/`): `place.yaml`, `devices.yaml`, `venues/`, `room.yaml` (which device shows which page, quick job 71; a place without one gets "the room's layout is empty"). A home brain never borrows the lab's name, devices or venues. If one is missing, lab-os stops and says so.

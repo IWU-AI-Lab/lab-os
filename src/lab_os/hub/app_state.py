@@ -39,12 +39,22 @@ class Brain:
     voice: VoiceDesk
     check_ai: bool = False  # check the AI service in the background (off in tests)
     visitors: VisitorDesk | None = None  # "say hello to our visitors" (quick job 35)
-    started_in: str = ""  # the venue the brain started with: exiting visitor mode goes there
+    visitor_mode: bool = False  # on or off, in any venue; off at each start (issue #805)
     # settings changed since the start that apply on a restart (key → label), for "Restart Now";
     # a value set back to what the brain runs with leaves it (quick job 45)
     restart_needed: dict = field(default_factory=dict)
     # what the brain runs with, per venue: each setting's value when first seen (key → value)
     running: dict = field(default_factory=dict)
+
+    @property
+    def hides_settings(self) -> bool:
+        """⚙ shows only the way out now, and every change is refused."""
+        return self.visitor_mode and config.visitor_mode()["hide_settings"]
+
+    @property
+    def hides_ai_spend(self) -> bool:
+        """The hub does not say what the AI costs now."""
+        return self.visitor_mode and config.visitor_mode()["hide_ai_spend"]
 
     def running_values(self, venue: str) -> dict:
         """The settings as the brain runs with them (read once per venue: at the first look)."""

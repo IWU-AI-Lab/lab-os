@@ -36,14 +36,12 @@ import { Grab, GrabBar, within } from "./grab.js";
 import { Callout, DetailsPage, DeviceCard, REM_M, devicesFrom } from "./panels.js";
 import { SettingsPage } from "./settings.js";
 
-/** A venue's id as the flat hub shows it ("ai-comp-lab" → "Ai comp lab"; design.html's venueName). */
 /** The AI's strip words, as the flat hub's aiText(). */
 const aiText = (ai) => {
   if (ai.paused) return "AI paused";
   const name = ai.where ? `${ai.setup} (${ai.where})` : ai.setup;
   return ai.connected === true ? `AI: ${name}` : ai.connected === false ? "AI not connected" : `AI: ${name}, checking`;
 };
-export const venueName = (v) => { const t = String(v || "").replace(/[-_]+/g, " ").trim(); return t && t[0].toUpperCase() + t.slice(1); };
 
 const R = 2.4; // the curve's radius = the core's distance
 // degrees: the callout columns' centres, and the module buttons' (issue #450: wider, the buttons were squeezed
@@ -678,8 +676,6 @@ export class HubView {
   paintStrip(now) {
     const st = this.facts.status, ai = st?.ai, clock = this.clock?.() || "";
     const items = [];
-    // the venue only while it isn't the place's default one, as the flat strip (quick job 154)
-    if (st?.venue && !st.venue_default) items.push(["i-pin", venueName(st.venue), true]);
     if (st?.persona?.display_name) items.push(["i-user", st.persona.display_name, true]);
     if (st) items.push(["i-globe", st.internet === true ? "Online" : st.internet === false ? "Offline" : "Checking", st.internet === true]);
     if (ai) items.push(["i-chip", aiText(ai), !!ai.connected && !ai.paused]);

@@ -2,7 +2,6 @@
 move stops, every page is told, then the server stops the way Ctrl+C does (no hardware)."""
 
 import asyncio
-from dataclasses import replace
 
 import pytest
 from aiohttp import WSServerHandshakeError, web
@@ -38,14 +37,6 @@ async def test_warns_that_an_arm_that_goes_limp_drops(aiohttp_client):
     r = await (await client.get("/api/shutdown")).json()
     assert "so101-white goes limp" in r["warning"] and "drops" in r["warning"]
     assert r["limp"] == ["so101-white"]  # the confirmation's button names it too (quick job 44)
-
-
-async def test_also_on_a_public_venue(aiohttp_client):
-    # a person is always at the brain's computer (the builder, 2026-11-19): no public-venue rule
-    app = make_app(venue=replace(VENUE, public=True))
-    client = await aiohttp_client(app)
-    r = await (await client.get("/api/shutdown")).json()
-    assert r["allowed"] and r["why_not"] is None
 
 
 async def test_only_from_the_brains_computer(aiohttp_client, monkeypatch):

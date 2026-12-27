@@ -477,13 +477,13 @@ function visitorRow(m) {
   const b = btn(m.on ? "Exit Visitor Mode" : "Start Visitor Mode");
   b.disabled = !m.here;
   const help = !m.here ? "Only on the brain's own computer."
-    : m.on ? `The ${m.venue} venue. Exit here or ask the assistant; back to ${m.back_to}.`
-      : `The try-this cards; Settings and the AI spend hidden. Or ask the assistant ("${WAKE_PHRASE}, it's demo time").`;
+    : m.on ? "Exit here or ask the assistant."
+      : `The hub welcomes visitors with the cards below. Nothing about a robot changes. Or ask the assistant ("${WAKE_PHRASE}, it's demo time").`;
   const r = row("Visitor Mode", help, b, "");
   r.querySelector(".unit").textContent = m.on ? "On" : "Off";
   b.addEventListener("click", async () => {
     try {
-      const res = await fetch("/api/venue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: m.on ? "normal" : "visitors" }) });
+      const res = await fetch("/api/visitor-mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: !m.on }) });
       const out = res.headers.get("Content-Type")?.includes("json") ? await res.json() : { ok: false, message: await res.text() };
       if (out.ok) { tellHub(); location.reload(); return; }
       said(r, false, out.message);
@@ -658,7 +658,7 @@ async function start() {
   }
   const m = data?.visitor_mode;
   // Keep both lists visible until every row is ready. Replace them in one paint.
-  const [voice, shutdown, personas] = m?.on ? [] : await Promise.all([
+  const [voice, shutdown, personas] = m?.hides ? [] : await Promise.all([
     voiceRows(st).catch((e) => { console.warn(`settings: no voice rows (${e.message})`); return []; }),
     data?.sections.some((s) => s.risky) ? shutdownRow() : null,
     data?.sections.some((s) => s.fields.some((f) => f.key === "place:persona"))
@@ -676,7 +676,7 @@ async function start() {
 
 function draw(data, voice, shutdown, personas) {
   const m = data?.visitor_mode;
-  if (m?.on) {  // visitor mode: nothing to change but the way out
+  if (m?.hides) {  // visitor mode hides the settings: nothing to change but the way out
     group("lab", "The Lab", "", { icon: "i-pin" }).append(visitorRow(m));
     return;
   }
@@ -702,9 +702,11 @@ function draw(data, voice, shutdown, personas) {
   for (const s of data.sections) {
     const rows = group(s.id, s.title, s.risky ? "" : s.help, { icon: ICON[s.id] || "i-gear", risky: s.risky });
     if (s.id === "lab" && m) rows.append(visitorRow(m));
-    if (s.id === "lab") rows.append(roomRow());
+    const room = s.id === "lab" ? roomRow() : null;
     for (const f of s.fields) {
-      // a safety limit: marked when off; locked (a public venue or limits_locked: true) = can't be switched
+      // visitor mode's switches stay together, under its own row (issue #805)
+      if (room && !room.parentNode && !f.key.startsWith("place:visitor_mode.")) rows.append(room);
+      // a safety limit: marked when off; locked (limits_locked: true) = can't be switched
       const field = f.locked ? { ...f, help: `${f.help} Locked: ${f.locked}.` } : f;
       let r = null;
       const markOff = (on) => {
@@ -718,6 +720,7 @@ function draw(data, voice, shutdown, personas) {
           const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: f.key, value }) });
           const out = res.headers.get("Content-Type")?.includes("json") ? await res.json() : { ok: false, message: "Not saved: the brain had a problem. Its terminal has the details." };
           if (out.ok) { tellHub(); markOff(value); setRestart(out.restart_needed, out.restart_keys); }
+          if (out.ok && m?.on && value && f.key === "place:visitor_mode.hide_settings") start();  // hidden at once
           return { ok: out.ok, message: out.message };
         } catch (e) {
           return { ok: false, message: `Not saved: ${e.message}` };

@@ -3,5 +3,5 @@ name: home
 active_devices: [fake-arm]   # add your own arm's name here (devices.yaml) to drive it
 motion_allowed: true
 persona: default   # who the assistant is here: a persona's id (config/personas/), or `default` = the place's (place.yaml)
-wake_word: default   # the persona's wake word on screens that chose it (docs/archive/guides-2026-11-25/voice.md): on, off, or default = off on a public venue
+wake_word: default   # the persona's wake word on screens that chose it (docs/archive/guides-2026-11-25/voice.md): on, off, or default = on
 one_to_one: false   # Arm Control 1:1 (the arm follows the hand): true or false. Its top speed: the arm's robot profile and its Max Speed

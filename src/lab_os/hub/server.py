@@ -48,7 +48,7 @@ POST /api/ai-memory/delete  {"robot", "id"}: delete one (this computer and drive
 GET /api/settings        the settings (src/lab_os/settings.py) and their values
 POST /api/settings       {"key": "theme:clock", "value": "12h"}: change one (here only)
 POST /api/settings/reset {"keys": ["theme:clock", ...]}: back to their defaults (here only)
-POST /api/venue          {"to": "visitors" | "normal"}: visitor mode on or off (Settings; here only)
+POST /api/visitor-mode   {"on": true | false}: visitor mode on or off (Settings; here only)
 GET /api/hub             the place's name (the title), the module buttons (hub.modules that have
                          a page) and the reset time
 GET /api/greeting        "Good evening." + one line of real news, else the persona's line
@@ -77,7 +77,7 @@ GET /simulation          the Simulation page, only in the test mode (issue #564)
                          in hub/simulation_page.py
 GET/POST /api/hub-devices/{name}/settings   a device's own settings ("This device")
 POST /api/hub-devices/{name}/rename         another device name for a device (quick job 132)
-GET /api/spend           this month's AI spend and budget (hidden on a public venue)
+GET /api/spend           this month's AI spend and budget (visitor mode hides it)
 GET /api/arm-cameras     the arm's cameras (stand, wrist) for the teleop page's pictures
 GET /api/cameras         every camera plugged in now (the live device list), one per USB socket,
                          and each robot plug-in's (the Raspbot's while it is connected)
@@ -188,7 +188,7 @@ from lab_os.hub.project import FOCUS_FILE, project_summary
 from lab_os.hub.quest_view_api import _quest_view_task
 from lab_os.hub.room import RoomDesk
 from lab_os.hub.screens import ScreensDesk
-from lab_os.hub.settings_api import _facts, _visitors, switch_venue, visitors_wave
+from lab_os.hub.settings_api import _facts, _visitors, set_visitor_mode, visitors_wave
 from lab_os.hub.shutdown_api import _close_hub_pages, _tell_off_on_stop
 from lab_os.hub.system_tools import add_system_tools
 from lab_os.hub.task_desk import TaskDesk
@@ -227,7 +227,7 @@ from lab_os.tools.mcp_server import McpHttp, add_lab_status, create_mcp_server
 from lab_os.tools.program import ProgramSessions
 from lab_os.tools.project import ProjectTools
 from lab_os.tools.robot import Refused, RobotTools
-from lab_os.venues import Venue, visitors_venue_name
+from lab_os.venues import Venue
 
 HUB_WEB_DIR = Path(__file__).parent / "web"
 OLD_ADDRESSES = {"/teleop": "/arm-control"}  # a page's address from before
@@ -607,9 +607,7 @@ async def api_status(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "venue": brain.venue.name,
-            # the hub hides the venue while it is the one the brain started with (quick job 154)
-            "venue_default": brain.venue.name == brain.started_in,
-            "visitors": _visitors(brain.venue),  # visitor mode: the cards (quick job 35)
+            "visitors": _visitors(brain),  # visitor mode: the cards (quick job 35)
             "persona": brain.persona().public(),
             "internet": brain.internet.online if brain.internet else None,  # None = not known
             "ai": brain.chat.status(),
@@ -692,7 +690,7 @@ def lab_status(app: web.Application) -> dict:
         "ai": {"connected": ai["connected"], "setup": ai["setup"], "paused": ai["paused"]},
         "internet": brain.internet.online if brain.internet else None,
     }
-    if not brain.venue.hides_spend:  # a public screen or visitors: not what's spent
+    if not brain.hides_ai_spend:  # visitor mode: not what's spent
         m = brain.chat.spend.month()
         out["ai_spend"] = {
             "month": m["month"],
@@ -847,8 +845,8 @@ async def api_hub(request: web.Request) -> web.Response:
 
 async def api_spend(request: web.Request) -> web.Response:
     brain = request.app[BRAIN]
-    if brain.venue.hides_spend:
-        return web.json_response({"available": False})  # a public screen or visitors: hidden
+    if brain.hides_ai_spend:
+        return web.json_response({"available": False})  # visitor mode: hidden
     return web.json_response({"available": True} | brain.chat.spend.month())
 
 
@@ -1064,7 +1062,6 @@ def create_brain_app(
     app[MCP] = McpHttp(server, mcp_port) if mcp_port else None
     own_place = place is None  # the active place's files: the budget is re-read as it changes
     place = place or config.load_place()
-    # the venue now (visitor mode switches it while running), not the one it started with
     persona = persona or (lambda: current_persona(venue=app[BRAIN].venue.name))
     assistant = chat.assistant if chat else Assistant()
     chat = chat or Conversation(
@@ -1079,10 +1076,9 @@ def create_brain_app(
         store=_chat_store(place),
     )
     visitors = VisitorDesk(
-        venue=lambda: app[BRAIN].venue,
-        visitors_venue=visitors_venue_name,
-        switch=lambda name: switch_venue(app, name),
-        facts=lambda v: _facts(app, v),
+        is_on=lambda: app[BRAIN].visitor_mode,
+        set_on=lambda on: set_visitor_mode(app, on),
+        facts=lambda: _facts(app),
         wave=lambda: visitors_wave(app),
     )
     if chat.tools is None:  # a conversation made elsewhere (tests): the brain's tools too
@@ -1107,7 +1103,6 @@ def create_brain_app(
         lambda: app[AI_TASK],
         lambda: app[BRAIN].voice,
         motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
-        public=lambda: app[BRAIN].venue.public,
         open_arm=lambda name: new_arms.open_for_task(app, name),
     )
     # what each screen shows, in every turn's instructions (issue #542)
@@ -1140,13 +1135,12 @@ def create_brain_app(
         voice,
         check_ai,
         visitors=visitors,
-        started_in=venue.name,
     )
     app[live.LIVE_MODE] = live.LiveDesk(  # the hub's Live button (issue #756)
         server,
         chat,
         internet=lambda: internet.online if internet else None,
-        hides_cost=lambda: app[BRAIN].venue.hides_spend,
+        hides_cost=lambda: app[BRAIN].hides_ai_spend,
         shown=lambda device: app[HUB_DEVICES].shown(device),
     )
     app.on_cleanup.append(lambda a: a[live.LIVE_MODE].close())

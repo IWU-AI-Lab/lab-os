@@ -327,6 +327,7 @@ PLACE_FIELDS = {
     "master_max_speed",  # read by lab_os.speeds (issue #776)
     "ai_tasks",  # read by ai_tasks(): the AI Control page's tasks (issue #567)
     "ai_modes",  # read by lab_os.permissions: what an AI may do with each robot (issue #777)
+    "visitor_mode",  # read by visitor_mode(): what the hub shows visitors (issue #805)
 }
 # Fields of an older version → what decides now. The log says it once.
 OLD_PLACE_FIELDS = {
@@ -393,6 +394,36 @@ def ai_tasks() -> dict:
         low, high = AI_TASK_PICTURES
         out["pictures"] = min(high, max(low, int(raw["pictures"])))
     return out
+
+
+def visitor_mode() -> dict:
+    """place.yaml's `visitor_mode` as it is now (⚙ → Visitor Mode, issue #805): what visitor mode
+    hides (`hide_settings`, `hide_ai_spend`: on when left out), and its cards: id → {"show", "say":
+    the words on the card, "ask": what a tap asks (without it, the card is only read), "line": a
+    short line under it}. It never says if visitor mode is on: the running brain knows that."""
+    try:
+        raw = load_yaml("place.yaml").get("visitor_mode")
+    except (ConfigError, OSError):  # a half-edited file: visitors still see nothing private
+        raw = None
+    raw = raw if isinstance(raw, dict) else {}
+    given = raw.get("cards")
+    cards = {}
+    for cid, card in given.items() if isinstance(given, dict) else ():
+        if _is_card(cid, card):
+            words = {k: str(card[k]) for k in ("say", "ask", "line") if card.get(k)}
+            cards[cid] = {"show": card.get("show") is not False} | words
+    return {
+        "hide_settings": raw.get("hide_settings") is not False,
+        "hide_ai_spend": raw.get("hide_ai_spend") is not False,
+        "cards": cards,
+    }
+
+
+def _is_card(cid, card) -> bool:
+    """A card has an id without a dot (⚙ names its switch by it) and its words (`say`)."""
+    return (
+        isinstance(cid, str) and "." not in cid and isinstance(card, dict) and bool(card.get("say"))
+    )
 
 
 def lab_hear_in() -> str:

@@ -84,14 +84,13 @@ class TaskDesk:
         task: Callable[[], TaskLoop],
         voice: Callable[[], VoiceDesk],
         motion_allowed: Callable[[], bool],
-        public: Callable[[], bool],
         open_arm: Callable[[str], Awaitable[str]] | None = None,
     ):
         """`open_arm(name)`: opens a borrowed arm that a person gives to a task (issue #784), and
         returns why it did not open, or ""."""
         self.open_arm = open_arm
         self.task, self.voice = task, voice
-        self.motion_allowed, self.public = motion_allowed, public
+        self.motion_allowed = motion_allowed
         self._tells: set[asyncio.Task] = set()
 
     def _robots(self) -> list:
@@ -234,8 +233,6 @@ class TaskDesk:
             out.append(f"{why[:1].upper()}{why[1:]}.")
         if not self.motion_allowed():
             out.append("This venue does not permit motion (Settings → Robots → Robots May Move).")
-        if robot is not None and robot.profile.kind == "arm" and self.public():
-            out.append("The assistant does not move an arm in a public venue.")
         return out
 
     async def close(self) -> None:

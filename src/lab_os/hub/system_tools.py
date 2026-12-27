@@ -154,9 +154,11 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
 
     @server.tool(annotations=ACT)
     async def visitor_mode(on: bool) -> dict:
-        """Visitor mode on (the visit-day venue: its cards, Settings and the AI spend hidden) or
-        off (back to the venue the brain started in), like ⚙ → Visitor Mode."""
-        return _out(await settings_api.visitor_mode(app, on))
+        """Visitor mode on or off, like ⚙ → Visitor Mode. It changes what the hub shows (its
+        cards; Settings and the AI spend hidden, as the switches there say), and nothing about a
+        robot. Use it only when a person asks for it."""
+        settings_api.set_visitor_mode(app, on)
+        return {"ok": True, "on": on}
 
     @server.tool(annotations=ACT)
     async def quest_view(on: bool, headset: str | None = None) -> dict:
