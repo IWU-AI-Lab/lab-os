@@ -9,7 +9,7 @@
 //   stopState(targets)             {stopped, said, failed, warning, name}: these targets together
 //   stopButton(btn, targets, how)  a STOP button of the page: its words, its Resume beside it, and the line under it
 //   unsentStops()                  {notSent, closable, dismiss()}: "STOP not sent", for the headset's windows
-//   armNames(status)               the arms of a `status` message: one button stops both of two arms
+//   armNames(status)               the arms of the two hands in a `status`: one button stops both
 //   stopAll({quiet})               Stop All with its Resume, for the page's top left corner (kit.js and the hub). Its
 //                                  words say each STOP that is on (also Stop raspbot1, Stop AI), but not on a page
 //                                  with a STOP button of its own (`quiet()`: the hub's open page has one)
@@ -62,7 +62,8 @@ export function onStops(fn) {
   fn(state);
 }
 
-export const armNames = (s) => [s?.arm?.name, s?.left_arm?.name].filter(Boolean);
+/** The arms of the two hands: what Arm Control's STOP is for. */
+export const armNames = (s) => [s?.arm?.name, s?.arms?.find((a) => a.hand === "left")?.name].filter(Boolean);
 
 /** The robots whose STOP is not confirmed, of this target: Stop All and Stop AI are for many. */
 const unconfirmed = (t) => Object.entries(state?.robots || {}).filter(([name, s]) => s.failed && (t === ALL || t === AI || t === name)).map(([, s]) => s.name);
@@ -74,7 +75,7 @@ export function stopState(targets) {
   const failed = [...new Set(targets.flatMap(unconfirmed))], many = targets.some((t) => t === ALL || t === AI) || targets.length > 1;
   const all = targets.map(one), lines = (key) => [...new Set(all.map((s) => s[key]).filter(Boolean))];
   return {
-    name: targets.length > 1 ? "both arms" : targets.length ? word(targets[0]) : "",
+    name: targets.length > 2 ? `${targets.length} arms` : targets.length > 1 ? "both arms" : targets.length ? word(targets[0]) : "",
     stopped: all.some((s) => s.stopped),
     // "" or "STOP not confirmed: press STOP again", with the robots' names when the button is for more than one
     failed: failed.length ? (many ? STOP_FAILED.replace(":", ` on ${failed.join(" and ")}:`) : STOP_FAILED) : "",

@@ -29,8 +29,12 @@ confirmed, and the words near each STOP that lets an arm go limp.
 other computers are watchers, so another screen can show the hub and the arm but only STOP it.
 Control stays with this computer (and the Quest over `adb reverse`, which arrives as localhost),
 plus the screens in `drive_from` (`lab-os serve --drive-from pi01`: the builder's own screens), each
-for all robots or for some (`lab_os.permissions`, issue #777). A screen that may drive one of two
-arms drives only that one (`TeleopLoop.barred`).
+for all robots or for some (`lab_os.permissions`, issue #777). A screen that may drive only one of
+the two hands' arms drives only that one (`TeleopLoop.barred`).
+
+The arm of each hand (issue #784): `choose_arms` from an input page (`choose_arms()` below). Only
+from a screen that may drive each arm whose hand changes, and only while nobody drives and no AI
+moves an arm. A borrowed arm that is not open yet (the green arm) opens then.
 The rule holds for open pages too (issue #624): when the brain takes a real arm after the start
 (`only_listed_drive`), or when the Command Center changes May drive (`check_drivers`), each page
 becomes view-only or may drive at once. A page that drove and may not any more lets go: the robot
@@ -62,12 +66,14 @@ from aiohttp import WSCloseCode, WSMsgType, web
 
 from lab_os import REPO_ROOT, config
 from lab_os import plugins as robot_plugins
+from lab_os.activity import note
 from lab_os.asker import Asker
 from lab_os.permissions import PERMISSIONS, SCREEN, DriveFrom, View
 from lab_os.plugins.base import NO_MOTION
 from lab_os.speed_desk import SpeedDesk
 from lab_os.stop_desk import StopDesk
 from lab_os.stops import AI, ALL, MARKS
+from lab_os.teleop.arms import HANDS, Arms, CannotChoose
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.messages import XRFrame, parse_frame, parse_joint_frame
 from lab_os.teleop.recording import Recorder
@@ -88,7 +94,10 @@ CLOSE_WAIT_S = 1.0  # at most this long for the pages to answer the close, when 
 
 log = logging.getLogger(__name__)
 
-LOOP = web.AppKey("loop", TeleopLoop)
+ARMS = web.AppKey("arms", Arms)  # every open arm, and each hand's (issue #784)
+# (name) → opens that arm, or raises CannotChoose (the hub sets it: `lab_os.hub.new_arms`)
+OPEN_ARM = web.AppKey("open_arm", Callable[[str], Awaitable[None]])
+CHOOSING = web.AppKey("choosing", asyncio.Lock)  # one change of the hands at a time
 ROBOT_PLUGINS = web.AppKey("robot_plugins", list)  # the robot plug-ins that are on (issue #477)
 RECORDER = web.AppKey("recorder", Recorder | None)
 ACCEPT_INPUT = web.AppKey("accept_input", bool)
@@ -178,8 +187,8 @@ def may_resume(request: web.Request, target: str) -> bool:
         return True
     # the software arm that stands in while no arm is plugged in is no robot of this lab
     stand_in = not app[LOCAL_CONTROL_ONLY]["on"] and not config.simulating()
-    arm = app[LOOP].arm.name if stand_in else ""
-    needed = [n for n in app[STOP_DESK].connected() if n != arm]
+    software = app[ARMS].names() if stand_in else []
+    needed = [n for n in app[STOP_DESK].connected() if n not in software]
     return screen_may_drive(request) and all(screen_may_drive(request, n) for n in needed)
 
 
@@ -223,24 +232,20 @@ def driven_robots(app: web.Application) -> dict[str, web.WebSocketResponse]:
     """Each robot that a person drives now → the page they drive it from (issue #795). An arm: the
     page that has control, while a hand holds the clutch or a key is down. In a headset, Arm Control
     has control from the moment it opens, so that alone is not driving."""
-    loop, ws = app[LOOP], app[CONTROL].get("ws")
+    arms, ws = app[ARMS], app[CONTROL].get("ws")
     out = {name: page for name, page in app[STOP_DESK].movers().items() if page in app[SCREENS]}
-    fresh = time.monotonic() - loop.inputs.received_at <= loop.stale_after
-    if ws is None or not loop.inputs.connected or not fresh or loop.motion_active:
+    inputs = arms.inputs
+    fresh = time.monotonic() - inputs.received_at <= arms.right.stale_after
+    if ws is None or not inputs.connected or not fresh or arms.motion_active:
         return out
-    frame = loop.inputs.latest
+    frame = inputs.latest
     if isinstance(frame, XRFrame):
-        for hand, each in (("right", loop), ("left", loop.left)):
-            held = frame.hands.get(hand)
-            if (
-                each is not None
-                and not each.barred
-                and held
-                and held.grip >= each.mapper.config.grip_off
-            ):
+        for each in arms.chosen:
+            held = frame.hands.get(each.hand)
+            if not each.barred and held and held.grip >= each.mapper.config.grip_off:
                 out[each.arm.name] = ws
-    elif frame is not None and not loop.barred and (frame.held or any(frame.rates.values())):
-        out[loop.arm.name] = ws
+    elif frame is not None and not arms.right.barred and (frame.held or any(frame.rates.values())):
+        out[arms.right.arm.name] = ws
     return out
 
 
@@ -397,18 +402,17 @@ def _release_control(app: web.Application, ws) -> None:
     """The driving page let go (or vanished): freeze (dead-man) and free control for others."""
     if app[CONTROL].get("ws") is ws:
         app[CONTROL]["ws"] = None
-        app[LOOP].release()
-        for each in _arms(app):
+        app[ARMS].release()
+        for each in app[ARMS]:
             each.barred = False
         log.info("control released")
 
 
-def _arms(app: web.Application) -> list[TeleopLoop]:
-    return [x for x in (app[LOOP], app[LOOP].left) if x is not None]
-
-
 def _drives_arm(app: web.Application, ws, arm: str) -> bool:
-    """This page may drive the arm of this name now."""
+    """This page may drive the arm of this name now. An arm that is not open yet is a real one: its
+    screen needs the permission, also while the brain drives only software arms."""
+    if ws in app[ARM_PAGES] and arm not in app[ARMS]:
+        return app[ARM_PAGES][ws](arm)
     if not app[LOCAL_CONTROL_ONLY]["on"] or ws not in app[ARM_PAGES]:  # no page: the brain itself
         return True
     return app[ARM_PAGES][ws](arm)
@@ -416,14 +420,14 @@ def _drives_arm(app: web.Application, ws, arm: str) -> bool:
 
 def _bar_arms(app: web.Application, ws) -> None:
     """With two arms, this page drives only those that its screen may drive (issue #777)."""
-    for each in _arms(app):
+    for each in app[ARMS].chosen:
         each.barred = not _drives_arm(app, ws, each.arm.name)
 
 
 def check_arm_pages(app: web.Application) -> None:
     """Who may drive the arms, for every open page, by the rule as it is now (issue #624)."""
     for ws in list(app[ARM_PAGES]):
-        may = any(_drives_arm(app, ws, x.arm.name) for x in _arms(app))
+        may = any(_drives_arm(app, ws, x.arm.name) for x in app[ARMS].chosen)
         if app[CONTROL].get("ws") is ws:
             _bar_arms(app, ws)  # one arm was taken away: it holds still in the loop's next tick
         if may == (ws in app[INPUTS]):
@@ -479,9 +483,77 @@ def _device(app: web.Application, raw: dict, ws) -> str:
 
 
 def _arms_of_page(app: web.Application) -> list[str]:
-    """The arms that Arm Control drives: with two arms, one press stops both."""
-    loop = app[LOOP]
-    return [x.arm.name for x in (loop, loop.left) if x is not None]
+    """The arms that Arm Control drives, one for each hand: one press stops both."""
+    return [x.arm.name for x in app[ARMS].chosen]
+
+
+# ---------- the arm of each hand (issue #784) ----------
+AI_MOVES = "An AI moves an arm now. Wait for its end, then choose."
+SOMEBODY_DRIVES = "Somebody drives an arm now. Let go first, then choose."
+MAY_NOT_CHOOSE = "Only a screen that may drive {arms} can make this choice."
+
+
+def _why_no_choice(app: web.Application, ws, right: str, left: str) -> str:
+    """Why this page can't change the arms of the hands now, or ""."""
+    if ws not in app[ARM_PAGES]:  # a page that only watches never chooses
+        return MAY_NOT_CHOOSE.format(arms="the arms")
+    changed = app[ARMS].changed(right, left)
+    # a real arm that opens now: from then on each arm needs the permission, so ask for all before
+    opens = any(n not in app[ARMS] for n in changed)
+    may = app[ARM_PAGES][ws] if opens else lambda n: _drives_arm(app, ws, n)
+    if held := sorted(n for n in changed if not may(n)):
+        return MAY_NOT_CHOOSE.format(arms=" and ".join(held))
+    if app[ARMS].motion_active:
+        return AI_MOVES
+    driver = app[CONTROL].get("ws")
+    if driver is not None and driver is not ws:
+        who = app[NAMES].get(driver, "")
+        return f"{f'The page on {who}' if who else 'Another page'} has control. It must stop first."
+    names = set(app[ARMS].names())
+    return SOMEBODY_DRIVES if names & set(driven_robots(app)) else ""
+
+
+async def choose_arms(app: web.Application, ws, right: str, left: str) -> str:
+    """The Right Hand and Left Hand lists: this page chooses the arm of each hand. Returns "", or
+    why nothing changed. An arm that is not open yet opens first; the rules are looked at again
+    after that. No arm closes."""
+    arms = app[ARMS]
+    async with app[CHOOSING]:
+        try:
+            for name in ("", *filter(None, (right, left))):  # first the rules, then each arm
+                if name and name not in arms:
+                    await app[OPEN_ARM](name)
+                arms.check_choice(right, left)
+                if why := _why_no_choice(app, ws, right, left):
+                    return why
+            changed = arms.changed(right, left)
+            arms.choose(right, left)
+        except CannotChoose as e:
+            return str(e)
+    if changed:
+        check_arm_pages(app)  # a screen that may drive only some arms: it drives or it watches now
+        if app[CONTROL].get("ws") is ws:
+            _bar_arms(app, ws)
+        who = app[NAMES].get(ws, "")
+        hands = f"Right Hand {right}, Left Hand {left or 'None'}"
+        note(app, f"Arm Control: {hands}" + (f" (from {who})" if who else ""))
+    return ""
+
+
+async def _not_open(name: str) -> None:
+    raise CannotChoose(f"{name} is not open.")
+
+
+async def _answer_choice(app: web.Application, ws, raw: dict) -> None:
+    right, left = (str(raw.get(hand) or "") for hand in HANDS)
+    try:
+        why = await choose_arms(app, ws, right, left)
+    except Exception:
+        log.exception("the choice of the arms failed")
+        why = "The choice failed. The brain's log says why."
+    if ws in app[PAGES]:
+        msg = {"type": "arms_chosen", "ok": not why, "message": why}
+        app[PAGES][ws].put(msg, json.dumps(msg))
 
 
 async def _say_received(ws, number: str) -> None:
@@ -535,7 +607,7 @@ def handle_message(
     Resume. `changes(arm)`: who asks may change this arm's Speed and mode (default: as for driving
     it from this page)."""
     changes = changes or (lambda arm: _drives_arm(app, ws, arm))
-    loop = app[LOOP]
+    arms = app[ARMS]
     kind = raw.get("type")
     if kind == "stop":  # from any page, monitors included
         number = _stop_number(raw, "number", ws)
@@ -581,7 +653,7 @@ def handle_message(
         if not app[MOTION_ALLOWED]():
             _release_control(app, ws)  # the venue changed while it drove: the arm holds still
             return False
-        if loop.motion_active:
+        if arms.motion_active:
             return False  # the AI tools have control until their move ends
         if control.get("ws") is None:
             control["ws"] = ws
@@ -589,7 +661,7 @@ def handle_message(
         elif control["ws"] is not ws:
             return False
         _bar_arms(app, ws)
-        loop.inputs.update(frame)
+        arms.inputs.update(frame)
         if app[RECORDER]:
             app[RECORDER].write(raw)
     elif kind == "session_end":
@@ -599,12 +671,12 @@ def handle_message(
         if app[RECORDER]:
             app[RECORDER].write(raw)
     elif kind == "set_speed":  # the speed control; any input page on this computer
-        speed = loop.set_speed(float(raw["speed_scale"]), changes)
+        speed = arms.set_speed(float(raw["speed_scale"]), changes)
         log.info("speed scale set to %s", speed)
         if app[RECORDER]:
             app[RECORDER].write(raw)
     elif kind == "set_mode":  # hand → arm: relative or 1:1; any input page on this computer
-        mode = loop.set_mode(str(raw.get("mode")), changes)
+        mode = arms.set_mode(str(raw.get("mode")), changes)
         log.info("teleop mode set to %s", mode)
         if app[RECORDER]:
             app[RECORDER].write(raw)
@@ -682,9 +754,16 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
             if msg.type != WSMsgType.TEXT:
                 continue
             try:
+                raw = json.loads(msg.data)
+                if isinstance(raw, dict) and raw.get("type") == "choose_arms":
+                    # its own task: an arm that opens must not hold up this page's STOP
+                    task = asyncio.create_task(_answer_choice(app, ws, raw))
+                    app[ANSWERS].add(task)
+                    task.add_done_callback(app[ANSWERS].discard)
+                    continue
                 accepted = handle_message(
                     app,
-                    json.loads(msg.data),
+                    raw,
                     ws,
                     ws in app[INPUTS],
                     lambda target: may_resume(request, target),
@@ -696,7 +775,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
                 continue
             if not accepted and not told_busy:
                 told_busy = True  # once per page; the `control` field in status keeps it current
-                who = "the AI tools have" if app[LOOP].motion_active else "another page has"
+                who = "the AI tools have" if app[ARMS].motion_active else "another page has"
                 why = f"{who} control" if app[MOTION_ALLOWED]() else NO_MOTION
                 await ws.send_json({"type": "error", "message": why})
             elif accepted:
@@ -761,7 +840,7 @@ async def _broadcaster(app: web.Application) -> None:
         except TimeoutError:
             next_status = time.monotonic() + period
             try:
-                msg = app[LOOP].status() | {"speeds": app[SPEED_DESK].arms()}
+                msg = app[ARMS].status() | {"speeds": app[SPEED_DESK].arms()}
             except Exception:  # a failing arm read must not end status for every page
                 log.exception("status failed")
                 continue
@@ -773,7 +852,7 @@ async def _broadcaster(app: web.Application) -> None:
             if ws.closed or not queue.wanted(msg["type"]):
                 continue
             if msg["type"] == "status":  # each page learns whether it is the one driving
-                if app[LOOP].motion_active:
+                if app[ARMS].motion_active:
                     control = "ai"
                 else:
                     control = "free" if driver is None else "you" if driver is ws else "other"
@@ -781,10 +860,9 @@ async def _broadcaster(app: web.Application) -> None:
                 who = app[NAMES].get(driver, "") if control == "other" else ""
                 mine = {"control": control, "driver": who, "may_drive": ws in app[INPUTS]}
                 mine["motion_allowed"] = app[MOTION_ALLOWED]()
-                # with two arms, a screen can have only one of them (issue #777)
-                mine["may_drive_arms"] = [
-                    x.arm.name for x in _arms(app) if _drives_arm(app, ws, x.arm.name)
-                ]
+                # a screen can have only some of the arms (issue #777)
+                names = [c["name"] for c in msg["choices"]]
+                mine["may_drive_arms"] = [n for n in names if _drives_arm(app, ws, n)]
                 if ws in app[WATCHERS]:  # view-only as another computer: its address
                     mine["address"] = app[WATCHERS][ws]
                 queue.put(msg, json.dumps(msg | mine))
@@ -793,11 +871,15 @@ async def _broadcaster(app: web.Application) -> None:
 
 
 async def _background(app: web.Application):
-    app[LOOP].on_command = app[OUTBOX].put_nowait
-    tasks = [asyncio.create_task(app[LOOP].run()), asyncio.create_task(_broadcaster(app))]
-    if app[LOOP].left:  # two arms at once: its arm_* messages too (pages tell them by `device`)
-        app[LOOP].left.on_command = app[OUTBOX].put_nowait
-        tasks.append(asyncio.create_task(app[LOOP].left.run()))
+    tasks = [asyncio.create_task(_broadcaster(app))]
+
+    def start(loop: TeleopLoop) -> None:  # each arm's arm_* messages: pages tell them by `device`
+        loop.on_command = app[OUTBOX].put_nowait
+        tasks.append(asyncio.create_task(loop.run()))
+
+    for loop in app[ARMS]:
+        start(loop)
+    app[ARMS].on_open.append(start)  # an arm that opens later
     yield
     for t in tasks:
         t.cancel()
@@ -837,7 +919,7 @@ async def api_ai_answer(request: web.Request) -> web.Response:
 
 
 def create_app(
-    loop: TeleopLoop,
+    arms: Arms | TeleopLoop,
     recorder: Recorder | None = None,
     accept_input: bool = True,
     root_page: bool = True,
@@ -846,13 +928,16 @@ def create_app(
     plugins: list | None = None,
     motion_allowed: Callable[[], bool] = lambda: True,
 ) -> web.Application:
-    """The teleop server. `root_page=False` leaves `/` free (the brain serves the hub there).
+    """The teleop server. `arms`: every open arm (one loop alone: one arm).
+    `root_page=False` leaves `/` free (the brain serves the hub there).
     `local_control_only`: only pages on this computer (and on the screens in `drive_from`:
     addresses, or address → "all" or its robots) may drive (see the module docstring).
     `plugins`: the robot plug-ins that are on (default:
     devices.yaml's; issue #477). `motion_allowed`: does the venue permit motion now?"""
     app = web.Application(middlewares=[_no_links_once_off, _screen_of])
-    app[LOOP] = loop
+    app[ARMS] = arms = Arms.of(arms)
+    app[OPEN_ARM] = _not_open
+    app[CHOOSING] = asyncio.Lock()
     app[RECORDER] = recorder
     app[ACCEPT_INPUT] = accept_input
     app[CLIENTS] = set()
@@ -876,9 +961,9 @@ def create_app(
     app[SCREENS] = {}
     app[DRIVE_LOST] = {}
     app[ROBOT_PLUGINS] = list(robot_plugins.active() if plugins is None else plugins)
-    app[STOP_DESK] = StopDesk(app, loop)
+    app[STOP_DESK] = StopDesk(app, arms)
     PERMISSIONS.new_brain(app[DRIVE_FROM], motion_allowed, app[STOP_DESK].tell)
-    app[SPEED_DESK] = SpeedDesk(loop, robot_may_drive)
+    app[SPEED_DESK] = SpeedDesk(arms, robot_may_drive)
     app[SPEED_DESK].add_routes(app)
     app.router.add_post(r"/api/ai-questions/{id:\d+}", api_ai_answer)
     if root_page:

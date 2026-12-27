@@ -16,7 +16,7 @@ from lab_os.ai.client import AiError, Reply, Usage, _http_error, stream_chat
 from lab_os.ai.models import Setup, load_setups
 from lab_os.ai.task_history import TaskHistory
 from lab_os.ai.task_loop import FINISH_TOOL
-from lab_os.hub.server import LOOP, TOOLS
+from lab_os.hub.server import ARMS, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 
 DONE = call("finish", result="done", summary="Ok.")
@@ -83,7 +83,7 @@ async def test_a_model_that_thinks_does_a_task(aiohttp_server, started):  # noqa
     setup = thinker(await aiohttp_server(thinking(steps, seen)), price_write_5m=1.0)
     app, task = task_app(setup)
     await started(app)
-    task.start("Turn a little", "arm", app[TOOLS].name)
+    task.start("Turn a little", "arm", app[TOOLS].right.name)
     out = await ended(task)
     assert out["result"] == "done" and out["rounds"] == 3
     first = seen[0]
@@ -133,10 +133,10 @@ async def test_text_with_no_tool_call_keeps_the_thoughts(aiohttp_server, started
     seen = []
     app, task = task_app(thinker(await aiohttp_server(thinking(["I think so.", DONE], seen))))
     await started(app)
-    task.start("Look", "arm", app[TOOLS].name)
+    task.start("Look", "arm", app[TOOLS].right.name)
     assert (await ended(task))["result"] == "done"
     assert [i["type"] for i in seen[1]["input"][2:]] == ["reasoning", "message", "message"]
-    assert "ai_says" in [e["tool"] for e in app[TOOLS].calls.entries]
+    assert "ai_says" in [e["tool"] for e in app[TOOLS].right.calls.entries]
 
 
 async def test_stop_ends_a_model_that_thinks(started):  # noqa: F811
@@ -148,9 +148,9 @@ async def test_stop_ends_a_model_that_thinks(started):  # noqa: F811
         await asyncio.sleep(30)
 
     task._ask_thinking = slow
-    task.start("Look", "arm", app[TOOLS].name)
+    task.start("Look", "arm", app[TOOLS].right.name)
     await asyncio.sleep(0.2)
-    app[LOOP].stop()
+    app[ARMS].right.stop()
     assert (await ended(task, within_s=1.0))["result"] == "stopped"
 
 
@@ -228,7 +228,7 @@ async def test_a_refused_request_costs_nothing(aiohttp_server, started):  # noqa
     server = await aiohttp_server(service)
     app, task = task_app(setup_for(server, price_in=10.0))
     await started(app)
-    task.start("Look", "arm", app[TOOLS].name)
+    task.start("Look", "arm", app[TOOLS].right.name)
     out = await ended(task)
     assert out["result"] == "AI error" and "reasoning_effort" in out["message"]
     assert "Try again" not in out["message"]
@@ -258,7 +258,7 @@ async def test_the_cost_limit_says_where_to_change_it(aiohttp_server, started): 
     server = await aiohttp_server(scripted([call("arm_status")], [], tokens=(100_000, 100)))
     app, task = task_app(setup_for(server, price_in=10.0), cost_limit_usd=0.5)
     await started(app)
-    task.start("Look", "arm", app[TOOLS].name)
+    task.start("Look", "arm", app[TOOLS].right.name)
     message = (await ended(task))["message"]
     assert "cost limit" in message and "$0.50" in message
     assert "Settings → Assistant → AI Task Cost Limit" in message
@@ -285,12 +285,12 @@ async def test_the_finished_tasks_are_kept(aiohttp_server, started):  # noqa: F8
     client = await started(app)
     assert (await (await client.get("/api/ai-task/finished")).json()) == {"tasks": []}
     for goal in ("The first", "The second"):
-        task.start(goal, "arm", app[TOOLS].name)
+        task.start(goal, "arm", app[TOOLS].right.name)
         await ended(task)
     tasks = (await (await client.get("/api/ai-task/finished")).json())["tasks"]
     assert [t["goal"] for t in tasks] == ["The second", "The first"]
     first = tasks[1]
-    assert first["robot"] == app[TOOLS].name and first["model"] == "test-model"
+    assert first["robot"] == app[TOOLS].right.name and first["model"] == "test-model"
     assert first["result"] == "done" and first["steps"] == 2
     assert first["seconds"] >= 0 and first["cost_usd"] > 0
     assert (config.logs_dir() / "ai-tasks.jsonl").is_file()  # also there after a restart

@@ -14,6 +14,7 @@ from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.plugins.so101 import training as training_api
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop import cli as teleop_cli
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import load_venue
 
@@ -119,21 +120,21 @@ def loop_args(**kw):
 
 def test_the_brain_drives_both_simulated_so101s(sim):
     args = loop_args()
-    loop = teleop_cli.make_loop(args)
+    loop = teleop_cli.make_arms(args)
     try:
-        assert isinstance(loop.arm, FakeArm) and loop.arm.name == "so101-white"
+        assert isinstance(loop.right.arm, FakeArm) and loop.right.arm.name == "so101-white"
         assert isinstance(loop.left.arm, FakeArm) and loop.left.arm.name == "so101-green"
         assert not teleop_cli.any_real_arm(args)
-        assert args.auto_arm is False  # no arm plugged in later is taken
+        assert args.auto_arm is False  # it looks for no real arm
     finally:
         teleop_cli.close_arms(loop)
 
 
 def test_the_simulated_xarm_is_the_xarm_model(sim):
-    loop = teleop_cli.make_loop(loop_args(arm="xarm1"))
+    loop = teleop_cli.make_arms(loop_args(arm="xarm1"))
     try:
-        assert isinstance(loop.arm, FakeArm) and loop.arm.name == "xarm1"
-        assert loop.arm.model != "so101"
+        assert isinstance(loop.right.arm, FakeArm) and loop.right.arm.name == "xarm1"
+        assert loop.right.arm.model != "so101"
     finally:
         teleop_cli.close_arms(loop)
 
@@ -153,7 +154,7 @@ def test_every_robot_and_camera_is_on_the_list_as_simulated(sim):
         def listing(self):
             return []
 
-    app = {server.LOOP: loop, server.HUB_DEVICES: Hub()}
+    app = {server.ARMS: Arms(loop), server.HUB_DEVICES: Hub()}
     got = {d["id"]: d for d in live_devices_api.live_entries(app, [], [], [], {})}
     want = {
         d.name
@@ -224,8 +225,10 @@ def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, caplog):
     caplog.set_level(logging.INFO)
     cli.main(["serve", "--simulate", "--config", str(lab), "--mcp-port", "0"])
     assert config.simulating()
-    assert seen["loop"].arm.name == "so101-white" and seen["loop"].left.arm.name == "so101-green"
-    assert seen["adb_reverse"] is None and seen["find_arm"] is None
+    assert [x.arm.name for x in seen["loop"].chosen] == ["so101-white", "so101-green"]
+    assert seen["adb_reverse"] is None
+    seen["find_arm"].look(load_venue(), seen["loop"].names())
+    assert seen["find_arm"].to_open == ["xarm1"]  # the third simulated arm
     assert isinstance(seen["robots"]["raspbot"][0].bot, raspbot.FakeRaspbot)
     assert "TEST MODE" in caplog.text  # the log file; the startup summary says it (#593)
     assert not (lab / "local").exists()  # nothing written to the real folder

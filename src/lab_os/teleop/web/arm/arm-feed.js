@@ -5,19 +5,19 @@
 //   frozen       arm_stop sent and not resumed
 //   status       latest status message (clutch, speed, arm.model, ...), or null
 //
-// Two arms at once (status.left_arm): one feed per arm. The "right" feed is the brain's first arm
-// (status.arm), the "left" feed the left controller's arm. Each takes only the arm_* messages whose
-// `device` is its arm. The left feed's `status` is the status as one arm would have it (its own
-// joints, limits, frozen, clutch, arm), and null while the brain drives one arm.
+// Several arms (status.arms: every open arm, each with its `hand`; issue #784): one feed for each arm. The "right"
+// feed is the right hand's arm (status.arm), the "left" feed the left hand's one. Each takes only the arm_* messages
+// whose `device` is its arm. The left feed's `status` is the status as one arm would have it (its own
+// joints, limits, frozen, clutch, arm), and null while no arm is chosen for the left hand.
 //
-// One kind of robot (a Monitor page of its own, quick job 147: /monitor/so101, /monitor/xarm): the
-// feeds see only the arms of that kind (armView). The "right" feed is the first arm of the kind, the
-// "left" feed the second one; both are null while no arm of the kind is connected.
+// The Monitor shows every arm, also one that no hand drives: a feed for a number (0, 1, 2, …) is the arm at that
+// place: the right hand's, the left hand's, then the others. With a kind (/monitor/so101, /monitor/xarm; quick job
+// 147), only the arms of that kind count ("right" is then the first one, "left" the second); null when there is none.
 // Imports only kinds.js (no imports), so tests run it with node.
 import { kindOf } from "./kinds.js";
 
 export class ArmFeed {
-  /** @param {"right"|"left"} side @param {string|null} kind */
+  /** @param {"right"|"left"|number} side @param {string|null} kind */
   constructor(link, side = "right", kind = null) {
     this.side = side;
     this.kind = kind;
@@ -102,41 +102,29 @@ export class ArmFeed {
   }
 }
 
-/** The status as the left arm would have it alone, or null without a left arm. */
-export function leftView(s) {
-  const l = s?.left_arm;
-  if (!l) return null;
-  return {
-    ...s,
-    frozen: l.frozen,
-    stop_failed: l.stop_failed,
-    stopped: l.stopped,
-    clutch: l.clutch,
-    needs_release: l.needs_release,
-    joints: l.joints,
-    limits: l.limits,
-    arm: { name: l.name, model: l.model, connected: l.connected, problem: l.problem },
-    last_command: null,
-    mode: l.mode,
-    one_to_one: l.one_to_one,
-    hand_gap_cm: l.hand_gap_cm,
-    capture_cm: l.capture_cm,
-    servos: null,
-    left_arm: null,
-  };
+/** The left hand's arm in a status (one of its `arms`), or null. */
+export const leftArm = (s) => s?.arms?.find((a) => a.hand === "left") || null;
+
+/** The status as this one of its `arms` would have it alone. */
+function viewOf(s, a) {
+  if (!a) return null;
+  if (a.name === s.arm?.name) return s; // the right hand's arm: the status is its own
+  const { name, model, connected, problem, ...own } = a;
+  return { ...s, ...own, arm: { name, model, connected, problem }, last_command: null, servos: null };
 }
 
-/**
- * The status as one side's arm would have it. No kind: the right arm is the brain's first arm, the
- * left arm its left controller's arm. A kind ("so101", "xarm"): only the arms of that kind count, the
- * first one is "right" and the second "left"; null when there is no such arm.
- */
+/** The arms of a kind in a status, or all of them: the right hand's, the left hand's, then the others. */
+export function armsOf(s, kind = null) {
+  const all = s?.arms || (s?.arm ? [s.arm] : []);
+  return kind ? all.filter((a) => kindOf(a.model) === kind) : all;
+}
+
+/** The status as one arm would have it (see the top): of a hand, or at a place among the arms (of a kind). */
 export function armView(raw, side = "right", kind = null) {
-  if (!kind) return side === "left" ? leftView(raw) : raw;
-  const mine = [raw?.arm ? raw : null, leftView(raw)].filter((s) => s && kindOf(s.arm?.model) === kind);
-  const s = mine[side === "left" ? 1 : 0];
-  if (!s || side === "left") return s || null;
-  return { ...s, left_arm: mine[1] ? raw.left_arm : null };
+  if (!raw) return null;
+  if (!kind && side === "right") return raw;
+  if (!kind && side === "left") return viewOf(raw, leftArm(raw));
+  return viewOf(raw, armsOf(raw, kind)[{ right: 0, left: 1 }[side] ?? side]);
 }
 
 const feeds = new Map();

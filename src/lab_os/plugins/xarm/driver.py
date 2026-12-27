@@ -221,7 +221,11 @@ class XArm:
         self._dev = hid.Device(path=info["path"])
         self.stop_failed = False
         if self.allow_motion:
-            self._init_estimate()
+            try:
+                self._init_estimate()
+            except Exception:  # it does not answer: let go, so that the next try can open it
+                self.drop()
+                raise
             self._quit.clear()
             self._thread = threading.Thread(target=self._run, name=f"{self.name}-io", daemon=True)
             self._thread.start()

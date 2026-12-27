@@ -10,7 +10,7 @@ from test_table_map import _plain_map
 
 from lab_os.ai.task_loop import CONTINUE_S, STOP_BEFORE, TaskRefused
 from lab_os.hub import ai_control_api
-from lab_os.hub.server import LOOP, TOOLS
+from lab_os.hub.server import ARMS, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.tools import colour_search
 from lab_os.tools import find_object as finder
@@ -59,7 +59,7 @@ async def test_the_task_tells_the_model_to_trust_the_picture(aiohttp_server, sta
     server = await aiohttp_server(scripted(steps, seen))
     app, task = task_app(setup_for(server))
     await started(app)
-    task.start("Pick up the cube", "arm", app[TOOLS].name)
+    task.start("Pick up the cube", "arm", app[TOOLS].right.name)
     await ended(task)
     system = seen[0]["messages"][0]["content"]
     assert "The pictures count more than the object detector" in system
@@ -80,7 +80,7 @@ async def test_a_reply_gets_the_last_tasks_goal_steps_and_result(aiohttp_server,
     server = await aiohttp_server(scripted(steps, seen))
     app, task = task_app(setup_for(server))
     await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     assert task.status()["can_continue"] == []
     with pytest.raises(TaskRefused, match="nothing to continue"):
         task.start("it is there", "arm", arm, continues=True)
@@ -102,7 +102,7 @@ async def test_a_reply_gets_the_last_tasks_goal_steps_and_result(aiohttp_server,
         t["function"]["name"] for t in seen[0]["tools"]
     }
     # "What the AI did" shows that it continues, and so does the Finished Tasks list
-    starts = [e for e in app[TOOLS].calls.entries if e["tool"] == "ai_task"]
+    starts = [e for e in app[TOOLS].right.calls.entries if e["tool"] == "ai_task"]
     assert "continues" not in starts[0]["args"]
     assert starts[-1]["args"]["continues"].startswith("Pick up the cube")
     assert task.history.entries()[0]["continues"].startswith("Pick up the cube")
@@ -119,7 +119,7 @@ async def test_a_reply_gets_the_last_tasks_pictures(aiohttp_server, started):
     server = await aiohttp_server(scripted(steps, seen))
     app, task = task_app(setup_for(server))
     await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     task.start("Find the cube", "arm", arm)
     await ended(task)
     picture = {"url": "data:image/jpeg;base64,AAAA", "taken": 1.0, "camera": "arm-cam-wrist"}
@@ -137,7 +137,7 @@ async def test_no_continue_after_one_hour_or_for_another_robot(aiohttp_server, s
     bot = FakeRaspbot(distance_mm=1000)
     app, task = task_app(setup_for(server), raspbot=RaspbotDesk(bot))
     await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     task.start("Wave", "arm", arm)
     await ended(task)
     assert task.status()["can_continue"] == [arm]
@@ -154,16 +154,16 @@ async def test_continue_after_stop_is_a_new_decision(aiohttp_server, started):
     server = await aiohttp_server(scripted([call("arm_status")], seen, delay=3.0))
     app, task = task_app(setup_for(server))
     await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     task.start("Look at the table", "arm", arm)
     await asyncio.sleep(0.2)
-    app[LOOP].stop()
+    app[ARMS].right.stop()
     assert (await ended(task, within_s=1.0))["result"] == "stopped"
     task.start("go on, slower", "arm", arm, continues=True)  # a person's click: it runs
     assert task.running
     await asyncio.sleep(0.3)
     assert STOP_BEFORE in first_message(seen[-1])
-    app[LOOP].stop()  # and STOP ends the reply too
+    app[ARMS].right.stop()  # and STOP ends the reply too
     assert (await ended(task, within_s=1.0))["result"] == "stopped"
 
 
@@ -171,7 +171,7 @@ async def test_continue_has_the_permission_rules_of_start(aiohttp_server, starte
     server = await aiohttp_server(scripted([call("finish", result="done", summary="Ok.")], []))
     app, task = task_app(setup_for(server))
     client = await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     body = {"task": "Wave", "model": "arm", "robot": arm}
     assert (await client.post("/api/ai-task/start", json=body)).status == 200
     await ended(task)

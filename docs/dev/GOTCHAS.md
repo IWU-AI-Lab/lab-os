@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-27 — A dataclass with `==` in a list of loops compares every field (issue #784)
+**What:** `x in chosen` on a list of `TeleopLoop`s compared the arms field by field, and `Arms` and its loops refer to each other.
+**Fix:** `TeleopLoop` has `eq=False`: a loop is only equal to itself.
+**Also:** the xArm's 3D model had no `gripper_frame_link`, so 1:1 in the headset showed no green ball for it. Each arm model needs that object at its gripper point (`docs/dev/add-a-robot.md`).
+
 ### 2026-12-26 — Ruckig slows down past a lower speed limit, and cannot follow a moving point well (issue #779)
 **What:** for the motion executor, in small scripts on a Mac. (1) With `max_velocity` lowered from 30 to 10°/s during a move, Ruckig 0.19.4 brakes as hard as it can, passes 10°/s, and went backward at 5°/s before it went on. (2) With a target that moves along a line, each joint had its own lag: the gripper was up to 2.5 cm off the line. (3) With a new plan at each step, it sometimes found no plan ("error in step 1") close to the target.
 **Fix:** `teleop/executor.py` gives Ruckig only two simple tasks: a brake to rest, and the way along one smooth curve. A new target or a new speed limit adds the two. The gripper stays within 0.1 cm of the line.

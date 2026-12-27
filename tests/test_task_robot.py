@@ -13,7 +13,7 @@ from test_two_arms import two_arms
 from lab_os import config, plugins
 from lab_os.ai import claude_code
 from lab_os.asker import for_task_robot
-from lab_os.hub.server import AI_TASK, BRAIN, TOOLS, TOOLS_LEFT, create_brain_app
+from lab_os.hub.server import AI_TASK, BRAIN, TOOLS, create_brain_app
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.tools.robot import RobotTools
 
@@ -54,19 +54,19 @@ def moved(app) -> list[tuple[str, str]]:
     """The arm and the outcome of each move that the brain logged."""
     return [
         (e["args"].get("arm"), e["outcome"])
-        for e in app[TOOLS].calls.entries
+        for e in app[TOOLS].right.calls.entries
         if e["tool"] == "move_joints"
     ]
 
 
 def pans(app) -> list[float]:
-    return [app[t].arm.read_joints()["shoulder_pan"] for t in (TOOLS, TOOLS_LEFT)]
+    return [t.arm.read_joints()["shoulder_pan"] for t in app[TOOLS]]
 
 
 def program_errors(app) -> list[str]:
     return [
         e["result"]["error"]
-        for e in app[TOOLS].calls.entries
+        for e in app[TOOLS].right.calls.entries
         if e["tool"] == "run_program" and e["outcome"] == "error"
     ]
 

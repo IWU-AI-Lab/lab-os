@@ -8,25 +8,23 @@ from aiohttp import web
 
 from lab_os import camera_feed, config
 from lab_os.hub.app_state import FEEDS, LIVE
-from lab_os.teleop.loop import TeleopLoop
-from lab_os.teleop.server import LOOP, ROBOT_PLUGINS
+from lab_os.teleop.server import ARMS, ROBOT_PLUGINS
 from lab_os.tools import table_map, tic_tac_toe
 from lab_os.tools.table_map import TableMap
 
 
 async def api_arm_cameras(request: web.Request) -> web.Response:
-    """The cameras of the arms being driven, for the teleop page's pictures (quick job 63)."""
-    loop: TeleopLoop = request.app[LOOP]
+    """The cameras of the arms that Arm Control drives, for its pictures (quick job 63)."""
+    arms = request.app[ARMS]
     out = []
-    for each, side in ((loop, ""), (loop.left, "Left arm: ")):
-        if each is None:
-            continue
+    for each in arms.chosen:
+        side = "Left arm: " if each is arms.left else ""
         try:
             names = await asyncio.to_thread(camera_feed.arm_cameras, each.arm.name)
         except config.ConfigError:
             names = []
         out += [{"name": n, "label": side + n.rsplit("-cam-", 1)[-1].title()} for n in names]
-    return web.json_response({"arm": loop.arm.name, "cameras": out})
+    return web.json_response({"arm": arms.right.arm.name, "cameras": out})
 
 
 async def api_cameras(request: web.Request) -> web.Response:

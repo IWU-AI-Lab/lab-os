@@ -82,7 +82,7 @@ export function initCams(link, tries = 50) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) start(); else running++; });
   link.on("status", (s) => {
     drives = s.control === "you";
-    const name = s.arm?.name ?? null;
+    const name = [s.arm, s.arms?.find((a) => a.hand === "left")].map((a) => a?.name).join(" "); // the arm of each hand
     if (name !== arm) { arm = name; load(); } // another arm (one plugged in later): its cameras
   });
   load();

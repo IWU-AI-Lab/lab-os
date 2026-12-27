@@ -31,12 +31,14 @@ LINK = """
 const handlers = {};
 const link = { on: (t, fn) => (handlers[t] ||= []).push(fn) };
 const send = (msg) => (handlers[msg.type] || []).forEach((fn) => fn(msg));
+const part = (name, hand, pan, frozen) => ({ name, model: "so101", hand, connected: true,
+  problem: null, frozen, clutch: false, needs_release: frozen,
+  joints: { shoulder_pan: pan }, limits: {} });
 const status = (left) => ({ type: "status", frozen: false, clutch: false,
   joints: { shoulder_pan: 1 }, limits: {}, last_command: null,
   arm: { name: "so101-white", model: "so101" },
-  left_arm: left ? { name: "so101-green", model: "so101", connected: true, problem: null,
-    frozen: true, clutch: false, needs_release: true, joints: { shoulder_pan: 2 }, limits: {} }
-    : null });
+  arms: [part("so101-white", "right", 1, false),
+    part("so101-green", left ? "left" : "", 2, true)] });
 const right = m.getArmFeed(link), left = m.getArmFeed(link, "left");
 """
 

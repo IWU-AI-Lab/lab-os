@@ -81,6 +81,7 @@ from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
 from lab_os.robots.simulated import SimulatedArm
 from lab_os.speeds import LIMITS
 from lab_os.stops import MARKS
+from lab_os.teleop.arms import AnotherArmMoves, one_at_a_time
 from lab_os.teleop.executor import BelowFloor, Goal, can_use
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
 from lab_os.teleop.mapping import soft_bounds
@@ -205,9 +206,20 @@ class RobotTools(PickTools, FindTools):
     # ---------- reading ----------
 
     def who_has_control(self) -> str:
-        if self.loop.motion_active:
+        """Of all the arms: nobody moves this one while a person or an AI has another one."""
+        if self.loop.motion_active or self._other_arm():
             return "ai"
         return "teleop" if self.control.get("ws") is not None else "free"
+
+    def _other_arm(self) -> str:
+        """The other arm that an AI moves now, or "" (issue #784: one arm at a time)."""
+        group = self.loop.group
+        return group.moves_another(self.arm.name) if group is not None else ""
+
+    def _claim(self):
+        """This move call has its arm until it ends: no other arm moves for an AI meanwhile."""
+        group = self.loop.group
+        return group.claim(self.arm.name) if group is not None else contextlib.nullcontext()
 
     def _gripper_range(self) -> tuple[float, float]:
         lim = self.arm.limits["gripper"]
@@ -592,6 +604,8 @@ class RobotTools(PickTools, FindTools):
         if self._disconnected():
             raise Refused(self._disconnected())
         who = self.who_has_control()
+        if other := self._other_arm():
+            raise Refused(f"{one_at_a_time(other)}; wait for it to finish")
         if who == "teleop":
             raise Refused(
                 "a person has control: an Arm Control page is driving the arm. Ask the user; "
@@ -1238,7 +1252,12 @@ class RobotTools(PickTools, FindTools):
             if moves and MOVE_CALL.get() is None:
                 token = MOVE_CALL.set((next(self._numbers), tool))
             try:
-                return await self._call(tool, args)
+                with self._claim() if moves or tool == "wave" else contextlib.nullcontext():
+                    return await self._call(tool, args)
+            except AnotherArmMoves as e:  # raised by the claim: nothing began
+                why = f"{e}; wait for it to finish"
+                self.calls.write(tool, args, "refused", why)
+                raise Refused(why) from None
             finally:
                 self.moving -= moves
                 if token is not None:

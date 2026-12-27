@@ -85,7 +85,11 @@ class TaskDesk:
         voice: Callable[[], VoiceDesk],
         motion_allowed: Callable[[], bool],
         public: Callable[[], bool],
+        open_arm: Callable[[str], Awaitable[str]] | None = None,
     ):
+        """`open_arm(name)`: opens a borrowed arm that a person gives to a task (issue #784), and
+        returns why it did not open, or ""."""
+        self.open_arm = open_arm
         self.task, self.voice = task, voice
         self.motion_allowed, self.public = motion_allowed, public
         self._tells: set[asyncio.Task] = set()
@@ -166,6 +170,8 @@ class TaskDesk:
             self._check(robot, screen)
             self.task().check(goal, ai or None, robot)  # no question for a task that can't start
             if why := await PERMISSIONS.ask(robot, goal):
+                raise TaskRefused(why)
+            if self.open_arm is not None and (why := await self.open_arm(robot)):
                 raise TaskRefused(why)
             line = self.start(goal, robot, screen, over, ai)
         except TaskRefused as e:

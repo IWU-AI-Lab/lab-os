@@ -57,7 +57,7 @@ Sent every XR frame (72–120 Hz on a Quest).
 - `estimated` (optional, per hand, issue #648): `true` while the headset's cameras do not see the controller or the hand, and `pos` is an estimate (WebXR's `emulatedPosition`). The arm holds at once. When the position is real again within 0.5 s and the grip is still held, the arm follows again from the new hand position (1:1: only with the hand within `capture_cm` of the gripper). After a longer gap, or with the hand too far in 1:1, the arm freezes and the grip must be released and pressed again. A release counts only with a real position. With `source: "hands"`, the right hand is `estimated` also while the left hand (the pinch) is. The buttons count as usual: A/X stops.
 - `trigger`, `grip`: 0..1 (analog).
 - `buttons.a` is the lower face button on **either** controller (A on the right, X on the left); `buttons.b` is the upper one (B / Y). With two arms, either one stops both arms. A press is the same as `stop`, from any page, also while the AI tools or another page have control (issue #628). The rest of the message is still ignored then.
-- Two arms at once (`lab-os serve --left-arm`, preview 3, 2026-11-19): the same message. `hands.right` drives the first arm, `hands.left` the second (its own `grip` and `trigger`). Each hand's `pos` / `quat` is measured from its own 3D arm (the left hand from the left 3D arm). While Y is held (the grips move the 3D arms), and after it until each grip is let go, the page sends both grips as 0, so the arms hold.
+- With an arm in each hand (issue #784): the same message. `hands.right` drives the Right Hand's arm, `hands.left` the Left Hand's (its own `grip` and `trigger`). Each hand's `pos` / `quat` is measured from its own 3D arm (the left hand from the left 3D arm). While Y is held (the grips move the 3D arms), and after it until each grip is let go, the page sends both grips as 0, so the arms hold.
 - A missing hand key means that controller isn't present.
 
 ### `joint_input`
@@ -76,6 +76,16 @@ The Arm Control page's speed slider, or the right thumbstick in XR. From input p
 {"type": "set_speed", "speed_scale": 0.3}
 ```
 - Kept between 0.05 and the arm's limit (the lower of its Max Speed and the Master Max Speed). With two arms, both get it, and each one stops at its own limit. `status.speed_scale` says what was set. Doesn't take control.
+
+### `choose_arms`
+Arm Control's Right Hand and Left Hand lists (issue #784): the arm that each hand drives.
+```json
+{"type": "choose_arms", "right": "so101-white", "left": "xarm1"}
+```
+- `left`: `""` for None. The names come from `choices` in `status`.
+- The answer goes to that page only: `{"type": "arms_chosen", "ok": false, "message": "Somebody drives an arm now. Let go first, then choose."}`. `message` is `""` when `ok` is true.
+- Refused with a sentence: from a screen that may not drive each arm whose hand changes; while a grip or a key is held, another page has control, or an AI moves an arm; for one arm in both hands; for an arm that is not connected.
+- A borrowed arm that is not open (the green arm) opens first, if no other program has its port. No arm closes. Nothing moves: each arm whose hand changed waits for a new press or grip.
 
 ### `set_mode`
 How the hand drives the arm, from the Arm Control page's "Hand → arm" choice. From input pages only (watchers can't).
@@ -152,15 +162,18 @@ Broadcast to all clients at 10 Hz.
   "joints": {"shoulder_pan": -12.0, "...": 0.0},
   "limits": {"shoulder_pan": [-110.0, 110.0], "...": [0, 0]},
   "last_command": { "...": "the latest arm_command, or null" },
-  "left_arm": null
+  "hand_mode": "one_to_one", "mode_note": "",
+  "arms": [{"name": "fake-arm", "hand": "right", "...": "every open arm"}],
+  "choices": [{"name": "fake-arm", "hand": "right", "connected": true, "why": ""}]
 }
 ```
+The fields of one arm are the Right Hand's arm (issue #784). `arms` has every open arm.
 - `frozen`: dead-man freeze is active (input stale > 250 ms, disconnected, session ended, tracking lost with the grip held, an estimated position for more than 0.5 s with the grip held, or A/X pressed).
 - `stop_failed` (issue #623): the arm is frozen, but its stop command failed, so it can still move. The pages show "STOP not confirmed: press STOP again" in red. `false` again when a STOP works, when the arm reconnects, or when something drives it.
-- `stopped` (issue #750): the STOP that is on for this arm and the Resume to press ("Stop All is on. Press Resume All first."), or `""`. Also in `left_arm` and in `/api/arm`.
+- `stopped` (issue #750): the STOP that is on for this arm and the Resume to press ("Stop All is on. Press Resume All first."), or `""`. Also in each of `arms`, and in `/api/arm`.
 - `needs_release`: after a freeze, the operator must release the grip and press it again before the arm moves.
 - `speed_scale` / `max_speed_scale`: the Speed slider's value (`set_speed` changes it) and its end. With two arms: the faster arm's Speed and the higher limit.
-- `speeds` (issue #776): the state of each arm (first the right one), as in `/api/speed`.
+- `speeds` (issue #776): the state of each hand's arm (first the right one), as in `/api/speed`.
 - `mode` / `modes`: `"relative"` or `"one_to_one"` (`set_mode`), and which ones this arm and venue have (no kinematics, or the venue's 1:1 off: relative only). `one_to_one_deg_per_s`: 1:1's top joint speed now, 180 × the arm's limit (0: no 1:1 here). `servos` (real servos only, else null): `{"max_temp_c", "hot" (≥ 60 °C: 1:1 slowed), "joints": {name: {"temp_c", "load_pct", "volts"}}}`, read every 5 s. `one_to_one`: true while a 1:1 grab is following the hand. `hand_gap_cm`: in 1:1 while not holding, how far the hand is from the gripper point (null otherwise); `capture_cm`: how close it must be to grab.
 - `arm.model`: which 3D model viewers draw (`so101`, `xarm1s`; see `web/arm/arm-model.js`).
 - `arm.connected`: `false` while the arm's USB is unplugged (quick job 27; drivers that can tell: the SO-101s, the fake arm); `arm.problem` says why in a sentence (unplugged, or plugged back in but not reopened, e.g. LeLab has the port). Meanwhile the arm is frozen, input is ignored and `joints` is the last reading. The brain reconnects by itself when the same `/dev/serial/by-id/` name is back; then it's still frozen until the grip is released and pressed again.
@@ -168,7 +181,9 @@ Broadcast to all clients at 10 Hz.
 - `input_kind`: `"pose"` (xr_input), `"joints"` (joint_input) or `null`: which kind of input drives now.
 - `clutch`: pose input: grip held; joint input: something is being jogged.
 - `control`: per receiving page: `"you"` (this page drives), `"other"` (another page drives), `"free"`. Also per receiving page (quick job 76): `driver`, the device name of the page that drives when `control` is `"other"` (`""` when it has none, or when no other page drives), and `may_drive`, false for a page that may only watch (a real arm served to the network, or a monitor page). A page that may only watch because it is on another computer also gets `address`, its own address as the brain sees it (quick job 95): its line says to add it to `drive_from` in `place.yaml`. A page grays its control buttons when `control` is `"other"` or `"ai"`, or when `may_drive` is false. `may_drive` can change while the page is open (issue #624). `motion_allowed` is false while the venue does not permit motion: the brain then ignores every page's input (not `stop`), and the page says why.
-- `left_arm`: `null`, or with two arms at once (`--left-arm`, 2026-11-19) the left controller's arm: `{"name", "model", "connected", "problem", "frozen", "stop_failed", "clutch", "needs_release", "mode", "one_to_one_deg_per_s", "one_to_one", "hand_gap_cm", "capture_cm", "joints", "limits"}`, each as above for that arm. `set_mode` sets the mode of both arms. Only pose input drives it. Every other field is the right arm's.
+- `arms` (issue #784): every open arm, first the Right Hand's, then the Left Hand's, then the others: `{"name", "model", "hand", "connected", "problem", "frozen", "stop_failed", "stopped", "clutch", "needs_release", "mode", "one_to_one_deg_per_s", "one_to_one", "hand_gap_cm", "capture_cm", "joints", "limits"}`, each as above for that arm. `hand`: `"right"`, `"left"`, or `""` for an arm that no hand drives. Only pose input drives the Left Hand's arm.
+- `choices`: the arms for Arm Control's lists: each arm that is connected, and each hand's arm also when it is not connected. `why`: why it can't be chosen now ("Another program uses it: lelab (pid 42)."), or `""`. A page shows the lists with two or more.
+- `hand_mode`: the mode for both hands (`set_mode`); `mode` is the Right Hand's arm's own. `modes`: what at least one of the two has. `mode_note`: a sentence when only one of them has 1:1, else `""`.
 
 ### `arm_command`, `arm_stop`, `arm_resume`
 Sent the moment the Arm Control loop calls the arm driver, one message per call, so viewers (3D view, later the Quest ghost arm) show **exactly what the driver received**.
@@ -185,7 +200,7 @@ Sent the moment the Arm Control loop calls the arm driver, one message per call,
 - `arm_stop` is sent only when the stop command worked (or the arm is disconnected). After a stop that failed, `status` has `stop_failed`. The xArm sends its stop a moment later in its own thread: there `arm_stop` can come first.
 - `seq` increases by one per message; on the driving page, a gap means it missed something.
 - Each page has its own queue (issue #454). A queued `status` or `arm_command` is replaced by a newer one of the same arm, so a slow page gets the newest state, not a backlog, and never holds up the other pages. `arm_stop`, `arm_resume` and the other messages keep their order. The page that drives gets every `arm_command`; every other page gets at most 25 a second for each arm (the newest always arrives). `seq` gaps are normal on those pages.
-- With two arms at once, both arms send these, each with its own `device`. A page's 3D arm takes only its own arm's messages (`ArmFeed` in `web/arm/arm-feed.js`, one for each arm), so check `device` in any new viewer.
+- Every open arm sends these, each with its own `device`. A page's 3D arm takes only its own arm's messages (`ArmFeed` in `web/arm/arm-feed.js`, one for each arm), so check `device` in any new viewer.
 
 ### `error`
 ```json
@@ -250,7 +265,7 @@ Polled every 3 s by the hub.
            "why": "", "on": null},
   "assistant": {"state": "idle", "loudness": 0.0, "device": ""},
   "arm": {"name": "fake-arm", "connected": true, "control": "free"},
-  "left_arm": null,
+  "arms": [{"name": "fake-arm", "connected": true, "hand": "right"}],
   "in_use": [],
   "simulated": false,
   "time_ms": 1794264745533
@@ -266,7 +281,7 @@ Polled every 3 s by the hub.
 - `assistant.state`: `idle`, `listening`, `thinking`, `speaking`, `offline`, `error`; `loudness` 0–1 while speaking (a spoken answer: the loudness the page reports). `offline` while no AI is connected; `error` after a failed answer until the service answers again.
 - `arm.connected`: `false` while the arm's USB is unplugged (as in `status.arm.connected`).
 - `arm.control`: `taken` while an Arm Control page (in the hub or on the Quest) drives the arm, `ai` while an AI tool's move runs, else `free`.
-- `left_arm`: `null`, or with two arms at once `{"name", "connected"}` of the second arm (Arm Control only).
+- `arms`: every open arm, with the `hand` that drives it (`""`: none). `arm` is the Right Hand's.
 - `in_use`: what's in use right now (`"teleop"`, `"ai"`, `"chat"` while an answer streams, `"voice"` from a mic press until the answer's last spoken word, `"live"` while the live mode is on); the hub never goes back to the start screen while it isn't empty.
 - `simulated`: `true` in the test mode (`lab-os serve --simulate`, issue #563): the hub's Status Strip shows "Simulated". The live device list (`/api/live-devices`) then has every robot and camera of `devices.yaml`, each with `"simulated": true` and `"via": "Simulated"`.
 - `time_ms`: the brain's clock (ms since 1970), so every screen shows the same time.

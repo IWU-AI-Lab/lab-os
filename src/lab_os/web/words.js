@@ -34,7 +34,7 @@ export const STOP_NOT_SENT_ROWS = ["STOP not sent: no answer from the brain.", "
 export const STOP_NOT_SENT = STOP_NOT_SENT_ROWS.join(" ");
 
 /** A frozen arm's pill: `arm` has `stop_failed`, `stopped` (which STOP is on, issue #750) and `needs_release` (the
- * status, or its left_arm). */
+ * status, or one of its `arms`). */
 export function heldState(arm, how = "the grip") {
   return arm.stop_failed
     ? { text: STOP_FAILED_PILL, cls: "bad", why: "The stop command failed. The arm can still move. Press STOP again. If STOP does not work, switch off the arm's power." }

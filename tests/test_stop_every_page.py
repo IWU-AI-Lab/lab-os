@@ -20,7 +20,6 @@ from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop import server as srv
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.teleop.mapping import ClutchMapper, MappingConfig
 
 NODE = shutil.which("node")
 DT = 0.02
@@ -205,14 +204,12 @@ class Pages:
         self.app, self.loop = arm_app()
         left = FakeArm(name="left")
         left.connect()
-        self.loop.left = TeleopLoop(
-            arm=left,
-            inputs=self.loop.inputs,
-            mapper=ClutchMapper(MappingConfig(hand="left")),
-            is_left=True,
-        )
+        self.left = TeleopLoop(arm=left, inputs=self.loop.inputs)
+        arms = self.app[srv.ARMS]
+        arms.add(self.left)
+        arms.choose(self.loop.arm.name, "left")
         self.commands = []
-        self.loop.on_command = self.loop.left.on_command = self.commands.append
+        self.loop.on_command = self.left.on_command = self.commands.append
 
     def send(self, page, msg):
         return srv.handle_message(self.app, msg, page)
@@ -220,7 +217,7 @@ class Pages:
     def tick(self):
         now = self.loop.inputs.received_at
         self.loop.step(now, DT)
-        self.loop.left.step(now, DT)
+        self.left.step(now, DT)
 
     @property
     def moves(self):
@@ -252,7 +249,7 @@ def test_arm_control_the_second_page_must_let_go_too(open_, held):
     for msg in held * 3:
         assert p.send(b, msg)  # b has control now, with its old press
         p.tick()
-    assert p.moves == count and p.loop.frozen and p.loop.left.frozen
+    assert p.moves == count and p.loop.frozen and p.left.frozen
     for msg in (open_, *held):
         p.send(b, msg)
         p.tick()

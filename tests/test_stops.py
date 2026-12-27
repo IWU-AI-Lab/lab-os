@@ -25,12 +25,13 @@ from lab_os import REPO_ROOT, plugins
 from lab_os.ai.task_loop import TaskRefused
 from lab_os.devices import Device, Registry
 from lab_os.hub import shutdown_api
-from lab_os.hub.server import AI_TASK, BRAIN, LOOP, TOOLS, create_brain_app
+from lab_os.hub.server import AI_TASK, ARMS, BRAIN, TOOLS, create_brain_app
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.so101 import training
 from lab_os.robots.fake import FakeArm
 from lab_os.stops import AI, ALL, MARKS, Stops
 from lab_os.teleop import server as srv
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import STOP_DESK
 from lab_os.tools.mcp_server import McpHttp
@@ -133,7 +134,7 @@ class Lab:
 
     @property
     def loop(self) -> TeleopLoop:
-        return self.app[LOOP]
+        return self.app[ARMS].right
 
     def name(self, robot: str) -> str:
         return self.ros.name if robot == ROS else robot
@@ -257,8 +258,7 @@ async def test_with_two_arms_each_has_its_own_stop():
         arm = FakeArm(name=name)
         arm.connect()
         loops.append(TeleopLoop(arm=arm, inputs=inputs))
-    loops[0].left = loops[1]
-    app = srv.create_app(loops[0], plugins=[])
+    app = srv.create_app(Arms(*loops), plugins=[])
     app[STOP_DESK].stop(["left"], "")
     assert loops[1].stops and not loops[0].stops and MARKS.stopped("left")
     app[STOP_DESK].stop(["right", "left"], "")  # Arm Control's one button
@@ -330,7 +330,7 @@ async def test_every_move_tool_is_refused_and_the_others_work(lab, button):
         for tool in sorted(moves):
             r = await ai.call_tool(tool, {})
             assert r.is_error and f"Press {name} first." in r.content[0].text, tool
-        last = lab.app[TOOLS].calls.entries[-1]  # AI Control shows it
+        last = lab.app[TOOLS].right.calls.entries[-1]  # AI Control shows it
         assert last["outcome"] == "refused"
         assert lab.loop.motion is None
         assert not any(m[0] == "drive" for m in lab.car.bot.sent)
@@ -413,12 +413,12 @@ async def test_stop_between_two_calls_over_http(aiohttp_client):
         async with Client(http.url) as ai:
             assert not (await ai.call_tool("move_joints", TURN)).is_error
             app[STOP_DESK].stop([AI], "")  # nothing moves now
-            pan = app[LOOP].arm.read_joints()["shoulder_pan"]
+            pan = app[ARMS].right.arm.read_joints()["shoulder_pan"]
             for _ in range(2):  # each time, not only the next call
                 assert (await ai.call_tool("move_joints", TURN)).is_error
             app[STOP_DESK].resume([AI], "")
             await asyncio.sleep(0.2)
-            assert app[LOOP].arm.read_joints()["shoulder_pan"] == pan  # Resume moves nothing
+            assert app[ARMS].right.arm.read_joints()["shoulder_pan"] == pan  # Resume moves nothing
             assert not (await ai.call_tool("move_joints", TURN)).is_error
     finally:
         await http.shutdown()
@@ -630,7 +630,7 @@ async def test_the_answer_goes_first_and_the_stop_command_does_not_wait(
             if slow_page:
                 await free.wait()
 
-    monkeypatch.setattr(lab.app[LOOP].arm, "stop", lambda: did.append("stop command"))
+    monkeypatch.setattr(lab.app[ARMS].right.arm, "stop", lambda: did.append("stop command"))
     srv.handle_message(lab.app, {"type": "stop", "targets": [ARM], "number": "n1"}, Page())
     assert did == [{"type": "stop_received", "number": "n1"}, "stop command"]
     free.set()
@@ -759,9 +759,8 @@ async def test_one_button_stops_both_arms_and_the_keyboard_stops_the_pages_robot
         arm = FakeArm(name=name)
         arm.connect()
         loops.append(TeleopLoop(arm=arm, inputs=inputs))
-    loops[0].left, loops[1].is_left = loops[1], True
     on = plugins.active(Registry({}), ["raspbot"])
-    app = create_brain_app(loops[0], VENUE, internet=None, plugins=on)
+    app = create_brain_app(Arms(*loops), VENUE, internet=None, plugins=on)
     server = await aiohttp_server(app)
     p, browser = await launch("--enable-unsafe-swiftshader")
     try:

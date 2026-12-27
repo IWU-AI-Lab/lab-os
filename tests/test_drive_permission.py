@@ -12,7 +12,8 @@ from test_ros2_plugin import until
 from test_teleop_server import FRAME, next_of
 
 from lab_os.devices import Device, Registry
-from lab_os.hub.server import BRAIN, take_new_arm
+from lab_os.hub.new_arms import take_new_arms
+from lab_os.hub.server import BRAIN
 from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot import page as raspbot_page
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
@@ -33,7 +34,7 @@ class RealRaspbot(FakeRaspbot):
 def another_screen(monkeypatch):
     for module in (srv, raspbot_page):
         monkeypatch.setattr(module, "is_local", lambda request: False)
-    monkeypatch.setattr("lab_os.hub.server.NEW_ARM_EVERY_S", 3600)
+    monkeypatch.setattr("lab_os.hub.new_arms.EVERY_S", 3600)
 
 
 async def may_drive(client, allowed: bool) -> None:
@@ -62,11 +63,11 @@ async def test_open_pages_become_view_only_when_a_real_arm_comes(aiohttp_client)
     client = await aiohttp_client(app)
     ws = await client.ws_connect("/ws")
     await message_with(ws, type="status", may_drive=True)  # the fake arm: every screen
-    assert await take_new_arm(app)
+    assert await take_new_arms(app)
     assert "view only" in (await next_of(ws, "error"))["message"]
     s = await message_with(ws, type="status", may_drive=False)
     assert s["address"] == HERE and s["arm"]["name"] == "so101-white"
-    loop = app[srv.LOOP]
+    loop = app[srv.ARMS].right
     await ws.send_json(JOG)
     await ws.send_json({"type": "stop"})  # STOP still works, and comes after the input
     await until(lambda: MARKS.stopped(loop.arm.name))
@@ -82,7 +83,7 @@ async def test_a_listed_screen_drives_the_arm_that_came_later(aiohttp_client):
     client = await aiohttp_client(app)
     ws = await client.ws_connect("/ws")
     await message_with(ws, type="status", may_drive=True)
-    assert await take_new_arm(app)
+    assert await take_new_arms(app)
     await ws.send_json(FRAME)
     await until(lambda: app[srv.CONTROL]["ws"] is not None)
     await ws.close()
@@ -94,7 +95,7 @@ async def test_a_listed_screen_drives_the_arm_that_came_later(aiohttp_client):
 async def test_arm_control_loses_may_drive_while_it_drives(aiohttp_client):
     app = make_app(local_control_only=True, drive_from=frozenset({HERE}))
     client = await aiohttp_client(app)
-    loop = app[srv.LOOP]
+    loop = app[srv.ARMS].right
     loop.stale_after = 60  # the freeze below is May drive's, not the missing input's
     ws = await client.ws_connect("/ws")
     await ws.send_json(JOG | {"rates": {}})  # nothing held, then a key: the arm moves
@@ -210,7 +211,7 @@ async def test_ros2_stop_check_ends_when_its_page_loses_may_drive(ros2):
 async def test_arm_control_refuses_when_the_venue_permits_no_motion(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
-    loop = app[srv.LOOP]
+    loop = app[srv.ARMS].right
     ws = await client.ws_connect("/ws")
     await ws.send_json(JOG)
     await until(lambda: app[srv.CONTROL]["ws"] is not None)

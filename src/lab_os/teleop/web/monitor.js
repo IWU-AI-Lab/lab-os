@@ -1,10 +1,11 @@
-// Live view of the arm: one bar per joint, driven by the server's `status` messages. Two arms at once
-// (status.left_arm): the left arm's bars in their own card, and its state next to the right arm's.
+// Live view of the arms: one bar per joint, driven by the server's `status` messages. Every open arm of the page's
+// kind has its own card and its own state chip, also an arm that no hand drives (issue #784). With several arms the
+// arm's name says which one it is, with the hand that drives it.
 // An arm whose USB is unplugged (quick job 109): its joints card goes, and its chip says "unplugged",
 // within a second (the brain checks the USB every half second); it comes back when it is plugged in.
 // One page for each kind of robot (quick job 147): /monitor/so101 and /monitor/xarm show only the arms
 // of that kind (armView), and say so while none is connected. /monitor is the list (monitor-list.js).
-import { armView } from "/static/arm/arm-feed.js";
+import { armView, armsOf } from "/static/arm/arm-feed.js";
 import { KINDS, pageKind } from "/static/arm/kinds.js";
 import { heldState, jointLabel } from "/web/words.js";
 import { setPill } from "/static/pill.js";
@@ -53,8 +54,26 @@ function bars(joints, limits, box) {
 const plain = (s) => ({ ...s, connected: s.arm?.connected, name: s.arm?.name });
 
 let status = null;
-const names = () => ["right", "left"].map((side) => status && armView(status, side, KIND)?.arm?.name).filter(Boolean);
+const names = () => armsOf(status, KIND).map((a) => a.name);
 const stop = stopButton($("stop"), names); // the arms that this page shows
+
+// each place's parts: the first arm's are in the page, the next ones are made like them
+const places = [{ chip: $("state").parentElement, word: $("arm-label"), state: $("state"), box: $("joints"), title: $("joints-title"), hand: $("joints-hand") }];
+function place(i) {
+  while (places.length <= i) {
+    const chip = document.createElement("span"), card = document.createElement("section");
+    chip.className = "chip";
+    chip.innerHTML = '<b></b><span class="pill off">—</span>';
+    card.className = "card grow-card";
+    card.innerHTML = `<div class="in gauges" id="joints-${places.length}"><h2><svg class="ico"><use href="/web/design/icons.svg#i-arm"/></svg><span></span> <small></small></h2></div>`;
+    places.at(-1).chip.after(chip);
+    places.at(-1).box.closest(".card").after(card);
+    const box = card.firstElementChild;
+    places.push({ chip, word: chip.firstElementChild, state: chip.lastElementChild, box, title: box.querySelector("h2 span"), hand: box.querySelector("small") });
+  }
+  return places[i];
+}
+const HAND = { right: "Right Hand", left: "Left Hand" };
 
 function show(raw) {
   status = raw;
@@ -62,33 +81,33 @@ function show(raw) {
   setPill($("input"), raw.connected ? "Live" : "None", raw.connected ? "on" : "off");
   const who = { free: "Free", ai: "The AI tools" }[raw.control] || "An input page";
   setPill($("control"), who, raw.control === "free" ? "off" : "on");
-  const s = armView(raw, "right", KIND);
-  document.body.classList.toggle("no-arm", !s);
-  if (!s) { // no arm of this page's kind is connected
+  const count = names().length, several = count > 1;
+  document.body.classList.toggle("no-arm", !count);
+  document.body.classList.toggle("two-arms", several);
+  for (const [i, p] of places.entries()) p.chip.hidden = p.box.closest(".card").hidden = i >= Math.max(count, 1);
+  if (!count) { // no arm of this page's kind is connected
     setPill($("state"), "Not connected", "off");
+    $("arm-label").textContent = "Arm";
     $("joints-title").textContent = "Joints"; // the card is hidden: the 3D view says it once
-    $("right-name").textContent = "";
-    $("left-chip").hidden = $("left-card").hidden = true;
-    document.body.classList.remove("two-arms");
+    $("joints-hand").textContent = "";
     return;
   }
-  const gone = s.arm?.connected === false;
-  armState($("state"), plain(s));
-  bars(s.joints, s.limits, "joints");
-  $("joints").closest(".card").classList.toggle("unplugged", gone);
-  const left = armView(raw, "left", KIND);
-  const l = left && plain(left);
-  $("left-chip").hidden = !l;
-  $("left-card").hidden = !l || l.connected === false;
-  $("arm-label").textContent = l ? "Right arm" : "Arm";
-  $("joints-title").textContent = gone ? `${s.arm?.name || "The arm"} is unplugged` : l ? "Right arm" : "Joints";
-  // two arms: both cards say the arm's name, in the same place (quick job 119)
-  $("right-name").textContent = l && !gone ? s.arm?.name || "" : gone ? "" : "What the arm reports";
-  document.body.classList.toggle("two-arms", !!l);
-  if (!l) return;
-  armState($("left-state"), l);
-  $("left-name").textContent = l.name;
-  bars(l.joints, l.limits, "joints-left");
+  for (let i = 0; i < count; i++) {
+    const s = armView(raw, i, KIND), a = plain(s), p = place(i), gone = a.connected === false;
+    p.chip.hidden = p.box.closest(".card").hidden = false;
+    armState(p.state, a);
+    if (p.shown !== a.name) { // another arm at this place: its own joints and limits
+      p.shown = a.name;
+      for (const el of p.box.querySelectorAll(".joint")) el.remove();
+      for (const key of Object.keys(rows)) if (key.startsWith(`${p.box.id}/`)) delete rows[key];
+    }
+    bars(s.joints, s.limits, p.box.id);
+    p.box.closest(".card").classList.toggle("unplugged", gone);
+    p.word.textContent = several ? a.name : "Arm";
+    p.title.textContent = gone ? `${a.name || "The arm"} is unplugged` : several ? a.name : "Joints";
+    const hand = raw.arms?.find((x) => x.name === a.name)?.hand;
+    p.hand.textContent = gone ? "" : several ? HAND[hand] || "No hand drives it" : "What the arm reports";
+  }
 }
 
 

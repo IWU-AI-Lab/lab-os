@@ -110,7 +110,10 @@ def test_the_hint_fits_the_way_in():
 
 
 TWO = STATUS | {
-    "left_arm": {"connected": True, "frozen": False, "clutch": False, "needs_release": False}
+    "arms": [
+        {"hand": "left", "connected": True, "frozen": False, "clutch": False}
+        | {"needs_release": False}
+    ]
 }
 
 
@@ -121,12 +124,12 @@ TWO = STATUS | {
         ({"clutch": True}, "Left following", "following"),
         ({"frozen": True}, "Left stopped", "held"),
         ({"frozen": True, "needs_release": True}, "Left stopped: let go", "held"),
-        ({"connected": False}, "Left disconnected", "offline"),
+        ({"connected": False}, "Left: Not connected", "offline"),
     ],
 )
 def test_two_arms_each_has_its_state(left, state, level):
     """Two arms at once (preview 3): the left arm's chip, and the right one says "Right …"."""
-    s = TWO | {"left_arm": TWO["left_arm"] | left, "clutch": True}
+    s = TWO | {"arms": [TWO["arms"][0] | left], "clutch": True}
     p = panel(status=s)
     assert p["left"] == {"state": state, "level": level}
     assert (p["state"], p["level"]) == ("Right following", "following")
@@ -140,7 +143,7 @@ def test_two_arms_hint_and_short_frozen_words():
     assert frozen["state"] == "Right stopped: let go"
     let_go = ["Let go of the grip", "then grab again"]  # issue #628: as with one arm
     assert frozen["hint"] == let_go
-    left = TWO | {"left_arm": TWO["left_arm"] | {"frozen": True, "needs_release": True}}
+    left = TWO | {"arms": [TWO["arms"][0] | {"frozen": True, "needs_release": True}]}
     assert panel(status=left)["hint"] == let_go
     assert panel(status=left | {"control": "ai"})["hint"] != let_go
     pinch = panel(frozen=True, status=TWO | {"needs_release": True}, source="hands")
@@ -157,14 +160,14 @@ def test_two_arms_y_held_says_the_grips_move_the_3d_arms():
 
 
 def test_two_arms_in_1_to_1_each_arm_says_where_its_hand_is():
-    left = TWO["left_arm"] | {"mode": "one_to_one", "hand_gap_cm": 14.4, "capture_cm": 8.0}
-    s = TWO | {"mode": "one_to_one", "hand_gap_cm": 20.2, "left_arm": left}
+    left = TWO["arms"][0] | {"mode": "one_to_one", "hand_gap_cm": 14.4, "capture_cm": 8.0}
+    s = TWO | {"mode": "one_to_one", "hand_gap_cm": 20.2, "arms": [left]}
     p = panel(status=s)
     assert p["state"] == "Right: reach the gripper 20 cm"
     assert p["left"] == {"state": "Left: reach the gripper 14 cm", "level": "normal"}
     assert p["hint"][0] == "1:1: each hand in its ball"
     held = left | {"clutch": True, "one_to_one": True}
-    assert panel(status=s | {"left_arm": held})["left"]["state"] == "Left following 1:1"
+    assert panel(status=s | {"arms": [held]})["left"]["state"] == "Left following 1:1"
 
 
 @pytest.mark.parametrize(
@@ -177,7 +180,7 @@ def test_two_arms_in_1_to_1_each_arm_says_where_its_hand_is():
 def test_says_lab_os_is_off_in_the_headset(off, state, hint):
     """Quick job 44: the page's "lab-os is off" cover isn't seen in the headset; the panel says it,
     whatever the arm was doing (two arms too), with nothing that looks live."""
-    two = STATUS | {"clutch": True, "left_arm": {"connected": True, "frozen": False}}
+    two = STATUS | {"clutch": True, "arms": [{"hand": "left", "connected": True, "frozen": False}]}
     t = panel(status=two, off=off)
     assert (t["state"], t["level"], t["hint"]) == (state, "offline", hint)
     assert t["gripper"] is None and t["speed"] is None and t["left"] is None
@@ -204,8 +207,8 @@ def test_a_stop_that_is_not_confirmed_is_red_and_says_what_to_do():
     two = failed | TWO
     t = panel(frozen=True, status=two | {"stop_failed": True})
     assert (t["state"], t["level"]) == ("Right: STOP not confirmed", "problem")
-    left = TWO["left_arm"] | {"frozen": True, "stop_failed": True}
-    t = panel(frozen=True, status=TWO | {"left_arm": left})
+    left = TWO["arms"][0] | {"frozen": True, "stop_failed": True}
+    t = panel(frozen=True, status=TWO | {"arms": [left]})
     assert t["left"] == {"state": "Left: STOP not confirmed", "level": "problem"}
     assert t["level"] == "held" and t["hint"] == ["Press A or X again", "or press STOP"]
 

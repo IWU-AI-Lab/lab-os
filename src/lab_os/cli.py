@@ -23,11 +23,11 @@ from lab_os.hub.server import HTTPS_PORT, RESTART, create_brain_app
 from lab_os.personas import current_persona, load_persona
 from lab_os.quest_view import AdbReverse
 from lab_os.teleop.cli import (
+    ArmFinder,
     add_arm_args,
     any_real_arm,
-    arm_finder,
     close_arms,
-    make_loop,
+    make_arms,
     serve,
     use_config,
 )
@@ -230,7 +230,7 @@ def main(argv: list[str] | None = None) -> None:
         metavar="PLUGIN",
         help="turn this robot plug-in on with its fake robot, for development (repeatable: "
         f"{', '.join(sorted(robot_plugins.discover()))}; docs/dev/add-a-robot.md). An arm's fake "
-        "is driven when --arm names no arm",
+        "is driven when --arm names no arm. No real arm opens, except one that --arm names",
     )
     g = sub.add_parser(
         "green",
@@ -482,9 +482,12 @@ def main(argv: list[str] | None = None) -> None:
     fakes = [p for p in plugins if p.name in args.fake]
     if args.arm is None:  # --fake xarm: its software arm, when --arm names none
         args.arm = next((p.fake_arm for p in fakes if p.fake_arm), None)
+        if fakes and args.arm is None and not args.simulate:
+            args.arm = "fake"  # --fake raspbot: no real arm either
+    asked_for_fake = bool(fakes) or (args.arm or "").startswith("fake")
     # no --arm: the arms plugged in (quick job 61). Stops with a message if the venue or a named
     # arm doesn't fit this place.
-    loop = make_loop(args)
+    arms = make_arms(args)
     # a real arm on the network: other screens watch (and can STOP), only this computer drives
     local_control_only = args.host not in LOCAL_HOSTS and any_real_arm(args)
     venue = load_venue(args.venue)
@@ -494,7 +497,7 @@ def main(argv: list[str] | None = None) -> None:
         except config.ConfigError as e:
             raise SystemExit(str(e)) from None
     app = create_brain_app(
-        loop,
+        arms,
         venue,
         internet=InternetCheck(),
         mcp_port=args.mcp_port or None,
@@ -503,8 +506,9 @@ def main(argv: list[str] | None = None) -> None:
         local_control_only=local_control_only,
         recorder=Recorder(args.record) if args.record else None,
         drive_from=drive_from,
-        # no --arm and none plugged in: take an SO-101 plugged in later (quick job 73)
-        find_arm=arm_finder() if getattr(args, "auto_arm", False) and args.arm == "fake" else None,
+        # every other arm that is connected, now or later (quick job 73, issue #784). Not when a
+        # person asked for a fake robot (--arm fake, --fake): then no real arm opens
+        find_arm=None if asked_for_fake and not args.simulate else ArmFinder(),
         # the Quest's browser reaches it by USB (quick job 73); the test mode opens no device
         adb_reverse=None if args.simulate else AdbReverse(args.port),
         downloads=downloads.needed,  # the missing files come in the background (issue #771)
@@ -514,14 +518,10 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.record:
         log.info("recording the Arm Control input to %s", args.record)
-    if args.mcp_port and not loop.arm.name.startswith("fake") and not args.simulate:
-        log.warning("AI tools can move the REAL %s: Stop AI or Stop All stops them.", loop.arm.name)
-    if loop.left:
-        log.info(
-            "AI tools drive %s; they drive %s when they name it.",
-            loop.arm.name,
-            loop.left.arm.name,
-        )
+    names = [x.arm.name for x in arms.chosen]
+    if args.mcp_port and not names[0].startswith("fake") and not args.simulate:
+        real = " and ".join(names)
+        log.warning("AI tools can move the REAL %s: Stop AI or Stop All stops them.", real)
     if args.host not in LOCAL_HOSTS:
         log.info(
             "listening on %s: other computers on the network can open the hub",
@@ -530,8 +530,11 @@ def main(argv: list[str] | None = None) -> None:
         )
     if local_control_only:
         also = f" and {', '.join(sorted(drive_from))}" if drive_from else ""
-        arms = loop.arm.name + (f" and {loop.left.arm.name}" if loop.left else "")
-        log.info("Other screens are view-only for %s (STOP works); drive from here%s.", arms, also)
+        log.info(
+            "Other screens are view-only for %s (STOP works); drive from here%s.",
+            " and ".join(names),
+            also,
+        )
     elif drive_from and args.host in LOCAL_HOSTS:
         log.warning("--drive-from needs --host 0.0.0.0: other computers can't reach the hub yet.")
     try:
@@ -550,17 +553,23 @@ def main(argv: list[str] | None = None) -> None:
                 )
             )
     finally:  # Ctrl+C, or "Shut down lab-os" in the hub: the same letting go
-        close_arms(loop)
+        close_arms(arms)
         if not app[RESTART]["asked"]:  # and lab-os's own hub windows close (quick job 64)
             closed = launch.close_hub_windows(args.port)
             if closed:
                 print(f"\nclosed lab-os's hub window{'s' if closed > 1 else ''} ({closed})")
     print()
     if app[RESTART]["asked"]:  # Settings' "Restart Now": the same options, without --open
-        print(f"lab-os is restarting ({loop.arm.name} was let go); it starts again now.")
+        print(f"lab-os is restarting ({_let_go(arms)}); it starts again now.")
         os.execv(sys.executable, [sys.executable, "-m", "lab_os.cli", *_without_open(sys.argv[1:])])
     if app[SHUTDOWN].is_set():
-        print(f"lab-os was shut down from the hub; {loop.arm.name} was let go.")
+        print(f"lab-os was shut down from the hub; {_let_go(arms)}.")
+
+
+def _let_go(arms) -> str:
+    """ "so101-white and xarm1 were let go" """
+    names = arms.names()
+    return f"{' and '.join(names)} {'was' if len(names) == 1 else 'were'} let go"
 
 
 def _logs(args) -> None:

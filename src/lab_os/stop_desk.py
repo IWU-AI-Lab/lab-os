@@ -1,8 +1,8 @@
 """The STOP and Resume buttons (issue #750): what a press does. `lab_os.stops` keeps the marks.
 
 A press sets the marks first, so from that moment every way to move the robot refuses. Then it sends
-each robot's stop command itself: it waits for no running tool and no other robot. The arms of the
-teleop loop stop at once; each plug-in robot, and each program that moves a robot past the brain
+each robot's stop command itself: it waits for no running tool and no other robot. Every open
+arm stops at once; each plug-in robot, and each program that moves a robot past the brain
 (`RobotPlugin.end_programs`), stops in its own task.
 
 "STOP not confirmed": a robot's stop command failed or did not end in time, or a program did not say
@@ -30,8 +30,8 @@ NUMBERS = 10_000  # the brain remembers the numbers of this many STOPs
 
 
 class StopDesk:
-    def __init__(self, app: web.Application, loop) -> None:
-        self.app, self.loop = app, loop
+    def __init__(self, app: web.Application, arms) -> None:
+        self.app, self.arms = app, arms
         self._robots: dict[str, tuple[RobotPlugin, Desk | None]] = {}
         self._hosts: dict[str, str] = {}
         self._connected: dict[str, Callable[[str], bool]] = {}
@@ -62,16 +62,13 @@ class StopDesk:
             self._hosts[name] = hosts.get(name, "")
             self._connected[name] = connected
 
-    def _arms(self) -> list:
-        return [x for x in (self.loop, self.loop.left) if x is not None]
-
     def names(self) -> list[str]:
-        """Every robot that has a STOP: the loop's arms, then the plug-ins' robots."""
-        return list(dict.fromkeys([*(x.arm.name for x in self._arms()), *self._robots]))
+        """Every robot that has a STOP: every open arm, then the plug-ins' robots."""
+        return list(dict.fromkeys([*(x.arm.name for x in self.arms), *self._robots]))
 
     def connected(self) -> list[str]:
         """The robots that are connected now: Resume All and Resume AI are for all of them."""
-        arms = {x.arm.name: x.arm_connected for x in self._arms()}
+        arms = {x.arm.name: x.arm_connected for x in self.arms}
         return [n for n in self.names() if (arms[n] if n in arms else self._connected[n](n))]
 
     def desks(self) -> list[Desk]:
@@ -129,7 +126,7 @@ class StopDesk:
         bodies = {MARKS.body(t) for t in targets}
         robots = [n for n in names if ALL in targets or MARKS.body(n) in bodies]
         ai = AI in targets
-        for each in self._arms():
+        for each in self.arms:
             if each.arm.name in robots or (ai and each.motion_active):
                 try:
                     each.stop(by)
@@ -216,7 +213,7 @@ class StopDesk:
         """The `stops` message (docs/dev/protocol.md): each button's state, and what stops."""
         programs = self.programs()
         failed = self.failed | {p.robot for p in programs if p.stop_failed}
-        failed |= {x.arm.name for x in self._arms() if x.arm_connected and x.stop_failed}
+        failed |= {x.arm.name for x in self.arms if x.arm_connected and x.stop_failed}
 
         def target(name: str, ends: list[Program]) -> dict:
             return {

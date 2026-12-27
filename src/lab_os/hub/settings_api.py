@@ -10,14 +10,14 @@ from aiohttp import web
 from lab_os import config, settings
 from lab_os.asker import ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.devices import load_registry
-from lab_os.hub.app_state import BRAIN, TOOLS, TOOLS_LEFT, TOOLS_PROJECT, WAVES, Brain
+from lab_os.hub.app_state import BRAIN, TOOLS, TOOLS_PROJECT, WAVES, Brain
 from lab_os.hub.visitors import robots_here, spoken_name
 from lab_os.permissions import CHANGE_MODE, DEFAULT, PERMISSIONS, READ_ONLY, no_question
 from lab_os.speed_desk import MASTER_ONLY_A_PERSON
 from lab_os.speeds import LIMITS
 from lab_os.teleop.cli import LEFT_FAKE, teleop_floor_m
-from lab_os.teleop.server import LOOP, STOP_DESK, is_local, json_object
-from lab_os.tools.robot import Refused
+from lab_os.teleop.server import ARMS, STOP_DESK, is_local, json_object
+from lab_os.tools.robot import Refused, RobotTools
 from lab_os.venues import Venue, load_venue, visitors_venue_name
 
 log = logging.getLogger(__name__)
@@ -197,29 +197,26 @@ def switch_venue(app: web.Application, name: str | None) -> Venue:
     """Put the running brain in another venue (None = the one it started with): its limits for
     the robot tools and teleop (each robot's Max Speed, 1:1, the floor), what the hub hides,
     its cards. Read from the venue file now; lasts until the next switch or a restart. Raises
-    ValueError (a sentence) when the arm it drives isn't one of that venue's devices."""
-    brain, loop = app[BRAIN], app[LOOP]
+    ValueError (a sentence) when an open arm isn't one of that venue's devices."""
+    brain, arms = app[BRAIN], app[ARMS]
     try:
         venue = load_venue(name or brain.started_in)
     except config.ConfigError as e:
         raise ValueError(str(e)) from None
-    for each in (loop, loop.left):  # the second software arm (--left-arm fake) is in no venue
-        name = each.arm.name if each else None
-        if name and name != LEFT_FAKE and name not in venue.active_devices:
+    for name in arms.names():  # the second software arm (--left-arm fake) is in no venue
+        if name != LEFT_FAKE and name not in venue.active_devices:
             raise ValueError(
                 f"{name} isn't one of the {venue.name} venue's robots (active_devices in "
                 f"venues/{venue.name}.yaml), so I stayed in {brain.venue.name}."
             )
     brain.venue = venue
-    app[TOOLS].use_venue(venue)
-    if app[TOOLS_LEFT]:
-        app[TOOLS_LEFT].use_venue(venue)
+    for tools in app[TOOLS]:
+        tools.use_venue(venue)
     app[TOOLS_PROJECT].venue = venue
     LIMITS.use_venue(venue.name)  # each robot's Max Speed there
-    loop.use_one_to_one(venue.one_to_one)
-    loop.mapper.config.floor_m = teleop_floor_m(venue, loop.arm.name)
-    if loop.left:  # two arms at once: 1:1 came with use_one_to_one, the floor is per arm
-        loop.left.mapper.config.floor_m = teleop_floor_m(venue, loop.left.arm.name)
+    arms.use_one_to_one(venue.one_to_one)
+    for each in arms:  # the floor is for each arm
+        each.mapper.config.floor_m = teleop_floor_m(venue, each.arm.name)
     log.info("venue: now %s (visitor mode %s)", venue.name, "on" if venue.visitors else "off")
     return venue
 
@@ -227,14 +224,14 @@ def switch_venue(app: web.Application, name: str | None) -> Venue:
 def _facts(app: web.Application, venue: Venue) -> dict:
     """What the visitors' welcome may say: the place, what it is, the robot arms really plugged
     in now, the cards on the screen. Only real facts: the assistant words it."""
-    brain, loop = app[BRAIN], app[LOOP]
+    brain = app[BRAIN]
     try:
         place = config.load_place()  # re-read: the settings page may have changed it
     except (config.ConfigError, OSError):
         place = brain.place
     try:
         registry = load_registry()
-        names = robots_here(registry, loop.arm.name, loop.arm_connected)
+        names = robots_here(registry, {x.arm.name for x in app[ARMS] if x.arm_connected})
         robots = [spoken_name(n, registry.devices[n].kind) for n in names]
     except (config.ConfigError, OSError) as e:
         log.warning("visitor mode: no device list (%s)", e)
@@ -252,15 +249,15 @@ WAVE_REFUSED = {
 
 
 async def visitors_wave(app: web.Application) -> None:
-    """The wave for the visitors, with no question in the AI mode Ask (issue #777)."""
-    with no_question(app[TOOLS].name):
-        await _wave(app)
+    """The wave for the visitors, with no question in the AI mode Ask (issue #777): the right
+    hand's arm."""
+    with no_question(app[TOOLS].right.name):
+        await _wave(app, app[TOOLS].right)
 
 
-async def _wave(app: web.Application) -> None:
-    """Check the wave can run (raises ValueError with a sentence), then play it in the
-    background: the answer doesn't wait for the arm."""
-    tools = app[TOOLS]
+async def _wave(app: web.Application, tools: RobotTools) -> None:
+    """`tools`: the arm that waves. Check the wave can run (raises ValueError with a
+    sentence), then play it in the background: the answer doesn't wait for the arm."""
     who = tools.who_has_control()
     if who in WAVE_REFUSED:
         raise ValueError(WAVE_REFUSED[who])

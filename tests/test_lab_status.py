@@ -34,9 +34,9 @@ def test_the_report_has_only_real_facts():
 @pytest.mark.documents
 def test_limits_off_and_warm_servos_are_warnings():
     app = make_app(venue=replace(VENUE, floor=False))
-    from lab_os.teleop.server import LOOP
+    from lab_os.teleop.server import ARMS
 
-    loop = app[LOOP]
+    loop = app[ARMS].right
     loop.health = {"elbow_flex": {"temp_c": 63.0, "load_pct": 10.0, "volts": 12.0}}
     w = lab_status(app)["warnings"]
     assert "safety limit switched off in this venue: floor" in w
@@ -66,11 +66,11 @@ async def test_the_hub_chat_and_ai_tools_get_it(aiohttp_client):
 
 @pytest.mark.documents
 async def test_an_unplugged_arm_is_a_warning_and_the_api_says_disconnected(aiohttp_client):
-    from lab_os.teleop.server import LOOP
+    from lab_os.teleop.server import ARMS
 
     app = make_app()
     client = await aiohttp_client(app)
-    loop = app[LOOP]
+    loop = app[ARMS].right
     loop.arm.plugged = False
     loop.check_link(100.0, force=True)
     r = lab_status(app)
@@ -85,11 +85,11 @@ async def test_an_unplugged_arm_is_a_warning_and_the_api_says_disconnected(aioht
 @pytest.mark.documents
 async def test_a_stop_that_is_not_confirmed_is_a_warning(aiohttp_client):
     """Issue #623: a STOP from a page fails, then a second one works."""
-    from lab_os.teleop.server import LOOP, handle_message
+    from lab_os.teleop.server import ARMS, handle_message
 
     app = make_app()
     client = await aiohttp_client(app)
-    arm = app[LOOP].arm
+    arm = app[ARMS].right.arm
     works = arm.stop
 
     def broken():

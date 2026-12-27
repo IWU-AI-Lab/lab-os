@@ -4,7 +4,7 @@
 //   - Controllers: right grip = clutch, trigger = gripper, A/X = stop, right thumbstick up/down =
 //     speed. Left grip held = move and turn the 3D arm (e.g. onto the real one), Y = put it in
 //     front of you (arm-place.js).
-//   - Two arms at once (the brain's status has `left_arm`; preview 3): each controller drives its
+//   - Two arms at once (one of the brain's `arms` has the hand "left"; issue #784: any two arms): each controller drives its
 //     own arm, grip = clutch, trigger = gripper, A or X stops both. Hold Y: each grip moves its own
 //     3D arm instead, and the real arms hold (arm-moves.js); a short tap of Y puts both in front of
 //     you, side by side. Each hand's position is sent from its own 3D arm's base. Bare hands drive

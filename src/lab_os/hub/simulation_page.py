@@ -23,7 +23,7 @@ from lab_os.devices import load_registry
 from lab_os.hub.hub_devices import HUB_DEVICES
 from lab_os.hub.live_devices import simulated_devices
 from lab_os.robots.fake import FakeArm
-from lab_os.teleop.server import LOOP, ROBOT_PLUGINS, json_object
+from lab_os.teleop.server import ARMS, ROBOT_PLUGINS, json_object
 
 log = logging.getLogger(__name__)
 
@@ -40,11 +40,9 @@ def apply(app: web.Application) -> None:
     arm as a real one)."""
     st = simulation.state()
     app[HUB_DEVICES].simulate(st.devices)
-    loop = app[LOOP]
-    for each in (loop, loop.left):
-        arm = each.arm if each is not None else None
-        if isinstance(arm, FakeArm):
-            arm.plugged = arm.name not in st.unplugged
+    for each in app[ARMS]:
+        if isinstance(each.arm, FakeArm):
+            each.arm.plugged = each.arm.name not in st.unplugged
     for p in app.get(ROBOT_PLUGINS, ()):
         if p.simulate:
             p.simulate(app, set(st.unplugged))

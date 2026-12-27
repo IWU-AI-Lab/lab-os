@@ -18,7 +18,8 @@ from lab_os import config
 from lab_os.activity import ACTIVITY
 from lab_os.ai.tools import REPLACED
 from lab_os.asker import AI_TOOL
-from lab_os.hub.server import AI_TASK, BRAIN, LOOP, ROBOT_TOOLS, TOOLS, take_new_arm
+from lab_os.hub.new_arms import take_new_arms
+from lab_os.hub.server import AI_TASK, ARMS, BRAIN, ROBOT_TOOLS, TOOLS
 from lab_os.new_arm import NEW_ARM, StartArm
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import TeleopLoop
@@ -27,9 +28,9 @@ from lab_os.tools.robot import Refused
 
 @pytest.fixture(autouse=True)
 def only_when_asked(monkeypatch):
-    """The tests call take_new_arm themselves, and need no 5 s with a still arm."""
-    monkeypatch.setattr("lab_os.hub.server.NEW_ARM_EVERY_S", 3600)
-    monkeypatch.setattr("lab_os.hub.server.NEW_ARM_QUIET_S", 0)
+    """The tests call take_new_arms themselves, and need no 5 s with a still arm."""
+    monkeypatch.setattr("lab_os.hub.new_arms.EVERY_S", 3600)
+    monkeypatch.setattr("lab_os.hub.new_arms.QUIET_S", 0)
 
 
 def task_on(app, server):
@@ -44,18 +45,18 @@ async def test_a_task_ends_and_the_real_arm_stays_still(aiohttp_server, aiohttp_
     server = await aiohttp_server(scripted([call("gripper", open_pct=100)], [], delay=3.0))
     task = task_on(app, server)
     await aiohttp_client(app)
-    fake, before = app[TOOLS].name, dict(new.joints)
+    fake, before = app[TOOLS].right.name, dict(new.joints)
     task.start("Open the gripper", "arm", fake)
     await asyncio.sleep(0.2)  # the AI thinks
-    assert await take_new_arm(app)
+    assert await take_new_arms(app)
     t0 = time.monotonic()
     out = await ended(task, within_s=1.0)
     assert time.monotonic() - t0 < 1.0  # at once, not after the AI's answer
     assert out["result"] == "stopped" and out["message"] == NEW_ARM  # the Task panel
     assert out["robot"] == fake
     assert new.joints == before
-    assert app[LOOP].stops == 0  # no STOP: the other requests go on
-    assert app[TOOLS].calls.entries[-1]["result"]["message"] == NEW_ARM  # AI Control
+    assert app[ARMS].right.stops == 0  # no STOP: the other requests go on
+    assert app[TOOLS].right.calls.entries[-1]["result"]["message"] == NEW_ARM  # AI Control
     line = f"so101-white was plugged in, so the AI task on {fake} ended"
     assert line in capsys.readouterr().out
     assert line in [e["text"] for e in app[ACTIVITY].recent()]  # the Command Center
@@ -68,7 +69,7 @@ async def test_a_task_on_another_robot_goes_on(aiohttp_server, aiohttp_client):
     await aiohttp_client(app)
     task.start("Look", "arm", app[ROBOT_TOOLS][0].name)
     await asyncio.sleep(0.1)
-    assert await take_new_arm(app)
+    assert await take_new_arms(app)
     assert (await ended(task))["result"] == "done"
 
 
@@ -78,8 +79,8 @@ async def test_a_program_on_the_fake_arm_ends(aiohttp_client):
     server, before = app[BRAIN].chat.tools.server, dict(new.joints)
     code = "arm_status()\nwhile True:\n    wait(0.05)\n"
     program = asyncio.create_task(server.call_tool("run_program", {"code": code}))
-    await until(lambda: any(e["tool"] == "arm_status" for e in app[TOOLS].calls.entries))
-    assert await take_new_arm(app)
+    await until(lambda: any(e["tool"] == "arm_status" for e in app[TOOLS].right.calls.entries))
+    assert await take_new_arms(app)
     out = json.loads((await asyncio.wait_for(program, 5)).content[0].text)
     assert out["result"] == "stopped" and out["error"] == NEW_ARM
     assert new.joints == before
@@ -98,7 +99,7 @@ async def test_a_program_that_did_not_use_the_arm_ends_at_its_first_use(aiohttp_
     first = run("wait(0.6)\ngripper(100)", "one")
     second = run("wait(0.6)\nresult = 'ok'", "two")
     await asyncio.sleep(0.2)
-    assert await take_new_arm(app)
+    assert await take_new_arms(app)
     out = json.loads((await asyncio.wait_for(first, 5)).content[0].text)
     assert out["result"] == "stopped" and out["error"] == NEW_ARM and new.joints == before
     out = json.loads((await asyncio.wait_for(second, 5)).content[0].text)
@@ -108,12 +109,12 @@ async def test_a_program_that_did_not_use_the_arm_ends_at_its_first_use(aiohttp_
 async def test_a_pick_ends_between_two_moves(aiohttp_client, monkeypatch):
     app, new, _ = _app_with_a_new_arm()
     await aiohttp_client(app)
-    tools, before = app[TOOLS], dict(new.joints)
+    tools, before = app[TOOLS].right, dict(new.joints)
     gripper = tools.gripper
 
     async def then_a_real_arm(open_pct, arm=None):  # pick_at's first step
         out = await gripper(open_pct, arm)
-        assert await take_new_arm(app)
+        assert await take_new_arms(app)
         return out
 
     monkeypatch.setattr(tools, "gripper", then_a_real_arm)
@@ -129,12 +130,12 @@ async def test_a_pick_ends_between_two_moves(aiohttp_client, monkeypatch):
 async def test_an_ai_tools_next_move_is_refused_once(aiohttp_client):
     app, new, _ = _app_with_a_new_arm()
     await aiohttp_client(app)
-    tools, before = app[TOOLS], dict(new.joints)
+    tools, before = app[TOOLS].right, dict(new.joints)
     assert (
         app[BRAIN].chat.tools.server.mcp_sessions is tools.mcp_sessions
     )  # the MCP server fills it
     tools.mcp_sessions.update({"claude", "codex"})
-    assert await take_new_arm(app)
+    assert await take_new_arms(app)
     for session in ("claude", "codex"):
         token = AI_TOOL.set(session)
         try:
@@ -156,10 +157,10 @@ async def test_an_ai_tools_next_move_is_refused_once(aiohttp_client):
 async def test_an_ai_tool_that_came_later_is_not_refused(aiohttp_client):
     app, _, _ = _app_with_a_new_arm()
     await aiohttp_client(app)
-    assert await take_new_arm(app)
+    assert await take_new_arms(app)
     token = AI_TOOL.set("later")
     try:
-        assert (await app[TOOLS].call("gripper", open_pct=100))["result"] != "stopped"
+        assert (await app[TOOLS].right.call("gripper", open_pct=100))["result"] != "stopped"
     finally:
         AI_TOOL.reset(token)
 
@@ -168,13 +169,15 @@ async def test_a_questions_next_move_does_not_start(full, monkeypatch):
     app, ask, script, seen = full
     new = FakeArm(name="so101-white")
     new.connect()
+    app[ARMS].stand_in = app[ARMS].right.arm.name
     before = dict(new.joints)
     tools, run = app[BRAIN].chat.tools, app[BRAIN].chat.tools.call
 
     async def then_a_real_arm(name, arguments):
         out = await run(name, arguments)
-        app[LOOP].adopt(TeleopLoop(arm=new, inputs=app[LOOP].inputs))
-        app[TOOLS].use_arm()
+        if app[ARMS].stand_in:
+            app[ARMS].replace_stand_in(TeleopLoop(arm=new, inputs=app[ARMS].inputs))
+            app[TOOLS].right.use_arm()
         return out
 
     monkeypatch.setattr(tools, "call", then_a_real_arm)

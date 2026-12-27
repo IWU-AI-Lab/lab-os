@@ -4,15 +4,15 @@
 //   | problem (red: a STOP that is not confirmed, issue #623, or not sent, issue #751)
 // Plain words, no dot separators (docs/design/DESIGN.md → "Don't").
 
-// Two arms at once (status.left_arm, preview 3): `left` is the left arm's {state, level}, and `state`
+// Two arms at once (one of status.arms has the hand "left"): `left` is the left arm's {state, level}, and `state`
 // says "Right …"; the panel draws the left one on the left. Bare hands drive only the right arm.
 
 /** This screen may not drive this arm: none of them, or not this one of the two (issue #777). */
 const viewOnly = (s, arm) => s.may_drive === false || (!!s.may_drive_arms && !s.may_drive_arms.includes(arm));
 
-/** The left arm's state (two arms at once), from status.left_arm. `barred`: this screen drives only the right one. */
+/** The left arm's state (two arms at once), from status.arms. `barred`: this screen drives only the right one. */
 function leftText(l, barred) {
-  return l.connected === false ? ["Left disconnected", "offline"]
+  return l.connected === false ? ["Left: Not connected", "offline"]
     : l.stop_failed ? ["Left: STOP not confirmed", "problem"]
     : barred ? ["Left: view only", "warning"]
     : l.stopped ? ["Left stopped", "held"] // a STOP is on (issue #750)
@@ -40,7 +40,7 @@ export function panelText(feed, noController, source, moving = false, off = null
     const [state, how] = notSent.rows;
     return { ...one, state, level: "problem", hint: notSent.closable ? [how, "Press here to close"] : [how], left: null };
   }
-  const l = feed?.status?.left_arm;
+  const l = feed?.status?.arms?.find((a) => a.hand === "left");
   if (!l || (noController && !l.stop_failed)) {
     delete one.release;
     return { ...one, left: null };
@@ -48,7 +48,7 @@ export function panelText(feed, noController, source, moving = false, off = null
   const barred = feed.status.may_drive !== false && viewOnly(feed.status, l.name);
   const [state, level] = leftText(l, barred);
   const hands = source === "hands";
-  const oneToOne = feed.status.mode === "one_to_one";
+  const oneToOne = (feed.status.hand_mode ?? feed.status.mode) === "one_to_one";
   // an arm that waits for its grip to be let go: the hint says it, as with one arm (issue #628)
   const { may_drive: may, control } = feed.status;
   const free = may !== false && control !== "ai" && control !== "other";
@@ -61,7 +61,8 @@ export function panelText(feed, noController, source, moving = false, off = null
       : oneToOne ? ["1:1: each hand in its ball", "hold grip = move", "Y + grip = move 3D arm", "A or X = stop both"]
         : ["Grip = move its arm", "trigger = gripper", "Y + grip = move 3D arm", "A or X = stop both"];
   const right = one.release ? "Stopped: let go" : one.state;
-  const words = right.startsWith("Reach the gripper: ")
+  const words = feed.status.arm?.connected === false && !noController ? "Right: Not connected"
+    : right.startsWith("Reach the gripper: ")
     ? `Right: reach the gripper ${right.slice("Reach the gripper: ".length)}`
     : one.level === "problem" ? `Right: ${right}`
     : `Right ${right.charAt(0).toLowerCase()}${right.slice(1)}`;

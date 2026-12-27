@@ -13,9 +13,10 @@ from lab_os.hub import server as hub_server
 from lab_os.hub import shutdown_api
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop import cli as teleop_cli
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, Motion, TeleopLoop
 from lab_os.teleop.messages import JointFrame
-from lab_os.teleop.server import LOOP, SHUTDOWN
+from lab_os.teleop.server import ARMS, SHUTDOWN
 from lab_os.tools.robot import Refused
 
 
@@ -63,11 +64,11 @@ async def test_shut_down_stops_the_move_tells_every_page_then_stops(aiohttp_clie
     hub, _ = await page(client, "desk")
     monitor = await client.ws_connect("/ws?role=monitor")
     motion = Motion(path=[{"shoulder_pan": 45.0}], deg_per_s=1.0)
-    app[LOOP].start_motion(motion)
+    app[ARMS].right.start_motion(motion)
 
     resp = await client.post("/api/shutdown", json={"from": "desk"})
     assert resp.status == 200 and (await resp.json())["ok"]
-    assert motion.result == "lab-os is shutting down" and app[LOOP].frozen
+    assert motion.result == "lab-os is shutting down" and app[ARMS].right.frozen
     told = await next_of(hub, "brain_off")
     assert told["from"] == "desk" and told["time_ms"] > 0
     assert (await next_of(monitor, "brain_off"))["from"] == "desk"
@@ -142,7 +143,7 @@ async def test_after_the_shutdown_starts_the_ai_tools_cant_move(aiohttp_client):
     """F.9: the arm went limp, but the AI's next small move started during the ~30 s wait."""
     app = make_app()
     client = await aiohttp_client(app)
-    tools = app[hub_server.TOOLS]
+    tools = app[hub_server.TOOLS].right
     await client.post("/api/shutdown", json={"from": "desk"})
     for tool, args in (
         ("move_joints", {"joints": {"shoulder_pan": 10.0}}),
@@ -153,14 +154,14 @@ async def test_after_the_shutdown_starts_the_ai_tools_cant_move(aiohttp_client):
         with pytest.raises(Refused, match="lab-os is shutting down"):
             await tools.call(tool, **args)
     with pytest.raises(RuntimeError, match="shutting down"):
-        app[LOOP].start_motion(Motion(path=[{"shoulder_pan": 10.0}]))
+        app[ARMS].right.start_motion(Motion(path=[{"shoulder_pan": 10.0}]))
     assert (await tools.call("stop"))["result"] == "stopped"  # STOP still answers
 
 
 async def test_a_move_that_was_running_says_why_it_stopped(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
-    tools = app[hub_server.TOOLS]
+    tools = app[hub_server.TOOLS].right
     move = asyncio.create_task(tools.call("move_joints", joints={"shoulder_pan": 25.0}))
     await asyncio.sleep(0.2)
     await client.post("/api/shutdown", json={"from": "desk"})
@@ -200,9 +201,10 @@ def test_both_arms_stop_for_good():
     right.connect()
     left.connect()
     loop = TeleopLoop(arm=right, inputs=InputState())
-    loop.left = TeleopLoop(arm=left, inputs=loop.inputs, is_left=True)
-    loop.shut_down("lab-os is shutting down")
-    assert loop.left.shutting_down == "lab-os is shutting down" and loop.left.frozen
+    other = TeleopLoop(arm=left, inputs=loop.inputs)
+    Arms(loop, other).shut_down("lab-os is shutting down")
+    for each in (loop, other):
+        assert each.shutting_down == "lab-os is shutting down" and each.frozen
 
 
 async def test_serve_ends_quickly_with_pages_open(unused_tcp_port):

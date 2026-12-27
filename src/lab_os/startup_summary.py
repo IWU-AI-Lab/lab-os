@@ -80,9 +80,10 @@ def test_mode_line() -> Line | None:
     )
 
 
-def arms_line(loop) -> Line:
-    """The arms the brain drives: real, simulated, or the fake arm."""
-    arms = [loop.arm] + ([loop.left.arm] if loop.left else [])
+def arms_line(open_arms) -> Line:
+    """The arms of the two hands at the start: real, simulated, or the fake arm. The other arms
+    that are connected open a moment later."""
+    arms = [x.arm for x in open_arms.chosen]
 
     def say(arm, side: str) -> str:
         if config.simulating():
@@ -95,7 +96,7 @@ def arms_line(loop) -> Line:
 
     text = ", ".join(say(a, "left, " if i else "") for i, a in enumerate(arms))
     if all(a.name.startswith("fake") for a in arms) and not config.simulating():
-        return Line("warn", "Arms", f"{text}. No SO-101 opened: --arm names one.")
+        return Line("warn", "Arms", f"{text}. No real arm is open.")
     return Line("ok", "Arms", text)
 
 
@@ -189,15 +190,15 @@ def lines(start: Start, place: config.Place, registry: devices.Registry) -> list
     """Every line of the summary, in order."""
     from lab_os.hub.app_state import BRAIN
     from lab_os.hub.server import HTTPS_PORT
-    from lab_os.teleop.server import LOOP
+    from lab_os.teleop.server import ARMS
 
     app, args = start.app, start.args
-    brain, loop = app[BRAIN], app[LOOP]
+    brain, arms = app[BRAIN], app[ARMS]
     out = addresses(args.port, args.host, args.mcp_port, app.get(HTTPS_PORT, 0))
     test = test_mode_line()
     out += [test] if test else []
-    out.append(place_line(place, brain.venue, loop.speed_scale))
-    out.append(arms_line(loop))
+    out.append(place_line(place, brain.venue, arms.slider))
+    out.append(arms_line(arms))
     out += logparts.summary_lines(start)  # the modules' own lines (the Raspbot)
     out.append(cameras_line(registry))
     out += ai_lines(brain)

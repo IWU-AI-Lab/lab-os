@@ -33,7 +33,7 @@ export function gate(s, buttons, line) {
     b.title = why || b.dataset.ownTitle;
   }
   if (line) {
-    const arms = [s.arm?.name, s.left_arm?.name].filter(Boolean), held = arms.filter((a) => s.may_drive_arms && !s.may_drive_arms.includes(a));
+    const arms = [s.arm?.name, s.arms?.find((a) => a.hand === "left")?.name].filter(Boolean), held = arms.filter((a) => s.may_drive_arms && !s.may_drive_arms.includes(a));
     line.textContent = why || (held.length ? `This device may not drive ${held.join(" and ")}: it holds still.` : "");
     line.hidden = !line.textContent;
   }

@@ -5,9 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from lab_os.hub.new_arms import take_new_arms
 from lab_os.hub.server import Assistant, create_brain_app, hub_modules, reset_after_s
 from lab_os.robots.fake import FakeArm
+from lab_os.teleop.cli import ArmFinder
 from lab_os.teleop.loop import InputState, TeleopLoop
+from lab_os.teleop.server import ARMS
 from lab_os.venues import Venue
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "lab_os"
@@ -169,12 +172,11 @@ async def test_status_says_in_use_while_the_ai_tools_move(aiohttp_client):
 
     app = make_app()
     client = await aiohttp_client(app)
-    from lab_os.teleop.server import LOOP
 
-    app[LOOP].start_motion(Motion(path=[{"shoulder_pan": 45.0}], deg_per_s=1.0))
+    app[ARMS].right.start_motion(Motion(path=[{"shoulder_pan": 45.0}], deg_per_s=1.0))
     st = await (await client.get("/api/status")).json()
     assert st["in_use"] == ["ai"] and st["arm"]["control"] == "ai"
-    app[LOOP].stop()
+    app[ARMS].right.stop()
 
 
 # ---------- quick job 73: an arm plugged in after the start ----------
@@ -185,29 +187,37 @@ def _app_with_a_new_arm(**kw):
     new.connect()
     looks = []
 
-    def find(loop, venue):
-        looks.append(venue.name)
-        return TeleopLoop(arm=new, inputs=loop.inputs) if new.plugged else None
+    class Finder(ArmFinder):
+        def look(self, venue, have):
+            there = new.plugged and new.name not in have
+            self.to_open, self.waiting = [new.name] if there else [], {}
 
-    return make_app(find_arm=find, **kw), new, looks
+        def open(self, name, venue, inputs):
+            looks.append(venue.name)
+            return TeleopLoop(arm=new, inputs=inputs)
+
+    app = make_app(find_arm=Finder(), **kw)
+    arms = app[ARMS]
+    arms.stand_in = arms.right.arm.name  # as `lab-os serve` with no arm plugged in
+    return app, new, looks
 
 
 @pytest.fixture
 def no_looking_by_itself(monkeypatch):
-    """The tests call take_new_arm themselves: the brain's own looking waits."""
-    monkeypatch.setattr("lab_os.hub.server.NEW_ARM_EVERY_S", 3600)
+    """The tests call take_new_arms themselves: the brain's own looking waits."""
+    monkeypatch.setattr("lab_os.hub.new_arms.EVERY_S", 3600)
 
 
 async def test_an_arm_plugged_in_after_the_start_is_taken(aiohttp_client, no_looking_by_itself):
-    from lab_os.hub.server import LOOP, TOOLS, take_new_arm
+    from lab_os.hub.server import TOOLS
 
     app, new, looks = _app_with_a_new_arm()
     client = await aiohttp_client(app)
-    fake = app[LOOP].arm
-    assert await take_new_arm(app)
-    assert app[LOOP].arm is new and app[TOOLS].arm is new  # the AI tools drive it too
+    fake = app[ARMS].right.arm
+    assert await take_new_arms(app)
+    assert app[ARMS].right.arm is new and app[TOOLS].right.arm is new  # the AI tools drive it too
     assert not fake.connected  # the fake arm was let go
-    assert app[LOOP].frozen  # held where it is until input starts it
+    assert app[ARMS].right.frozen  # held where it is until input starts it
     arm = await (await client.get("/api/arm")).json()
     assert arm["name"] == "so101-white"  # the pages show the new arm
     assert looks
@@ -216,39 +226,41 @@ async def test_an_arm_plugged_in_after_the_start_is_taken(aiohttp_client, no_loo
 async def test_no_new_arm_while_someone_drives_the_fake_one(aiohttp_client, no_looking_by_itself):
     import time
 
-    from lab_os.hub.server import LOOP, take_new_arm
     from lab_os.teleop.server import CONTROL
 
     app, new, looks = _app_with_a_new_arm()
     await aiohttp_client(app)
-    fake = app[LOOP].arm
+    fake = app[ARMS].right.arm
     app[CONTROL]["ws"] = object()  # a teleop page has control
-    assert not await take_new_arm(app) and app[LOOP].arm is fake and not looks
+    assert not await take_new_arms(app) and app[ARMS].right.arm is fake and not looks
     app[CONTROL]["ws"] = None
-    app[LOOP].last_command_t = time.monotonic()  # it moved a moment ago (a wave between steps)
-    assert not await take_new_arm(app) and app[LOOP].arm is fake
-    app[LOOP].last_command_t = -1e9
+    app[
+        ARMS
+    ].right.last_command_t = time.monotonic()  # it moved a moment ago (a wave between steps)
+    assert not await take_new_arms(app) and app[ARMS].right.arm is fake
+    app[ARMS].right.last_command_t = -1e9
     new.plugged = False  # nothing plugged in: nothing changes
-    assert not await take_new_arm(app) and app[LOOP].arm is fake
+    assert not await take_new_arms(app) and app[ARMS].right.arm is fake
 
 
-def test_the_brain_looks_for_new_arms_only_when_it_chose_the_fake_arm():
-    """--arm fake (or --arm so101-white) is what the builder asked for: kept. No --arm and none
-    plugged in: it looks (lab_os.cli passes arm_finder())."""
-    src = (SRC / "cli.py").read_text()
-    assert 'arm_finder() if getattr(args, "auto_arm", False) and args.arm == "fake"' in src
+async def test_an_arm_that_somebody_asked_for_keeps_its_place(aiohttp_client, no_looking_by_itself):
+    """--arm fake (or --arm so101-white) was asked for: a new arm opens beside it."""
+    app, _, _ = _app_with_a_new_arm()
+    app[ARMS].stand_in = ""
+    await aiohttp_client(app)
+    assert await take_new_arms(app)
+    assert app[ARMS].names() == ["fake-arm", "so101-white"]
+    assert app[ARMS].right.arm.name == "fake-arm" and app[ARMS].left is None
 
 
 async def test_the_brain_looks_by_itself(aiohttp_client, monkeypatch):
     import asyncio
 
-    from lab_os.hub.server import LOOP
-
-    monkeypatch.setattr("lab_os.hub.server.NEW_ARM_EVERY_S", 0.05)
+    monkeypatch.setattr("lab_os.hub.new_arms.EVERY_S", 0.05)
     app, new, _ = _app_with_a_new_arm()
     await aiohttp_client(app)
     for _ in range(100):
-        if app[LOOP].arm is new:
+        if app[ARMS].right.arm is new:
             break
         await asyncio.sleep(0.02)
-    assert app[LOOP].arm is new
+    assert app[ARMS].right.arm is new

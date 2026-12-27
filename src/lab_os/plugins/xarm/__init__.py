@@ -10,9 +10,9 @@ from pathlib import Path
 from lab_os.plugins.base import MonitorKind, Requirements, RobotPlugin, arm_top_speeds, stop_arms
 
 
-async def _stop(app, _robot: str) -> None:
+async def _stop(app, robot: str) -> None:
     """Its arms stop through the shared teleop loop (STOP, the freeze)."""
-    stop_arms(app, ("xarm1s",), "STOP")
+    stop_arms(app, ("xarm1s",), robot)
 
 
 def _fake(name: str = "fake-xarm1"):
@@ -29,6 +29,23 @@ def _make_arm(name: str, _device):
     from lab_os.plugins.xarm.driver import XArm
 
     return XArm(name=name, device_name=name, allow_motion=True)
+
+
+def _plugged_in(device) -> bool:
+    """Its USB is there: a HID device, not a serial port. Opens nothing."""
+    from lab_os import devices
+
+    if not device.usb:
+        return False
+    try:
+        return bool(devices.find_usb_device(device.name, None, devices.hid_enumerate))
+    except (
+        LookupError,
+        devices.PortNotAllowed,
+        ImportError,
+        OSError,
+    ):  # ImportError: no hidapi here
+        return False
 
 
 def _setup(registry, extras: bool = True) -> list:
@@ -61,6 +78,7 @@ PLUGIN = RobotPlugin(
     setup=_setup,
     arm_kinds={"xarm1s": "xArm"},
     make_arm=_make_arm,
+    arm_plugged_in=_plugged_in,
     simulated_arm=_fake,
     fake_arms={"fake-xarm1": _fake},
     fake_arm="fake-xarm1",

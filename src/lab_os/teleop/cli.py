@@ -7,13 +7,15 @@ import logging
 import shutil
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from aiohttp import web
 
 from lab_os import REPO_ROOT, config, term
+from lab_os import devices as lab_devices
 from lab_os import plugins as robot_plugins
 from lab_os.devices import PortNotAllowed, load_registry, plugged_in_arms, table_z_cm
 from lab_os.kinematics import kinematics_for
@@ -22,6 +24,7 @@ from lab_os.robots.base import Arm, MotorsNotAnswering
 from lab_os.robots.profiles import profile_for
 from lab_os.robots.simulated import SimulatedArm
 from lab_os.speeds import LIMITS, START_SPEED
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.mapping import MODES, ClutchMapper, MappingConfig
 from lab_os.teleop.messages import JointFrame, parse_frame, parse_joint_frame
@@ -121,10 +124,15 @@ def simulated_arm(name: str) -> Arm:
 
 
 def simulated_arms() -> list[str]:
-    """The arms the test mode drives without --arm: the SO-101 followers in devices.yaml, the
-    not-borrowed ones first (so101-white drives, so101-green is the left arm)."""
-    devs = [d for d in load_registry().devices.values() if d.kind == "so101" and not d.off_limits]
-    return [d.name for d in sorted(devs, key=lambda d: d.borrowed)]
+    """The arms the test mode starts with, without --arm: the SO-101 followers in devices.yaml, the
+    not-borrowed ones first (so101-white drives, so101-green is the left arm), then the arms of
+    other models. Without the ones unplugged on the Simulation page, unless all are."""
+    registry = load_registry()
+    devs = [d for d in registry.devices.values() if _driver(d.kind) and not d.off_limits]
+    devs = [d for d in devs if d.ports or d.usb]  # one that was never built is not there
+    names = [d.name for d in sorted(devs, key=lambda d: (d.kind != "so101", d.borrowed))]
+    here = [n for n in names if lab_devices.arm_plugged_in(registry.devices[n])]
+    return here or names[:1]
 
 
 def _make_arm(name: str, venue) -> Arm:
@@ -177,13 +185,16 @@ LEFT_FAKE = "fake-left"  # `--left-arm fake`: a second software SO-101, by its o
 def _open_arm(option: str, name: str, venue) -> Arm:
     """Make and connect the arm `name` (from --arm or --left-arm), or stop with a sentence."""
     arm = SimulatedArm(name=LEFT_FAKE) if option == "--left-arm" and name == "fake" else None
-    arm = arm or _make_arm(name, venue)
     try:
+        arm = arm or _make_arm(name, venue)
         arm.connect()
     except (PortNotAllowed, LookupError) as e:  # in use by LeLab, unplugged, no calibration file
         raise SystemExit(f"{option} {name}: not opened. {e}") from None
     except MotorsNotAnswering as e:  # USB there, motor power off (lab check N.17)
         raise SystemExit(f"{name}: {e}") from None
+    except Exception as e:  # no calibration, no permission for its USB, a missing library
+        log.debug("%s: not opened", name, exc_info=True)
+        raise SystemExit(f"{option} {name}: not opened. {e}") from None
     return arm
 
 
@@ -221,10 +232,10 @@ def _arm_loop(arm: Arm, venue, speed: float, inputs: InputState, hand: str) -> T
     )
 
 
-def make_loop(args) -> TeleopLoop:
-    """The teleop loop for the arm, venue and speed in `args` (see `add_arm_args`). With
-    --left-arm: two arms at once, the right controller drives --arm and the left one the other
-    (`TeleopLoop.left`)."""
+def make_arms(args) -> Arms:
+    """The arms, venue and speed in `args` (see `add_arm_args`): --arm for the right hand and, with
+    --left-arm, one for the left hand. `lab-os serve` then opens every other arm that is connected
+    (`ArmFinder`), and a person chooses on Arm Control."""
     try:
         venue = load_venue(args.venue)
         LIMITS.load(venue.name)  # each robot's Max Speed here, and the Master Max Speed
@@ -288,45 +299,73 @@ def make_loop(args) -> TeleopLoop:
         log.warning(
             "LIMITS OFF in venue %s: %s (Settings → Safety Limits and Shut Down)", venue.name, off
         )
-    inputs = InputState()  # shared: one input page, one dead-man rule for both arms
-    loop = _arm_loop(arm, venue, speed, inputs, hand="right")
-    loop.on_tick = None if args.quiet else _make_printer()
-    if left:
-        loop.left = _arm_loop(left, venue, speed, inputs, hand="left")
-        loop.left.is_left = True
-    return loop
+    inputs = InputState()  # shared: one input page, one dead-man rule for every arm
+    right = _arm_loop(arm, venue, speed, inputs, hand="right")
+    right.on_tick = None if args.quiet else _make_printer()
+    arms = Arms(right, _arm_loop(left, venue, speed, inputs, hand="left") if left else None)
+    if args.auto_arm and args.arm == "fake":
+        arms.stand_in = arm.name  # the first arm that is plugged in later takes its place
+    return arms
 
 
-def arm_finder() -> Callable[[TeleopLoop, Venue], TeleopLoop | None]:
-    """An SO-101 plugged in after the brain started on the fake arm (quick job 73): the same
-    rules as at the start (`plugged_in_arms`: never a borrowed arm, the green set). The finder
-    returns a loop for the first one that opens (the brain then `adopt`s it), or None. A plugged-in
-    arm that won't open (LeLab has it, no calibration) is said once per reason."""
-    said: dict[str, str] = {}
+class ArmNotOpened(RuntimeError):
+    """This arm did not open; the message is a sentence with the reason."""
 
-    def find(loop: TeleopLoop, venue: Venue) -> TeleopLoop | None:
+
+@dataclass
+class ArmFinder:
+    """The arms that are plugged in now and not open (quick job 73, issue #784): `lab-os serve`
+    looks every few seconds. The same rules as at the start: `to_open` are the ones that the brain
+    opens by itself, never a borrowed arm (the green set)."""
+
+    to_open: list[str] = field(default_factory=list)
+    # the others → why a person can't choose this one now, or "" (a borrowed arm that is free)
+    waiting: dict[str, str] = field(default_factory=dict)
+
+    def look(self, venue: Venue, have: Iterable[str]) -> None:
+        """`have`: the arms that are open. It opens nothing."""
+        self.to_open, self.waiting = [], {}
         try:
-            here = plugged_in_arms(load_registry(), venue.active_devices)
+            registry = load_registry()
         except config.ConfigError:
-            return None
-        for name in set(said) - set(here):
-            del said[name]  # unplugged again: say it again next time
-        for name in here:
-            try:
-                arm = _open_arm("--arm", name, venue)
-            except SystemExit as e:
-                if said.get(name) != str(e):
-                    said[name] = str(e)
-                    log.warning("%s is plugged in, but %s", name, e)
+            return
+        for d in registry.devices.values():
+            if d.name in have or d.off_limits or _driver(d.kind) is None:
                 continue
-            return _arm_loop(arm, venue, loop.speed_scale, loop.inputs, hand="right")
-        return None
+            if not lab_devices.arm_plugged_in(d):
+                continue
+            if d.name not in venue.active_devices:
+                self.waiting[d.name] = (
+                    f"Not one of the {venue.name} venue's robots (active_devices in "
+                    f"venues/{venue.name}.yaml)."
+                )
+            elif d.borrowed:
+                self.waiting[d.name] = self._used_by(d)
+            else:
+                self.to_open.append(d.name)
 
-    return find
+    @staticmethod
+    def _used_by(device) -> str:
+        """The other program that has this arm's port, as a sentence; or ""."""
+        if config.simulating():
+            return ""
+        users = [u for p in device.ports for u in lab_devices.users_of(p) or ()]
+        return f"Another program uses it: {', '.join(users)}." if users else ""
+
+    def open(self, name: str, venue: Venue, inputs: InputState) -> TeleopLoop:
+        """Open this arm, with the start's checks. It holds where it is: no hand drives it yet.
+        ArmNotOpened: why not."""
+        try:
+            arm = _open_arm("--arm", name, venue)
+        except SystemExit as e:
+            raise ArmNotOpened(str(e).removeprefix(f"--arm {name}: ")) from None
+        loop = _arm_loop(arm, venue, START_SPEED, inputs, hand="")
+        loop.frozen = True  # as after a reconnect
+        return loop
 
 
 def _find_arms(args, venue) -> set[str]:
-    """No --arm (quick job 61): the SO-101s plugged in now. One becomes --arm, a second one
+    """No --arm (quick job 61): the arms plugged in now. One becomes --arm, a second one
     --left-arm (unless --left-arm names one); none: the fake arm. Borrowed arms (the green set)
     only when named. Sets args.arm (and args.left_arm) and returns the names it found."""
     left = getattr(args, "left_arm", None)
@@ -359,14 +398,17 @@ def _find_arms(args, venue) -> set[str]:
     return set(used)
 
 
-def close_arms(loop: TeleopLoop) -> None:
-    """Let go of the arm: stop, then close; then the left arm the same way, even if the first
-    one failed."""
-    try:
-        _close_arm(loop.arm)
-    finally:
-        if loop.left:
-            _close_arm(loop.left.arm)
+def close_arms(arms: Arms) -> None:
+    """Let go of every arm: stop, then close; also the next ones when one failed."""
+    failed: Exception | None = None
+    for loop in arms:
+        try:
+            _close_arm(loop.arm)
+        except Exception as e:
+            log.warning("%s: letting go of it failed: %s", loop.arm.name, e)
+            failed = failed or e
+    if failed is not None:
+        raise failed
 
 
 def _close_arm(arm) -> None:
@@ -435,19 +477,19 @@ async def serve(
         await runner.cleanup()
 
 
-async def _feed_replay(loop: TeleopLoop, path: Path, speed: float, repeat: bool) -> None:
+async def _feed_replay(arms: Arms, path: Path, speed: float, repeat: bool) -> None:
     async for msg in replay(path, speed=speed, loop=repeat):
         if msg.get("type") == "xr_input":
-            loop.inputs.update(parse_frame(msg))
+            arms.inputs.update(parse_frame(msg))
         elif msg.get("type") == "joint_input":
-            loop.inputs.update(parse_joint_frame(msg))
+            arms.inputs.update(parse_joint_frame(msg))
         elif msg.get("type") == "session_end":
-            loop.inputs.disconnect()
+            arms.inputs.disconnect()
         elif msg.get("type") == "set_speed":
-            loop.set_speed(float(msg["speed_scale"]))
+            arms.set_speed(float(msg["speed_scale"]))
         elif msg.get("type") == "set_mode":
-            loop.set_mode(str(msg["mode"]))
-    loop.inputs.disconnect()
+            arms.set_mode(str(msg["mode"]))
+    arms.inputs.disconnect()
     await asyncio.sleep(0.5)  # let the loop register the end (freeze) before exiting
     print("\nreplay finished")
 
@@ -465,15 +507,17 @@ def add_arm_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--quiet", action="store_true", help="don't print the live status line")
     parser.add_argument(
         "--arm",
-        help="which arm to drive: fake (software SO-101), fake-xarm1 (software xArm), or a real "
-        "arm's name from devices.yaml (an SO-101 needs `uv sync --extra so101` and a calibration). "
-        "Default: lab-os serve drives the SO-101s plugged in (not the borrowed green set), else "
-        "the fake arm; lab-os-teleop the fake arm",
+        help="which arm to drive: fake (software SO-101) or fake-xarm1 (software xArm), and then "
+        "no real arm opens; or a real arm's name from devices.yaml (an SO-101 needs `uv sync "
+        "--extra so101` and a calibration). "
+        "Default: lab-os serve drives the arms plugged in (not the borrowed green set), else "
+        "the fake arm; lab-os-teleop the fake arm. Arm Control's Right Hand list changes it",
     )
     parser.add_argument(
         "--left-arm",
-        help="two arms at once (preview): the left controller drives this arm and the right one "
-        "--arm. fake = a second software SO-101 (docs/guides/quest-setup.md → Two arms at once)",
+        help="two arms at once: the left controller drives this arm and the right one --arm. "
+        "Arm Control's Left Hand list changes it. fake = a second software SO-101 "
+        "(docs/guides/quest-setup.md → Two arms at once)",
     )
     parser.add_argument(
         "--speed", type=float, help="Speed at the start, up to the robot's limit (0.5 = 50 %%)"
@@ -503,24 +547,24 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     term.setup_logging()
     use_config(args)
-    loop = make_loop(args)
+    arms = make_arms(args)
 
     if args.command == "serve":
         recorder = Recorder(args.record) if args.record else None
         if recorder:
             print(f"recording to {args.record}")
-        coro = serve(create_app(loop, recorder), args.port)
+        coro = serve(create_app(arms, recorder), args.port)
     else:
         if args.mode:
-            loop.set_mode(args.mode)
-        app = create_app(loop, accept_input=False)
-        coro = serve(app, args.port, _feed_replay(loop, args.file, args.speed, args.loop))
+            arms.set_mode(args.mode)
+        app = create_app(arms, accept_input=False)
+        coro = serve(app, args.port, _feed_replay(arms, args.file, args.speed, args.loop))
 
     try:
         with contextlib.suppress(KeyboardInterrupt):
             asyncio.run(coro)
     finally:
-        close_arms(loop)
+        close_arms(arms)
     print()
 
 

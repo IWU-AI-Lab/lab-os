@@ -55,11 +55,12 @@ def real_find(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_arm_plugged_in(monkeypatch):
-    """No serial port counts as there, even when an arm is plugged in to this computer: `lab-os
-    serve` with no --arm takes the fake arm in every test (quick job 61)."""
+    """No serial port and no HID device (the xArm) counts as there, even when an arm is plugged in
+    to this computer: `lab-os serve` with no --arm takes the fake arm in every test."""
     from lab_os import devices
 
     monkeypatch.setattr(devices, "port_exists", lambda path: False)
+    monkeypatch.setattr(devices, "hid_enumerate", lambda vendor_id, product_id: [])
 
 
 @pytest.fixture(autouse=True)

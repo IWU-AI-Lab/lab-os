@@ -829,7 +829,7 @@ async def test_the_assistant_moves_the_arm_home_only_when_its_mode_permits(
     script.extend([("tool", MOVE, {"pose": "home"}), ("words", "I can't move the arm.")])
     await ask("move the arm to home")
     result = next(m["content"] for m in reversed(seen[-1]["messages"]) if m["role"] == "tool")
-    assert "Read-only" in result and not app[TOOLS].calls.entries
+    assert "Read-only" in result and not app[TOOLS].right.calls.entries
     PERMISSIONS.set_mode(arm.name, "default")
     script.extend([("tool", MOVE, {"pose": "home"}), ("words", "Going home.")])
     await ask("Hey Jarvis, move the arm to home")
@@ -839,9 +839,9 @@ async def test_the_assistant_moves_the_arm_home_only_when_its_mode_permits(
     desk = app[BRAIN].chat.actions.desks[1]
     await asyncio.wait_for(desk.task, 30)
     assert desk.last == "at home"
-    assert app[TOOLS].calls.entries[-1]["tool"] == "go_to_pose"
+    assert app[TOOLS].right.calls.entries[-1]["tool"] == "go_to_pose"
     # STOP while the AI thinks: no later move of the same question starts (issue #625)
-    before = len(app[TOOLS].calls.entries)
+    before = len(app[TOOLS].right.calls.entries)
     script.extend([("tool", MOVE, {"pose": "ready"}), ("words", "It stopped.")])
     began = MARKS.snapshot
 
@@ -855,4 +855,4 @@ async def test_the_assistant_moves_the_arm_home_only_when_its_mode_permits(
     await ask("move the arm to ready")
     monkeypatch.setattr(MARKS, "snapshot", began)
     result = next(m["content"] for m in reversed(seen[-1]["messages"]) if m["role"] == "tool")
-    assert "STOP was pressed" in result and len(app[TOOLS].calls.entries) == before
+    assert "STOP was pressed" in result and len(app[TOOLS].right.calls.entries) == before

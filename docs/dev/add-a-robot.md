@@ -13,7 +13,7 @@ The folder's `__init__.py` makes one `RobotPlugin` called `PLUGIN` (`src/lab_os/
 | Part | Field | Example |
 |---|---|---|
 | Its name, its words, its `kind:` values | `name`, `title`, `kinds` | `"raspbot"`, `"Raspbot"`, `("raspbot",)` |
-| How its robots stop (needed): it gets the app and the robot's name, or `""` for all of them | `stop` | the Raspbot's STOP; an arm's: `stop_arms(app, ("xarm1s",))` |
+| How its robots stop (needed): it gets the app and the robot's name, or `""` for all of them | `stop` | the Raspbot's STOP; an arm's: `stop_arms(app, ("xarm1s",), robot)` |
 | Every robot of its kinds in `devices.yaml` | `connect` | a list with a controller for each Raspbot |
 | Its robots that have a STOP (only if `start` returns no tools and `devices.yaml` does not name them) | `robots` | `so101-green`, also while only LeRobot moves it |
 | A program that moves its robot past the brain: what runs now, with the warning near STOP, and how a STOP ends it | `programs`, `end_programs` | the SO-101's LeRobot Control, trained policy and LeLab's movements |
@@ -46,10 +46,11 @@ The web files are in the folder's `web/`. The brain serves them at `/plugins/<na
    - `start` gets the list in `parts.robots`. It is empty with `--fake`: then make your fake robot. Keep the robots by their names (`app[MINE] = {robot.name: robot}`).
    - The page's address names its robot (`?robot=<name>`). Use `page_robot`, `robot_list` and `no_robot` (`lab_os.plugins.robot_pages`) in its WebSocket, and `robotList` (`/web/robot-list.js`) on the page. With one robot, the page has no list.
    - `live`, `diagnostics`, `cameras`, `simulate` and the startup summary give one item for each robot. A camera's `stream` has `?robot=<name>`.
+   - **An arm plug-in** (`live_kind="arm"`) needs none of these. It gives `arm_kinds`, `make_arm` and `simulated_arm`, and lab-os gives it the rest (issue #784): the Right Hand and Left Hand lists, its own loop, STOP, Speed, the AI tools by its name. If the arm has no serial port, give `arm_plugged_in(device)` too: is it there now? It only looks. **`connect()` must never move the arm:** the brain opens each connected arm by itself. For 1:1 in the headset, the 3D model has an object with the name `gripper_frame_link` at the gripper point.
 8. Add the AI tools in `start`: `parts.server.tool()` adds a tool. Make one set of tools. Give each tool an argument `robot`, and find the robot with `which_robot` (`lab_os.plugins.base`): it takes the task's robot or the only one, and never picks one of several. Return a list with the tools of each robot, if a program or an AI task may drive them.
 9. Add `live` and `diagnostics`, so that the Command Center, the System Map and Diagnostics show the robot.
 10. Add a device of the new kind to `config/devices.yaml`.
-11. Start the brain with the fake robot: `uv run lab-os serve --fake <name>`.
+11. Start the brain with the fake robot: `uv run lab-os serve --fake <name>`. No real arm opens in that brain, except one that `--arm` names.
 12. Give the plug-in its tag in the terminal log and its line in the startup summary. Call `logparts.add_part(...)` in its driver with the package's name (`lab_os.plugins.<name>`) and a `summary` (`docs/dev/dev-setup.md` → "The terminal log"). An arm plug-in has the `ARM` tag and the summary's Arms line instead (`src/lab_os/logparts.py`). The test `test_each_plug_in_has_its_log_tag_and_summary_line` in `tests/test_plugins.py` fails when a plug-in has no tag or no summary line.
 13. Add a test like `tests/test_plugins.py` → the sample plug-in.
 
@@ -80,7 +81,7 @@ With a `sample-bot` device in the registry, the hub lists Sample Control, the Co
 
 ## Another robot of a type that lab-os knows
 
-Since issue #781. A second, third or tenth robot of a type needs only an entry in `config/devices.yaml`. All of them work at the same time. This part adds `raspbot2`, a second Raspbot, as the example. (More than two arms: issue #784.)
+Since issue #781. A second, third or tenth robot of a type needs only an entry in `config/devices.yaml`. All of them work at the same time. This part adds `raspbot2`, a second Raspbot, as the example. An arm of a model that lab-os knows: see "Another arm" below.
 
 1. Switch the car on, and connect it to the router's Wi-Fi.
 2. On the router's page, find the car in the list of clients. Reserve its address, so that it stays the same. Write the address down.
@@ -104,6 +105,17 @@ Since issue #781. A second, third or tenth robot of a type needs only an entry i
 9. Set its **Max Speed** on the page. Set its **AI mode** in AI Control's Task panel. In the Command Center, **May Drive** has a switch for it.
 
 A car that is off is "Not connected". It does not slow the brain or the other cars. For the car's Wi-Fi at its start, see `docs/guides/raspbot.md`.
+
+### Another arm
+Since issue #784. Any number of arms of any model can be connected at the same time.
+
+1. Add its entry to `config/devices.yaml`, with its USB serial number (an SO-101 also with its port in `/dev/serial/by-id/`).
+2. Add its name to `active_devices` in the venue's file (`config/venues/lab.yaml`).
+3. Calibrate it. The files are in `calibration/<name>/`.
+4. Plug it in. A brain that runs opens it in a few seconds, with no restart. The arm holds where it is.
+5. Open **Arm Control**, and select the arm in the **Right Hand** or **Left Hand** list.
+
+A borrowed arm (`borrowed: true`, the green one) opens only when a person selects it there or gives it to an AI task.
 
 A robot with a ROS 2 driver works in the same way: add another `kind: ros2` entry (the next part). If its `host` is the address of a Raspbot, the two names are one robot: they have one STOP, one Max Speed and one AI mode.
 

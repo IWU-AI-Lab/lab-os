@@ -2,7 +2,7 @@
 // (quick job 170), with how many of that kind are connected. A tap opens that kind's Monitor page: in
 // the hub as its module (the hub's views: monitor-so101, monitor-xarm), else the page.
 import { getLink } from "/static/link.js";
-import { armView } from "/static/arm/arm-feed.js";
+import { armsOf } from "/static/arm/arm-feed.js";
 import { KINDS } from "/static/arm/kinds.js";
 import { refuse } from "/web/lock.js";
 import { STOP_FAILED } from "/web/words.js";
@@ -62,8 +62,8 @@ fetch("/api/hub").then((response) => response.ok ? response.json() : null).then(
 
 link.on("status", (s) => {
   for (const [kind, line] of Object.entries(cards)) {
-    const mine = ["right", "left"].map((side) => armView(s, side, kind)).filter(Boolean);
-    showCount(line, mine.length, mine.some((a) => a.arm?.connected !== false && a.stop_failed)); // issue #623
+    const mine = armsOf(s, kind);
+    showCount(line, mine.length, mine.some((a) => a.connected !== false && a.stop_failed)); // issue #623
   }
 });
 const setConn = (text, cls) => { $("conn").textContent = text; $("conn").className = `pill ${cls}`; };

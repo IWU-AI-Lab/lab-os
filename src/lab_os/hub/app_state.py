@@ -1,5 +1,6 @@
 """The brain app's shared state: the Brain and the app keys that the hub's parts read."""
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,10 +18,10 @@ from lab_os.hub.voice import VoiceDesk
 from lab_os.personas import Persona
 from lab_os.quest_view import QuestView
 from lab_os.teleop.server import ROBOT_PLUGINS  # noqa: F401 (the shared keys in one place)
+from lab_os.tools.arm_tools import ArmTools
 from lab_os.tools.mcp_server import McpHttp
 from lab_os.tools.program import ProgramSessions
 from lab_os.tools.project import ProjectTools
-from lab_os.tools.robot import RobotTools
 from lab_os.venues import Venue
 
 
@@ -57,11 +58,8 @@ class Brain:
 
 
 BRAIN = web.AppKey("brain", Brain)
-TOOLS = web.AppKey("tools", RobotTools)
+TOOLS = web.AppKey("tools", ArmTools)  # every open arm's robot tools, by its name (issue #784)
 TOOLS_PROJECT = web.AppKey("tools_project", ProjectTools)
-# the second arm's robot tools (two arms at once), or None: AI tools reach it by its name (quick
-# job 80); the first arm stays the default
-TOOLS_LEFT = web.AppKey("tools_left", object)
 MCP = web.AppKey("mcp", McpHttp | None)
 PROGRAMS = web.AppKey("programs", ProgramSessions)  # run_program's sessions (issue #566)
 # the robot plug-ins' robot tools (the Raspbot's): programs and AI tasks drive them (issue #477)
@@ -73,7 +71,8 @@ QUEST_WIFI = web.AppKey("quest_wifi", object)  # () → [(sentence, ready)] (tes
 HTTPS_PORT = web.AppKey("https_port", int)  # the hub over https too (phones; set by lab-os serve)
 FEEDS = web.AppKey("feeds", camera_feed.CameraFeeds)  # quick job 63: the cameras open for pages
 ADB_REVERSE = web.AppKey("adb_reverse", object)  # quick job 73: an AdbReverse, or None
-FIND_ARM = web.AppKey("find_arm", object)  # quick job 73: lab_os.teleop.cli.arm_finder(), or None
+FIND_ARM = web.AppKey("find_arm", object)  # quick job 73: lab_os.teleop.cli.ArmFinder(), or None
+OPENING = web.AppKey("opening", asyncio.Lock)  # one arm opens at a time (lab_os.hub.new_arms)
 LIVE = web.AppKey("live_devices", LiveDevices)  # quick job 109: the live device list
 # () -> (USB devices, cameras, adb serials): what the computer sees (tests give their own)
 LIVE_SCAN = web.AppKey("live_scan", object)

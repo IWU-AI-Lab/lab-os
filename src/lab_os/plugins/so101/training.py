@@ -19,7 +19,7 @@ from lab_os.plugins.base import NO_MOTION, Program
 from lab_os.plugins.so101.lelab import MOVEMENTS, LeLab
 from lab_os.stops import MARKS
 from lab_os.teleop.loop import TeleopLoop
-from lab_os.teleop.server import CONTROL, LOOP, MOTION_ALLOWED, NAMES, is_local
+from lab_os.teleop.server import ARMS, CONTROL, MOTION_ALLOWED, NAMES, is_local
 
 log = logging.getLogger(__name__)
 
@@ -74,15 +74,13 @@ NOT_IN_TEST_MODE = "Not started: the test mode (lab-os serve --simulate) opens n
 # ---------- LeRobot's own teleop for the green set (quick job 91) ----------
 def _brain_uses(app: web.Application) -> tuple[str, ...]:
     """The devices the brain itself has open: its connected arms and its open cameras."""
-    loop = app[LOOP]
-    arms = [x.arm.name for x in (loop, loop.left) if x is not None and x.arm_connected]
+    arms = [x.arm.name for x in app[ARMS] if x.arm_connected]
     return (*arms, *app[FEEDS].open_names())
 
 
 # ---------- the brain lets go of the green set for LeRobot's programs (issue #541) ----------
 def _green_loops(app: web.Application, names: tuple[str, ...]) -> list[TeleopLoop]:
-    loop = app[LOOP]
-    return [x for x in (loop, loop.left) if x is not None and x.arm.name in names]
+    return [x for x in app[ARMS] if x.arm.name in names]
 
 
 def green_driver(app: web.Application, names: tuple[str, ...]) -> str:

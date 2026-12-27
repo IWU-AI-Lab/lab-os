@@ -32,6 +32,7 @@ def test_a_real_arm_on_the_network_is_driven_from_this_computer_only(no_run, mon
     """--host 0.0.0.0 with a real arm: other screens may open the hub, but only watch the arm
     (local_control_only); with the fake arm, any screen may drive it."""
     from lab_os.robots.fake import FakeArm
+    from lab_os.teleop.arms import Arms
     from lab_os.teleop.loop import InputState, TeleopLoop
 
     seen = []
@@ -42,7 +43,9 @@ def test_a_real_arm_on_the_network_is_driven_from_this_computer_only(no_run, mon
         lambda *a, **kw: seen.append(kw["local_control_only"]) or real(*a, **kw),
     )
     arm = FakeArm()  # stands in for so101-white: no hardware in tests
-    monkeypatch.setattr(cli, "make_loop", lambda args: TeleopLoop(arm=arm, inputs=InputState()))
+    monkeypatch.setattr(
+        cli, "make_arms", lambda args: Arms(TeleopLoop(arm=arm, inputs=InputState()))
+    )
     cli.main(["serve", "--host", "0.0.0.0", "--arm", "so101-white"])
     cli.main(["serve", "--host", "0.0.0.0"])
     cli.main(["serve", "--arm", "so101-white"])

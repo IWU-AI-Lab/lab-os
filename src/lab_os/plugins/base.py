@@ -123,16 +123,13 @@ class Program:
     stop_failed: bool = False
 
 
-def stop_arms(app, models: tuple[str, ...], why: str = "STOP") -> None:
-    """An arm plug-in's stop: the shared teleop loop freezes each arm of these driver models (the
-    driver must let go and take the clutch again)."""
-    from lab_os.teleop.server import LOOP
+def stop_arms(app, models: tuple[str, ...], robot: str, why: str = "STOP") -> None:
+    """An arm plug-in's stop: the shared teleop loop freezes the arm with this name, or with "" each
+    arm of these driver models (the driver must let go and take the clutch again)."""
+    from lab_os.teleop.server import ARMS
 
-    loop = app.get(LOOP)
-    if loop is None:
-        return
-    for each in (loop, loop.left):
-        if each is not None and each.arm.model in models:
+    for each in app.get(ARMS) or ():
+        if each.arm.model in models and robot in ("", each.arm.name):
             each.stop(why)
 
 
@@ -216,8 +213,12 @@ class RobotPlugin:
     # arms: the kinds it drives as an arm → how the welcome says one aloud ("SO-101 arm")
     arm_kinds: dict[str, str] = field(default_factory=dict)
     leader_kinds: tuple[str, ...] = ()  # arms: its leader arms' kinds (they drive nothing)
-    # arms: a driver for a device of its arm kinds (name, device) → Arm
+    # arms: a driver for a device of its arm kinds (name, device) → Arm. The brain opens each arm
+    # that is connected (issue #784), so its `connect()` must never move the arm
     make_arm: Callable[[str, Any], Any] | None = None
+    # arms: is this device plugged in now? It only looks, and opens nothing. Default: one of the
+    # device's serial ports (`ports`) is there. An arm with no serial port gives its own
+    arm_plugged_in: Callable[[Any], bool] | None = None
     # arms: the test mode's software arm for a device of its kinds (name) → Arm
     simulated_arm: Callable[[str], Any] | None = None
     # arms: the 3D model choices of the arm view's menu: (model, style, label)

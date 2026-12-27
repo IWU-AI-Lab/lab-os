@@ -408,6 +408,8 @@ class TaskLoop:
         text, settings, robot, before, queue = self._checked(
             text, setup_name, robot_name, continues
         )
+        if getattr(robot, "not_open", False):  # who starts the task opens the arm first (#784)
+            raise TaskRefused(f"{robot.name} is not open yet. Start the task again.")
         setup = queue[0]
         self.state = {
             "text": text,

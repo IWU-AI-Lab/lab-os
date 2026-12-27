@@ -24,15 +24,12 @@ back under the same /dev/serial/by-id/ name: `connect()` again, the same checks 
 "goals = where the motors are, then torque" as at startup (a borrowed arm that LeLab took in the
 meantime is refused, and tried again later). The clutch must be released and grabbed again.
 
-Two arms at once (preview 3, 2026-11-19): `left` is a second loop for a second arm, driven by the
-left controller (its mapper's `hand`), while this one follows the right. Both read the same
-`InputState`, so the dead-man rule, one input page at a time and A/X freeze both. The Speed slider,
-the venue's 1:1 switch and the mode (relative or 1:1) are passed on to it; each arm's Speed ends at
-its own limit. `stop()` stops one arm. The
-left arm is pose input only (the Quest page measures the left hand from the left 3D arm, so 1:1
-works for it too); jogging and the AI tools drive only this loop's arm. Its `arm_*` messages carry
-its own `device` (the pages' ArmFeed tells the two arms apart by it); its state is the `left_arm`
-part of `status`.
+Several arms (issue #784): each open arm has its own loop, and `lab_os.teleop.arms.Arms` keeps them
+(`group`). `hand` says which controller drives this one: "right", "left", or "" for an arm that
+nobody chose, which ignores all input and holds still. All loops read the same `InputState`. The
+left hand's arm is pose input only (the Quest page measures the left hand from the left 3D arm, so
+1:1 works for it too); jogging drives only the right hand's arm. Each arm's `arm_*` messages carry
+its own `device`: the pages tell the arms apart by it.
 
 The speed (issue #776): `speed_scale` is this arm's Speed, up to its limit (`lab_os.speeds`: the
 lower of its Max Speed and the Master Max Speed). Keys, AI moves and relative mode follow Speed; 1:1
@@ -49,7 +46,7 @@ lower below that new goal, and the next move started from there, so the arm lost
 move. `held_goal` is that target: the AI tools start their next move from it. Every other freeze
 (STOP, the USB, another controller, a lend) is a stop as before and forgets it.
 
-Shutting down (quick job 44): `shut_down()` freezes both arms and, from then on, nothing moves
+Shutting down (quick job 44): `shut_down()` freezes the arm and, from then on, nothing moves
 until the program ends: no AI move starts, teleop and jogging input is ignored, and the USB is not
 checked again (a reconnect would switch the torque on). `lab-os serve`'s cleanup then lets go.
 """
@@ -63,6 +60,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from lab_os.asker import Asker
 from lab_os.permissions import PERMISSIONS, READ_ONLY
@@ -74,9 +72,14 @@ from lab_os.teleop.jog import JogMapper
 from lab_os.teleop.mapping import MODES, ClutchMapper
 from lab_os.teleop.messages import JointFrame, XRFrame
 
+if TYPE_CHECKING:
+    from lab_os.teleop.arms import Arms
+
 log = logging.getLogger(__name__)
 LATE_S = 0.1  # a tick this late goes in the log (issue #454: something held the event loop)
 LATE_LOG_EVERY_S = 10.0  # at most one such line in this time
+
+UNPLUGGED = "its USB was unplugged"
 
 # A servo this warm (°C) slows teleop's 1:1 mode down to relative speed. The STS3215 protects
 # itself at its Max_Temperature_Limit (70 °C by default); this keeps well below it. A guess, not
@@ -168,7 +171,7 @@ class Motion:
         return math.inf if step >= left else step  # the end: whatever is left (rounding)
 
 
-@dataclass
+@dataclass(eq=False)  # each loop is itself: two arms can have the same values
 class TeleopLoop:
     arm: Arm
     inputs: InputState
@@ -208,18 +211,15 @@ class TeleopLoop:
     # None. The port is closed and check_link doesn't reopen it until take_back().
     lent_to: str | None = None
     _last_joints: dict[str, float] = field(default_factory=dict)
-    # Two arms at once (see the module docstring): the left controller's arm, and on that loop,
-    # True (pose input only).
-    left: "TeleopLoop | None" = None
-    is_left: bool = False
+    group: "Arms | None" = None  # every open arm, this one too (see the module docstring)
     last_command_t: float = -1e9  # monotonic time of the last arm_command (quick job 73)
     # lab-os is shutting down or restarting (why), or None: nothing moves any more (quick job 44)
     shutting_down: str | None = None
     _stop_failed: bool = False  # the last stop command raised (read `stop_failed`)
     _stop_held: bool = False  # A or X was down in the last tick: a new press is a new STOP
     _late_logged: float = -1e9  # when "the arm loop was late" was last logged
-    # The page that drives is on a screen that may drive only the other one of two arms (issue
-    # #777): this arm holds still and ignores the page's input
+    # The page that drives is on a screen that may drive only the other hand's arm (issue #777):
+    # this arm holds still and ignores the page's input
     barred: bool = False
     # The last AI move's target while the arm still holds it (issue #693, see above), or None
     held_goal: dict[str, float] | None = None
@@ -241,9 +241,16 @@ class TeleopLoop:
         self.speed_scale = min(self.speed_scale, self.limit)
 
     @property
-    def slider(self) -> float:
-        """The Speed slider's value: with two arms, the faster arm's Speed."""
-        return max(self.speed_scale, self.left.speed_scale) if self.left else self.speed_scale
+    def hand(self) -> str:
+        """The hand that drives this arm: "right", "left", or "" for none."""
+        return self.mapper.config.hand
+
+    def take_hand(self, hand: str) -> None:
+        """Another hand drives this arm from now on, or none ("", issue #784). It is held where it
+        is, and moves only after a new press or grip."""
+        self._freeze()
+        self.mapper.config.hand = hand
+        self.input_kind, self.barred = None, False
 
     def _emit(self, msg: dict) -> None:
         self.command_seq += 1
@@ -283,6 +290,8 @@ class TeleopLoop:
             raise RuntimeError(f"{self.arm.name} is disconnected")
         if why := PERMISSIONS.why_not(self.arm.name, ai=True):
             raise RuntimeError(why)
+        if self.group is not None and (other := self.group.moves_another(self.arm.name)):
+            raise RuntimeError(f"an AI moves {other} now: one arm at a time")
 
     def start_goal(self, goal: Goal) -> None:
         """Run an AI move through the executor, in place of the goal that runs now (the caller
@@ -388,16 +397,10 @@ class TeleopLoop:
         self.mapper.reset(require_release=True)
         self.jog.reset(require_release=True)
 
-    def set_speed(self, scale: float, may: Callable[[str], bool] = lambda arm: True) -> float:
-        """The Speed slider: 5 % up to the arm's limit. With two arms, both get it, and each one
-        stops at its own limit. `may(arm)`: who asks may change this arm. Returns the slider's new
-        value."""
-        scale = finite(scale)
-        if may(self.arm.name):
-            self.speed_scale = round(min(max(scale, self.LOWEST_SPEED), self.limit), 3)
-        if self.left:
-            self.left.set_speed(scale, may)
-        return self.slider
+    def set_speed(self, scale: float) -> float:
+        """This arm's Speed: 5 % up to its limit. Returns the new value."""
+        self.speed_scale = round(min(max(finite(scale), self.LOWEST_SPEED), self.limit), 3)
+        return self.speed_scale
 
     def use_one_to_one(self, on: bool) -> None:
         """Another venue's 1:1 switch while running (the hub's visitor mode, quick job 35; off:
@@ -408,22 +411,17 @@ class TeleopLoop:
             self.mapper.config.mode = "relative"
         self.mapper.reset(require_release=True)
         self.jog.reset(require_release=True)
-        if self.left:
-            self.left.use_one_to_one(on)
 
-    def set_mode(self, mode: str, may: Callable[[str], bool] = lambda arm: True) -> str:
-        """The teleop page's mode: "relative" or "one_to_one" (1:1). A change drops the clutch:
-        grip again (released first) to move in the new mode. `may`: as for `set_speed`. Returns the
-        mode now."""
+    def set_mode(self, mode: str) -> str:
+        """This arm's mode: "relative" or "one_to_one" (1:1). A change drops the clutch: grip again
+        (released first) to move in the new mode. Returns the mode now."""
         if mode not in MODES:
             raise ValueError(f"mode: expected one of {MODES}, got {mode!r}")
         if mode == "one_to_one" and mode not in self.modes():
             raise ValueError("1:1 isn't available here (the venue has it off, or no kinematics)")
-        if mode != self.mapper.config.mode and may(self.arm.name):
+        if mode != self.mapper.config.mode:
             self.mapper.config.mode = mode
             self.mapper.reset(require_release=True)
-        if self.left and mode in self.left.modes():  # two arms: the same mode for both
-            self.left.set_mode(mode, may)
         return self.mapper.config.mode
 
     def _follows_fast(self) -> bool:
@@ -491,21 +489,17 @@ class TeleopLoop:
     def release(self) -> None:
         """The driving page let go of control: freeze now, not in the next tick. Another page that
         holds its grip or a key can take control before that tick, and the arm would follow it
-        with no new grab (issue #647). The left arm freezes too."""
+        with no new grab (issue #647)."""
         self.inputs.disconnect()
         if not self.motion_active:
             self._freeze()
-        if self.left:
-            self.left.release()
 
     def shut_down(self, why: str) -> None:
-        """lab-os is shutting down (or restarting): freeze both arms now, and refuse every move
+        """lab-os is shutting down (or restarting): freeze the arm now, and refuse every move
         from here on, whoever asks (see the module docstring). `why`: what a running AI move and
         any later one are told."""
         self.shutting_down = why
         self._freeze(why)
-        if self.left:
-            self.left.shut_down(why)
 
     def check_link(self, now: float, force: bool = False) -> None:
         """Is the arm's USB still there; is it back? (drivers with `port_present`, see above)
@@ -520,7 +514,7 @@ class TeleopLoop:
         self._link_t = now
         if self.arm_connected:
             if not present():
-                self._lose_arm("its USB was unplugged")
+                self._lose_arm(UNPLUGGED)
         elif present():
             self._reconnect_arm()
 
@@ -705,14 +699,17 @@ class TeleopLoop:
         live = self.inputs.connected and now - self.inputs.received_at <= self.stale_after
         frame = self.inputs.latest
         kind = "joints" if isinstance(frame, JointFrame) else "pose"
-        stop_pressed = isinstance(frame, XRFrame) and any(
-            c.buttons.get("a") for c in frame.hands.values()
+        # A or X stops the arms of the two hands, not an arm with no hand
+        stop_pressed = (
+            bool(self.hand)
+            and isinstance(frame, XRFrame)
+            and any(c.buttons.get("a") for c in frame.hands.values())
         )
         new_stop = live and stop_pressed and not self._stop_held
         self._stop_held = live and stop_pressed
-        no_input = not live or frame is None or stop_pressed or self.barred
-        # the left arm: jogging is for the right arm only
-        if no_input or MARKS.stopped(self.arm.name) or (self.is_left and kind == "joints"):
+        no_input = not live or frame is None or stop_pressed or self.barred or not self.hand
+        # jogging is for the right hand's arm only
+        if no_input or MARKS.stopped(self.arm.name) or (self.hand != "right" and kind == "joints"):
             self._freeze(again=new_stop)
             return
         if kind != self.input_kind:
@@ -782,30 +779,24 @@ class TeleopLoop:
         return self.mapper.needs_release
 
     def status(self) -> dict:
-        """What the overlay / monitor shows (sent as a `status` message)."""
-        if self.arm_connected:
-            self._last_joints = self.arm.read_joints()
-        joints = self._last_joints  # disconnected: the last reading (the 3D view stays put)
-        return {
+        """This arm as the overlay and the Monitor show it (`Arms.status` makes the `status`
+        message of the right hand's one)."""
+        part = self.part()
+        arm = {k: part.pop(k) for k in ("name", "model", "connected", "problem")}
+        del part["hand"]
+        return part | {
             "type": "status",
+            "arm": arm,
             "connected": self.inputs.connected,
-            "frozen": self.frozen,
-            "stop_failed": self.stop_failed,
-            # the STOP that is on for this arm, and the Resume to press; "" for none (issue #750)
-            "stopped": MARKS.why_not(self.arm.name, ai=False),
             "clutch": self.mapper.engaged or self.jog.active,
             "needs_release": self._needs_release(),
             "input_kind": self.input_kind,
             "ai_motion": self.motion_active,
             "shutting_down": self.shutting_down is not None,
-            # the Speed slider: its value, and where it ends (with two arms, the higher limit)
-            "speed_scale": self.slider,
-            "max_speed_scale": max(self.limit, self.left.limit) if self.left else self.limit,
-            # hand → arm: "relative" or "one_to_one"; 1:1 only with kinematics (and a Quest page
-            # that says where the arm is); while 1:1 waits for a grab: how far the hand is
-            "mode": self.mapper.config.mode,
+            # the Speed slider: its value, and where it ends
+            "speed_scale": self.speed_scale,
+            "max_speed_scale": self.limit,
             "modes": self.modes(),
-            "one_to_one_deg_per_s": self._one_to_one_top(),
             "servos": None
             if not self.health
             else {
@@ -813,35 +804,26 @@ class TeleopLoop:
                 "hot": self.servos_hot,
                 "joints": self.health,
             },
-            "one_to_one": self.mapper.absolute and self.mapper.engaged,
-            "hand_gap_cm": None
-            if self.mapper.hand_gap_m is None
-            else round(self.mapper.hand_gap_m * 100, 1),
-            "capture_cm": round(self.mapper.config.capture_m * 100, 1),
-            "arm": {
-                "name": self.arm.name,
-                "model": getattr(self.arm, "model", "unknown"),
-                "connected": self.arm_connected,
-                "problem": self.arm_problem,
-            },
-            "joints": joints,
             "last_command": self.last_command,
-            "limits": {j: [lim.low, lim.high] for j, lim in self.arm.limits.items()},
-            # two arms at once: the left controller's arm, or None
-            "left_arm": self.left.left_status() if self.left else None,
         }
 
     def _one_to_one_top(self) -> float:
         """1:1's top joint speed for the pages (°/s; 0 = no 1:1 here). `servos` says it when hot."""
         return round(self.follow_deg_per_s * self.limit, 1) if self._follows_fast() else 0
 
-    def left_status(self) -> dict:
-        """The left arm's part of the right arm's `status` (two arms at once)."""
+    def part(self) -> dict:
+        """What the pages show of each open arm: one of `arms` in the `status` message."""
         if self.arm_connected:
-            self._last_joints = self.arm.read_joints()
+            try:
+                self._last_joints = self.arm.read_joints()
+            except Exception as e:  # one arm that does not answer: the others still show
+                if not self._last_joints:
+                    raise
+                log.warning("%s: no reading for the pages: %s", self.arm.name, e)
         return {
             "name": self.arm.name,
             "model": getattr(self.arm, "model", "unknown"),
+            "hand": self.hand,  # "right", "left", or "" for an arm that nobody chose
             "connected": self.arm_connected,
             "problem": self.arm_problem,
             "frozen": self.frozen,
@@ -850,6 +832,8 @@ class TeleopLoop:
             "stopped": MARKS.why_not(self.arm.name, ai=False),
             "clutch": self.mapper.engaged,
             "needs_release": self.mapper.needs_release,
+            # hand → arm: "relative" or "one_to_one"; 1:1 only with kinematics (and a Quest page
+            # that says where the arm is); while 1:1 waits for a grab: how far the hand is
             "mode": self.mapper.config.mode,
             "one_to_one_deg_per_s": self._one_to_one_top(),
             "one_to_one": self.mapper.absolute and self.mapper.engaged,
@@ -857,7 +841,7 @@ class TeleopLoop:
             if self.mapper.hand_gap_m is None
             else round(self.mapper.hand_gap_m * 100, 1),
             "capture_cm": round(self.mapper.config.capture_m * 100, 1),
-            "joints": self._last_joints,
+            "joints": self._last_joints,  # disconnected: the last reading (the 3D view stays put)
             "limits": {j: [lim.low, lim.high] for j, lim in self.arm.limits.items()},
         }
 

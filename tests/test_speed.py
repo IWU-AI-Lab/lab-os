@@ -25,7 +25,7 @@ from lab_os.teleop import server as teleop
 from lab_os.teleop.loop import InputState, Motion, TeleopLoop
 from lab_os.teleop.mapping import ClutchMapper
 from lab_os.teleop.messages import parse_joint_frame
-from lab_os.teleop.server import LOOP
+from lab_os.teleop.server import ARMS
 from lab_os.tools.mcp_server import LabServer
 from lab_os.tools.robot import RobotTools
 from lab_os.venues import Venue
@@ -254,7 +254,8 @@ async def test_the_ros2_robots_ai_has_the_persons_speed():
 
 async def test_two_arms_with_a_different_max_speed(aiohttp_client):
     app = make_app()
-    app[LOOP].left = arm_loop("arm-left", is_left=True)
+    app[ARMS].add(arm_loop("arm-left"))
+    app[ARMS].choose("fake-arm", "arm-left")
     client = await aiohttp_client(app)
     await client.post("/api/speed/arm-left", json={"max_speed": 0.8})
     await client.post("/api/speed/fake-arm", json={"max_speed": 0.3})
@@ -354,15 +355,15 @@ async def test_one_car_with_two_names_has_one_max_speed(monkeypatch):
 async def test_another_venue_has_its_own_max_speeds():
     app = lab_app()
     switch_venue(app, "lab")
-    app[LOOP].set_speed(1.0)
+    app[ARMS].right.set_speed(1.0)
     LIMITS.use_venue("visit-day")
     LIMITS.set_max("fake-arm", 0.4)
     LIMITS.use_venue("lab")
-    app[LOOP].set_speed(1.0)
+    app[ARMS].right.set_speed(1.0)
     switch_venue(app, "visit-day")
-    assert app[LOOP].speed_scale == 0.4
+    assert app[ARMS].right.speed_scale == 0.4
     switch_venue(app, "lab")
-    assert app[LOOP].limit == 1.0 and app[LOOP].speed_scale == 0.4
+    assert app[ARMS].right.limit == 1.0 and app[ARMS].right.speed_scale == 0.4
 
 
 async def test_the_master_max_speed_is_valid_at_once_and_kept(aiohttp_client):
@@ -371,7 +372,7 @@ async def test_the_master_max_speed_is_valid_at_once_and_kept(aiohttp_client):
     key = "place:master_max_speed"
     r = await client.post("/api/settings", json={"key": key, "value": 30})
     assert r.status == 200 and (await r.json())["restart_needed"] == []
-    assert app[LOOP].speed_scale == 0.3 and LIMITS.limit("fake-raspbot") == 0.3
+    assert app[ARMS].right.speed_scale == 0.3 and LIMITS.limit("fake-raspbot") == 0.3
     assert "master_max_speed: 30" in (config.local_dir() / "place.yaml").read_text()
     # an AI's tool never changes it, up or down
     for value in (10, 100):
@@ -380,7 +381,7 @@ async def test_the_master_max_speed_is_valid_at_once_and_kept(aiohttp_client):
     assert (await change_setting(app, key, 20, by="an AI"))[0] == 403
     assert LIMITS.master == 0.3
     await client.post("/api/settings/reset", json={"keys": [key]})
-    assert LIMITS.master == 1.0 and app[LOOP].speed_scale == 0.3
+    assert LIMITS.master == 1.0 and app[ARMS].right.speed_scale == 0.3
 
 
 # ---- the AI ----
@@ -403,7 +404,7 @@ async def test_an_ai_lowers_max_speed_and_raises_it_only_with_a_yes(monkeypatch)
     out = await ai_sets(app, "fake-arm", 30)
     assert out["max_speed_pct"] == 30 and out["speed_limit_pct"] == 10
     assert "Master Max Speed limits fake-arm to 10 %" in out["message"]
-    status = await app[TOOLS].call("arm_status")
+    status = await app[TOOLS].right.call("arm_status")
     assert (status["max_speed_pct"], status["speed_limit_pct"]) == (30, 10)
 
 
