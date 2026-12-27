@@ -100,7 +100,7 @@ hub:                     # (planned) except where "Used by" says otherwise
                          # A venue profile can set its own reset_after_s. Used by: the hub
   devices_view: auto     # auto = graph up to devices_graph_max, hive above | graph | hive. "List all" beside the count expands a named list.
   devices_graph_max: 8   # graph = a star of devices around the brain; hive = one row of small hexagons per kind
-  device_columns: [id, on, linked]  # the expanded device table, in order; also available: use, host, ip (ip is hidden on public screens).
+  device_columns: [id, on, linked]  # the expanded device table, in order; also available: power, use, seen.
                          # The devices details page (tap the callout) shows all of them.
   commits_days: [7, 14, 30]  # the range buttons under the commits line; the first view shows 14. Used by: the hub
   portrait: stack        # portrait screens: core on top, buttons in a row under it, facts in two columns
