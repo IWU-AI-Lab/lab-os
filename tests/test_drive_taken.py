@@ -198,7 +198,7 @@ async def test_the_wave_ends_and_the_screen_says_why(aiohttp_client, monkeypatch
 
     monkeypatch.setattr(app[BRAIN].voice, "say_text", say_text)
     with asked_by(Asker(OTHER, lambda: lost)):
-        await settings_api._wave(app)
+        await settings_api._wave(app, app[TOOLS].right)
     await until(lambda: app[ARMS].right.motion is not None)
     lost[app[TOOLS].right.name] = 1
     await until(lambda: not app[WAVES])

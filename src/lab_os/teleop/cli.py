@@ -185,8 +185,8 @@ LEFT_FAKE = "fake-left"  # `--left-arm fake`: a second software SO-101, by its o
 def _open_arm(option: str, name: str, venue) -> Arm:
     """Make and connect the arm `name` (from --arm or --left-arm), or stop with a sentence."""
     arm = SimulatedArm(name=LEFT_FAKE) if option == "--left-arm" and name == "fake" else None
-    arm = arm or _make_arm(name, venue)
     try:
+        arm = arm or _make_arm(name, venue)
         arm.connect()
     except (PortNotAllowed, LookupError) as e:  # in use by LeLab, unplugged, no calibration file
         raise SystemExit(f"{option} {name}: not opened. {e}") from None

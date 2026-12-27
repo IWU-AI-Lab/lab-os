@@ -76,8 +76,15 @@ async def open_arm(app: web.Application, name: str) -> None:
         if finder is None:
             raise CannotChoose(f"{name} is not connected.")
         loop = await _open(app, name)
+        _only_listed(app)
         arms.add(loop)
     log.info("%s is open: Arm Control's lists have it.", name)
+
+
+def _only_listed(app: web.Application) -> None:
+    """Before a real arm can be driven: every screen may drive a software one."""
+    if not config.simulating():
+        only_listed_drive(app)
 
 
 async def open_for_task(app: web.Application, name: str) -> str:
@@ -95,8 +102,6 @@ async def open_for_task(app: web.Application, name: str) -> str:
 async def _open(app: web.Application, name: str) -> TeleopLoop:
     """The arm's loop, which nobody drives yet. The caller has the OPENING lock."""
     arms, venue = app[ARMS], app[BRAIN].venue
-    if not config.simulating():  # before the real arm: every screen may drive a software one
-        only_listed_drive(app)
     try:
         loop = await asyncio.to_thread(app[FIND_ARM].open, name, venue, arms.inputs)
     except ArmNotOpened as e:
@@ -174,6 +179,7 @@ async def _take_its_place(app: web.Application, name: str) -> bool:
             return False
         tools = app[TOOLS].get(arms.stand_in)
         ended = _ai_on(app, arms.stand_in)
+        _only_listed(app)
         old = arms.replace_stand_in(new)
         tools.use_arm()
         old.close()

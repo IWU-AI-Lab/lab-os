@@ -55,7 +55,8 @@ class Arms:
         self.on_open: list[Callable[[TeleopLoop], object]] = []  # called with each arm that opens
         self.waiting: dict[str, str] = {}
         self.stand_in = ""
-        self._claims: Counter[str] = Counter()
+        # by the arm's loop: it stays the same when a real arm takes the software arm's place
+        self._claims: Counter[TeleopLoop] = Counter()
         self._keep(right, RIGHT)
         if left:
             self._keep(left, LEFT)
@@ -175,9 +176,10 @@ class Arms:
 
     def moves_another(self, name: str) -> str:
         """The other arm that an AI moves now, or ""."""
-        busy = [n for n, count in self._claims.items() if count and n != name]
-        busy += [n for n, x in self._loops.items() if n != name and x.motion_active]
-        return busy[0] if busy else ""
+        for other, loop in self._loops.items():
+            if other != name and (self._claims[loop] or loop.motion_active):
+                return other
+        return ""
 
     @contextlib.contextmanager
     def claim(self, name: str) -> Iterator[None]:
@@ -185,11 +187,12 @@ class Arms:
         has another arm."""
         if other := self.moves_another(name):
             raise AnotherArmMoves(one_at_a_time(other))
-        self._claims[name] += 1
+        loop = self._loops[name]
+        self._claims[loop] += 1
         try:
             yield
         finally:
-            self._claims[name] -= 1
+            self._claims[loop] -= 1
 
     # ---------- what is for both hands ----------
 

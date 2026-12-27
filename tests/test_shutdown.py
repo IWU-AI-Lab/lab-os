@@ -143,7 +143,7 @@ async def test_after_the_shutdown_starts_the_ai_tools_cant_move(aiohttp_client):
     """F.9: the arm went limp, but the AI's next small move started during the ~30 s wait."""
     app = make_app()
     client = await aiohttp_client(app)
-    tools = app[hub_server.TOOLS]
+    tools = app[hub_server.TOOLS].right
     await client.post("/api/shutdown", json={"from": "desk"})
     for tool, args in (
         ("move_joints", {"joints": {"shoulder_pan": 10.0}}),
@@ -161,7 +161,7 @@ async def test_after_the_shutdown_starts_the_ai_tools_cant_move(aiohttp_client):
 async def test_a_move_that_was_running_says_why_it_stopped(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
-    tools = app[hub_server.TOOLS]
+    tools = app[hub_server.TOOLS].right
     move = asyncio.create_task(tools.call("move_joints", joints={"shoulder_pan": 25.0}))
     await asyncio.sleep(0.2)
     await client.post("/api/shutdown", json={"from": "desk"})
