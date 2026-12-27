@@ -224,7 +224,7 @@ async def test_the_brain_lets_go_of_its_green_arm_and_takes_it_back(aiohttp_clie
     """Issue #541: the brain drives so101-green. Run the trained policy: the brain closes the arm
     and the green cameras first, and opens them again once the policy's program has ended. Not
     while someone drives the arm: then the page says who."""
-    from test_hub_server import VENUE
+    from test_hub_server import RULES
 
     from lab_os.green import Check
     from lab_os.hub import server as hub_server
@@ -235,7 +235,7 @@ async def test_the_brain_lets_go_of_its_green_arm_and_takes_it_back(aiohttp_clie
     arm = FakeArm(name="so101-green")
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    app = hub_server.create_brain_app(loop, VENUE, internet=None)
+    app = hub_server.create_brain_app(loop, RULES, internet=None)
     feeds = app[hub_server.FEEDS]
     lent = []
     monkeypatch.setattr(feeds, "lend", lambda names, why: lent.append((tuple(names), why)))

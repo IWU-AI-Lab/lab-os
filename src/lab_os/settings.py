@@ -4,7 +4,9 @@ Each setting is a `Field` (a value in one config file, a kind of input, a label)
 `Section`s. The settings page (`/settings`) draws whatever is listed here, so **adding a setting is
 adding a Field**, and a new module adds its own section with `register(Section(...))` when it's
 imported. A change goes into the place's `local/` folder (not in git), and only the changed value:
-`local/theme.yaml`, `local/place.yaml` or `local/venues/<name>.yaml` (the venue this brain runs).
+`local/theme.yaml` or `local/place.yaml`. While a venue is in use (issue #806), a change goes only
+into that venue's file, `local/venues/<id>.yaml`, and a value that equals the normal one leaves it
+(`save_value`). The rows with `every_venue` are always the normal ones.
 The brain merges them over the files below (`config.load_yaml`), so a new field in the repo's files
 reaches every place. A local file keeps its comments when a value changes (ruamel.yaml).
 `applies` says when a change takes effect: `reload` (reload the page), `next` (the next question
@@ -25,6 +27,8 @@ from ruamel.yaml import YAML
 from lab_os import config
 
 MASTER_MAX_SPEED = "place:master_max_speed"  # one for the lab; only a person changes it
+# The rows of `lab_os.motion_rules`: a switch of the venue applies them with no restart (issue #806)
+ROBOT_RULES = ("place:motion_allowed", "place:one_to_one", "place:ai_tools.", "place:limits.")
 AI_MODE = "place:ai_modes.default"  # the default for each robot; only a person changes it
 QUALITY = ("maximal", "full", "reduced", "minimal")
 
@@ -35,7 +39,7 @@ class SettingError(ValueError):
 
 @dataclass(frozen=True)
 class Field:
-    file: str  # theme | place | venue
+    file: str  # theme | place
     path: str  # dotted, e.g. "hub.layout"
     label: str
     kind: str  # choice | bool | number | text | color | list (an ordered subset of choices)
@@ -49,8 +53,10 @@ class Field:
     # what the brain uses when the file leaves it out (shown: the current value is always visible)
     default: Any = None
     # a safety limit (bool): the page shows clearly when it's off, and it can't be switched off
-    # in a venue with `limits_locked: true`
+    # with `limits_locked: true`
     safety: bool = False
+    # one value for every venue: a venue can't differ (the monthly limits: there is one bill)
+    every_venue: bool = False
     # the name the page shows for each choice (a module's title, as the hub's button says it;
     # quick job 153: "Monitor So101" was made from the id)
     titles: Callable[[], dict] | None = None
@@ -202,25 +208,17 @@ SECTIONS: list[Section] = [
                 applies="next",
             ),
             Field(
-                "venue",
-                "persona",
-                "Persona in This Venue",
-                "choice",
-                "Default: the same as above.",
-                lambda: ["default", *_personas()],
-                applies="next",
-            ),
-            Field(
                 "place",
                 "ai_budget_usd_month",
                 "Monthly AI Budget",
                 "number",
-                "The chat pauses when this month's spend reaches it.",
+                "The chat pauses when this month's spend reaches it. In every venue.",
                 min=0,
                 max=1000,
                 step=1,
                 unit="$",
                 applies="next",
+                every_venue=True,
             ),
             Field(
                 "place",
@@ -228,22 +226,23 @@ SECTIONS: list[Section] = [
                 "Monthly Claude Code Limit",
                 "number",
                 "An API equivalent, not money: what Claude Code's AI tasks would cost with the "
-                "Claude API. At this limit, the next AI takes over.",
+                "Claude API. At this limit, the next AI takes over. In every venue.",
                 min=0,
                 max=1000,
                 step=1,
                 unit="$",
                 default=50,
                 applies="next",
+                every_venue=True,
             ),
             Field(
-                "venue",
+                "place",
                 "wake_word",
-                "Wake Word in This Venue",
-                "choice",
-                "Devices that chose the wake word listen for the persona's word. Default: on.",
-                choices=("default", "on", "off"),
-                applies="restart",
+                "Wake Word",
+                "bool",
+                "On: devices that chose the wake word listen for the persona's word.",
+                default=True,
+                applies="next",
             ),
             *_voice_fields(),
             *_wake_word_fields(),
@@ -406,7 +405,7 @@ SECTIONS: list[Section] = [
         "Robots",
         (
             Field(
-                "venue",
+                "place",
                 "motion_allowed",
                 "Robots May Move",
                 "bool",
@@ -420,7 +419,7 @@ SECTIONS: list[Section] = [
                 "choice",
                 "What each AI may do with a robot that has no AI mode of its own (AI Control's "
                 "Task panel sets one). Auto: it moves the robot without a question. Ask: you say "
-                "yes once for each task. Read-only: it only looks. In every venue, at once.",
+                "yes once for each task. Read-only: it only looks.",
                 ("auto", "ask", "read-only"),
                 default="ask",
                 applies="next",
@@ -444,8 +443,8 @@ SECTIONS: list[Section] = [
                 "master_max_speed",
                 "Master Max Speed",
                 "number",
-                "No robot goes faster than this share of its top speed. In every venue, at once. "
-                "Each robot also has its own Max Speed, on its page.",
+                "No robot goes faster than this share of its top speed. Each robot also has its "
+                "own Max Speed, on its page.",
                 default=100,
                 min=1,
                 max=100,
@@ -454,7 +453,7 @@ SECTIONS: list[Section] = [
                 applies="next",
             ),
             Field(
-                "venue",
+                "place",
                 "one_to_one",
                 "Arm Control 1:1",
                 "bool",
@@ -463,7 +462,7 @@ SECTIONS: list[Section] = [
                 applies="restart",
             ),
             Field(
-                "venue",
+                "place",
                 "ai_tools.max_joint_change_deg",
                 "AI: Largest Joint Turn per Move",
                 "number",
@@ -476,7 +475,7 @@ SECTIONS: list[Section] = [
                 applies="restart",
             ),
             Field(
-                "venue",
+                "place",
                 "ai_tools.max_move_cm",
                 "AI: Largest Gripper Move",
                 "number",
@@ -489,14 +488,14 @@ SECTIONS: list[Section] = [
                 applies="restart",
             ),
         ),
-        help="In this venue. Most of these apply when the brain restarts.",
+        help="Most of these apply when the brain restarts.",
     ),
     Section(
         "limits",
         "Safety Limits and Shut Down",
         (
             Field(
-                "venue",
+                "place",
                 "limits.per_move",
                 "AI: Limit Each Move",
                 "bool",
@@ -505,7 +504,7 @@ SECTIONS: list[Section] = [
                 safety=True,
             ),
             Field(
-                "venue",
+                "place",
                 "limits.floor",
                 "Floor (Stay Above the Table)",
                 "bool",
@@ -583,102 +582,143 @@ def find(key: str) -> Field:
 
 # ---------- files ----------
 
+FILES = {"theme": "theme.yaml", "place": "place.yaml", "speed": "speed.yaml"}  # speed: no rows
 
-def file_name(file: str, venue: str | None = None) -> str:
+
+def file_name(file: str) -> str:
     """The config file a settings file stands for, as `config.load_yaml` names it."""
-    if file == "theme":
-        return "theme.yaml"
-    if file == "place":
-        return "place.yaml"
-    if file == "venue":
-        from lab_os.venues import default_venue_name
-
-        return f"venues/{venue or default_venue_name()}.yaml"
-    raise SettingError(f"Unknown settings file {file!r}.")
+    if file not in FILES:
+        raise SettingError(f"Unknown settings file {file!r}.")
+    return FILES[file]
 
 
-def file_path(file: str, venue: str | None = None) -> Path:
-    """Where a change to `file` goes: the place's local/ copy (made on the first change)."""
-    return config.local_dir() / file_name(file, venue)
+def file_path(file: str) -> Path:
+    """Where a change of a normal value goes: the place's local/ copy (made on the first change)."""
+    return config.local_dir() / file_name(file)
 
 
-def values(file: str, venue: str | None = None) -> dict:
-    """What the brain uses: every layer of the file merged."""
-    return config.load_yaml(file_name(file, venue), shared=file == "theme")
+def venue_path(vid: str) -> Path:
+    """Where a change goes in this venue."""
+    return config.local_dir() / config.venue_file(vid)
 
 
-def base_values(file: str, venue: str | None = None) -> dict:
-    """The file without this place's changes (its local/ copy): what "Reset to default" goes back
-    to (quick job 161)."""
-    name = file_name(file, venue)
-    local = file_path(file, venue)
+def values(file: str) -> dict:
+    """What the brain uses: every layer of the file merged, with the venue in use on top."""
+    return config.load_yaml(file_name(file), shared=file == "theme")
+
+
+def normal_values(file: str) -> dict:
+    """The same without the venue."""
+    return config.normal_yaml(file_name(file), shared=file == "theme")
+
+
+def base_values(file: str) -> dict:
+    """The file without this place's changes (its local/ copy): what "Reset to default" of a normal
+    value goes back to (quick job 161)."""
+    local = file_path(file)
     out: dict = {}
-    for path in config.layers(name, shared=file == "theme"):
+    for path in config.layers(file_name(file), shared=file == "theme"):
         if path != local:
             out = config.merge(out, config.read_yaml(path))
     return out
 
 
-def local_values(file: str, venue: str | None = None) -> dict:
-    """Only this place's changes to the file (its local/ copy; {} when there is none)."""
-    path = file_path(file, venue)
+def local_values(file: str) -> dict:
+    """Only this place's changes to the normal values (its local/ copy; {} when there is none)."""
+    path = file_path(file)
     return config.read_yaml(path) if path.is_file() else {}
+
+
+def venue_values(file: str) -> dict:
+    """Only what the venue in use has of its own ({} for the normal values)."""
+    vid = config.venue()
+    own = config.read_venue(vid).get(config.VENUE_SECTIONS[file_name(file)]) if vid else None
+    return {config.MAX_SPEED: own} if own and file == "speed" else own or {}
 
 
 LOCAL_HEAD = (
     "# This place's own settings: the settings page writes the values that changed here, and they\n"
     "# win over {name} in the folder above. Not in git. Delete a line to go back to that value.\n"
 )
+VENUE_HEAD = (
+    "# A venue: its name, and only the values that are different there (docs/dev/places.md).\n"
+    "# The settings page writes this file while the venue is in use. Not in git.\n"
+)
+
+KeyPath = str | tuple[str, ...]  # "hub.layout", or its parts (a robot's name may have a dot)
 
 
-def _get(data: Any, path: str) -> Any:
-    for part in path.split("."):
+def _parts(path: KeyPath) -> tuple[str, ...]:
+    return tuple(path.split(".")) if isinstance(path, str) else path
+
+
+def _get(data: Any, path: KeyPath) -> Any:
+    for part in _parts(path):
         if not isinstance(data, dict) or part not in data:
             return None
         data = data[part]
     return data
 
 
-def problems(venue: str | None = None) -> list[str]:
+def _shown(f: Field, value: Any) -> Any:
+    """A value of the files as the page shows it and the brain uses it."""
+    if value is None:
+        value = f.default
+    if f.safety:
+        value = value is not False and str(value).lower() not in ("off", "false", "no")
+    return value
+
+
+def problems() -> list[str]:
     """A sentence for each settings file that can't be read (the file and the line), for the top
     of the settings page (quick job 45)."""
+    from lab_os import venues
+
     out = []
-    for file in ("theme", "place", "venue"):
+    reads = {FILES[file]: lambda file=file: normal_values(file) for file in ("theme", "place")}
+    reads["The venue's file"] = lambda: venues.check(config.venue())
+    for name, read_it in reads.items():
         try:
-            values(file, venue)
+            read_it()
         except config.ConfigError as e:
             out.append(str(e))
         except (OSError, SettingError) as e:
-            out.append(f"{file_name(file, venue)} can't be read: {e}")
-    return out
+            out.append(f"{name} can't be read: {e}")
+    return list(dict.fromkeys(out))
 
 
-def read(venue: str | None = None) -> list[dict]:
+def read() -> list[dict]:
     """Every section with its fields' current values (what /api/settings sends)."""
-    cache: dict[tuple[str, str], Any] = {}
-    readers = {"all": values, "base": base_values, "local": local_values}
+    from lab_os import venues
 
-    def data(file: str, which: str = "all"):
+    cache: dict[tuple[str, str], Any] = {}
+    readers = {
+        "all": values,
+        "normal": normal_values,
+        "base": base_values,
+        "local": local_values,
+        "venue": venue_values,
+    }
+
+    def data(file: str, which: str):
         if (file, which) not in cache:
             try:
-                cache[file, which] = readers[which](file, venue)
+                cache[file, which] = readers[which](file)
             except (OSError, yaml.YAMLError, config.ConfigError):
                 cache[file, which] = {}
         return cache[file, which]
 
-    def shown(f: Field, value: Any) -> Any:
-        if value is None:
-            value = f.default
-        if f.safety:
-            value = value is not False and str(value).lower() not in ("off", "false", "no")
-        return value
+    def value(f: Field, which: str) -> Any:
+        return _get(data(f.file, which), f.path)
 
-    locked = limits_locked_why(data("venue"))
+    venue = venues.name_in_use()
+    locked = limits_locked_why(data("place", "all"))
     out = []
     for s in sections():
         fields = []
         for f in s.fields:
-            value = shown(f, _get(data(f.file), f.path))
+            here = bool(venue) and not f.every_venue  # a change goes into the venue
+            changed = value(f, "venue" if here else "local") is not None
             fields.append(
                 {
                     "key": f.key,
@@ -693,10 +733,13 @@ def read(venue: str | None = None) -> list[dict]:
                     "step": f.step,
                     "unit": f.unit,
                     "applies": f.applies,
-                    "value": value,
-                    # what "Reset to default" gives; changed: this place changed it (quick job 161)
-                    "default": shown(f, _get(data(f.file, "base"), f.path)),
-                    "changed": _get(data(f.file, "local"), f.path) is not None,
+                    "value": _shown(f, value(f, "normal" if f.every_venue else "all")),
+                    # what "Reset" gives (quick job 161): in a venue, the normal value. changed:
+                    # this place (or the venue in use, `only_in`) has a value of its own
+                    "default": _shown(f, value(f, "normal" if here else "base")),
+                    "changed": changed,
+                    "only_in": venue if here and changed else "",
+                    "every_venue": f.every_venue,
                     "safety": f.safety,
                     "locked": locked if f.safety else "",
                 }
@@ -707,10 +750,10 @@ def read(venue: str | None = None) -> list[dict]:
     return out
 
 
-def limits_locked_why(venue_data: dict) -> str:
-    """Why the safety limits can't be switched off in this venue ("" = they can)."""
-    if venue_data.get("limits_locked"):
-        return "this venue has limits_locked: true: the limits always stay on"
+def limits_locked_why(place_data: dict) -> str:
+    """Why the safety limits can't be switched off here ("" = they can)."""
+    if place_data.get("limits_locked"):
+        return "limits_locked: true is set here, so the limits always stay on"
     return ""
 
 
@@ -753,57 +796,160 @@ def check(f: Field, value: Any) -> Any:
     raise SettingError(f"{f.label}: can't be changed here.")
 
 
-def write(key: str, value: Any, venue: str | None = None) -> Any:
-    """Change one setting in the place's local/ copy of its file (made on the first change),
-    keeping that file's comments and layout."""
+def write(key: str, value: Any) -> Any:
+    """Change one setting: the normal value in the place's local/ copy of its file, or, while a
+    venue is in use, only that venue's (`save_value`)."""
     f = find(key)
     value = check(f, value)
-    if f.path in PANEL_SIDES:  # a panel shows on one side only (issue #556)
-        other = PANEL_SIDES[1 - PANEL_SIDES.index(f.path)]
-        there = _get(values(f.file, venue), other) or []
-        titles = _panel_titles()
-        both = [titles.get(p, p) for p in value if p in there]
-        if both:
-            side = other.rsplit(".", 1)[1]
-            raise SettingError(
-                f"{', '.join(both)}: already on the {side}. Turn it off there first."
-            )
-    if f.safety and value is False:
-        why = limits_locked_why(values("venue", venue))
-        if why:
-            raise SettingError(f"{f.label} can't be switched off here: {why}.")
-    return write_value(f.file, f.path, value, venue, flow=f.kind == "list")
+    with config.FILES, config.in_venue(config.venue()):
+        if f.path in PANEL_SIDES:  # a panel shows on one side only (issue #556)
+            other = PANEL_SIDES[1 - PANEL_SIDES.index(f.path)]
+            there = _get(values(f.file), other) or []
+            titles = _panel_titles()
+            both = [titles.get(p, p) for p in value if p in there]
+            if both:
+                side = other.rsplit(".", 1)[1]
+                raise SettingError(
+                    f"{', '.join(both)}: already on the {side}. Turn it off there first."
+                )
+        if f.safety and value is False:
+            _check_not_locked(f)
+        flow = f.kind == "list"
+        if f.every_venue:
+            return write_value(f.file, f.path, value, flow=flow)
+        return save_value(f.file, f.path, value, default=f.default, flow=flow)
 
 
-def reset(key: str, venue: str | None = None) -> Any:
-    """Take one setting back to its default: its line leaves the place's local/ copy, so the files
-    below it decide again (quick job 161). Returns the value the brain uses now."""
+def _check_not_locked(f: Field) -> None:
+    if why := limits_locked_why(values("place")):
+        raise SettingError(f"{f.label} can't be switched off here: {why}.")
+
+
+def value_now(key: str) -> Any:
+    """The value of a setting that the brain uses now."""
     f = find(key)
-    remove_value(f.file, f.path, venue)
-    value = _get(values(f.file, venue), f.path)
-    if value is None:
-        value = f.default
-    if f.safety:
-        value = value is not False and str(value).lower() not in ("off", "false", "no")
-    return value
+    return _shown(f, _get((normal_values if f.every_venue else values)(f.file), f.path))
 
 
-def remove_value(file: str, dotted: str, venue: str | None = None) -> None:
-    """Remove the value at `dotted` from the place's local/ copy of `file` (and a section left
-    empty by it), keeping the file's comments. Nothing to do when it isn't there."""
-    values(file, venue)  # a layer that can't be read: ConfigError with the file and the line
-    path = file_path(file, venue)
-    if not path.is_file():
-        return
+def own_value(key: str) -> dict:
+    """If the place has a value of its own for this setting now ("changed"), and the name of the
+    venue when that value is only there ("only_in"), as `read` says it."""
+    from lab_os import venues
+
+    f = find(key)
+    here = bool(config.venue()) and not f.every_venue
+    changed = _get((venue_values if here else local_values)(f.file), f.path) is not None
+    return {"changed": changed, "only_in": venues.name_in_use() if here and changed else ""}
+
+
+def reset(key: str) -> Any:
+    """Take one setting back: in a venue, its own value goes and the normal value is valid; else its
+    line leaves the place's local/ copy, so the files below it decide again (quick job 161).
+    Returns the value the brain uses now."""
+    f = find(key)
+    with config.FILES, config.in_venue(config.venue()):
+        in_venue = bool(config.venue()) and not f.every_venue
+        after = _shown(f, _get((normal_values if in_venue else base_values)(f.file), f.path))
+        if f.safety and after is False:
+            _check_not_locked(f)
+        if in_venue:
+            _leave_venue(f.file, f.path)
+        else:
+            remove_value(f.file, f.path)
+        return value_now(key)
+
+
+# ---------- the values in the files ----------
+
+
+def save_value(
+    file: str, path: KeyPath, value: Any, default: Any = None, flow: bool = False
+) -> Any:
+    """Keep a value where the change belongs (issue #806). No venue in use: the normal value. In a
+    venue: only that venue's, and a value that equals the normal one leaves the venue. `default`:
+    what the brain uses when no file has it."""
+    with config.FILES:
+        vid = config.venue()
+        if not vid:
+            return write_value(file, path, value, flow=flow)
+        normal = _get(normal_values(file), path)
+        normal = default if normal is None else normal
+        if isinstance(value, bool) and isinstance(normal, str):
+            normal = config.on_off(normal, str(path))
+        if value == normal:
+            _leave_venue(file, path)
+        else:
+            _write(venue_path(vid), _in_venue(file, path), value, VENUE_HEAD, flow)
+        return value
+
+
+def _in_venue(file: str, path: KeyPath) -> tuple[str, ...]:
+    """Where a value is in a venue's file. The file `speed` is its section max_speed already."""
+    section = config.VENUE_SECTIONS[file_name(file)]
+    parts = _parts(path)
+    return parts if file == "speed" else (section, *parts)
+
+
+def _leave_venue(file: str, path: KeyPath) -> None:
+    """The venue in use has no value of its own here any more."""
+    vid, parts = config.venue(), _in_venue(file, path)
+    mine, below = venue_path(vid), {}
+    for layer in config.layers(config.venue_file(vid)):
+        if layer != mine:
+            below = config.merge(below, config.read_yaml(layer))
+    if _get(below, parts) is not None:  # a file that ⚙ does not change has one: null on top of it
+        _write(mine, parts, None, VENUE_HEAD)
+    else:
+        _remove(mine, parts)
+
+
+def write_value(file: str, path: KeyPath, value: Any, flow: bool = False) -> Any:
+    """Write one normal value into the place's local/ copy of `file` (made on the first change).
+    `flow`: a list in the one-line [a, b] style. For values that are the same in every venue too:
+    the Command Center's `drive_from` (quick job 134)."""
+    with config.FILES:
+        normal_values(file)  # a layer that can't be read: ConfigError with the file and the line
+        head = LOCAL_HEAD.format(name=file_name(file))
+        return _write(file_path(file), _parts(path), value, head, flow)
+
+
+def remove_value(file: str, path: KeyPath) -> None:
+    """Remove a normal value from the place's local/ copy of `file` (and a section left empty by
+    it), keeping the file's comments. Nothing to do when it isn't there."""
+    with config.FILES:
+        normal_values(file)
+        _remove(file_path(file), _parts(path))
+
+
+def write_venue_name(vid: str, name: str) -> None:
+    _write(venue_path(vid), ("name",), name, VENUE_HEAD)
+
+
+def write_new_venue(path: Path, data: dict) -> None:
+    config.save_text(path, VENUE_HEAD + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+
+
+def _round_trip() -> YAML:
     rt = YAML()
     rt.preserve_quotes = True
-    rt.width = 4096
-    before = path.read_text()
+    rt.width = 4096  # never re-wrap long comment lines
+    return rt
+
+
+def _load(rt: YAML, path: Path, text: str) -> Any:
     try:
-        data = rt.load(before)
-    except Exception as e:
+        return rt.load(text)
+    except Exception as e:  # ruamel's own errors: the same sentence as a broken layer
         raise config.ConfigError(config.broken_yaml(path, e)) from None
-    *parents, last = dotted.split(".")
+
+
+def _remove(path: Path, parts: tuple[str, ...]) -> None:
+    if not path.is_file():
+        return
+    rt = _round_trip()
+    before = path.read_text()
+    data = _load(rt, path, before)
+    *parents, last = parts
     chain, node = [], data
     for part in parents:
         if not isinstance(node, dict) or not isinstance(node.get(part), dict):
@@ -817,42 +963,27 @@ def remove_value(file: str, dotted: str, venue: str | None = None) -> None:
         if holder[part]:
             break
         del holder[part]
-    out = io.StringIO()
-    if data:
-        rt.dump(data, out)
-    text = out.getvalue()
     if not data:  # nothing left but the head comment
         head = []
         for line in before.splitlines():  # the file's head comment
             if not line.startswith("#"):
                 break
             head.append(line + "\n")
-        path.write_text("".join(head))
+        config.save_text(path, "".join(head))
         return
-    path.write_text(_keep_untouched_lines(before, text))
+    out = io.StringIO()
+    rt.dump(data, out)
+    config.save_text(path, _keep_untouched_lines(before, out.getvalue()))
 
 
-def write_value(
-    file: str, dotted: str, value: Any, venue: str | None = None, flow: bool = False
-) -> Any:
-    """Write one value at `dotted` into the place's local/ copy of `file` (made on the first
-    change), keeping that file's comments and layout. `flow`: a list in the one-line [a, b]
-    style. For values with no Field too (the Command Center's `drive_from`, quick job 134)."""
-    values(file, venue)  # a layer that can't be read: ConfigError with the file and the line
-    path = file_path(file, venue)
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(LOCAL_HEAD.format(name=file_name(file, venue)))
-    rt = YAML()
-    rt.preserve_quotes = True
-    rt.width = 4096  # never re-wrap long comment lines
-    before = path.read_text()
-    try:
-        loaded = rt.load(before)
-    except Exception as e:  # ruamel's own errors: the same sentence as a broken layer
-        raise config.ConfigError(config.broken_yaml(path, e)) from None
+def _write(path: Path, parts: tuple[str, ...], value: Any, head: str, flow: bool = False) -> Any:
+    """Write one value into a file, keeping its comments and layout. A new file starts with
+    `head`."""
+    rt = _round_trip()
+    before = path.read_text() if path.exists() else head
+    loaded = _load(rt, path, before)
     data = loaded if loaded is not None else {}
-    *parents, last = dotted.split(".")
+    *parents, last = parts
     node = data
     for part in parents:
         if part not in node or not isinstance(node[part], dict):
@@ -864,9 +995,9 @@ def write_value(
         seq = CommentedSeq(value)
         seq.fa.set_flow_style()
         value_out = seq
-    elif isinstance(value, str) and not isinstance(yaml.safe_load(f"v: {value}")["v"], str):
+    elif isinstance(value, str) and not _reads_as_text(value):
         # ruamel writes `on`, `off`, `yes`, `no` plain, and the brain's YAML reads them back as
-        # True/False (a choice like "Wake Word in This Venue: on" came back as true): quote them.
+        # True/False: quote them.
         from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
         value_out = DoubleQuotedScalarString(value)
@@ -876,10 +1007,18 @@ def write_value(
     out = io.StringIO()
     rt.dump(data, out)
     if loaded is None:  # a new local file: its head comment, then the first value
-        path.write_text(before + out.getvalue())
+        config.save_text(path, before + out.getvalue())
     else:
-        path.write_text(_keep_untouched_lines(before, out.getvalue()))
+        config.save_text(path, _keep_untouched_lines(before, out.getvalue()))
     return value
+
+
+def _reads_as_text(value: str) -> bool:
+    """Does the brain's YAML read this back as text without quotes?"""
+    try:
+        return isinstance(yaml.safe_load(f"v: {value}")["v"], str)
+    except (yaml.YAMLError, KeyError, TypeError):
+        return False
 
 
 def _same(line: str) -> str:

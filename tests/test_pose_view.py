@@ -8,7 +8,7 @@ import pytest
 from mcp import Client
 from PIL import Image
 from test_hub_server import make_app  # same folder (pytest puts it on the path)
-from test_robot_tools import venue
+from test_robot_tools import rules
 
 from lab_os.kinematics import SO101_URDF, so101_kinematics
 from lab_os.robots.fake import SO101_READY, FakeArm
@@ -24,7 +24,7 @@ async def rig():
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
     task = asyncio.create_task(loop.run())
-    yield RobotTools(loop, venue(), {"ws": None})
+    yield RobotTools(loop, rules(), {"ws": None})
     task.cancel()
 
 

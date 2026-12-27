@@ -8,6 +8,7 @@ from pathlib import Path
 
 from lab_os import config, devices, logparts
 from lab_os.logparts import Line, Start
+from lab_os.venues import name_in_use
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
@@ -65,9 +66,10 @@ def addresses(port: int, host: str, mcp_port: int, https_port: int) -> list[Line
     return out
 
 
-def place_line(place: config.Place, venue, speed: float) -> Line:
+def place_line(place: config.Place, speed: float) -> Line:
     where = "" if config.is_default() else f" ({short(config.active_dir())})"
-    return Line("ok", "Place", f"{place.name}{where}, venue {venue.name}, speed {speed:g}")
+    venue = f", venue {name}" if (name := name_in_use()) else ""
+    return Line("ok", "Place", f"{place.name}{where}{venue}, speed {speed:g}")
 
 
 def test_mode_line() -> Line | None:
@@ -197,7 +199,7 @@ def lines(start: Start, place: config.Place, registry: devices.Registry) -> list
     out = addresses(args.port, args.host, args.mcp_port, app.get(HTTPS_PORT, 0))
     test = test_mode_line()
     out += [test] if test else []
-    out.append(place_line(place, brain.venue, arms.slider))
+    out.append(place_line(place, arms.slider))
     out.append(arms_line(arms))
     out += logparts.summary_lines(start)  # the modules' own lines (the Raspbot)
     out.append(cameras_line(registry))

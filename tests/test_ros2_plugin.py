@@ -14,6 +14,7 @@ from lab_os import plugins
 from lab_os.devices import Device, Registry, load_registry
 from lab_os.hub.app_state import ROBOT_TOOLS
 from lab_os.hub.server import BRAIN, create_brain_app
+from lab_os.motion_rules import load_rules
 from lab_os.plugins.ros2.driver import FAKE_SETTINGS, Ros2Desk, Ros2Robot, Settings
 from lab_os.plugins.ros2.fake import FakeRosbridge
 from lab_os.plugins.ros2.page import ROS2
@@ -22,7 +23,6 @@ from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import ROBOT_PLUGINS
 from lab_os.tools.calllog import CallLog
-from lab_os.venues import load_venue
 
 
 async def until(check, timeout=3.0):
@@ -225,7 +225,7 @@ def brain(registry, fakes=()):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
     return create_brain_app(
-        loop, load_venue("lab"), internet=None, plugins=plugins.active(registry, fakes)
+        loop, load_rules(), internet=None, plugins=plugins.active(registry, fakes)
     )
 
 

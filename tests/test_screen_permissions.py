@@ -175,7 +175,7 @@ async def test_forget_needs_may_drive(aiohttp_client, another_screen):
 
 
 async def test_ai_control_says_if_this_screen_may_drive(aiohttp_client, another_screen):
-    """Issue #695: /api/ai-calls says the venue's permission and this screen's apart."""
+    """Issue #695: /api/ai-calls says Robots May Move and this screen's permission apart."""
     app = make_app()
     client = await aiohttp_client(app)
     d = await (await client.get("/api/ai-calls")).json()

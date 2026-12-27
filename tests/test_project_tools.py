@@ -14,15 +14,15 @@ from lab_os.ai.chat import MAX_TOOL_ROUNDS, Conversation
 from lab_os.ai.models import Setup
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.tools import ChatTools
+from lab_os.motion_rules import MotionRules
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools.mcp_server import create_mcp_server
 from lab_os.tools.project import MAX_CHARS, NotFound, ProjectTools
 from lab_os.tools.robot import RobotTools
-from lab_os.venues import Venue
 
 REPO = Path(__file__).resolve().parents[1]
-VENUE = Venue("test", ("fake-arm",), True)
+RULES = MotionRules(("fake-arm",), True)
 READ_TOOLS = {
     "project_status",
     "list_docs",
@@ -64,7 +64,7 @@ def repo(tmp_path):
 def robot_tools():
     arm = FakeArm()
     arm.connect()
-    return RobotTools(TeleopLoop(arm=arm, inputs=InputState()), VENUE, {}, poses={})
+    return RobotTools(TeleopLoop(arm=arm, inputs=InputState()), RULES, {}, poses={})
 
 
 # ---------- the tools ----------
@@ -128,11 +128,11 @@ def test_git(repo):
 
 
 def test_list_devices():
-    devices = {d["name"]: d for d in ProjectTools(REPO, VENUE).list_devices()["devices"]}
+    devices = {d["name"]: d for d in ProjectTools(REPO).list_devices()["devices"]}
     assert devices["so101-green"]["borrowed"] is True
     assert devices["so101-green"]["off_limits"] is False
-    assert devices["fake-arm"]["active_in_venue"] is True
-    assert devices["so101-white"]["active_in_venue"] is False
+    assert devices["fake-arm"]["active"] is True
+    assert devices["so101-green-leader"]["active"] is False
 
 
 @pytest.mark.documents

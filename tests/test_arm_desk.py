@@ -27,6 +27,7 @@ from lab_os.ai.spend import SpendLog
 from lab_os.hub import arm_desk
 from lab_os.hub.arm_desk import HAND, LET_GO, MOVE, Actions, ArmDesk
 from lab_os.hub.server import BRAIN, TOOLS, create_brain_app
+from lab_os.motion_rules import MotionRules, load_rules
 from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.robots.fake import FakeArm
 from lab_os.stops import MARKS
@@ -35,7 +36,6 @@ from lab_os.tools import arm_camera, colour_search, table_map
 from lab_os.tools import robot as robot_tools
 from lab_os.tools.lens import NORMAL, Lens
 from lab_os.tools.robot import RobotTools
-from lab_os.venues import Venue, load_venue
 
 SETUP = arm_desk.load()  # the repo's own config/handover.yaml
 BLUE, RED = (30, 70, 200), (200, 40, 40)
@@ -164,8 +164,8 @@ async def desk(tmp_path, monkeypatch):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
     task = asyncio.create_task(loop.run())
-    venue = Venue("test", ("fake-arm",), True, ai_tools={"deg_per_s": 900})
-    d = ArmDesk(RobotTools(loop, venue, {"ws": None}))
+    rules = MotionRules(("fake-arm",), True, ai_tools={"deg_per_s": 900})
+    d = ArmDesk(RobotTools(loop, rules, {"ws": None}))
     d.robot.cameras = lambda: [STAND, WRIST]
     d.robot.detector = NoModel()
 
@@ -810,7 +810,7 @@ async def test_the_assistant_moves_the_arm_home_only_when_its_mode_permits(
     arm = FakeArm()
     arm.connect()
     app = create_brain_app(
-        TeleopLoop(arm=arm, inputs=InputState()), load_venue("lab"), internet=None, chat=chat
+        TeleopLoop(arm=arm, inputs=InputState()), load_rules(), internet=None, chat=chat
     )
     client = await aiohttp_client(app)
 

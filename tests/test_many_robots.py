@@ -20,6 +20,7 @@ from lab_os.devices import Device, Registry
 from lab_os.hub import server
 from lab_os.hub.app_state import ROBOT_TOOLS
 from lab_os.hub.server import BRAIN, create_brain_app
+from lab_os.motion_rules import load_rules
 from lab_os.permissions import PERMISSIONS
 from lab_os.plugins.raspbot import calibration
 from lab_os.plugins.raspbot.brain import which_car
@@ -31,7 +32,6 @@ from lab_os.speeds import LIMITS
 from lab_os.stops import AI, ALL, MARKS
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import SPEED_DESK, STOP_DESK
-from lab_os.venues import load_venue
 
 NAMES = ["raspbot1", "raspbot2", "raspbot3"]
 ROS = ["ros-a", "ros-b", "ros-c"]
@@ -59,7 +59,7 @@ def brain(monkeypatch, *found: dict[str, Device], robots=None):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
     on = plugins.active(registry)
-    return create_brain_app(loop, load_venue("lab"), internet=None, plugins=on, robots=robots)
+    return create_brain_app(loop, load_rules(), internet=None, plugins=on, robots=robots)
 
 
 def simulated(monkeypatch, name: str, found: dict[str, Device]) -> list:

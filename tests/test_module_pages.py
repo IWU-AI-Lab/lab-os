@@ -16,9 +16,9 @@ from lab_os import config, settings
 from lab_os.hub import settings_api
 from lab_os.hub.server import TOOLS, side_view_cm
 from lab_os.kinematics import so101_kinematics
+from lab_os.motion_rules import load_rules
 from lab_os.plugins.so101 import training as training_api
 from lab_os.theme import load_theme
-from lab_os.venues import load_venue
 
 
 @pytest.fixture
@@ -172,8 +172,8 @@ def test_values_are_checked(home):
         settings.write("theme:nope", 1)
     assert settings.write("place:master_max_speed", "35") == 35
     assert config.load_yaml("place.yaml")["master_max_speed"] == 35
-    assert settings.write("venue:one_to_one", True) is True
-    assert load_venue("home").one_to_one
+    assert settings.write("place:one_to_one", True) is True
+    assert load_rules().one_to_one
     assert settings.write("place:name", "  Home Lab ") == "Home Lab"
     assert config.load_place().name == "Home Lab"
 
@@ -184,23 +184,23 @@ def test_a_module_adds_its_own_section(monkeypatch):
         settings.Section(
             "xarm",
             "xArm",
-            (settings.Field("venue", "xarm.speed", "Speed", "number", min=0, max=1),),
+            (settings.Field("place", "xarm.speed", "Speed", "number", min=0, max=1),),
         )
     )
-    assert settings.find("venue:xarm.speed").label == "Speed"
+    assert settings.find("place:xarm.speed").label == "Speed"
     assert settings.read()[-1]["id"] == "xarm"
 
 
 async def test_settings_change_only_from_this_computer(aiohttp_client, home, monkeypatch):
-    client = await aiohttp_client(make_app(venue=load_venue("home")))
+    client = await aiohttp_client(make_app(rules=load_rules()))
     got = await (await client.get("/api/settings")).json()
-    assert got["writable"] is True and got["venue"] == "home"
+    assert got["writable"] is True and got["venue"] is None and got["place"] == "My lab"
     keys = {f["key"] for s in got["sections"] for f in s["fields"]}
     assert {
         "theme:hub.type_to_chat",
         "theme:quality.default",
         "place:persona",
-        "venue:motion_allowed",
+        "place:motion_allowed",
     } <= keys
 
     res = await client.post("/api/settings", json={"key": "theme:clock", "value": "12h"})
@@ -209,6 +209,8 @@ async def test_settings_change_only_from_this_computer(aiohttp_client, home, mon
         "key": "theme:clock",
         "value": "12h",
         "applies": "reload",
+        "changed": True,
+        "only_in": "",
         "restart_needed": [],
         "restart_keys": [],
     }
@@ -224,7 +226,7 @@ async def test_settings_change_only_from_this_computer(aiohttp_client, home, mon
 
 
 async def test_the_title_follows_place_yaml_without_a_restart(aiohttp_client, home):
-    client = await aiohttp_client(make_app(venue=load_venue("home")))
+    client = await aiohttp_client(make_app(rules=load_rules()))
     settings.write("place:name", "Renamed")
     assert (await (await client.get("/api/hub")).json())["title"] == "Renamed"
 
@@ -421,7 +423,7 @@ def test_settings_fixes_from_the_laptop_check():
     assert 'if (s.id === "assistant") rows.append(languageRow());' in js
     assert '"pair stack"' in js and "This device only" in js
     labels = [f.label for s in SECTIONS for f in s.fields]
-    assert "Persona" in labels and "Persona in This Venue" in labels
+    assert "Persona" in labels and "Wake Word" in labels
     assert not any(label.startswith("Who It Is") for label in labels)
     assert short_host("Mac.indy.rr.com") == "Mac" and short_host("lab-desktop") == "lab-desktop"
 

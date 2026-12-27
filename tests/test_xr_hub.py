@@ -303,7 +303,7 @@ STATUS = {"speed_scale": 0.5, "max_speed_scale": 0.8, "mode": "relative",
 
 def test_the_vr_teleop_options_are_the_teleop_pages():
     """Quick job 102: the hub's VR and AR Arm Control has the Arm Control page's options for the
-    headset: the speed (5 % a step, up to the venue's cap), relative or 1:1 (only where the brain
+    headset: the speed (5 % a step, up to the arm's limit), relative or 1:1 (only where the brain
     offers it), the 3D arm's look, and putting the 3D arm back."""
     rows = _options(f"m.optionRows({json.dumps(STATUS)}, 'stick')")
     assert [r["key"] for r in rows] == ["speed", "mode", "auto", "style", "place"]
@@ -314,7 +314,7 @@ def test_the_vr_teleop_options_are_the_teleop_pages():
     assert style["value"] == "stick"
     only = _options(f"m.optionRows({json.dumps(STATUS | {'modes': ['relative']})})")
     assert [c["enabled"] for c in only[1]["choices"]] == [True, False, True]
-    assert "1:1 is off in this venue" in only[1]["help"]
+    assert "1:1 is off (Settings" in only[1]["help"]
     at_cap = _options(f"m.optionRows({json.dumps(STATUS | {'speed_scale': 0.8})})")
     assert at_cap[0]["can"]["plus"] is False
     msg = _options(f"m.optionMessage('speed', 'plus', null, {json.dumps(STATUS)})")

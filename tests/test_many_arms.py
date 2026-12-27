@@ -10,7 +10,7 @@ import pytest
 from headless import launch
 from mcp.server.mcpserver.exceptions import ToolError
 from test_ai_task import call, ended, scripted, setup_for
-from test_hub_server import VENUE, make_app
+from test_hub_server import RULES, make_app
 from test_ros2_plugin import until
 from test_two_arms import args, controller, frame
 
@@ -21,6 +21,7 @@ from lab_os.hub import new_arms
 from lab_os.hub.app_state import AI_TASK, BRAIN, FIND_ARM, TOOLS
 from lab_os.hub.server import create_brain_app
 from lab_os.kinematics import kinematics_for
+from lab_os.motion_rules import MotionRules, load_rules
 from lab_os.permissions import AUTO, PERMISSIONS, READ_ONLY
 from lab_os.plugins import xarm
 from lab_os.plugins.base import RobotPlugin
@@ -34,7 +35,6 @@ from lab_os.teleop.loop import InputState, Motion, TeleopLoop
 from lab_os.teleop.mapping import ClutchMapper, MappingConfig
 from lab_os.teleop.messages import parse_frame, parse_joint_frame
 from lab_os.tools.robot import Refused
-from lab_os.venues import Venue, load_venue
 
 DT = 0.02
 WHITE, GREEN, XARM = "so101-white", "so101-green", "xarm1"
@@ -207,7 +207,7 @@ async def answer(ws, right, left=""):
 
 async def test_only_a_page_that_may_drive_changes_the_hands(aiohttp_client, monkeypatch):
     arms = three()
-    app = create_brain_app(arms, VENUE, internet=None, local_control_only=True)
+    app = create_brain_app(arms, RULES, internet=None, local_control_only=True)
     client = await aiohttp_client(app)
     page, monitor = await client.ws_connect("/ws"), await client.ws_connect("/ws?role=monitor")
     assert "Only a screen that may drive" in await answer(monitor, XARM)
@@ -221,7 +221,7 @@ async def test_only_a_page_that_may_drive_changes_the_hands(aiohttp_client, monk
 
 async def test_nobody_changes_the_hands_while_an_arm_is_driven(aiohttp_client):
     arms = three()
-    app = create_brain_app(arms, VENUE, internet=None)
+    app = create_brain_app(arms, RULES, internet=None)
     client = await aiohttp_client(app)
     a, b = await client.ws_connect("/ws"), await client.ws_connect("/ws")
     await a.send_json(frame(controller(grip=0.0), controller()))
@@ -239,7 +239,7 @@ async def test_nobody_changes_the_hands_while_an_arm_is_driven(aiohttp_client):
 
 async def test_every_page_has_every_arm(aiohttp_client):
     arms = three()
-    client = await aiohttp_client(create_brain_app(arms, VENUE, internet=None))
+    client = await aiohttp_client(create_brain_app(arms, RULES, internet=None))
 
     async def get(path):
         return await (await client.get(path)).json()
@@ -259,7 +259,7 @@ async def test_every_page_has_every_arm(aiohttp_client):
 
 async def test_stop_is_for_the_two_hands_and_stop_all_for_every_arm(aiohttp_client):
     arms = three()
-    app = create_brain_app(arms, VENUE, internet=None)
+    app = create_brain_app(arms, RULES, internet=None)
     await aiohttp_client(app)
     srv.handle_message(app, frame(controller(a=True), controller()))
     assert MARKS.stopped(WHITE) and MARKS.stopped(GREEN) and not MARKS.stopped(XARM)
@@ -278,7 +278,7 @@ async def test_an_arms_own_stop_stops_no_other_arm(aiohttp_client, name):
     """Also an arm of the same model, and through the plug-in's own stop (so101-green has one)."""
     arms = three()
     arms.add(loop_of(xarm.PLUGIN.simulated_arm("xarm2")))
-    app = create_brain_app(arms, VENUE, internet=None)
+    app = create_brain_app(arms, RULES, internet=None)
     await aiohttp_client(app)
     app[srv.STOP_DESK].stop([name])
     for p in app[srv.ROBOT_PLUGINS]:
@@ -310,7 +310,7 @@ def auto():
 @pytest.fixture
 async def lab(aiohttp_client, auto):
     arms = three()
-    app = create_brain_app(arms, VENUE, internet=None)
+    app = create_brain_app(arms, RULES, internet=None)
     PERMISSIONS.set_default(AUTO)
     await aiohttp_client(app)
     server = app[BRAIN].chat.tools.server
@@ -384,9 +384,9 @@ class Finder(teleop_cli.ArmFinder):
         self.there, self.used, self.opened = set(there), set(used), []
         real = teleop_cli._make_arm
 
-        def make(name, venue):
+        def make(name, rules):
             if name.startswith("fake"):
-                return real(name, venue)
+                return real(name, rules)
             self.opened.append(name)
             return FakeArm(name=name)
 
@@ -406,7 +406,7 @@ async def test_arms_that_come_later_open_by_themselves_but_not_the_green_one(
     aiohttp_client, monkeypatch, looks_only_when_asked
 ):
     finder = Finder(monkeypatch, [])
-    app = make_app(venue=load_venue("lab"), find_arm=finder)
+    app = make_app(rules=load_rules(), find_arm=finder)
     client = await aiohttp_client(app)
     arms = app[srv.ARMS]
     assert not await new_arms.take_new_arms(app)
@@ -426,7 +426,7 @@ async def test_a_green_arm_that_lelab_uses_stays_closed(
     aiohttp_client, monkeypatch, looks_only_when_asked
 ):
     finder = Finder(monkeypatch, [GREEN], used=[GREEN])
-    app = make_app(venue=load_venue("lab"), find_arm=finder)
+    app = make_app(rules=load_rules(), find_arm=finder)
     client = await aiohttp_client(app)
     await new_arms.take_new_arms(app)
     page = await client.ws_connect("/ws")
@@ -443,7 +443,7 @@ async def test_a_screen_without_the_permission_does_not_open_the_green_arm(
     """The brain runs on the software arm, which every screen may drive. The green arm must not open
     for a choice that is refused after it."""
     finder = Finder(monkeypatch, [GREEN])
-    app = make_app(venue=load_venue("lab"), find_arm=finder)
+    app = make_app(rules=load_rules(), find_arm=finder)
     client = await aiohttp_client(app)
     await new_arms.take_new_arms(app)
     monkeypatch.setattr(srv, "is_local", lambda request: False)
@@ -466,7 +466,7 @@ async def test_the_green_arm_opens_for_an_ai_task(
     aiohttp_client, aiohttp_server, monkeypatch, looks_only_when_asked
 ):
     finder = Finder(monkeypatch, [GREEN])
-    app = make_app(venue=load_venue("lab"), find_arm=finder)
+    app = make_app(rules=load_rules(), find_arm=finder)
     client = await aiohttp_client(app)
     await new_arms.take_new_arms(app)
     task = app[AI_TASK]
@@ -488,19 +488,19 @@ async def test_an_arm_that_does_not_open_says_why(
 ):
     finder = Finder(monkeypatch, [XARM])
 
-    def broken(name, venue):
+    def broken(name, rules):
         raise OSError("open failed")
 
-    app = make_app(venue=load_venue("lab"), find_arm=finder)
+    app = make_app(rules=load_rules(), find_arm=finder)
     await aiohttp_client(app)
     monkeypatch.setattr(teleop_cli, "_make_arm", broken)
     assert not await new_arms.take_new_arms(app)
     assert "open failed" in app[srv.ARMS].waiting[XARM]
 
 
-async def test_an_arm_that_the_venue_does_not_list_is_not_active(monkeypatch):
+async def test_an_arm_that_active_devices_does_not_list_is_not_active(monkeypatch):
     finder = Finder(monkeypatch, [XARM])
-    finder.look(Venue("home", (WHITE,), True), [])
+    finder.look(MotionRules((WHITE,), True), [])
     assert finder.to_open == [] and "active_devices" in finder.waiting[XARM]
 
 
@@ -523,9 +523,9 @@ def test_no_real_arm_opens_when_a_fake_one_was_asked_for(monkeypatch, options, a
     monkeypatch.setattr("asyncio.run", lambda coro: coro.close())
     seen, real = {}, cli.create_brain_app
 
-    def spy(arms, venue, **kw):
+    def spy(arms, rules, **kw):
         seen.update(kw, names=arms.names(), stand_in=arms.stand_in)
-        return real(arms, venue, **kw)
+        return real(arms, rules, **kw)
 
     monkeypatch.setattr(cli, "create_brain_app", spy)
     cli.main(["serve", "--quiet", "--mcp-port", "0", *options])
@@ -537,7 +537,7 @@ def test_no_real_arm_opens_when_a_fake_one_was_asked_for(monkeypatch, options, a
 async def test_a_brain_with_a_fake_arm_offers_no_real_one(aiohttp_client, monkeypatch):
     """--arm fake: the green arm does not open for a choice or an AI task either."""
     finder = Finder(monkeypatch, [WHITE, GREEN, XARM])
-    app = make_app(venue=load_venue("lab"), find_arm=None)
+    app = make_app(rules=load_rules(), find_arm=None)
     client = await aiohttp_client(app)
     page = await client.ws_connect("/ws")
     for name in (WHITE, GREEN):
@@ -572,9 +572,9 @@ def test_the_test_mode_has_three_arms(monkeypatch, tmp_path):
     try:
         assert arms.names() == [WHITE, GREEN]
         finder = teleop_cli.ArmFinder()
-        finder.look(load_venue(), arms.names())
+        finder.look(load_rules(), arms.names())
         assert finder.to_open == [XARM]
-        third = finder.open(XARM, load_venue(), arms.inputs)
+        third = finder.open(XARM, load_rules(), arms.inputs)
         assert third.arm.model == "xarm1s" and isinstance(third.arm, FakeArm)
         arms.add(third)
     finally:
@@ -602,11 +602,11 @@ async def test_a_made_up_plug_in_with_two_arms(monkeypatch):
     try:
         reg = devices.Registry({n: Device(n, "crane") for n in ("crane-1", "crane-2")})
         monkeypatch.setattr(teleop_cli, "load_registry", lambda: reg)
-        venue, finder = Venue("v", ("crane-1", "crane-2"), True), teleop_cli.ArmFinder()
-        finder.look(venue, [])
+        rules, finder = MotionRules(("crane-1", "crane-2"), True), teleop_cli.ArmFinder()
+        finder.look(rules, [])
         assert finder.to_open == ["crane-2"]
-        arms = Arms(finder.open("crane-2", venue, InputState()))
-        arms.add(finder.open("crane-1", venue, arms.inputs))
+        arms = Arms(finder.open("crane-2", rules, InputState()))
+        arms.add(finder.open("crane-1", rules, arms.inputs))
         arms.choose("crane-2", "crane-1")
         drive(arms)
         assert pan(arms, "crane-1") > 2 and pan(arms, "crane-2") > 2
@@ -647,7 +647,7 @@ def test_what_the_lists_offer():
 
 async def test_arm_control_shows_the_lists_and_sends_the_choice(aiohttp_server):
     arms = three()
-    app = create_brain_app(arms, VENUE, internet=None)
+    app = create_brain_app(arms, RULES, internet=None)
     server = await aiohttp_server(app)
     p, browser = await launch("--enable-unsafe-swiftshader")
     try:

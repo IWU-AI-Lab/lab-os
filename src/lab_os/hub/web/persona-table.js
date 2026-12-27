@@ -300,12 +300,12 @@ export function personaTable({ personas, active, look, choose, readOnly }) {
     pick.disabled = true;
     const want = chosen;
     if (await choose(want)) {
-      // the brain says which one is active now: the venue's own persona may win over this one
+      // the brain says which one is active now: --persona at the start wins over this one
       const now = await fetch("/api/personas", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
       activeId = now?.active || want;
     }
     select(want, false);
-    if (activeId !== want && !why.textContent) why.textContent = "Saved, but this venue uses its own persona: Persona in This Venue (below) wins.";
+    if (activeId !== want && !why.textContent) why.textContent = "Saved, but lab-os was started with another persona (--persona), which wins for this run.";
   });
 
   /** The row's value changed another way (its own control): show it as active. */

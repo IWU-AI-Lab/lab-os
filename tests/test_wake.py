@@ -14,6 +14,7 @@ import pytest
 from aiohttp import WSMsgType
 from test_voice import HEARD, SECOND, key, until, voice_app  # noqa: F401 (key is a fixture)
 
+from lab_os import config, settings
 from lab_os.ai.wake import (
     SENSITIVITY,
     THRESHOLD,
@@ -22,7 +23,6 @@ from lab_os.ai.wake import (
     sensitivity_level,
 )
 from lab_os.hub.voice import TurnTiming, strip_wake
-from lab_os.venues import Venue
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -154,19 +154,18 @@ def test_the_turn_timing_line():
     assert t.summary()["ms"]["playing"] == 4600 and t.summary()["waited_ms"] == 4200
 
 
-def test_the_venue_decides():
-    def venue(**kw):
-        return Venue("v", (), True, **kw)
+def test_the_row_wake_word_decides():
+    assert config.wake_word_on()  # the lab: on
+    for value, on in ((False, False), (True, True)):
+        settings.write("place:wake_word", value)
+        assert config.wake_word_on() is on
+    (config.local_dir() / "place.yaml").write_text("wake_word: maybe\n")
+    assert not config.wake_word_on()  # it can't be read: nothing listens
 
-    assert venue().wake_word_on and venue(wake_word=True).wake_word_on  # the default is on
-    assert not venue(wake_word=False).wake_word_on
 
-
-def test_the_lab_venues_and_personas_have_it():
+def test_the_show_persona_has_it():
     from lab_os.personas import load_persona
-    from lab_os.venues import load_venue
 
-    assert load_venue("lab").wake_word is None  # default: on
     assert load_persona("jarvis").wake_word == "hey_jarvis"
 
 
@@ -394,18 +393,16 @@ async def test_two_screens_hear_it_one_answers(aiohttp_client, aiohttp_server, k
         await ws.close()
 
 
-async def test_off_in_this_venue(aiohttp_client, aiohttp_server, key, tmp_path):
+async def test_the_wake_word_switched_off(aiohttp_client, aiohttp_server, key, tmp_path):
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
-    from lab_os.hub.server import BRAIN
-
-    app[BRAIN].voice.venue_wake = lambda: False
+    settings.write("place:wake_word", False)
     client = await aiohttp_client(app)
     st = await (await client.get("/api/status")).json()
     assert st["voice"]["wake"]["available"] is False and "Settings" in st["voice"]["wake"]["why"]
     ws = await client.ws_connect("/ws/voice")
     await ws.send_json({"type": "wake", "on": True})
     evs = await events_until(ws, {"wake_off"})
-    assert "off in this venue" in evs[-1]["why"]
+    assert "The wake word is off" in evs[-1]["why"]
     await ws.close()
 
 

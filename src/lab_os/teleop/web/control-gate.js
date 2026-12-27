@@ -12,7 +12,7 @@ export function whoHasControl(s) {
     const how = s.address ? ` To let this device drive, allow it in the Command Center on the brain's computer. Or add ${s.address} to drive_from in place.yaml, then restart lab-os.` : "";
     return "View only: the arm is driven from the brain's computer." + how;
   }
-  if (s.motion_allowed === false) return "This venue does not permit motion.";
+  if (s.motion_allowed === false) return "Robots May Move is off (Settings → Robots).";
   if (s.stopped) return s.stopped; // a STOP is on, and which Resume to press (issue #750)
   if (s.control === "ai") return "The AI tools have control until their move ends.";
   if (s.control === "other") {

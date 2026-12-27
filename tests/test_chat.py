@@ -331,14 +331,14 @@ def test_spend_says_it_is_an_estimate_and_marks_the_less_exact_entries(tmp_path)
 
 def make_app(conv):
     from lab_os.hub.server import create_brain_app
+    from lab_os.motion_rules import MotionRules
     from lab_os.robots.fake import FakeArm
     from lab_os.teleop.loop import InputState, TeleopLoop
-    from lab_os.venues import Venue
 
     arm = FakeArm()
     arm.connect()
-    venue = Venue("test", ("fake-arm",), True)
-    return create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), venue, chat=conv)
+    rules = MotionRules(("fake-arm",), True)
+    return create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), rules, chat=conv)
 
 
 async def test_chat_endpoints(aiohttp_client, aiohttp_server, key, tmp_path):
@@ -407,14 +407,14 @@ def test_the_budget_is_read_live(tmp_path):
 async def test_a_budget_changed_in_settings_applies_without_restart(aiohttp_client, tmp_path):
     from lab_os import config, settings
     from lab_os.hub.server import create_brain_app
+    from lab_os.motion_rules import load_rules
     from lab_os.robots.fake import FakeArm
     from lab_os.teleop.loop import InputState, TeleopLoop
-    from lab_os.venues import load_venue
 
     config.use(config.new_place(tmp_path / "home"))
     arm = FakeArm()
     arm.connect()
-    app = create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), load_venue("home"))
+    app = create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), load_rules())
     client = await aiohttp_client(app)
     before = (await (await client.get("/api/spend")).json())["budget_usd"]
     assert settings.write("place:ai_budget_usd_month", 42) == 42

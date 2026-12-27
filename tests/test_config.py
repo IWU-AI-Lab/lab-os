@@ -7,8 +7,8 @@ import pytest
 
 from lab_os import cli, config
 from lab_os.devices import PortNotAllowed, default_device, load_registry, serial_port
+from lab_os.motion_rules import load_rules
 from lab_os.theme import load_theme
-from lab_os.venues import load_venue, venue_names
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "lab_os"
 
@@ -38,7 +38,8 @@ def test_the_repo_config_is_the_lab():
     place = config.load_place()
     assert place.name == "AI Comp Lab"
     assert place.domain == "hub.indwesailab.com"
-    assert load_venue().name == "lab"
+    assert config.venue() == ""  # the normal values are the lab's (issue #806)
+    assert load_rules().active_devices == ("fake-arm", "xarm1", "so101-white", "so101-green")
 
 
 def test_hub_title_left_the_theme():
@@ -55,11 +56,11 @@ def test_nothing_place_specific_in_code():
 
 
 def test_new_place_writes_a_starter(home):
-    for name in ("place.yaml", "devices.yaml", "venues/home.yaml", ".env.example"):
+    for name in ("place.yaml", "devices.yaml", ".env.example"):
         assert (home / name).is_file(), name
     assert config.load_place().name == "My lab"
-    assert load_venue().name == "home"
-    assert load_venue().active_devices == ("fake-arm",)
+    assert not (home / "venues").exists() and config.venue() == ""
+    assert load_rules().active_devices == ("fake-arm",)
 
 
 def test_new_place_never_copies_keys(tmp_path, monkeypatch):
@@ -91,9 +92,7 @@ def test_place_files_never_come_from_the_lab(tmp_path):
         config.load_place()
     with pytest.raises(config.ConfigError, match="no devices.yaml"):
         load_registry()
-    (tmp_path / "venues").mkdir()
-    with pytest.raises(config.ConfigError, match="no venue 'lab'"):
-        load_venue("lab")
+    assert load_rules().active_devices == () and not load_rules().motion_allowed
 
 
 def test_shared_files_fall_back_to_the_repo(home):
@@ -132,15 +131,13 @@ def test_a_new_field_in_the_repo_reaches_a_place_with_its_own_changes(home, tmp_
     assert load_theme()["clock"] == "12h" and load_theme()["hub"]["look"] == "design"
 
 
-def test_local_changes_win_in_place_yaml_and_the_venue(home):
-    (home / "local" / "venues").mkdir(parents=True)
-    (home / "local" / "place.yaml").write_text("chat_keep_minutes: 45\n")
-    (home / "local" / "venues" / "home.yaml").write_text("limits:\n  floor: off\n")
+def test_local_changes_win_in_place_yaml(home):
+    (home / "local").mkdir()
+    (home / "local" / "place.yaml").write_text("chat_keep_minutes: 45\nlimits: {floor: off}\n")
     place = config.load_place()
     assert place.chat_keep_minutes == 45 and place.name == "My lab"  # the rest: the place's file
-    venue = load_venue("home")
-    assert venue.limits_off == ["floor"] and venue.motion_allowed  # the rest: the venue's file
-    assert venue_names() == ["home"]  # a local file is no venue of its own
+    rules = load_rules()
+    assert rules.limits_off == ["floor"] and rules.motion_allowed
 
 
 def test_a_broken_local_file_is_named(home):
@@ -265,7 +262,7 @@ def test_arm_must_be_in_the_device_list(home, no_run, monkeypatch):
     at_home = ["serve", "--config", str(home), "--quiet"]
     with pytest.raises(SystemExit, match="fake, fake-xarm1 or an arm from devices.yaml: none"):
         cli.main([*at_home, "--arm", "so101-white"])  # the lab's arm isn't at this place
-    with pytest.raises(SystemExit, match="so101-green is not active in venue 'home'"):
+    with pytest.raises(SystemExit, match="so101-green is not one of the arms of My lab"):
         cli.main([*at_home, "--arm", "so101-green"])  # the lab's green arm isn't here either
     assert no_run == []
 
@@ -293,19 +290,18 @@ async def test_the_hub_title_is_the_place_name(aiohttp_client, home):
 
     arm = FakeArm()
     arm.connect()
-    app = create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), load_venue())
+    app = create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), load_rules())
     client = await aiohttp_client(app)
     assert (await (await client.get("/api/hub")).json())["title"] == "My lab"
     page = (SRC / "hub" / "web" / "design.html").read_text()
     assert 'S.title = hub?.title || "Hub"' in page and "hubCfg.title" not in page
 
 
-def test_one_to_one_is_a_choice_of_the_venue(home):
-    assert not load_venue("home").one_to_one
-    (home / "local" / "venues").mkdir(parents=True)
-    (home / "local" / "venues" / "home.yaml").write_text("one_to_one: on\n")
-    assert load_venue("home").one_to_one
-    assert load_venue("lab", config.DEFAULT_DIR).one_to_one
+def test_one_to_one_is_a_choice(home):
+    assert not load_rules().one_to_one  # the starter: off
+    (home / "local").mkdir()
+    (home / "local" / "place.yaml").write_text("one_to_one: on\n")
+    assert load_rules().one_to_one
 
 
 def test_a_port_in_use_stops_serve_with_a_sentence(no_run, monkeypatch):

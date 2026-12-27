@@ -401,7 +401,7 @@ class Ros2Desk(Desk):
         await self._halt(always=checking)
 
     async def hold(self, page) -> None:
-        """The page may not drive any more (May drive, the venue's motion rule; issue #624): if it
+        """The page may not drive any more (May drive, Robots May Move; issue #624): if it
         drives, the robot holds still. It must let go of the button before it drives again."""
         checked = self._check_by is page
         if checked:

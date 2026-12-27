@@ -24,6 +24,7 @@ from lab_os.ai.task_loop import NOT_STARTED
 from lab_os.asker import DRIVE_TAKEN
 from lab_os.hub.server import AI_TASK, ARMS, BRAIN, TOOLS, create_brain_app
 from lab_os.hub.task_desk import GOAL, TASK, result_words, spoken
+from lab_os.motion_rules import MotionRules
 from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.personas import Persona
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
@@ -31,7 +32,6 @@ from lab_os.robots.fake import FakeArm
 from lab_os.stops import ALL
 from lab_os.teleop import server as srv
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.venues import Venue
 
 DRIVE = call("raspbot_turn", direction="right", degrees=2)
 DONE = call("finish", result="done", summary="It stands at the door. The door is open.")
@@ -52,7 +52,7 @@ async def brain(aiohttp_server, aiohttp_client, tmp_path, key):
     arm.connect()
     b.app = create_brain_app(
         TeleopLoop(arm=arm, inputs=InputState()),
-        Venue("v", ("fake-arm",), True),
+        MotionRules(("fake-arm",), True),
         chat=chat,
         persona=lambda: Persona(id="p", display_name="P", voice="test", wake_word="hey_jarvis"),
         voices=lambda: {"test": voice},
@@ -258,7 +258,7 @@ async def test_the_assistant_hears_which_setting_is_missing(brain, another_scree
 
 
 async def test_no_motion(brain):
-    brain.app[BRAIN].venue = Venue("v", ("fake-arm",), False)
+    brain.app[BRAIN].rules = MotionRules(("fake-arm",), False)
     assert "Robots May Move" in await brain.refused()
 
 

@@ -27,7 +27,7 @@ POST /api/window-state   {"url", "state": "fullscreen" | "normal"}: a window of 
                          full screen or back to a window (quick job 74). Brain's computer only
 GET /settings            the settings page (also opened from the hub's gear)
 GET /hub/...             the hub's own files (src/lab_os/hub/web/)
-GET /api/status          venue, internet, AI, assistant state, the brain's clock, what's in use
+GET /api/status          the venue, internet, AI, assistant state, the brain's clock, what's in use
 GET /api/project         the Current Project panel (docs/plan/current-focus.md → Steps)
 GET /api/commits?days=N  commits per day for the last N days, and the latest few commits
 GET /api/arm             the arm now: name, joints (degrees), held still, who has control
@@ -110,6 +110,7 @@ from lab_os import (
     REPO_ROOT,
     camera_feed,
     config,
+    venues,
 )
 from lab_os import devices as devices_on_usb
 from lab_os import plugins as robot_plugins
@@ -142,6 +143,7 @@ from lab_os.hub import (
     shutdown_api,
     simulation_page,
     tls,
+    venues_api,
     wake_clips,
 )
 from lab_os.hub.app_state import (
@@ -151,6 +153,7 @@ from lab_os.hub.app_state import (
     FEEDS,
     FIND_ARM,
     HTTPS_PORT,
+    LAB_SERVER,
     LIVE,
     LIVE_SCAN,
     MCP,
@@ -194,6 +197,7 @@ from lab_os.hub.system_tools import add_system_tools
 from lab_os.hub.task_desk import TaskDesk
 from lab_os.hub.visitors import VisitorDesk
 from lab_os.hub.voice import VoiceDesk
+from lab_os.motion_rules import MotionRules
 from lab_os.new_arm import StartArm
 from lab_os.permissions import PERMISSIONS
 from lab_os.personas import Persona, current_persona
@@ -227,7 +231,6 @@ from lab_os.tools.mcp_server import McpHttp, add_lab_status, create_mcp_server
 from lab_os.tools.program import ProgramSessions
 from lab_os.tools.project import ProjectTools
 from lab_os.tools.robot import Refused, RobotTools
-from lab_os.venues import Venue
 
 HUB_WEB_DIR = Path(__file__).parent / "web"
 OLD_ADDRESSES = {"/teleop": "/arm-control"}  # a page's address from before
@@ -375,10 +378,8 @@ def hub_modules(theme: dict, plugins: list[RobotPlugin] | None = None) -> list[d
     return out
 
 
-def reset_after_s(theme: dict, venue: Venue) -> float:
-    """The venue's value wins, then the theme's hub.reset_after_s, then 30 minutes."""
-    if venue.reset_after_s:
-        return venue.reset_after_s
+def reset_after_s(theme: dict) -> float:
+    """The theme's hub.reset_after_s, else 30 minutes."""
     return float((theme.get("hub") or {}).get("reset_after_s") or DEFAULT_RESET_AFTER_S)
 
 
@@ -606,7 +607,7 @@ async def api_status(request: web.Request) -> web.Response:
     arms, loop = app[ARMS], app[ARMS].right
     return web.json_response(
         {
-            "venue": brain.venue.name,
+            "venue": venues.name_in_use() or None,  # None: the normal values (issue #806)
             "visitors": _visitors(brain),  # visitor mode: the cards (quick job 35)
             "persona": brain.persona().public(),
             "internet": brain.internet.online if brain.internet else None,  # None = not known
@@ -651,7 +652,7 @@ def lab_status(app: web.Application) -> dict:
         "connected": loop.arm_connected,
         "driven_by": control,
         "held_still": loop.frozen and not loop.stop_failed,
-        "motion_allowed": brain.venue.motion_allowed,
+        "motion_allowed": brain.rules.motion_allowed,
     }
     warnings = []
     others = []  # the left hand's arm, and each one that no hand drives (issue #784)
@@ -676,7 +677,7 @@ def lab_status(app: web.Application) -> dict:
     voice = brain.voice.status()
     ai = brain.chat.status()
     out = {
-        "venue": brain.venue.name,
+        "venue": venues.name_in_use() or None,
         "arm": arm,
         "hub_open_on": [d["display_name"] or d["name"] for d in app[HUB_DEVICES].listing()],
         # the live device list (quick job 109): plugged in or on the network now
@@ -701,8 +702,8 @@ def lab_status(app: web.Application) -> dict:
     nxt = app[TOOLS_PROJECT].project_status().get("next") if TOOLS_PROJECT in app else None
     if nxt:
         out["next_step"] = nxt
-    for name in brain.venue.limits_off:
-        warnings.append(f"safety limit switched off in this venue: {name}")
+    for name in brain.rules.limits_off:
+        warnings.append(f"safety limit switched off: {name}")
     if ai["paused"]:
         warnings.append("the AI chat is paused (the monthly budget)")
     if ai.get("problem"):
@@ -830,7 +831,7 @@ async def api_hub(request: web.Request) -> web.Response:
         {
             "title": title,
             "modules": hub_modules(theme, plugins),
-            "reset_after_s": reset_after_s(theme, request.app[BRAIN].venue),
+            "reset_after_s": reset_after_s(theme),
             "pages": [{"path": p, "title": t, "line": line} for p, t, line in pages_now(plugins)],
             "views": [
                 {"id": v, "title": t, "page": pg} | _icon(v, plugins)
@@ -980,7 +981,7 @@ def _port_there(ports: dict[str, tuple[str, ...]]) -> Callable[[str], bool]:
 
 def create_brain_app(
     arms: Arms | TeleopLoop,
-    venue: Venue,
+    rules: MotionRules,
     internet: InternetCheck | None = None,
     focus_file: Path = FOCUS_FILE,
     repo: Path = REPO_ROOT,
@@ -1028,16 +1029,16 @@ def create_brain_app(
         local_control_only=local_control_only,
         drive_from=drive_from,
         plugins=plugins,
-        motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
+        motion_allowed=lambda: app[BRAIN].rules.motion_allowed,
     )
-    LIMITS.use_venue(venue.name)
-    PERMISSIONS.load()  # a wrong AI mode in place.yaml stops the start, with a sentence
+    LIMITS.load()
+    PERMISSIONS.load()  # a wrong limit or AI mode in the files stops the start, with a sentence
     plugins = app[ROBOT_PLUGINS]
     robots = robots or {}
     calls = CallLog.for_this_run() if mcp_port else CallLog()
 
     def tools_of(loop: TeleopLoop) -> RobotTools:
-        now = app[BRAIN].venue if BRAIN in app else venue
+        now = app[BRAIN].rules if BRAIN in app else rules
         tools = RobotTools(loop, now, app[CONTROL], calls=calls)
         tools.end_programs = lambda name: app[STOP_DESK].end_programs(name)
         return tools
@@ -1047,7 +1048,7 @@ def create_brain_app(
     app[OPEN_ARM] = lambda name: new_arms.open_arm(app, name)
     # one MCP server: offered to AI tools over HTTP (with mcp_port), and its read tools to the
     # hub's own chat (always, in-process; every tool with Full Access, quick job 80)
-    project = ProjectTools(repo, venue)
+    project = ProjectTools(repo)
     app[TOOLS_PROJECT] = project
     app[PROGRAMS] = ProgramSessions()
     server = create_mcp_server(
@@ -1059,10 +1060,11 @@ def create_brain_app(
     )
     add_lab_status(server, lambda: lab_status(app), app[TOOLS].calls)
     add_system_tools(server, app)
+    app[LAB_SERVER] = server
     app[MCP] = McpHttp(server, mcp_port) if mcp_port else None
     own_place = place is None  # the active place's files: the budget is re-read as it changes
     place = place or config.load_place()
-    persona = persona or (lambda: current_persona(venue=app[BRAIN].venue.name))
+    persona = persona or current_persona
     assistant = chat.assistant if chat else Assistant()
     chat = chat or Conversation(
         assistant,
@@ -1102,7 +1104,7 @@ def create_brain_app(
     chat.tasks = TaskDesk(
         lambda: app[AI_TASK],
         lambda: app[BRAIN].voice,
-        motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
+        motion_allowed=lambda: app[BRAIN].rules.motion_allowed,
         open_arm=lambda name: new_arms.open_for_task(app, name),
     )
     # what each screen shows, in every turn's instructions (issue #542)
@@ -1117,14 +1119,13 @@ def create_brain_app(
         voices=voices or load_voices,
         greeting=lambda: _opening(chat),
         recordings=lambda: config.recordings_dir() / "greetings",
-        venue_wake=lambda: app[BRAIN].venue.wake_word_on,
         say=chat.take_say,
         # where each device's sounds play (issue #457)
         sound_settings=lambda: app[HUB_DEVICES].settings.all(),
     )
     app[BRAIN] = Brain(
         place,
-        venue,
+        rules,
         internet,
         assistant,
         focus_file,
@@ -1152,7 +1153,7 @@ def create_brain_app(
         activity=app[ACTIVITY],
         start_off=set(place.start_off),  # issue #531: the Command Center changes it
         # a simulated screen with no tab goes back to its start screen like a hub (issue #564)
-        idle_after_s=lambda: reset_after_s(load_theme(), app[BRAIN].venue),
+        idle_after_s=lambda: reset_after_s(load_theme()),
         page_ids=lambda: {page: vid for vid, (_, page) in device_views(plugins).items() if page},
         drives=lambda w: driven_from(app, w.address, w.agent, w.device),  # issue #795
     )
@@ -1204,6 +1205,7 @@ def create_brain_app(
     live_devices_api.add_routes(app)
     ai_control_api.add_routes(app)
     settings_api.add_routes(app)
+    venues_api.add_routes(app)
     app.router.add_get("/api/hub", api_hub)
     chat_api.add_routes(app)
     live.add_routes(app)

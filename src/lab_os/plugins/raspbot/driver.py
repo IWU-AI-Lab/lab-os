@@ -31,17 +31,12 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 
-import yaml
-
 from lab_os import REPO_ROOT, config, logparts
 from lab_os.asker import AI_TOOL
 from lab_os.plugins.base import devices_of
 from lab_os.plugins.desk import Desk
 from lab_os.plugins.raspbot import calibration
 from lab_os.plugins.raspbot.calibration import KIND
-from lab_os.speeds import FILE as SPEED_FILE
-from lab_os.speeds import LIMITS, as_limit, percent
-from lab_os.venues import venue_names
 
 log = logging.getLogger(__name__)
 
@@ -55,8 +50,6 @@ DISTANCE_MAX_AGE_S = 0.3  # the AI's drive checks: an older reading counts as no
 DISTANCE_SHOW_AGE_S = 1.5
 OBSTACLE_STOP_MM = 200
 AI_START_SPEED = 0.25  # the AI's speed at the start of a task, and at an AI tool's first move
-# in the place's local/: the Max Speed from before each robot and venue had its own (issue #776)
-OLD_MAX_SPEED_FILE = "raspbot.yaml"
 LOOK_MAX = 90.0  # a look command may ask for at most 90 degrees from the centre
 LOOK_LIMITS = ((-90.0, 90.0), (-25.0, 85.0))  # factory mount, for older programs
 # the Pi's health in a diagnostics answer (quick job 135; newer programs): power ok / low / was_low
@@ -313,22 +306,6 @@ def wheel_speeds(forward: float, sideways: float, turn: float) -> tuple[float, .
     return tuple(speed / peak for speed in wheels)
 
 
-def move_old_max_speed(name: str) -> None:
-    """The Raspbot's Max Speed was one value for every venue, in its own file (issue #665). Give it
-    to the car in each venue, once, and delete that file."""
-    path = config.local_dir() / OLD_MAX_SPEED_FILE
-    if not path.is_file():
-        return
-    try:
-        value = as_limit(config.parse_yaml(path.read_text())["max_speed"])
-    except (OSError, yaml.YAMLError, ValueError, TypeError, KeyError) as e:
-        log.warning("%s: %r: no Max Speed to move. Set it on Raspbot Control.", path, e)
-        return
-    if LIMITS.adopt_old(name, value, venue_names()):
-        path.unlink(missing_ok=True)
-        log.info("%s: its Max Speed of %g %% is now in %s", name, percent(value), SPEED_FILE)
-
-
 class RaspbotDesk(Desk):
     """Drives one Raspbot for the pages and AI tools. They share control, STOP, the freeze,
     and one speed: the Speed slider (0 … its limit, a fraction of the program's cap). The limit is
@@ -372,6 +349,10 @@ class RaspbotDesk(Desk):
     @property
     def connected(self) -> bool:
         return self.bot.connected
+
+    @property
+    def in_use(self) -> bool:
+        return super().in_use or self.reserved is not None  # the calibration, also between moves
 
     def status(self, page=None) -> dict:
         has = self.driver or self.reserved
@@ -594,7 +575,7 @@ class RaspbotDesk(Desk):
             await self._halt()
 
     async def hold(self, page) -> None:
-        """The page may not drive any more (May drive, the venue's motion rule; issue #624): if it
+        """The page may not drive any more (May drive, Robots May Move; issue #624): if it
         drives, the robot holds still. It must let go of the button before it drives again."""
         if self.driver is page:
             self._blocked.add(page)
@@ -623,7 +604,7 @@ class RaspbotDesk(Desk):
 
     def _tell(self) -> None:
         """Something that the pages show changed: they get the status at once."""
-        with contextlib.suppress(RuntimeError):  # from another thread (a new venue): within 0.2 s
+        with contextlib.suppress(RuntimeError):  # from another thread: within 0.2 s
             asyncio.get_running_loop()
             self._changed.set()
             self._changed = asyncio.Event()
@@ -654,8 +635,6 @@ def from_registry(registry) -> list[RaspbotDesk]:
     from lab_os.plugins.raspbot.world import RoomRaspbot
 
     cars = devices_of(registry, "raspbot")
-    if cars:  # it is from the time of one car: the first one
-        move_old_max_speed(cars[0].name)
     if config.simulating():
         return [RaspbotDesk(RoomRaspbot(d.name), d.speed) for d in cars]
     key = brain_key() if cars else ""

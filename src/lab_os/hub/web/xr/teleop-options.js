@@ -28,7 +28,7 @@ export function optionRows(s, style = "", input = { hands: false, auto: false },
   const modeHelp = hands
     ? "Hands: hold a left pinch to move, a right pinch = gripper. Controllers do nothing."
     : !oneToOne
-    ? "1:1 is off in this venue (Settings → Robots → Arm Control 1:1)."
+    ? "1:1 is off (Settings → Robots → Arm Control 1:1)."
     : mode === "one_to_one"
       ? `1:1 follows as fast as ${top}. Line the 3D arm up on the real one first.`
       : "Relative: half scale. Grab again to recenter.";

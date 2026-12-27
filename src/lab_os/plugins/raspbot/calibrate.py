@@ -16,7 +16,7 @@ its sides. A car that turns too much sideways does not do them.
 other numbers.
 
 Every move goes through `Mover`, so the safety rules are the same as for the AI: STOP, the freeze,
-Max Speed, the Speed slider, the front stop, May drive and the venue's rule. While it runs, nobody
+Max Speed, the Speed slider, the front stop, May drive and Robots May Move. While it runs, nobody
 else drives (`RaspbotDesk.reserved`). A calibration that ends before that is not kept."""
 
 import asyncio

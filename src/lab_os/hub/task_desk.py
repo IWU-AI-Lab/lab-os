@@ -232,7 +232,7 @@ class TaskDesk:
             why = MAY_NOT.format(robot=name) if robot is not None else MISSING[DRIVE]
             out.append(f"{why[:1].upper()}{why[1:]}.")
         if not self.motion_allowed():
-            out.append("This venue does not permit motion (Settings → Robots → Robots May Move).")
+            out.append("Robots May Move is off (Settings → Robots).")
         return out
 
     async def close(self) -> None:

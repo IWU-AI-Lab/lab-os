@@ -12,6 +12,7 @@ import pytest
 from mcp.server.mcpserver import MCPServer
 
 from lab_os import REPO_ROOT
+from lab_os.motion_rules import MotionRules
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.tools import RaspbotTools, add_raspbot_tools
 from lab_os.plugins.xarm.driver import load_limits
@@ -21,7 +22,6 @@ from lab_os.robots.profiles import ProfileError, parse, profile_for
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.robot import Refused, RobotTools, load_poses
-from lab_os.venues import Venue
 
 FAST = {"deg_per_s": 900}
 
@@ -29,8 +29,8 @@ FAST = {"deg_per_s": 900}
 async def make(arm: FakeArm, poses: dict | None = None):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    venue = Venue("test", (arm.name,), True, ai_tools=FAST)
-    tools = RobotTools(loop, venue, {"ws": None}, poses=poses)
+    rules = MotionRules((arm.name,), True, ai_tools=FAST)
+    tools = RobotTools(loop, rules, {"ws": None}, poses=poses)
     return tools, asyncio.create_task(loop.run())
 
 

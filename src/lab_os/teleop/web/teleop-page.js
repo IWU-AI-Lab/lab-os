@@ -97,7 +97,7 @@ link.on("status", (s) => {
   // a mode that only one of the two arms has (issue #784)
   const both = s.mode_note ? ` ${s.mode_note}` : l ? " Both arms use it." : "";
   $("mode-speed").textContent = off
-    ? "1:1 is off in this venue (⚙ Settings → Robots → Arm Control 1:1)."
+    ? "1:1 is off (⚙ Settings → Robots → Arm Control 1:1)."
     : `1:1 follows as fast as ${top}. It follows Max Speed; the Speed slider applies to relative only.${both}${warm}`;
   $("mode-hint").hidden = mode !== "one_to_one";
 });

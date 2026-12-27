@@ -229,7 +229,7 @@ class Arms:
         if mode not in MODES:
             raise ValueError(f"mode: expected one of {MODES}, got {mode!r}")
         if mode not in self.modes():
-            raise ValueError("1:1 isn't available here (the venue has it off, or no kinematics)")
+            raise ValueError("1:1 isn't available here (Arm Control 1:1 is off, or no kinematics)")
         for loop in self.chosen:
             if may(loop.arm.name) and mode in loop.modes():
                 loop.set_mode(mode)

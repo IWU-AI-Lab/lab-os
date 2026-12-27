@@ -89,7 +89,7 @@ function oneArmText(feed, noController, source) {
     : s.arm?.connected === false ? ["Arm disconnected", "offline"]
     // one page drives at a time (quick jobs 76, 97): this one can't now, so it says who can
     : viewOnly(s, s.arm?.name) ? ["View only", "warning"]
-    : s.motion_allowed === false ? ["No motion in this venue", "warning"] // issue #624
+    : s.motion_allowed === false ? ["Robots May Move is off", "warning"] // issue #624
     : s.stopped ? ["Stopped", "held"] // a STOP is on (issue #750)
     : s.control === "ai" ? ["The AI tools have control", "warning"]
     : s.control === "other" ? [s.driver ? `${s.driver} has control` : "Another page has control", "warning"]

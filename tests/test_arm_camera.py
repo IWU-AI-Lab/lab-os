@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from lab_os.kinematics import on_table, so101_kinematics
+from lab_os.motion_rules import MotionRules
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools import arm_camera, arm_camera_setup, table_map
@@ -19,7 +20,6 @@ from lab_os.tools import robot as robot_tools
 from lab_os.tools.arm_camera import ArmCamera, Sheet, Shot
 from lab_os.tools.lens import FISHEYE, NORMAL, Lens, NoFit
 from lab_os.tools.robot import Refused, RobotTools
-from lab_os.venues import Venue
 
 SIZE = (1280, 960)
 LENS = Lens(FISHEYE, *SIZE, (1100.0, 1100.0), (690.0, 475.0), (-0.16, 0.34, -1.09, 1.18))
@@ -260,7 +260,7 @@ def tools(monkeypatch):
     arm.connect()
     arm.joints = _joints(POSES[1])
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    t = RobotTools(loop, Venue("lab", (), True), {"ws": None}, poses={}, table_z_cm=-1.6)
+    t = RobotTools(loop, MotionRules((), True), {"ws": None}, poses={}, table_z_cm=-1.6)
     monkeypatch.setattr(devices, "camera_device", lambda cam: "/dev/video-fake")
     for mount in (arm_camera.FIXED, arm_camera.WRIST):
         arm_camera.save(_camera(mount))

@@ -38,7 +38,7 @@ moves an arm. A borrowed arm that is not open yet (the green arm) opens then.
 The rule holds for open pages too (issue #624): when the brain takes a real arm after the start
 (`only_listed_drive`), or when the Command Center changes May drive (`check_drivers`), each page
 becomes view-only or may drive at once. A page that drove and may not any more lets go: the robot
-holds still. No page drives while the venue does not permit motion (`motion_allowed`). An AI
+holds still. No page drives while Robots May Move is off (`motion_allowed`). An AI
 request that the screen started ends too (`asker_of`, issue #653).
 
 Sending (quick job 454): each page has its own queue and its own sender task, so a slow page (a
@@ -119,7 +119,7 @@ OFF_TOLD = web.AppKey("off_told", dict)
 OFF_TELL_S = 0.2  # time for the broadcaster to send brain_off before the sockets close
 # {"on": bool}: a dict, because a real arm plugged in after the start turns it on (issue #624)
 LOCAL_CONTROL_ONLY = web.AppKey("local_control_only", dict)
-MOTION_ALLOWED = web.AppKey("motion_allowed", Callable[[], bool])  # the venue permits motion now
+MOTION_ALLOWED = web.AppKey("motion_allowed", Callable[[], bool])  # Robots May Move
 # each open page that asked to drive the arms → may its screen drive the arm of this name now?
 ARM_PAGES = web.AppKey("arm_pages", dict[web.WebSocketResponse, Callable[[str], bool]])
 # each open page that shows the questions of an AI → what it is (its `watch` message; issue #777)
@@ -651,7 +651,7 @@ def handle_message(
             frame = parse_joint_frame(raw)
         control = app[CONTROL]
         if not app[MOTION_ALLOWED]():
-            _release_control(app, ws)  # the venue changed while it drove: the arm holds still
+            _release_control(app, ws)  # no robot may move now: the arm holds still
             return False
         if arms.motion_active:
             return False  # the AI tools have control until their move ends
@@ -933,7 +933,7 @@ def create_app(
     `local_control_only`: only pages on this computer (and on the screens in `drive_from`:
     addresses, or address → "all" or its robots) may drive (see the module docstring).
     `plugins`: the robot plug-ins that are on (default:
-    devices.yaml's; issue #477). `motion_allowed`: does the venue permit motion now?"""
+    devices.yaml's; issue #477). `motion_allowed`: is Robots May Move on now?"""
     app = web.Application(middlewares=[_no_links_once_off, _screen_of])
     app[ARMS] = arms = Arms.of(arms)
     app[OPEN_ARM] = _not_open

@@ -1,4 +1,4 @@
-"""Personas (step 4): the loader, the place's pick (not the venue's), the greeting's news line,
+"""Personas (step 4): the loader, the place's pick, the greeting's news line,
 how the hub uses them."""
 
 import logging
@@ -19,8 +19,8 @@ from lab_os.hub.greeting import (
     step_news,
     time_of_day,
 )
+from lab_os.motion_rules import load_rules
 from lab_os.personas import DEFAULT_PERSONA, Persona, current_persona, load_persona
-from lab_os.venues import load_venue
 
 FOCUS = """# Current Focus: test
 ## Steps
@@ -83,21 +83,11 @@ def test_unknown_persona_says_which_exist():
 
 
 def test_who_picks_the_persona(monkeypatch):
-    """--persona, else $LAB_OS_PERSONA, else the venue's (`default`: the place's), else the
-    place's."""
-    assert current_persona(venue="lab").id == "lab-assistant"  # lab.yaml: default → place.yaml
+    """--persona, else $LAB_OS_PERSONA, else place.yaml's."""
+    assert current_persona().id == "lab-assistant"
     monkeypatch.setenv("LAB_OS_PERSONA", "jarvis")
-    assert current_persona(venue="lab").id == "jarvis"
-    assert current_persona("lab-assistant", "lab").id == "lab-assistant"  # --persona wins
-
-
-def test_a_venue_can_have_its_own_persona(home):
-    venue = home / "venues" / "home.yaml"
-    assert "persona: default" in venue.read_text()  # the starter: the place's persona
-    assert load_venue("home").persona is None
-    venue.write_text(venue.read_text().replace("persona: default", "persona: jarvis"))
-    assert current_persona(venue="home").id == "jarvis"  # re-read: an edit + reload
-    assert current_persona().id == "lab-assistant"  # without a venue: the place's
+    assert current_persona().id == "jarvis"
+    assert current_persona("lab-assistant").id == "lab-assistant"  # --persona wins
 
 
 def test_a_place_can_have_its_own_persona_and_a_bad_pick_falls_back(home, caplog):
@@ -187,14 +177,13 @@ async def test_status_greeting_and_switching_without_restart(aiohttp_client, hom
     from lab_os.hub.server import create_brain_app
     from lab_os.robots.fake import FakeArm
     from lab_os.teleop.loop import InputState, TeleopLoop
-    from lab_os.venues import load_venue
 
     arm = FakeArm()
     arm.connect()
     focus = home / "focus.md"
     focus.write_text(FOCUS)
     app = create_brain_app(
-        TeleopLoop(arm=arm, inputs=InputState()), load_venue(), focus_file=focus, repo=home
+        TeleopLoop(arm=arm, inputs=InputState()), load_rules(), focus_file=focus, repo=home
     )
     client = await aiohttp_client(app)
     st = await (await client.get("/api/status")).json()

@@ -10,13 +10,13 @@ import pytest
 from lab_os import REPO_ROOT, camera_feed, config, devices, settings
 from lab_os.hub import live_devices_api, server
 from lab_os.hub.live_devices import LiveDevices, SeenStore
+from lab_os.motion_rules import load_rules
 from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.plugins.so101 import training as training_api
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop import cli as teleop_cli
 from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.venues import load_venue
 
 KEY = "place:name"  # a setting in ⚙ (place.yaml)
 
@@ -28,7 +28,6 @@ def lab(tmp_path):
     folder.mkdir()
     for name in ("place.yaml", "devices.yaml"):
         shutil.copyfile(REPO_ROOT / "config" / name, folder / name)
-    shutil.copytree(REPO_ROOT / "config" / "venues", folder / "venues")
     config.use(folder)
     return folder
 
@@ -174,7 +173,7 @@ async def test_the_status_says_simulated(sim, aiohttp_client):
     arm.connect()
     app = server.create_brain_app(
         TeleopLoop(arm=arm, inputs=InputState()),
-        load_venue(),
+        load_rules(),
         internet=None,
         seen_devices=SeenStore(sim / "seen.yaml"),
     )
@@ -190,7 +189,7 @@ async def test_the_status_says_simulated(sim, aiohttp_client):
 async def test_the_real_status_says_not_simulated(lab, aiohttp_client):
     arm = FakeArm()
     arm.connect()
-    app = server.create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), load_venue())
+    app = server.create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), load_rules())
     client = await aiohttp_client(app)
     assert (await (await client.get("/api/status")).json())["simulated"] is False
 
@@ -217,9 +216,9 @@ def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, caplog):
     seen = {}
     real = cli.create_brain_app
 
-    def spy(loop, venue, **kw):
+    def spy(loop, rules, **kw):
         seen.update(kw, loop=loop)
-        return real(loop, venue, **kw)
+        return real(loop, rules, **kw)
 
     monkeypatch.setattr(cli, "create_brain_app", spy)
     caplog.set_level(logging.INFO)
@@ -227,7 +226,7 @@ def test_serve_simulate_opens_no_real_arm(lab, monkeypatch, caplog):
     assert config.simulating()
     assert [x.arm.name for x in seen["loop"].chosen] == ["so101-white", "so101-green"]
     assert seen["adb_reverse"] is None
-    seen["find_arm"].look(load_venue(), seen["loop"].names())
+    seen["find_arm"].look(load_rules(), seen["loop"].names())
     assert seen["find_arm"].to_open == ["xarm1"]  # the third simulated arm
     assert isinstance(seen["robots"]["raspbot"][0].bot, raspbot.FakeRaspbot)
     assert "TEST MODE" in caplog.text  # the log file; the startup summary says it (#593)

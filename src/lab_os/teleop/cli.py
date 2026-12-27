@@ -14,11 +14,12 @@ from pathlib import Path
 
 from aiohttp import web
 
-from lab_os import REPO_ROOT, config, term
+from lab_os import REPO_ROOT, config, old_venues, term, venues
 from lab_os import devices as lab_devices
 from lab_os import plugins as robot_plugins
 from lab_os.devices import PortNotAllowed, load_registry, plugged_in_arms, table_z_cm
 from lab_os.kinematics import kinematics_for
+from lab_os.motion_rules import MotionRules, load_rules
 from lab_os.permissions import PERMISSIONS
 from lab_os.robots.base import Arm, MotorsNotAnswering
 from lab_os.robots.profiles import profile_for
@@ -30,7 +31,7 @@ from lab_os.teleop.mapping import MODES, ClutchMapper, MappingConfig
 from lab_os.teleop.messages import JointFrame, parse_frame, parse_joint_frame
 from lab_os.teleop.recording import Recorder, replay
 from lab_os.teleop.server import SHUTDOWN, create_app
-from lab_os.venues import Venue, load_venue
+from lab_os.venues import name_in_use, place_name
 
 log = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ def simulated_arms() -> list[str]:
     return here or names[:1]
 
 
-def _make_arm(name: str, venue) -> Arm:
+def _make_arm(name: str, rules: MotionRules) -> Arm:
     soft = software_arms()
     if name in soft:
         return soft[name](name)
@@ -148,17 +149,22 @@ def _make_arm(name: str, venue) -> Arm:
             for d in load_registry().devices.values()
             if _driver(d.kind)
             and not d.off_limits
-            and (not d.borrowed or d.name in venue.active_devices)
+            and (not d.borrowed or d.name in rules.active_devices)
         ]
         raise SystemExit(
             f"--arm {name}: not an arm lab-os can drive here. Choose {', '.join(software_arms())} "
             f"or an arm from devices.yaml: {', '.join(usable) or 'none listed'}"
         )
-    if name not in venue.active_devices:
-        raise SystemExit(f"{name} is not active in venue {venue.name!r} (venues/)")
-    if not venue.motion_allowed:
-        raise SystemExit(f"venue {venue.name!r} doesn't allow motion")
+    if name not in rules.active_devices:
+        raise SystemExit(f"{name} is {not_active()}")
+    if not rules.motion_allowed:
+        raise SystemExit("Robots May Move is off (Settings → Robots), so no real arm opens")
     return _driver(device.kind).make_arm(name, device)
+
+
+def not_active() -> str:
+    """Why the brain does not open an arm here, after "<name> is "."""
+    return f"not one of the arms of {name_in_use() or place_name()} (`active_devices`)"
 
 
 def use_config(args, say=print) -> None:
@@ -166,27 +172,52 @@ def use_config(args, say=print) -> None:
     `say` tells which folder (`lab-os serve`: the log file; its startup summary shows it)."""
     try:
         folder = config.use(args.config)
-        config.load_place()
+        if getattr(args, "simulate", False):  # before anything is read or written
+            sim = config.start_simulation()
+            say(f"TEST MODE: simulated robots and cameras; changes are saved in {sim}")
+        if not hasattr(args, "venue"):  # not a start of the brain (`start_place`)
+            config.load_place()
     except config.ConfigError as e:
         raise SystemExit(str(e)) from None
     if not config.is_default():
         say(f"config: {folder}")
 
 
-def teleop_floor_m(venue, arm_name: str) -> float:
-    """The venue's floor (cm above the table) in the arm's own heights (m), which the mapper uses:
+def teleop_floor_m(rules: MotionRules, arm_name: str) -> float:
+    """The floor (cm above the table) in the arm's own heights (m), which the mapper uses:
     an arm on a plate (table_z_cm < 0) gets a lower one (quick job 28)."""
-    return (venue.floor_cm + table_z_cm(arm_name)) / 100
+    return (rules.floor_cm + table_z_cm(arm_name)) / 100
+
+
+def start_place(args) -> None:
+    """The brain starts, after `use_config`: the venue of this run, or a clear message."""
+    try:
+        old_venues.move()
+        venues.start(args.venue)
+        config.load_place()
+    except config.ConfigError as e:
+        raise SystemExit(str(e)) from None
+    except OSError as e:
+        raise SystemExit(f"The settings files can't be changed: {e}") from None
+
+
+def use_rules(loop: TeleopLoop, rules: MotionRules) -> None:
+    """The floor and 1:1 of Arm Control for this arm, after a switch of the venue (issue #806).
+    Nobody drives it now."""
+    loop.mapper.config.floor_m = teleop_floor_m(rules, loop.arm.name)
+    loop.one_to_one = rules.one_to_one
+    if loop.mapper.config.mode not in loop.modes():
+        loop.set_mode("relative")
 
 
 LEFT_FAKE = "fake-left"  # `--left-arm fake`: a second software SO-101, by its own name
 
 
-def _open_arm(option: str, name: str, venue) -> Arm:
+def _open_arm(option: str, name: str, rules: MotionRules) -> Arm:
     """Make and connect the arm `name` (from --arm or --left-arm), or stop with a sentence."""
     arm = SimulatedArm(name=LEFT_FAKE) if option == "--left-arm" and name == "fake" else None
     try:
-        arm = arm or _make_arm(name, venue)
+        arm = arm or _make_arm(name, rules)
         arm.connect()
     except (PortNotAllowed, LookupError) as e:  # in use by LeLab, unplugged, no calibration file
         raise SystemExit(f"{option} {name}: not opened. {e}") from None
@@ -198,8 +229,10 @@ def _open_arm(option: str, name: str, venue) -> Arm:
     return arm
 
 
-def _arm_loop(arm: Arm, venue, speed: float, inputs: InputState, hand: str) -> TeleopLoop:
-    """One arm's teleop loop under the venue's limits, following the `hand` controller."""
+def _arm_loop(
+    arm: Arm, rules: MotionRules, speed: float, inputs: InputState, hand: str
+) -> TeleopLoop:
+    """One arm's teleop loop under the rules that are valid now, following the `hand` controller."""
     kin = kinematics_for(arm.model)
     log.info(
         "mapping: %s for model %s",
@@ -219,12 +252,12 @@ def _arm_loop(arm: Arm, venue, speed: float, inputs: InputState, hand: str) -> T
         arm=arm,
         inputs=inputs,
         mapper=ClutchMapper(
-            config=MappingConfig(hand=hand, floor_m=teleop_floor_m(venue, arm.name)),
+            config=MappingConfig(hand=hand, floor_m=teleop_floor_m(rules, arm.name)),
             kinematics=kin,
         ),
         speed_scale=speed,  # the loop keeps it at or below the arm's limit
         follow_deg_per_s=profile_for(arm.model).follow_deg_per_s,
-        one_to_one=venue.one_to_one,
+        one_to_one=rules.one_to_one,
         # real servos: temperature, load and voltage every 5 s, one file per run (not in git)
         health_log=HEALTH_DIR / f"{datetime.now():%Y-%m-%d_%H%M%S}_{arm.name}.jsonl"
         if hasattr(arm, "read_health")
@@ -233,12 +266,13 @@ def _arm_loop(arm: Arm, venue, speed: float, inputs: InputState, hand: str) -> T
 
 
 def make_arms(args) -> Arms:
-    """The arms, venue and speed in `args` (see `add_arm_args`): --arm for the right hand and, with
-    --left-arm, one for the left hand. `lab-os serve` then opens every other arm that is connected
-    (`ArmFinder`), and a person chooses on Arm Control."""
+    """The arms, the venue and the speed in `args` (see `add_arm_args`): --arm for the right hand
+    and, with --left-arm, one for the left hand. `lab-os serve` then opens every other arm that is
+    connected (`ArmFinder`), and a person chooses on Arm Control."""
     try:
-        venue = load_venue(args.venue)
-        LIMITS.load(venue.name)  # each robot's Max Speed here, and the Master Max Speed
+        venues.start(args.venue)
+        rules = load_rules()
+        LIMITS.load()  # each robot's Max Speed here, and the Master Max Speed
         PERMISSIONS.load()  # each robot's AI mode
     except config.ConfigError as e:
         raise SystemExit(str(e)) from None
@@ -255,21 +289,21 @@ def make_arms(args) -> Arms:
             args.arm = names[0] if names else "fake"
             if len(names) > 1 and not getattr(args, "left_arm", None):
                 args.left_arm = names[1]
-    found = _find_arms(args, venue) if args.auto_arm else set()
+    found = _find_arms(args, rules) if args.auto_arm else set()
     left_name = getattr(args, "left_arm", None)
     if left_name and left_name == args.arm and not args.arm.startswith("fake"):
         raise SystemExit(f"--left-arm {left_name}: that's --arm too. Choose another arm.")
     speed = args.speed or START_SPEED
     try:
-        arm = _open_arm("--arm", args.arm, venue)
+        arm = _open_arm("--arm", args.arm, rules)
     except SystemExit as e:
         if args.arm not in found:
             raise
         log.warning("%s The fake arm instead.", e)  # found, but busy or not set up: it starts
         args.arm = "fake"
-        arm = _open_arm("--arm", args.arm, venue)
+        arm = _open_arm("--arm", args.arm, rules)
     try:
-        left = _open_arm("--left-arm", left_name, venue) if left_name else None
+        left = _open_arm("--left-arm", left_name, rules) if left_name else None
     except SystemExit as e:
         if left_name in found:
             log.warning("%s One arm only.", e)
@@ -278,8 +312,8 @@ def make_arms(args) -> Arms:
             arm.close()  # the first arm is open already: let go of it before stopping
             raise
     log.info(
-        "venue %s: speed scale %s, arm: %s (joints: %s)",
-        venue.name,
+        "%s: speed scale %s, arm: %s (joints: %s)",
+        name_in_use() or place_name(),
         min(speed, LIMITS.limit(arm.name)),
         arm.name,
         ", ".join(arm.joint_names),
@@ -294,15 +328,13 @@ def make_arms(args) -> Arms:
         )
     if any_real_arm(args):
         log.warning("REAL ARM: it moves only while the clutch is held; Esc / release = freeze.")
-    if venue.limits_off:
-        off = ", ".join(venue.limits_off)
-        log.warning(
-            "LIMITS OFF in venue %s: %s (Settings → Safety Limits and Shut Down)", venue.name, off
-        )
+    if rules.limits_off:
+        off, where = ", ".join(rules.limits_off), name_in_use() or place_name()
+        log.warning("LIMITS OFF in %s: %s (Settings → Safety Limits and Shut Down)", where, off)
     inputs = InputState()  # shared: one input page, one dead-man rule for every arm
-    right = _arm_loop(arm, venue, speed, inputs, hand="right")
+    right = _arm_loop(arm, rules, speed, inputs, hand="right")
     right.on_tick = None if args.quiet else _make_printer()
-    arms = Arms(right, _arm_loop(left, venue, speed, inputs, hand="left") if left else None)
+    arms = Arms(right, _arm_loop(left, rules, speed, inputs, hand="left") if left else None)
     if args.auto_arm and args.arm == "fake":
         arms.stand_in = arm.name  # the first arm that is plugged in later takes its place
     return arms
@@ -322,7 +354,7 @@ class ArmFinder:
     # the others → why a person can't choose this one now, or "" (a borrowed arm that is free)
     waiting: dict[str, str] = field(default_factory=dict)
 
-    def look(self, venue: Venue, have: Iterable[str]) -> None:
+    def look(self, rules: MotionRules, have: Iterable[str]) -> None:
         """`have`: the arms that are open. It opens nothing."""
         self.to_open, self.waiting = [], {}
         try:
@@ -334,11 +366,8 @@ class ArmFinder:
                 continue
             if not lab_devices.arm_plugged_in(d):
                 continue
-            if d.name not in venue.active_devices:
-                self.waiting[d.name] = (
-                    f"Not one of the {venue.name} venue's robots (active_devices in "
-                    f"venues/{venue.name}.yaml)."
-                )
+            if d.name not in rules.active_devices:
+                self.waiting[d.name] = f"It is {not_active()}."
             elif d.borrowed:
                 self.waiting[d.name] = self._used_by(d)
             else:
@@ -352,25 +381,25 @@ class ArmFinder:
         users = [u for p in device.ports for u in lab_devices.users_of(p) or ()]
         return f"Another program uses it: {', '.join(users)}." if users else ""
 
-    def open(self, name: str, venue: Venue, inputs: InputState) -> TeleopLoop:
+    def open(self, name: str, rules: MotionRules, inputs: InputState) -> TeleopLoop:
         """Open this arm, with the start's checks. It holds where it is: no hand drives it yet.
         ArmNotOpened: why not."""
         try:
-            arm = _open_arm("--arm", name, venue)
+            arm = _open_arm("--arm", name, rules)
         except SystemExit as e:
             raise ArmNotOpened(str(e).removeprefix(f"--arm {name}: ")) from None
-        loop = _arm_loop(arm, venue, START_SPEED, inputs, hand="")
+        loop = _arm_loop(arm, rules, START_SPEED, inputs, hand="")
         loop.frozen = True  # as after a reconnect
         return loop
 
 
-def _find_arms(args, venue) -> set[str]:
+def _find_arms(args, rules: MotionRules) -> set[str]:
     """No --arm (quick job 61): the arms plugged in now. One becomes --arm, a second one
     --left-arm (unless --left-arm names one); none: the fake arm. Borrowed arms (the green set)
     only when named. Sets args.arm (and args.left_arm) and returns the names it found."""
     left = getattr(args, "left_arm", None)
     try:
-        here = plugged_in_arms(load_registry(), venue.active_devices)
+        here = plugged_in_arms(load_registry(), rules.active_devices)
     except config.ConfigError as e:
         log.warning("No arm looked for (%s): the fake arm.", e)
         here = []
@@ -385,7 +414,7 @@ def _find_arms(args, venue) -> set[str]:
         # beside another arm, never alone (so the AI tools never drive it unasked). Its port is
         # checked when it opens: another program using it (LeLab, a run) means one arm only.
         with contextlib.suppress(config.ConfigError):
-            here += plugged_in_arms(load_registry(), venue.active_devices, borrowed=True)[:1]
+            here += plugged_in_arms(load_registry(), rules.active_devices, borrowed=True)[:1]
     if len(here) > 1 and not left:
         args.left_arm = here[1]
     used = [args.arm] + ([args.left_arm] if len(here) > 1 and not left else [])
@@ -502,7 +531,9 @@ def add_arm_args(parser: argparse.ArgumentParser) -> None:
         "docs/dev/places.md",
     )
     parser.add_argument(
-        "--venue", help="venue profile (default: $LAB_OS_VENUE, else `venue` in place.yaml)"
+        "--venue",
+        help="the venue for this run, by its name or its file name (default: $LAB_OS_VENUE, else "
+        "the one that was in use last; docs/dev/places.md)",
     )
     parser.add_argument("--quiet", action="store_true", help="don't print the live status line")
     parser.add_argument(
@@ -547,6 +578,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     term.setup_logging()
     use_config(args)
+    start_place(args)
     arms = make_arms(args)
 
     if args.command == "serve":

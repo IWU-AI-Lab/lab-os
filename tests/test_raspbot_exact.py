@@ -212,7 +212,7 @@ def test_a_calibration_that_cannot_start_well_says_why(monkeypatch):
             assert "sees something at 60 cm" in await car.calibrate()
             assert not any(c[0] == "drive" for c in car.bot.sent)
             car.allowed = False
-            assert car.calibrator.start(object()) == "This venue does not permit motion."
+            assert car.calibrator.start(object()) == "Robots May Move is off (Settings → Robots)."
             car.allowed = True
             await car.desk.press(object(), "back")
             assert car.calibrator.start(object()) == "Another page has control."
@@ -315,7 +315,7 @@ def test_a_car_that_turns_during_a_drive_sideways_does_not_do_it(monkeypatch):
     play(monkeypatch, scene)
 
 
-@pytest.mark.parametrize("how", ["STOP", "the slider", "the page", "the venue", "Max Speed"])
+@pytest.mark.parametrize("how", ["STOP", "the slider", "the page", "Robots May Move", "Max Speed"])
 def test_a_calibration_ends_and_keeps_the_old_numbers(monkeypatch, how):
     async def scene():
         async with Car() as car:
@@ -340,7 +340,7 @@ def test_a_calibration_ends_and_keeps_the_old_numbers(monkeypatch, how):
                 assert car.calibrator.running
                 await car.calibrator.end(page, "The page that started it closed.")
                 assert not car.calibrator.running
-            elif how == "the venue":
+            elif how == "Robots May Move":
                 car.allowed = False
             else:
                 LIMITS.set_max(desk.name, 0.4)
@@ -352,7 +352,7 @@ def test_a_calibration_ends_and_keeps_the_old_numbers(monkeypatch, how):
                 "STOP": "STOP ended the calibration",
                 "the slider": "moved the Speed slider",
                 "the page": "The page that started it closed",
-                "the venue": "does not permit motion",
+                "Robots May Move": "Robots May Move is off",
                 "Max Speed": "The speed limit changed",
             }
             assert words[how] in said and "keeps the numbers" in said

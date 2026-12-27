@@ -25,7 +25,7 @@ from lab_os import REPO_ROOT
 from lab_os.asker import TASK_ROBOT
 
 # the pages' controls and the AI tools say it alike (issue #624)
-NO_MOTION = "This venue does not permit motion."
+NO_MOTION = "Robots May Move is off (Settings → Robots)."
 # the `robot` of a plug-in's AI tools (issue #781)
 ROBOT_FIELD = (
     "The robot's name. Leave it out when there is only one robot of this type, and in a task."
@@ -106,7 +106,7 @@ class Parts:
 
     server: Any  # the MCP server (tools.mcp_server.LabServer): the plug-in adds its tools
     calls: Any  # the AI tools' call log (lab_os.tools.calllog.CallLog)
-    motion_allowed: Callable[[], bool]  # the venue allows motion now
+    motion_allowed: Callable[[], bool]  # Robots May Move
     # its robots from `lab-os serve` (`connect`), one for each device; empty: start makes its fake
     robots: list = field(default_factory=list)
 

@@ -1,4 +1,4 @@
-"""Shut down from the hub (quick job 6): the brain's computer only (any venue); any
+"""Shut down from the hub (quick job 6): the brain's computer only; any
 move stops, every page is told, then the server stops the way Ctrl+C does (no hardware)."""
 
 import asyncio
@@ -6,7 +6,7 @@ import asyncio
 import pytest
 from aiohttp import WSServerHandshakeError, web
 from test_hub_devices import next_of, page  # same folder (pytest puts it on the path)
-from test_hub_server import SRC, VENUE, make_app
+from test_hub_server import RULES, SRC, make_app
 
 from lab_os.hub import server as hub_server
 from lab_os.hub import shutdown_api
@@ -32,7 +32,7 @@ async def test_allowed_here_and_no_warning_for_the_fake_arm(aiohttp_client):
 async def test_warns_that_an_arm_that_goes_limp_drops(aiohttp_client):
     arm = LimpArm(name="so101-white")
     arm.connect()
-    app = hub_server.create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), VENUE)
+    app = hub_server.create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), RULES)
     client = await aiohttp_client(app)
     r = await (await client.get("/api/shutdown")).json()
     assert "so101-white goes limp" in r["warning"] and "drops" in r["warning"]
@@ -301,9 +301,9 @@ async def test_restart_only_from_the_brains_computer(aiohttp_client, monkeypatch
 async def test_settings_that_need_a_restart_are_listed(aiohttp_client, monkeypatch):
     from lab_os import settings
 
-    monkeypatch.setattr(settings, "write", lambda key, value, venue=None: value)
+    monkeypatch.setattr(settings, "write", lambda key, value: value)
     client = await aiohttp_client(make_app())
-    for key in ("venue:ai_tools.max_move_cm", "theme:clock", "venue:ai_tools.max_move_cm"):
+    for key in ("place:ai_tools.max_move_cm", "theme:clock", "place:ai_tools.max_move_cm"):
         value = 12 if key.endswith("cm") else "24h"
         assert (await client.post("/api/settings", json={"key": key, "value": value})).status == 200
     s = await (await client.get("/api/settings")).json()
@@ -323,21 +323,21 @@ async def test_a_setting_set_back_needs_no_restart(aiohttp_client, monkeypatch):
     """Quick job 45: a value set back to what the brain runs with takes the amber bar away."""
     from lab_os import settings
 
-    monkeypatch.setattr(settings, "write", lambda key, value, venue=None: value)
+    monkeypatch.setattr(settings, "write", lambda key, value: value)
     client = await aiohttp_client(make_app())
     s = await (await client.get("/api/settings")).json()
-    key = "venue:ai_tools.max_move_cm"
+    key = "place:ai_tools.max_move_cm"
     running = next(
         f["value"]
         for sec in s["sections"]
         for f in sec["fields"]
-        if f["key"] == "venue:ai_tools.max_move_cm"
+        if f["key"] == "place:ai_tools.max_move_cm"
     )
     r = await (
-        await client.post("/api/settings", json={"key": "venue:ai_tools.max_move_cm", "value": 12})
+        await client.post("/api/settings", json={"key": "place:ai_tools.max_move_cm", "value": 12})
     ).json()
     assert r["restart_needed"] == ["AI: Largest Gripper Move"] and r["restart_keys"] == [
-        "venue:ai_tools.max_move_cm"
+        "place:ai_tools.max_move_cm"
     ]
     r = await (await client.post("/api/settings", json={"key": key, "value": running})).json()
     assert r["restart_needed"] == [] and r["restart_keys"] == []

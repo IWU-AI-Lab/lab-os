@@ -16,12 +16,12 @@ from lab_os import logparts, plugins
 from lab_os.devices import Device, Registry
 from lab_os.hub import live_devices_api, server
 from lab_os.hub.server import BRAIN, create_brain_app
+from lab_os.motion_rules import load_rules
 from lab_os.plugins import Page, RobotPlugin
 from lab_os.robots.fake import FakeArm
 from lab_os.stops import AI, ALL, MARKS
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import ROBOT_PLUGINS, STOP_DESK
-from lab_os.venues import load_venue
 
 LAB = {  # one device of each kind the lab has, and the shared fake arm
     "so101-white": Device("so101-white", "so101"),
@@ -49,7 +49,7 @@ def brain(registry: Registry, fakes=()):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
     on = plugins.active(registry, fakes)
-    return create_brain_app(loop, load_venue("lab"), internet=None, plugins=on)
+    return create_brain_app(loop, load_rules(), internet=None, plugins=on)
 
 
 async def _seen(client) -> dict:

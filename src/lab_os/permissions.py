@@ -25,7 +25,7 @@ import itertools
 import logging
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from lab_os import config
 from lab_os.asker import ASKER, DRIVE_TAKEN
@@ -59,6 +59,7 @@ NO_ANSWER = (
     "Nobody answered the question in 60 seconds, so it counts as no. Tell the user, and do not ask "
     "again for the same request."
 )
+VENUE_CHANGED = "The venue changed, so the question ended. If it must still move, ask again."
 NOT_ASKED = "{robot} is in Ask mode, and no person said yes for this request."
 
 
@@ -119,6 +120,7 @@ class Yes:
 
     began: dict[str, int]  # the STOPs so far: a new one ends it
     used: float  # the last move (monotonic)
+    venue: int  # `Permissions.venue_changes` then: a switch of the venue ends it (issue #806)
 
 
 @dataclass(eq=False)
@@ -140,11 +142,14 @@ class AiRequest:
             self.address = asker.address
 
     def allow(self, robot: str) -> None:
-        self.yes[MARKS.body(robot)] = Yes(MARKS.snapshot(), time.monotonic())
+        now = PERMISSIONS.venue_changes
+        self.yes[MARKS.body(robot)] = Yes(MARKS.snapshot(), time.monotonic(), now)
 
     def allowed(self, robot: str) -> bool:
         yes = self.yes.get(MARKS.body(robot))
-        if yes is None or MARKS.ended(robot, yes.began):
+        if yes is None or yes.venue != PERMISSIONS.venue_changes:
+            return False
+        if MARKS.ended(robot, yes.began):
             return False
         return not self.client or time.monotonic() - yes.used <= CLIENT_S
 
@@ -156,7 +161,7 @@ class AiRequest:
     def moves(self, robot: str) -> None:
         """A move starts: an MCP client's 10 minutes begin again."""
         if (yes := self.yes.get(MARKS.body(robot))) is not None:
-            self.yes[MARKS.body(robot)] = Yes(yes.began, time.monotonic())
+            self.yes[MARKS.body(robot)] = replace(yes, used=time.monotonic())
 
 
 @dataclass(eq=False)
@@ -214,12 +219,13 @@ def no_question(robot: str) -> Iterator[None]:
 class Permissions:
     def __init__(self) -> None:
         self.screens = DriveFrom()
-        self.motion_allowed: Callable[[], bool] = lambda: True  # the venue permits motion now
+        self.motion_allowed: Callable[[], bool] = lambda: True  # Robots May Move
         self.changed: Callable[[], object] = lambda: None  # tells the pages about the questions
         self.questions: list[Question] = []
         self._numbers = itertools.count(1)
         self._default, self._own = ASK, {}
         self._loaded = False
+        self.venue_changes = 0  # how many times the venue changed
 
     def new_brain(
         self, screens: DriveFrom, motion_allowed: Callable[[], bool], changed: Callable[[], object]
@@ -231,9 +237,9 @@ class Permissions:
 
     # ---------- the modes ----------
 
-    def load(self) -> None:
-        """Read place.yaml. ConfigError names a wrong mode: a mode that a person set must not go
-        away without a word."""
+    def read(self) -> tuple[str, dict[str, str]]:
+        """The default mode and each robot's own in place.yaml. ConfigError names a wrong mode: a
+        mode that a person set must not go away without a word."""
         raw = config.load_yaml("place.yaml").get(SECTION) or {}
         own = (raw.get("robots") or {}) if isinstance(raw, dict) else None
         if not isinstance(own, dict):
@@ -244,9 +250,15 @@ class Permissions:
                 raise config.ConfigError(
                     f"place.yaml: {SECTION}: {name} must be one of {', '.join(MODES)}, not {mode!r}"
                 )
-        self._default = default
-        self._own = {str(name): mode for name, mode in own.items() if mode != DEFAULT}
-        self._loaded = True
+        return default, {str(name): mode for name, mode in own.items() if mode != DEFAULT}
+
+    def use(self, modes: tuple[str, dict[str, str]]) -> None:
+        """These modes (of `read`) are valid from now on."""
+        (self._default, own), self._loaded = modes, True
+        self._own = dict(own)
+
+    def load(self) -> None:
+        self.use(self.read())
 
     def _load_once(self) -> None:
         if not self._loaded:
@@ -279,13 +291,20 @@ class Permissions:
         else:
             self._own[robot] = mode
         log.info("%s: AI mode is %s", robot, mode)
-        settings.write_value("place", f"{SECTION}.robots.{robot}", mode)
+        settings.save_value("place", (SECTION, "robots", robot), mode, default=DEFAULT)
 
     def set_default(self, mode: str) -> None:
         """The default for each robot without its own mode. The settings page keeps it."""
         self._load_once()
         self._default = mode
         log.info("the default AI mode is %s", mode)
+
+    def venue_changed(self) -> None:
+        """Another venue is in use: each question and each person's yes ends. The AI must ask again
+        there."""
+        self.venue_changes += 1
+        for q in self.questions:
+            q.allowed, q.why = None, VENUE_CHANGED
 
     # ---------- may it move now? ----------
 
@@ -343,7 +362,7 @@ class Permissions:
             return why
         request = REQUEST.get() or AiRequest()
         if self.mode(robot) == ASK and not self._allowed(robot):
-            if not self.motion_allowed():  # the venue wins: no question
+            if not self.motion_allowed():  # Robots May Move wins: no question
                 return NO_MOTION
             goal = " ".join((goal or request.goal).split())
             if len(goal) > MAX_GOAL:
@@ -370,11 +389,14 @@ class Permissions:
         """Show the question and wait for the answer: "" for yes, else why not."""
         if request.refused(key):
             return SAID_NO
+        venue = self.venue_changes
         # two calls at the same time wait for one answer (one client's requests share their `yes`)
         same = (q for q in self.questions if q.request.yes is request.yes and q.key == key)
         if (q := next(same, None)) is not None:
             while q.allowed is None and not q.why:
                 await asyncio.sleep(TICK_S)
+            if venue != self.venue_changes:
+                return VENUE_CHANGED
             return "" if q.allowed else q.why or SAID_NO
         q = Question(next(self._numbers), request, robot, text, key)
         self.questions.append(q)

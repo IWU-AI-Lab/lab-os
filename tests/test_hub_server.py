@@ -7,14 +7,14 @@ import pytest
 
 from lab_os.hub.new_arms import take_new_arms
 from lab_os.hub.server import Assistant, create_brain_app, hub_modules, reset_after_s
+from lab_os.motion_rules import MotionRules
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.cli import ArmFinder
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import ARMS
-from lab_os.venues import Venue
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "lab_os"
-VENUE = Venue(name="test-venue", active_devices=("fake-arm",), motion_allowed=True)
+RULES = MotionRules(active_devices=("fake-arm",), motion_allowed=True)
 FRAME = {"type": "joint_input", "t": 1, "rates": {"gripper": 0.5}}
 
 
@@ -22,7 +22,7 @@ def make_app(**kw):
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    return create_brain_app(loop, kw.pop("venue", VENUE), internet=None, **kw)
+    return create_brain_app(loop, kw.pop("rules", RULES), internet=None, **kw)
 
 
 async def test_pages_answer(aiohttp_client):
@@ -55,7 +55,7 @@ async def test_the_old_teleop_address_opens_arm_control(aiohttp_client):
 async def test_status(aiohttp_client):
     client = await aiohttp_client(make_app())
     st = await (await client.get("/api/status")).json()
-    assert st["venue"] == "test-venue"
+    assert st["venue"] is None  # the normal values
     assert st["internet"] is None  # not checked in tests
     assert st["ai"]["connected"] is None  # not checked in tests
     assert st["ai"]["paused"] == "Add an AI key to .env, then restart."  # tests never read a .env
@@ -123,12 +123,9 @@ def test_modules_without_a_page_get_no_button():
     assert hub_modules({}) == []
 
 
-def test_reset_time_venue_wins_over_theme():
-    theme = {"hub": {"reset_after_s": 120}}
-    assert reset_after_s(theme, VENUE) == 120
-    assert reset_after_s({}, VENUE) == 1800
-    hallway = Venue("hallway", (), False, reset_after_s=60)
-    assert reset_after_s(theme, hallway) == 60
+def test_the_reset_time_is_the_themes_else_30_minutes():
+    assert reset_after_s({"hub": {"reset_after_s": 120}}) == 120
+    assert reset_after_s({}) == 1800
 
 
 def test_assistant_states():
@@ -188,12 +185,12 @@ def _app_with_a_new_arm(**kw):
     looks = []
 
     class Finder(ArmFinder):
-        def look(self, venue, have):
+        def look(self, rules, have):
             there = new.plugged and new.name not in have
             self.to_open, self.waiting = [new.name] if there else [], {}
 
-        def open(self, name, venue, inputs):
-            looks.append(venue.name)
+        def open(self, name, rules, inputs):
+            looks.append(name)
             return TeleopLoop(arm=new, inputs=inputs)
 
     app = make_app(find_arm=Finder(), **kw)

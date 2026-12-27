@@ -6,7 +6,7 @@ The program is compiled by RestrictedPython (Zope's maintained restricted compil
 no names or attributes that start with "_", no files; https://github.com/zopefoundation/
 RestrictedPython) and runs in a worker thread with only the functions below and a few plain
 builtins. Each robot call goes to the brain's event loop as `RobotTools.call`, so it has every
-check an AI tool's call has (STOP, the soft limits, the floor, the venue, one controller at a
+check an AI tool's call has (STOP, the soft limits, the floor, Robots May Move, one controller at a
 time) and shows on the AI Control page. The program ends:
 - at the time limit, or at a STOP of the AI or of a robot that it used (a line tracer checks both,
   also in a loop that calls nothing; a call that runs then is cut off), or when a move says it was
@@ -385,6 +385,12 @@ class ProgramSessions:
         """A program that used this robot runs now."""
         with self._lock:
             return any(s.busy.locked() and robot in s.robots for s in self._sessions.values())
+
+    @property
+    def running(self) -> bool:
+        """A program runs now."""
+        with self._lock:
+            return any(s.busy.locked() for s in self._sessions.values())
 
     def number(self) -> int:
         with self._lock:

@@ -1,7 +1,7 @@
 # Named poses for the AI tools' go_to_pose (docs/guides/ai-control.md), per arm model (an Arm's `model`).
 # Shared joint names, degrees. A pose may list only some joints; the others stay where they are.
 # Every pose must sit inside the arm's soft limits (3° inside its limits) with the gripper above the
-# venue's floor (tests/test_robot_tools.py). A joint past a soft limit is clipped to it when the arm
+# floor of place.yaml (tests/test_robot_tools.py). A joint past a soft limit is clipped to it when the arm
 # goes there (the move says so); the test lists the ones that are, so nothing new slips past.
 
 so101:

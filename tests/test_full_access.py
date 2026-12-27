@@ -9,7 +9,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from test_arm_desk import ai_service
 from test_chat import setup_for
-from test_hub_server import VENUE
+from test_hub_server import RULES
 from test_two_arms import arm_loop
 from test_voice import key  # noqa: F401 (a fixture)
 
@@ -18,10 +18,10 @@ from lab_os.ai.assistant import Assistant
 from lab_os.ai.chat import Conversation
 from lab_os.ai.spend import SpendLog
 from lab_os.hub.server import ARMS, BRAIN, TOOLS, create_brain_app
+from lab_os.motion_rules import load_rules
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.venues import load_venue
 
 MOVES = {"move_to", "pick_at", "place_at", "move_joints", "gripper", "go_to_pose", "stop"} | {
     "search_for_object"
@@ -58,7 +58,7 @@ async def chat_app(aiohttp_server, aiohttp_client, tmp_path, script, seen):
     arm = FakeArm()
     arm.connect()
     app = create_brain_app(
-        TeleopLoop(arm=arm, inputs=InputState()), load_venue("lab"), internet=None, chat=chat
+        TeleopLoop(arm=arm, inputs=InputState()), load_rules(), internet=None, chat=chat
     )
     client = await aiohttp_client(app)
 
@@ -151,7 +151,7 @@ async def test_ai_tools_reach_the_second_arm_by_its_name(aiohttp_client):
     inputs = InputState()
     right = arm_loop(FakeArm(name="fake-arm"), inputs, "right")
     left = arm_loop(FakeArm(name="fake-left"), inputs, "left")
-    app = create_brain_app(Arms(right, left), VENUE, internet=None)
+    app = create_brain_app(Arms(right, left), RULES, internet=None)
     await aiohttp_client(app)
     server = app[BRAIN].chat.tools.server
     with pytest.raises(ToolError, match="Give the arm's name in `arm`. The arms: fake-arm, fake-"):

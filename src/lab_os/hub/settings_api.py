@@ -7,7 +7,7 @@ import logging
 
 from aiohttp import web
 
-from lab_os import config, settings
+from lab_os import config, settings, venues
 from lab_os.asker import ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.devices import load_registry
 from lab_os.hub.app_state import BRAIN, TOOLS, WAVES, Brain
@@ -21,6 +21,10 @@ from lab_os.tools.robot import Refused, RobotTools
 log = logging.getLogger(__name__)
 
 
+VENUE_ONLY_A_PERSON = (
+    "Only a person can switch, make, rename or delete a venue: Settings → Venues, on the brain's "
+    "computer."
+)
 VISITORS_SETTINGS = "Settings are hidden in visitor mode. Exit visitor mode to see them again."
 
 
@@ -35,15 +39,14 @@ async def api_settings_get(request: web.Request) -> web.Response:
                 "sections": [],
                 "writable": False,
                 "why_not": VISITORS_SETTINGS,
-                "venue": brain.venue.name,
+                "venue": venues.name_in_use() or None,
                 "visitor_mode": mode,
             }
         )
-    venue = brain.venue.name
-    problems = await asyncio.to_thread(settings.problems, venue)
+    problems = await asyncio.to_thread(settings.problems)
     try:
-        sections = await asyncio.to_thread(settings.read, venue)
-        await asyncio.to_thread(brain.running_values, venue)
+        sections = await asyncio.to_thread(settings.read)
+        await asyncio.to_thread(brain.running_values)
     except Exception as e:  # never an empty page without a reason (quick job 45)
         log.exception("settings: couldn't read them")
         sections, problems = [], [*problems, f"The settings couldn't be read: {e}"]
@@ -55,7 +58,8 @@ async def api_settings_get(request: web.Request) -> web.Response:
             "why_not": None
             if is_local(request)
             else "Settings change only on the brain's computer.",
-            "venue": brain.venue.name,
+            "venue": venues.name_in_use() or None,  # None: the normal values, called `place`
+            "place": venues.place_name(),
             "visitor_mode": mode,
             "restart_needed": list(brain.restart_needed.values()),
             "restart_keys": list(brain.restart_needed),
@@ -86,10 +90,11 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
         return 403, {"ok": False, "message": MASTER_ONLY_A_PERSON}
     if by and key == settings.AI_MODE:  # an AI never changes what an AI may do (issue #777)
         return 403, {"ok": False, "message": CHANGE_MODE}
-    venue = brain.venue.name
+    if by and key.split(":")[-1].split(".")[0] in ("venue", "venues"):
+        return 403, {"ok": False, "message": VENUE_ONLY_A_PERSON}
     try:
-        running = await asyncio.to_thread(brain.running_values, venue)  # before the change
-        value = await asyncio.to_thread(settings.write, key, value, venue)
+        await asyncio.to_thread(brain.running_values)  # before the change
+        value = await asyncio.to_thread(settings.write, key, value)
     except settings.SettingError as e:
         return 400, {"ok": False, "message": str(e)}
     except config.ConfigError as e:  # a file that can't be read: the file and the line
@@ -100,39 +105,31 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
         return 500, {"ok": False, "message": msg}
     field = settings.find(key)
     log.info("setting %s = %r (from %s)", key, value, by or "the settings page")
-    await _use_now(app, key, value)
-    needed = _note_restart(brain, field, value, running)
+    await _use_now(app, key)
+    brain.note_restart(field, value)
     return 200, {
         "ok": True,
         "key": key,
         "value": value,
         "applies": field.applies,
-        "restart_needed": list(needed.values()),
-        "restart_keys": list(needed),
+        **settings.own_value(key),
+        "restart_needed": list(brain.restart_needed.values()),
+        "restart_keys": list(brain.restart_needed),
     }
 
 
-async def _use_now(app: web.Application, key: str, value) -> None:
-    """The Master Max Speed is valid at once, for every robot, and so is the default AI mode."""
+async def _use_now(app: web.Application, key: str) -> None:
+    """The Master Max Speed is valid at once, for every robot, and so is the default AI mode. The
+    value is read again: the venue may have changed since the file was written."""
     if key == settings.MASTER_MAX_SPEED:
-        LIMITS.set_master(value / 100)
+        LIMITS.set_master(settings.value_now(key) / 100)
     if key == settings.AI_MODE:
-        PERMISSIONS.set_default(value)
-        if value == READ_ONLY:
+        mode = settings.value_now(key)
+        PERMISSIONS.set_default(mode)
+        if mode == READ_ONLY:
             desk = app[STOP_DESK]
             robots = [n for n in desk.names() if PERMISSIONS.own(n) == DEFAULT]
             await desk.end_ai_moves(robots, "AI Control of Robots: Read-only")
-
-
-def _note_restart(brain: "Brain", field: settings.Field, value, running: dict) -> dict:
-    """Keep the list of changes that wait for a restart (Settings' bar) right after a change."""
-    needed = brain.restart_needed
-    if field.applies == "restart":
-        if field.key in running and running[field.key] == value:
-            needed.pop(field.key, None)  # back to what the brain runs with: no restart for it
-        else:
-            needed[field.key] = field.label
-    return needed
 
 
 async def api_settings_reset(request: web.Request) -> web.Response:
@@ -147,15 +144,14 @@ async def api_settings_reset(request: web.Request) -> web.Response:
     brain = request.app[BRAIN]
     if brain.hides_settings:
         return web.json_response({"ok": False, "message": VISITORS_SETTINGS}, status=403)
-    venue = brain.venue.name
     out: dict = {}
     try:
-        running = await asyncio.to_thread(brain.running_values, venue)
+        await asyncio.to_thread(brain.running_values)
         for key in keys:
             field = settings.find(key)
-            out[key] = await asyncio.to_thread(settings.reset, key, venue)
-            _note_restart(brain, field, out[key], running)
-            await _use_now(request.app, key, out[key])
+            out[key] = await asyncio.to_thread(settings.reset, key)
+            brain.note_restart(field, out[key])
+            await _use_now(request.app, key)
             log.info("setting %s back to its default %r (from the settings page)", key, out[key])
     except settings.SettingError as e:
         return web.json_response({"ok": False, "message": str(e), "values": out}, status=400)

@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from lab_os import config
+from lab_os import config, venues
 
 
 @pytest.fixture(autouse=True)
@@ -29,6 +29,8 @@ def _no_env_file_and_default_place(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(config, "real_local_dir", local_dir)  # local_dir() too, unless simulating
     monkeypatch.setattr(config, "_simulating", False)
     monkeypatch.setattr(config, "_active", None)
+    monkeypatch.setattr(config, "_venue", None)  # no venue of an earlier test (issue #806)
+    monkeypatch.setattr(venues, "_next_start", None)
     logs = tmp_path_factory.mktemp("logs")
     monkeypatch.setattr(config, "logs_dir", lambda: logs)
     recordings = tmp_path_factory.mktemp("recordings")  # the saved greetings: never into the repo
@@ -114,11 +116,8 @@ def _no_ai_waits_for_a_question(request, monkeypatch, _no_env_file_and_default_p
 
     PERMISSIONS.__init__()
 
-    def auto():
-        PERMISSIONS._default, PERMISSIONS._own, PERMISSIONS._loaded = AUTO, {}, True
-
     if "ai_modes" not in request.fixturenames:
-        monkeypatch.setattr(PERMISSIONS, "load", auto)
+        monkeypatch.setattr(PERMISSIONS, "read", lambda: (AUTO, {}))
     yield
     PERMISSIONS.__init__()
 

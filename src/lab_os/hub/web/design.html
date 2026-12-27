@@ -126,7 +126,7 @@ body[data-layout="panels"] #hub {
 .fact.muted, .fact.muted .ico { color: var(--danger); }  /* quick job 169 */
 .fact[hidden] { display: none; }
 a.fact { text-decoration: none; }  /* the wake word over http: a link to the https address (issue #444) */
-a.fact[href] span { text-decoration: underline; }  /* the venue, while it is the place's default one (quick job 154) */
+a.fact[href] span { text-decoration: underline; }
 .facts { display: contents; }     /* a group of its own only on a phone (a second row there) */
 /* listening for the wake word: a small dot, separate from the core's own `listening` */
 #f-wake[hidden] { display: none; }
@@ -1104,6 +1104,7 @@ body.screen-locked:not(.lock-on-hub) #mod-back { opacity: 0.35; }
     <div class="brand" id="brand"></div>
     <div class="facts">
       <div class="fact" id="f-sim" title="The test mode (lab-os serve --simulate): every robot and camera is simulated, and the changes are saved apart from the real ones." hidden><svg class="ico"><use href="#i-test"/></svg><span>Simulated</span></div>
+      <div class="fact" id="f-venue" title="The venue in use. ⚙ → Venues switches it." hidden><svg class="ico"><use href="#i-pin"/></svg><span></span></div>
       <div class="fact" id="f-persona" title="Assistant (persona)"><svg class="ico"><use href="#i-user"/></svg><span></span></div>
       <div class="fact" id="f-net" title="Internet"><svg class="ico"><use href="#i-globe"/></svg><span>Checking</span></div>
       <div class="fact off" id="f-ai" title="AI"><svg class="ico"><use href="#i-chip"/></svg><span>AI: checking</span></div>
@@ -3011,7 +3012,7 @@ function idleEvent() {
 
 /* ---------- modules: buttons come from the module list; pages unfold from their button ---------- */
 const modCv = $("#mod-canvas"), mcx = modCv.getContext("2d");
-// every module the hub knows; the venue's list (hub.modules) picks which ones and their order.
+// every module the hub knows; the theme's list (hub.modules) picks which ones and their order.
 // Chat isn't in the list: it belongs to the core and is always there. "test" ones only try the layout.
 // every module the hub knows: id -> [title, icon, kind]. The theme's hub.modules picks which ones and
 // their order. "page" = a page from the brain, opened inside the hub (only when /api/hub lists it).
@@ -4105,6 +4106,11 @@ function onTop(msg) {
 }
 // one missed poll (every 3 s) isn't "brain not reachable" yet: two in a row are (quick job 32)
 let statusMisses = 0;
+/** The start screen's place line; the venue's name only when one is in use (issue #806). */
+function showPlace() {
+  const line = $("#ign-venue");
+  if (line) line.textContent = S.venue ? `${S.title}, ${S.venue}` : S.title;
+}
 async function pollStatus() {
   const st = await getJSON("/api/status");
   statusMisses = st ? 0 : statusMisses + 1;
@@ -4121,12 +4127,17 @@ async function pollStatus() {
   $("#f-sim").hidden = !st.simulated;  // the test mode (issue #563)
   setFact("#f-persona", st.persona.display_name); CORE?.persona?.(st.persona.id);
   renderTry(st.visitors);
-  // visitor mode, what it hides or the place changed (Settings, the Command Center, another screen's assistant): the AI Spend
+  // visitor mode or what it hides changed (Settings, the Command Center, another screen's assistant): the AI Spend
   // panel comes back or goes at once, not at the next minute's refresh (quick job 161)
-  const vk = `${st.venue}|${!!st.visitors}|${!!st.visitors?.hides_ai_spend}`;
-  if (S.venueKey && S.venueKey !== vk) refreshFacts();
-  S.venueKey = vk;
-  const iv = $("#ign-venue"); if (iv) iv.textContent = S.title;  // the start screen's place line
+  const vk = `${!!st.visitors}|${!!st.visitors?.hides_ai_spend}`;
+  if (S.visitorKey && S.visitorKey !== vk) refreshFacts();
+  S.visitorKey = vk;
+  // another venue (issue #806): its buttons, panels and colors, with no reload
+  const venue = st.venue || "", other = S.venue !== undefined && S.venue !== venue;
+  S.venue = venue;
+  $("#f-venue").hidden = !venue; setFact("#f-venue", venue);
+  showPlace();
+  if (other) { reapply(); refreshFacts(); }
   setFact("#f-net", st.internet === true ? "Online" : st.internet === false ? "Offline" : "Checking", st.internet !== true);
   setFact("#f-ai", aiText(st.ai), st.ai.connected !== true || !!st.ai.paused);
   if (performance.now() > S.noteUntil) showNote(st.ai.paused, st.ai.paused_detail);
@@ -4667,7 +4678,7 @@ function toStart(why) {
   body.classList.add("waiting");
   $("#ignite").addEventListener("click", () => ignite());
   ignitionText();
-  $("#ign-venue").textContent = S.title;
+  showPlace();
   S.startGuardUntil = performance.now() + 600;
   D?.update();
 }

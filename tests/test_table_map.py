@@ -8,13 +8,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from lab_os.motion_rules import MotionRules
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools import robot as robot_tools
 from lab_os.tools import table_map
 from lab_os.tools.robot import Refused, RobotTools
 from lab_os.tools.table_map import TableMap
-from lab_os.venues import Venue
 
 SQ_PX = 60  # one square on the drawn sheet
 MARGIN = 30
@@ -133,7 +133,7 @@ def tools(tmp_path, monkeypatch):
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    return RobotTools(loop, Venue("lab", (), True), {"ws": None}, poses={})
+    return RobotTools(loop, MotionRules((), True), {"ws": None}, poses={})
 
 
 async def test_table_point_needs_a_map_and_gives_cm(tools):

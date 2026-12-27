@@ -370,8 +370,8 @@ def test_the_left_arm_gets_the_same_checks_as_the_first(monkeypatch):
     closed = []
     real_open = teleop_cli._open_arm
 
-    def watched(option, name, venue):
-        arm = real_open(option, name, venue)
+    def watched(option, name, rules):
+        arm = real_open(option, name, rules)
         if option == "--arm":
             arm.close = lambda: closed.append(arm.name)
         return arm
@@ -404,11 +404,11 @@ class LimpArm(FakeArm):
 
 
 def brain_app(right):
-    from test_hub_server import VENUE  # same folder (pytest puts it on the path)
+    from test_hub_server import RULES  # same folder (pytest puts it on the path)
 
     from lab_os.hub.server import create_brain_app
 
-    return create_brain_app(right, VENUE, internet=None)
+    return create_brain_app(right, RULES, internet=None)
 
 
 async def test_the_shutdown_warning_names_both_arms(aiohttp_client):

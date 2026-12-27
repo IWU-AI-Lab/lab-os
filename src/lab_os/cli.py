@@ -13,13 +13,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
-from lab_os import brainlog, config, downloads, logparts, startup_summary, term
+from lab_os import brainlog, config, downloads, logparts, startup_summary, term, venues
 from lab_os import plugins as robot_plugins
 from lab_os.devices import load_registry
 from lab_os.hub import launch, tls
 from lab_os.hub.hub_devices import DeviceError, clean_name
 from lab_os.hub.internet import InternetCheck
 from lab_os.hub.server import HTTPS_PORT, RESTART, create_brain_app
+from lab_os.motion_rules import load_rules
 from lab_os.personas import current_persona, load_persona
 from lab_os.quest_view import AdbReverse
 from lab_os.teleop.cli import (
@@ -29,12 +30,12 @@ from lab_os.teleop.cli import (
     close_arms,
     make_arms,
     serve,
+    start_place,
     use_config,
 )
 from lab_os.teleop.recording import Recorder
 from lab_os.teleop.server import SHUTDOWN
 from lab_os.tools.mcp_server import DEFAULT_PORT as MCP_PORT
-from lab_os.venues import load_venue
 
 LOCAL_HOSTS = startup_summary.LOCAL_HOSTS
 log = logging.getLogger(__name__)
@@ -242,7 +243,7 @@ def main(argv: list[str] | None = None) -> None:
     n = sub.add_parser(
         "new-place",
         help="write a starter config folder for another place (a home): place.yaml, devices.yaml "
-        "with the software arm, venues/home.yaml, .env.example",
+        "with the software arm, .env.example",
     )
     n.add_argument("folder", help="e.g. ~/my-lab-os (outside the repo)")
     i = sub.add_parser(
@@ -464,14 +465,8 @@ def main(argv: list[str] | None = None) -> None:
     # events, warnings and errors; the start's lines wait for the summary (issue #593)
     handler = term.setup_logging(verbose=args.verbose, hold=True)
     use_config(args, say=lambda text: log.info("%s", text, extra=term.ROUTINE))
-    if args.simulate:  # before anything is read or written: the log, the arms, the cameras
-        folder = config.start_simulation()
-        log.info(
-            "TEST MODE: simulated robots and cameras; changes are saved in %s",
-            folder,
-            extra=term.ROUTINE,
-        )
     log_file = brainlog.log_to_file()  # the log in a file too, for `lab-os logs` (quick job 85)
+    start_place(args)  # the log names what it moves (lab_os.old_venues)
     drive_from = _addresses(args.drive_from, config.load_place().drive_from)
     # the robot plug-ins that devices.yaml turns on, and the ones --fake names (issue #477)
     registry = load_registry()
@@ -485,12 +480,11 @@ def main(argv: list[str] | None = None) -> None:
         if fakes and args.arm is None and not args.simulate:
             args.arm = "fake"  # --fake raspbot: no real arm either
     asked_for_fake = bool(fakes) or (args.arm or "").startswith("fake")
-    # no --arm: the arms plugged in (quick job 61). Stops with a message if the venue or a named
-    # arm doesn't fit this place.
+    # no --arm: the arms plugged in (quick job 61). Stops with a message if a named arm
+    # doesn't fit this place.
     arms = make_arms(args)
     # a real arm on the network: other screens watch (and can STOP), only this computer drives
     local_control_only = args.host not in LOCAL_HOSTS and any_real_arm(args)
-    venue = load_venue(args.venue)
     if args.persona:
         try:
             load_persona(args.persona)  # a typo stops here, not silently as the plain one
@@ -498,11 +492,11 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(str(e)) from None
     app = create_brain_app(
         arms,
-        venue,
+        load_rules(),
         internet=InternetCheck(),
         mcp_port=args.mcp_port or None,
         check_ai=True,
-        persona=lambda: current_persona(args.persona, venue.name),
+        persona=lambda: current_persona(args.persona),
         local_control_only=local_control_only,
         recorder=Recorder(args.record) if args.record else None,
         drive_from=drive_from,
@@ -561,7 +555,7 @@ def main(argv: list[str] | None = None) -> None:
     print()
     if app[RESTART]["asked"]:  # Settings' "Restart Now": the same options, without --open
         print(f"lab-os is restarting ({_let_go(arms)}); it starts again now.")
-        os.execv(sys.executable, [sys.executable, "-m", "lab_os.cli", *_without_open(sys.argv[1:])])
+        os.execv(sys.executable, [sys.executable, "-m", "lab_os.cli", *_restart_args(sys.argv[1:])])
     if app[SHUTDOWN].is_set():
         print(f"lab-os was shut down from the hub; {_let_go(arms)}.")
 
@@ -595,6 +589,20 @@ def _room(port: int) -> None:
             print(json.load(r)["message"])
     except OSError as e:
         raise SystemExit(f"The brain didn't answer on port {port} ({e}): start it first.") from None
+
+
+def _restart_args(argv: list[str]) -> list[str]:
+    """The same options for "Restart Now", without --open. --venue gets the venue's file name: a
+    person may have renamed the venue since the start (issue #806)."""
+    argv, start = _without_open(argv), venues.next_start()
+    if not start:
+        return argv
+    out, value = [], False
+    for arg in argv:
+        name = arg.split("=", 1)[0]
+        out.append(start if value else f"--venue={start}" if arg != name == "--venue" else arg)
+        value = arg == "--venue"
+    return out
 
 
 def _without_open(argv: list[str]) -> list[str]:
