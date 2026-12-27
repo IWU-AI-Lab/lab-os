@@ -362,7 +362,7 @@ class Show {
     this.exit.close = this.hub.mode === "details" || this.hub.mode === "settings";
     this.exit.hover = this.pointer.all().find((h) => h.obj === this.exit.mesh)?.what || null;
     if (this.exit.mesh.visible) this.exit.paint();
-    this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh, ...(this.hub.lock ? [this.hub.lockLine.mesh] : [])] : []);
+    this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh].concat(this.hub.lock ? this.hub.lockLine.mesh : []) : []);
     this.hub.lock = screenLock;
     if (P === "hub") this.hub.keepOnActivity(now);
     this.hub.paintLock(now, this.pointer.all());

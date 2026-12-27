@@ -221,7 +221,7 @@ export class HubView {
     if (this.showing === want) return;
     this.lockTried = now;
     if (want === "settings") { this.closeModule(now); this.closeDetails(now); this.openSettings(now); }
-    else this.showPage(want || "hub", now, true);
+    else this._goTo(want || "hub", now);
   }
   paintLock(now, hits) {
     const l = this.lock, words = l && (now - this.lockSaid < 4000 || hits.some((h) => h.what.kind === "lock"));
@@ -262,8 +262,10 @@ export class HubView {
     return out;
   }
   /** The assistant opened a page ("pull up arm control", "go back to the hub"): like pointing at it. */
-  showPage(id, now, back = false) {
-    if (!back && this.refuse(now)) return; // locked (issue #782); the brain refused it already
+  showPage(id, now) {
+    if (!this.refuse(now)) this._goTo(id, now); // locked (issue #782): the brain refused it already
+  }
+  _goTo(id, now) {
     const shown = this.mode === "module" ? this.module?.id : this.mode === "details" ? this.page.id : this.mode;
     if (shown === id) return;
     if (this.mode === "module") this.closeModule(now);
