@@ -361,7 +361,7 @@ async def test_chat_endpoints(aiohttp_client, aiohttp_server, key, tmp_path):
     assert (await client.post("/api/chat", data="not json")).status == 400
 
 
-async def test_visitor_mode_hides_spend(aiohttp_client, tmp_path):
+async def test_visitor_mode_hides_the_ai_spend(aiohttp_client, tmp_path):
     conv = conversation(Setup("main", "http://x/v1", "m"), tmp_path)
     client = await aiohttp_client(make_app(conv))
     await client.post("/api/visitor-mode", json={"on": True})
