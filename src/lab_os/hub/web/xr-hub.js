@@ -24,7 +24,8 @@
 import * as THREE from "three";
 import { theme } from "/web/theme.js";
 import { Checks, Greeting, Title } from "./xr/boottext.js";
-import { Core, RING_ORDER } from "./xr/core.js";
+import { RING_ORDER } from "./xr/core.js";
+import { ChosenCore } from "./cores/cores-3d.js";
 import { C, PASS, arrive, clamp, loadFonts, loadIcons } from "./xr/draw.js";
 import { Ignition } from "./xr/ignition.js";
 import { Network } from "./xr/network.js";
@@ -34,9 +35,9 @@ import { Sfx } from "./xr/sfx.js";
 import { HubView, venueName } from "./xr/hub.js";
 import { Pointer } from "./xr/pointer.js";
 import { FAR, Sky, Stars } from "./xr/stars.js";
-import { loadLook, minimal } from "./xr/look.js";
+import { loadLook, look, minimal } from "./xr/look.js";
 import { getLink } from "/static/link.js";
-import { deviceName } from "/web/device.js";
+import { deviceName, loadPrefs, prefs } from "/web/device.js";
 import { HeadsetStops } from "/web/stops-xr.js";
 
 const $ = (s) => document.querySelector(s);
@@ -73,8 +74,11 @@ const settle = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3.4);
 const LOST_MS = 3500, LOST_READS = 2;
 
 class Show {
-  constructor(ar) {
+  /** @param {boolean} ar  @param {ChosenCore} chosen the Core of this headset (issue #778), already started */
+  constructor(ar, chosen) {
     this.ar = ar;
+    this.chosen = chosen;
+    this.coreAt = 0; // when the choice was last read
     PASS.ar = ar; // a stronger panel fill over the room (quick job 157)
     this.scene = new THREE.Scene();
     if (!ar) this.scene.background = BG;
@@ -84,7 +88,7 @@ class Show {
     this.stars = new Stars(N_STARS);
     this.net = new Network();
     this.net.core.set(0, 0, -D);
-    this.core = new Core();
+    this.core = chosen.core;
     this.core.group.position.set(0, 0, -D);
     this.ign = new Ignition();
     this.ign.group.position.set(0, 0, -D);
@@ -129,6 +133,16 @@ class Show {
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
     this.stage.position.copy(p);
     this.stage.rotation.set(0, Math.atan2(-fwd.x, -fwd.z), 0);
+  }
+
+  /** The choice changed in ⚙, or the chosen Core stopped: the new one takes the place of the one before. */
+  setCore(core) {
+    const was = this.core.group, g = core.group;
+    this.core = this.hub.core = core;
+    core.persona(this.facts.status?.persona?.id || "");
+    g.position.copy(was.position); g.quaternion.copy(was.quaternion); g.scale.copy(was.scale); g.visible = was.visible;
+    this.place.add(g);
+    if (this.hub.mode === "settings") this.hub.settings.load(); // the row says why, if it is not the chosen one
   }
 
   toIgnite() {
@@ -195,7 +209,7 @@ class Show {
     ask.greet();
   }
   /** Left VR or AR (this Show is done; entering again makes a new one): its steps stop, its voice closes. */
-  dispose() { this.run++; this.skip = true; this.hub.ask.V?.off(); }
+  dispose() { this.run++; this.skip = true; this.hub.ask.V?.off(); this.chosen.stop(); }
   /** The brain answered a status read. */
   heard() { this.seenAt = Date.now(); this.misses = 0; }
   /** No recent answer from the brain (a read failed, or none for a while): ask before a press acts. */
@@ -332,6 +346,10 @@ class Show {
       arriveK = e;
       coreScale = BOOT_SCALE * (2.8 / 1.3 - (2.8 / 1.3 - 1) * settle(b));
     }
+    if (P === "hub" && now - this.coreAt > 500) {
+      this.coreAt = now;
+      this.chosen.want(prefs().core, look.q).catch((e) => console.error(`hub: no Core (${e.message})`));
+    }
     if (P === "hub") this.toPlaces(dt, now);
     this.stars.impact = impact;
     this.stars.step(dt, now, { v, trail, bright: bright * starShow, k, jump: P === "jump" || P === "boot", frozen: impact });
@@ -446,7 +464,7 @@ async function poll(show) {
   if (st) show.facts.status = st; else if (show.facts.status) show.facts.status = { ...show.facts.status, assistant: { state: "offline" } };
   if (arm) show.facts.arm = arm;
   show.hub.facts.status = show.facts.status;
-  if (show.facts.status?.persona?.id) show.core.gyro.setPersona(show.facts.status.persona.id); // its own ring set (quick job 159)
+  if (show.facts.status?.persona?.id) show.core.persona(show.facts.status.persona.id); // its own ring set (quick job 159)
   show.hub.ask.setStatus(show.facts.status);
 }
 
@@ -494,8 +512,13 @@ function makeRenderer(ar) {
   return renderer;
 }
 async function start(mode) {
-  await loadLook(); // this headset's Level of Detail, before the scene is made (quick job 157)
-  const ar = mode === "immersive-ar" || params.has("passthrough"), show = new Show(ar); // ?preview&passthrough: the AR way, see-through (quick job 10)
+  // this headset's Level of Detail (quick job 157) and its Core (issue #778), before the scene is made
+  await Promise.all([loadLook(), loadPrefs()]);
+  let show = null;
+  const chosen = new ChosenCore(0.005, (core) => show?.setCore(core));
+  await chosen.want(prefs().core, look.q);
+  const ar = mode === "immersive-ar" || params.has("passthrough"); // ?preview&passthrough: the AR way, see-through (quick job 10)
+  show = new Show(ar, chosen);
   window.__xrShow?.dispose(); // entered again after leaving: the old Show is done
   timers.length = 0; // and its startup's waits never end
   window.__xrShow = show; // for tests and the console
@@ -505,13 +528,14 @@ async function start(mode) {
   show.title.text = show.facts.title;
   await pollPanels(show);
   show.hub.facts.status = show.facts.status;
-  if (show.facts.status?.persona?.id) show.core.gyro.setPersona(show.facts.status.persona.id); // its own ring set (quick job 159)
+  if (show.facts.status?.persona?.id) show.core.persona(show.facts.status.persona.id); // its own ring set (quick job 159)
   const link = getLink("monitor"); // a watcher's link: it drives nothing
   link.on("brain_off", (m) => show.turnOff(m));
   if (!show.facts.status) show.turnOff({ lost: true }); // entered VR or AR with no brain to answer
   const timer = setInterval(() => poll(show), 1500), timer2 = setInterval(() => pollPanels(show), 20000);
   const r = makeRenderer(ar);
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
+  r.compile(show.core.group, camera, show.scene); // before its first picture: no stop in the arrival
   lastFrame = performance.now();
   vnow = 0;
   const frame = (time, xrFrame) => {

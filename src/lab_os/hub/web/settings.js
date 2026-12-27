@@ -9,6 +9,7 @@
 import { deviceName, displayName, prefs, renameDevice, setPref } from "/web/device.js";
 import { theme } from "/web/theme.js";
 import { CORES, whyNot } from "/hub/cores/cores.js";
+import { why3d } from "/hub/cores/cores-3d.js";
 import { screenPreview } from "./screen-preview.js";
 import { currentLook, personaTable } from "./persona-table.js";
 
@@ -40,20 +41,21 @@ async function screenSet(k, v) {
 }
 const coreGet = () => CORES.find((c) => c.id === screenGet().core)?.id || CORES[0].id;
 /** Under the setting: why this device shows the first Core and not the chosen one. The hub around this page knows,
- * else this browser. */
+ * else this browser. The 3D System Map and the headset can have a reason of their own. */
 async function coreProblem() {
   const hub = window.parent !== window ? window.parent.document.body.dataset : {};
-  const why = hub.coreWhy ?? (await whyNot(coreGet()));
+  const why = (hub.coreWhy ?? (await whyNot(coreGet()))) || why3d(coreGet());
   const line = document.querySelector('#list .row[data-key="core"] .err');
   if (line) line.textContent = why;
 }
 addEventListener("message", (e) => e.origin === location.origin && e.data?.type === "lab-os:core" && coreProblem());
+addEventListener("storage", (e) => e.key === "lab-os.core-3d" && coreProblem());  // the 3D System Map found a reason
 const LOCAL = [
   { key: "quality", label: "Level of Detail", help: "Maximal adds rings and verses; Minimal suits slow screens. Theme: the lab's default.",
     kind: "choice", choices: ["theme", "maximal", "full", "reduced", "minimal"], def: "theme", value: () => screenGet().quality || "theme",
     save: (v) => screenSet("quality", v === "theme" ? "" : v) },
   // the assistant's picture (issue #755): the Cores in /hub/cores/cores.json, the first one is the default
-  { key: "core", label: "Core", help: "The assistant's picture on the hub.",
+  { key: "core", label: "Core", help: "The assistant's picture on the hub, in the 3D System Map and in the headset.",
     kind: "choice", choices: CORES.map((c) => c.id), def: CORES[0].id, value: coreGet,
     save: async (v) => { const r = await screenSet("core", v === CORES[0].id ? "" : v); setTimeout(coreProblem); return r; } },
   { key: "sound", label: "Sound", help: "", kind: "bool", def: true, value: () => screenGet().sound !== false, save: (v) => screenSet("sound", v) },

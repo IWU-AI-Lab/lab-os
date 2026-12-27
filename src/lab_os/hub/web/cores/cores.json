@@ -1,4 +1,4 @@
 [
-  { "id": "classic", "title": "Classic" },
-  { "id": "helios", "title": "Helios" }
+  { "id": "classic", "title": "Classic", "in_3d": "/hub/xr/core.js" },
+  { "id": "helios", "title": "Helios", "in_3d": "/hub/cores/helios-3d.js" }
 ]

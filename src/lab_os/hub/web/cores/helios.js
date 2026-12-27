@@ -6,22 +6,24 @@
 //   - listening lays every ring flat (the concept did it for the outer grains only);
 //   - speaking follows the real loudness (the concept had a sine);
 //   - one look at every size (the docked Core is about a fifth of the concept's), and four Levels of Detail.
+// Its version for the 3D System Map and the headset (helios-3d.js, issue #778) uses the same shapes, shaders and
+// movements: what this file exports. A shader calls project(), seen() and shine(), and each version has its own.
 
 const { PI, sin, cos, max, min } = Math, TAU = 2 * PI, rad = PI / 180;
 const mix = (a, b, t) => a + (b - a) * t;
-const REACH = 1.9;     // the canvas reaches this far from the middle (1 = the radius of the Core's shell)
-const SHELL = 0.37;    // the shell's radius, as a part of the box's side: the outer rails end inside the box
-const CONCEPT_R = 255; // the shell's radius in pixels that the concept's point sizes are made for
+export const REACH = 1.9;     // the canvas reaches this far from the middle (1 = the radius of the Core's shell)
+export const SHELL = 0.37;    // the shell's radius, as a part of the box's side: the outer rails end inside the box
+export const CONCEPT_R = 255; // the shell's radius in pixels that the concept's point sizes are made for
 
 // per Level of Detail: light grains, the part of the dust, the glow's strength and its blur steps, the most pixels
 // per CSS pixel, the longest side in pixels, and frames a second. still: it moves only when the state changes
-const LEVELS = {
+export const LEVELS = {
   maximal: { grains: 84000, dust: 1, glow: 1, blur: 6, ratio: 1.75, side: 1500, fps: 60 },
   full: { grains: 48000, dust: 0.6, glow: 0.75, blur: 6, ratio: 1.25, side: 1100, fps: 60 },
   reduced: { grains: 18000, dust: 0.3, glow: 0.45, blur: 4, ratio: 1, side: 800, fps: 30 },
   minimal: { grains: 9000, dust: 0.15, glow: 0, blur: 0, ratio: 1, side: 700, fps: 60, still: true },
 };
-const STILL_MS = 1400;       // minimal: how long a change of state moves
+export const STILL_MS = 1400; // minimal: how long a change of state moves
 const TURN_BACK = 6000;      // the turn goes the other way past this: large angles lose their precision in a shader
 const PACE = [[1, 1], [0.75, 1], [0.6, 2], [0.5, 3]]; // a slow screen: a part of the pixels, every n-th frame
 
@@ -36,10 +38,9 @@ export function whyNot() {
 /* ---------- the shaders ---------- */
 const QUAD = `out vec2 uv;
 void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(2.*uv-1.,0.,1.);}`;
-const COMMON = `
+export const COMMON = `
 uniform float time,energy,spin,hold,born,pixel,focus,reach,glow;
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
-vec4 project(vec3 p){float d=1.-p.z*.185;return vec4(p.xy/reach,-.18*p.z,d);}
 // listening: a turn goes to the nearest flat one (at: the turn when the listening began)
 float lay(float a,float at){return mix(a,3.14159265*floor(at/3.14159265+.5),focus);}
 float sat(float x){return clamp(x,0.,1.);}
@@ -47,15 +48,42 @@ float hash(vec2 x){vec3 p=fract(x.xyx*.1031);p+=dot(p,p.yzx+33.33);return fract(
 float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
  return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}
 `;
+// the hub's view: straight from the front, on its own canvas. seen(): a point as the viewer sees it (z: toward them);
+// shine(): the light as the canvas keeps it (the last pass makes the colors)
+const FRONT = `
+vec4 project(vec3 p){float d=1.-p.z*.185;return vec4(p.xy/reach,-.18*p.z,d);}
+vec3 seen(vec3 p){return p;}
+`;
+const LINEAR = `
+vec4 shine(vec3 h){return vec4(h,1.);}
+`;
 const DOWN = `in vec2 uv;out vec4 color;
 uniform sampler2D tx0;
 void main(){
  vec2 d=.72/vec2(textureSize(tx0,0));vec2 k=vec2(d.x,-d.y);
  color=(texture(tx0,uv+d)+texture(tx0,uv-d)+texture(tx0,uv+k)+texture(tx0,uv-k))*.25;
 }`;
+// the star in the middle, over the light h that is there. shut(): how much of the dark opening covers a place;
+// dim(): what is left there while it thinks (the bright star eclipses and shows the dark centre)
+export const STAR = `
+float shut(float r){
+ float pupil=r*(.97+.03*sin(spin*1.55));
+ float aperture=(.122+.018*focus)*(.16+.84*smoothstep(.0,.44,born));
+ return 1.-smoothstep(aperture*.72,aperture,pupil);
+}
+float dim(float eclipse){return 1.-.988*smoothstep(.19,.92,energy)*eclipse;}
+vec3 star(vec3 h,vec2 p,float r){
+ float fire=r*(.98-.16*energy-.16*focus);
+ h+=glow*vec3(.12,.64,1.)*born*(.012/(.002+fire*fire))*exp(-9.*fire);
+ float a1=atan(p.y,p.x);
+ h+=vec3(.03,.57,1.)*smoothstep(.052,.079,fire)*exp(-abs(fire-.088)*88.)*(.72+.4*sin(a1*6.-time*2.))*born;
+ h+=vec3(.95,.94,.75)*born*2.8*exp(-38.*fire);
+ return h;
+}
+`;
 // the last pass: the light, its bloom, the star in the middle; see-through where there is no light
 const FINISH = `in vec2 uv;out vec4 color;
-${COMMON}
+${COMMON}${STAR}
 uniform sampler2D tx0,tx1,tx2,tx3,tx4,tx5,tx6;
 uniform float weight[6],mood;
 void main(){
@@ -65,17 +93,8 @@ void main(){
  if(glow>0.)bloom=texture(tx1,uv).rgb*weight[0]+texture(tx2,uv).rgb*weight[1]+texture(tx3,uv).rgb*weight[2]
   +texture(tx4,uv).rgb*weight[3]+texture(tx5,uv).rgb*weight[4]+texture(tx6,uv).rgb*weight[5];
  vec3 h=src+bloom*glow*vec3(.53,.425,.48);
- float pupil=r*(.97+.03*sin(spin*1.55));
- float aperture=(.122+.018*focus)*(.16+.84*smoothstep(.0,.44,born));
- float eclipse=1.-smoothstep(aperture*.72,aperture,pupil);
- h*=1.-.95*eclipse;
- float fire=r*(.98-.16*energy-.16*focus);
- h+=glow*vec3(.12,.64,1.)*born*(.012/(.002+fire*fire))*exp(-9.*fire);
- float a1=atan(p.y,p.x);
- h+=vec3(.03,.57,1.)*smoothstep(.052,.079,fire)*exp(-abs(fire-.088)*88.)*(.72+.4*sin(a1*6.-time*2.))*born;
- h+=vec3(.95,.94,.75)*born*2.8*exp(-38.*fire);
- // thinking: the bright star eclipses and shows the dark centre
- h*=1.-.988*smoothstep(.19,.92,energy)*eclipse;
+ float eclipse=shut(r);
+ h=star(h*(1.-.95*eclipse),p,r)*dim(eclipse);
  vec3 lit=1.-exp(-h);
  lit+=vec3(.10,.18,.29)*smoothstep(.85,4.,h.r)*smoothstep(.12,.82,h.g);
  vec3 c=pow(max(lit,0.),vec3(.86));
@@ -88,19 +107,19 @@ void main(){
  color=vec4(c,max(c.r,max(c.g,c.b)));
 }`;
 // the furnace: a dark opening, two images of the disk and a tilted sheet of gas. The noise follows the orbit
-const FURNACE = `in vec2 uv;out vec4 color;
-${COMMON}
+// sheet(): p from the middle; b: p along the sheet's long and short axis; open: how round the sheet looks (1 = from
+// above); arch: which way its far side bends
+export const GAS = `
+float swell(){return (.97+.03*sin(spin*1.55))*(.16+.84*smoothstep(.0,.44,born));}
 float flow(vec2 p){
  float r=length(p),a=atan(p.y,p.x);vec2 u=vec2(cos(a+spin*.6-r*7.),sin(a+spin*.6-r*7.));
  return .51*noise(u*4.+r*15.)+.3*noise(u*7.-r*42.)+.19*noise(u*16.+r*85.);
 }
-void main(){
- vec2 p=(uv*2.-1.)*reach;
+vec3 sheet(vec2 p,vec2 b,float open,float arch){
  vec3 col=vec3(0.);
  float t=spin,r=length(p);
  float growth=smoothstep(.0,.44,born);
  float bright=(.87+.11*sin(t*1.55)+energy*.24)*growth;
- vec2 b=rot(.19+.12*sin(t*.32))*p/((.97+.03*sin(t*1.55))*(.16+.84*growth));
  float d=length(b),a=atan(b.y,b.x);
  float h=.122+.018*focus,gap=abs(d-h);
  vec3 gold=mix(vec3(1.,.26,.036),vec3(.14,.64,1.),focus*.88);
@@ -109,7 +128,7 @@ void main(){
   float edge=3./(1.+c*c)+.064/(.018+gap*7.);
   edge*=.24+f*1.33+.27*cos(a-.8);
   float bend=.057*exp(-abs(b.x)*7.)*smoothstep(.01,.13,d)*(1.-focus);
-  vec2 q=vec2(b.x,(b.y+bend*.52)/mix(.185+.058*sin(t*.5),1.,focus));
+  vec2 q=vec2(b.x,(b.y+arch*bend*.52)/mix(open,1.,focus));
   float w=length(q),gas=flow(q*.86);
   float plume=smoothstep(.098,.157,w)*exp(-w*3.9)*(gas*gas*8.)*(1.-.55*focus);
   float vein=exp(-abs(q.y)*24.)*1.22*exp(-w*4.)*(.5+gas)*(1.-focus);
@@ -128,11 +147,17 @@ void main(){
  float corona=abs(d-.218-.046*cos(a*3.+spin));
  float fil=flow(rot(-spin*.37)*b*1.9);
  col+=vec3(.03,.68,1.)*pow(fil,3.)*exp(-corona*14.)*4.3;
- col*=bright*.58;
- color=vec4(col,1.);
+ return col*(bright*.58);
+}
+`;
+const FURNACE = `in vec2 uv;out vec4 color;
+${COMMON}${GAS}
+void main(){
+ vec2 p=(uv*2.-1.)*reach;
+ color=vec4(sheet(p,rot(.19+.12*sin(spin*.32))*p/swell(),.185+.058*sin(spin*.5),1.),1.);
 }`;
 // each circuit is etched on a curved plate: its own longitude, gimbal, speed and time to arrive
-const ORBITAL = [`${COMMON}
+export const ORBITAL = [`
 layout(location=0)in vec3 position;
 layout(location=1)in vec4 orbit;
 layout(location=2)in vec4 light;
@@ -157,7 +182,8 @@ void main(){
   p.xy=rot(phase*.12)*p.xy;
   p.y+=.06*sin(spin*.32+s*100.);
  }
- float depth=smoothstep(-.9,.93,p.z);
+ vec3 view=seen(p);
+ float depth=smoothstep(-.9,.93,view.z);
  float intensity=light.x*(.17+depth*1.23);
  if(group<3.5)intensity*=1.+1.7*pow(max(0.,cos(position.z*9.-spin*2.7-rad*17.)),32.);
  float glitter=.7+.3*cos(1.24*spin+s*43.+position.x*4.);
@@ -165,7 +191,7 @@ void main(){
  intensity*=glitter+wave*(group>3.5?.1:1.45);
  if(group<3.5){
   intensity*=k*(1.+energy*.54);
-  intensity*=mix(.075,1.,smoothstep(.115,.51,length(p.xy)));
+  intensity*=mix(.075,1.,smoothstep(.115,.51,length(view.xy)));
   intensity*=.73+.38*sin(p.z*8.+spin*.29)+.26*cos(p.y*14.+spin*.3);
   if(light.x>1.4)intensity*=1.55;
  }else intensity*=(.72+.28*sin(spin+s*97.))*born;
@@ -183,10 +209,10 @@ in vec3 flux;out vec4 color;uniform float dots;
 void main(){
  float f=1.;
  if(dots>.5){vec2 q=gl_PointCoord*2.-1.;float d=dot(q,q);f=exp(-4.8*d)+.045*max(0.,1.-d);}
- color=vec4(f*flux,1.);
+ color=shine(f*flux);
 }`];
 // the cloud of light grains: nine bands, the outer three flat to the viewer; the outermost follows the voice
-const GRAINS = [`${COMMON}
+export const GRAINS = [`
 uniform float breath,speak,gain;
 out vec3 light;
 void main(){
@@ -213,7 +239,7 @@ void main(){
  p*=1.+(1.-birth)*(.5+seed.z*3.);
  float arc=pow(.5+.5*cos(a*4.-spin*1.72+band*1.8),5.);
  float spark=pow(seed.w,18.);
- float depth=smoothstep(-1.,1.,p.z);
+ float depth=smoothstep(-1.,1.,seen(p).z);
  vec3 ice=vec3(.034,.58,1.),fire=vec3(1.,.39,.055);
  vec3 c=mix(ice,fire,step(2.5,band)*(1.-rail));
  c=mix(c,ice,.87*focus);
@@ -226,9 +252,9 @@ void main(){
  light=c*strength*gain*min(1.,px*px);
 }`, `
 in vec3 light;out vec4 color;
-void main(){vec2 q=gl_PointCoord*2.-1.;color=vec4(light*exp(-3.6*dot(q,q)),1.);}`];
+void main(){vec2 q=gl_PointCoord*2.-1.;color=shine(light*exp(-3.6*dot(q,q)));}`];
 // thin ribbons of light around the star
-const RIBBON = [`${COMMON}
+export const RIBBON = [`
 uniform float breath,speak,thin;
 out vec3 flux;
 void main(){
@@ -245,16 +271,17 @@ void main(){
  p.xy=rot(id*2.094+spin*.12)*p.xy;
  flux=mix(vec3(.042,.62,1.),vec3(1.,.35,.034),step(1.5,id)*(1.-.8*focus));
  flux*=.073*(.65+.35*cos(b*5.))*(1.+3.6*pow(max(wave,0.),8.))*(1.+speak+breath);
- flux*=smoothstep(.05,.84,born)*(.69+.43*p.z)*thin;
+ flux*=smoothstep(.05,.84,born)*(.69+.43*seen(p).z)*thin;
  gl_Position=project(p);
 }`, `
 in vec3 flux;out vec4 color;
-void main(){color=vec4(flux,1.);}`];
+void main(){color=shine(flux);}`];
 
 /* ---------- the plates, the lines and the dust: the concept's own shape (a fixed seed: the same every time) ---------- */
 let seed = 470;
 function rnd(a = 0, b = 1) { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return mix(a, b, seed / 4294967296); }
-const SIZES = [3, 4, 4, 2], STRIDE = 13;  // numbers per vertex: position, gimbal, light, layer and seed
+const SIZES = [3, 4, 4, 2];
+export const STRIDE = 13;  // numbers per vertex: position, gimbal, light, layer and seed
 // in a mixed order, so that the first part of the dust is a thinner cloud with the same shape
 function shuffle(v) {
   const n = v.length / STRIDE, out = new Float32Array(v.length), order = Array.from({ length: n }, (_, i) => i);
@@ -404,6 +431,40 @@ function construct(){
  return {plates,line,dust:shuffle(dust)}
 }
 let shape = null;  // made once in a page
+/** The plates, the lines and the dust, STRIDE numbers for each vertex. */
+export const heliosShape = () => (shape ||= construct());
+
+/* ---------- the movements ---------- */
+export class Motion {
+  constructor() {
+    this.age = 0;  // 0 to 1, the concept's own arrival (1.7 s)
+    // the phase of every turn (it only grows or shrinks, never jumps), its direction, and its value when listening began
+    this.phase = 0; this.way = 1; this.dir = 1; this.hold = 0; this.time = 0;
+    this.listening = 0; this.thinking = 0; this.breath = 0; this.speak = 0;
+  }
+  /** Nothing of it has arrived. */
+  restart() { this.age = 0; this.phase = this.hold = 0; }
+  /** dt seconds later. turn: how much of the turning (minimal slows down to a stop); st: the state; l: the loudness. */
+  step(dt, turn, st, l, still) {
+    const ease = (k) => 1 - Math.exp(-k * dt), on = (name) => +(st === name);
+    this.age = min(1, this.age + dt / 1.72);
+    this.time = (this.time + dt) % TAU;  // used only in whole multiples
+    // minimal has no loudness: one steady look while it speaks
+    const loud = still ? 0.6 * on("speaking") : l;
+    this.breath = mix(this.breath, loud, ease(14));
+    this.speak = mix(this.speak, loud * on("speaking"), ease(14));
+    this.listening = mix(this.listening, on("listening"), ease(5));
+    this.thinking = mix(this.thinking, on("thinking"), ease(8));
+    if (this.listening < 0.002) this.hold = this.phase;
+    if (Math.abs(this.phase) > TURN_BACK) this.way = -Math.sign(this.phase);
+    this.dir = mix(this.dir, this.way, ease(0.6));
+    if (st !== "offline") this.phase += dt * turn * this.dir * (0.74 + this.thinking * 3.64 + this.listening * 0.33 + this.breath * 1.4);
+  }
+  uniforms() {
+    return { time: this.time, spin: this.phase, hold: this.hold, energy: this.thinking, born: this.age, focus: this.listening,
+      breath: this.breath, speak: this.speak };
+  }
+}
 
 export default class Helios {
   constructor(box, { quality, state, fail }) {
@@ -418,17 +479,16 @@ export default class Helios {
     try {
       this.hdr = !!g.getExtension("EXT_color_buffer_float");
       this.draws = { down: this.program(QUAD, DOWN), finish: this.program(QUAD, FINISH), furnace: this.program(QUAD, FURNACE),
-        orbital: this.program(...ORBITAL), grains: this.program(...GRAINS), ribbon: this.program(...RIBBON) };
-      shape ||= construct();
+        ...Object.fromEntries(Object.entries({ orbital: ORBITAL, grains: GRAINS, ribbon: RIBBON })
+          .map(([name, [v, f]]) => [name, this.program(COMMON + FRONT + v, LINEAR + f)])) };
+      const shape = heliosShape();
       this.shell = [this.geometry(shape.plates, g.TRIANGLES), this.geometry(shape.line, g.LINES), this.geometry(shape.dust, g.POINTS)];
       this.empty = g.createVertexArray();
     } catch (e) { this.stop(); throw e; }
     this.targets = [];
     this.st = state; this.l = 0; this.live = false; this.px = 0; this.ratio = 1;
-    this.shown = 0; this.age = 0;  // how much has arrived; age: 0 to 1, the concept's own arrival (1.7 s)
-    // the phase of every turn (it only grows or shrinks, never jumps), its direction, and its value when listening began
-    this.phase = 0; this.way = 1; this.dir = 1; this.hold = 0; this.time = 0;
-    this.listening = 0; this.thinking = 0; this.breath = 0; this.speak = 0;
+    this.shown = 0;  // how much has arrived
+    this.motion = new Motion();
     this.wait = 0; this.drawn = 0; this.until = 0; this.dirty = true; this.n = 0; this.seen = true;
     this.pace = 0; this.slow = 0; this.frames = 0; this.last = 0;
     this.level(quality);
@@ -440,8 +500,8 @@ export default class Helios {
     this.cv.remove();
   }
   start(k) {
-    if (!k) { this.age = 0; this.phase = this.hold = 0; }
-    else if (k === 1 && !this.age) this.age = 1;  // all of it at once
+    if (!k) this.motion.restart();
+    else if (k === 1 && !this.motion.age) this.motion.age = 1;  // all of it at once
     this.shown = k; this.move();
   }
   state(st) { this.st = st; this.move(); }
@@ -525,7 +585,7 @@ export default class Helios {
     const k = this.look;
     if (this.moved) { this.moved = false; this.until = now + STILL_MS; }
     if (k.still) {
-      if (now < this.until) this.step(dt, (this.until - now) / STILL_MS);
+      if (now < this.until) this.motion.step(dt, (this.until - now) / STILL_MS, this.st, this.l, true);
       else if (!this.dirty) return;
       this.draw();
       return;
@@ -534,39 +594,23 @@ export default class Helios {
     this.wait += dt;
     if (now - this.drawn < (1000 / k.fps) * PACE[this.pace][1] * 0.8 && !this.dirty) return;
     this.drawn = now;
-    this.step(this.wait, 1); this.wait = 0;
+    this.motion.step(this.wait, 1, this.st, this.l, false); this.wait = 0;
     this.draw();
   }
   /** The page's frames come late for 2 s: draw fewer pixels, then fewer frames, so that the controls stay quick. */
   keepPace(now) {
     const ms = now - this.last;
     this.last = now;
-    if (this.age < 1 || ms > 1000) return;
+    if (this.motion.age < 1 || ms > 1000) return;
     this.frames++; if (ms > 28) this.slow++;
     if (this.frames < 90) return;
     if (this.slow > 55 && this.pace < PACE.length - 1) { this.pace++; this.fit(); }
     this.frames = this.slow = 0;
   }
-  step(dt, turn) {
-    const ease = (k) => 1 - Math.exp(-k * dt), on = (st) => +(this.st === st), still = this.look.still;
-    this.age = min(1, this.age + dt / 1.72);
-    this.time = (this.time + dt) % TAU;  // used only in whole multiples
-    // minimal has no loudness: one steady look while it speaks
-    const loud = still ? 0.6 * on("speaking") : this.l;
-    this.breath = mix(this.breath, loud, ease(14));
-    this.speak = mix(this.speak, loud * on("speaking"), ease(14));
-    this.listening = mix(this.listening, on("listening"), ease(5));
-    this.thinking = mix(this.thinking, on("thinking"), ease(8));
-    if (this.listening < 0.002) this.hold = this.phase;
-    if (Math.abs(this.phase) > TURN_BACK) this.way = -Math.sign(this.phase);
-    this.dir = mix(this.dir, this.way, ease(0.6));
-    if (this.st !== "offline") this.phase += dt * turn * this.dir * (0.74 + this.thinking * 3.64 + this.listening * 0.33 + this.breath * 1.4);
-  }
   draw() {
     const g = this.g, k = this.look, shell = this.side / 2 / REACH, t = this.targets, d = this.draws;
     this.dirty = false;
-    const u = { time: this.time, spin: this.phase, hold: this.hold, energy: this.thinking, born: this.age, focus: this.listening,
-      breath: this.breath, speak: this.speak, reach: REACH, glow: k.glow, pixel: min(shell / CONCEPT_R, 1.75 * 1.6), thin: min(1, shell / CONCEPT_R),
+    const u = { ...this.motion.uniforms(), reach: REACH, glow: k.glow, pixel: min(shell / CONCEPT_R, 1.75 * 1.6), thin: min(1, shell / CONCEPT_R),
       gain: Math.pow(84000 / k.grains, 0.6), mood: this.st === "error" ? 2 : +(this.st === "offline") };
     const to = (i) => { g.bindFramebuffer(g.FRAMEBUFFER, t[i]?.fb || null); g.viewport(0, 0, t[i]?.s || this.side, t[i]?.s || this.side); };
     to(0); g.disable(g.BLEND);
