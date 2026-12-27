@@ -124,7 +124,7 @@ The builder and the vision and planning session (GPT) made these. Each entry giv
 
 ### Portability and demos (§5, §6)
 - **The hosts:** the lab desktop can travel on the cart and stay the brain. Other candidates: the builder's laptop, the Jetsons, the ThinkStations, the Pi 5s. Check one host with the real robots before you rely on it.
-- **Venue presets:** now issue #806 (2026-12-27): a venue saves only what differs from the lab's normal values, with **Save as…**. Visitor mode is a separate switch on top (#805). Still ideas: rename or delete a venue on a page, and a row for a venue's arms and its room layout.
+- **Venue presets:** now issue #806 (2026-12-27): a venue saves only what differs from the lab's normal values, with **Save as…**. Visitor mode is a separate switch on top (#805). Still an idea: rows in ⚙ for a venue's arms and its room layout.
 - **Choose a demo:** one short list of the equipment for the chosen demos. When you select a demo, lab-os reads the status that it has already, and shows a short message beside an item with a problem. No dashboard, no compulsory checklist, no automatic motion test.
 - **Two audiences:** visitors get reliable demos (about 5 minutes; some with real AI control; about 90 % success is a rough aim). Students and faculty can see experiments. No single flagship demo; the headset is optional.
 - **To measure:** the time of each demo, with setup and reset. No demo has a measured time yet.
