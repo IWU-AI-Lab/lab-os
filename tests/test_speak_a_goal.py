@@ -261,7 +261,7 @@ async def test_no_motion_and_a_public_venue(brain):
     arm = brain.app[TOOLS].name
     brain.app[BRAIN].venue = Venue("v", ("fake-arm",), True, public=True)
     assert "public venue" in await brain.refused(arm)
-    brain.app[BRAIN].venue = Venue("v", ("fake-arm",), False, 0.5)
+    brain.app[BRAIN].venue = Venue("v", ("fake-arm",), False)
     assert "Robots May Move" in await brain.refused()
 
 

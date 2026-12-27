@@ -124,7 +124,7 @@ def test_reset_time_venue_wins_over_theme():
     theme = {"hub": {"reset_after_s": 120}}
     assert reset_after_s(theme, VENUE) == 120
     assert reset_after_s({}, VENUE) == 1800
-    hallway = Venue("hallway", (), False, 0.3, reset_after_s=60)
+    hallway = Venue("hallway", (), False, reset_after_s=60)
     assert reset_after_s(theme, hallway) == 60
 
 

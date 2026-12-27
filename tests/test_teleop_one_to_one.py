@@ -260,12 +260,13 @@ def test_the_loop_sends_the_venues_speed_to_the_arm_while_following_1to1():
 
 def test_a_venue_with_1to1_off_offers_relative_only():
     loop, _ = make_loop()
-    loop.one_to_one_deg_per_s = 0.0
-    assert loop.status()["modes"] == ["relative"]
+    loop.one_to_one = False
+    s = loop.status()
+    assert s["modes"] == ["relative"] and s["one_to_one_deg_per_s"] == 0
     with pytest.raises(ValueError, match="isn't available"):
         loop.set_mode("one_to_one")
-    loop.one_to_one_deg_per_s = math.inf
-    assert loop.status()["one_to_one_deg_per_s"] is None  # "none": no software cap
+    loop.one_to_one, loop.follow_deg_per_s = True, 0.0  # an arm with no 1:1 mode
+    assert loop.modes() == ["relative"]
 
 
 def test_servo_health_is_logged_and_hot_servos_slow_1to1(tmp_path):

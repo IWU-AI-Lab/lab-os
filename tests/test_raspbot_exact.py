@@ -437,7 +437,7 @@ RASPBOT1 = {  # raspbot1's calibration of 2026-12-08 18:24, from before issue #7
 async def wheels_of(desk: RaspbotDesk, direction: str, speed: float, **how) -> tuple[float, float]:
     """The power of the left and the right wheels."""
     page = object()
-    desk.speed = speed
+    desk.set_speed(speed)
     assert await desk.press(page, direction, **how) == ""
     fl, rl, fr, rr = desk.bot.last[1:]
     await desk.release(page)
