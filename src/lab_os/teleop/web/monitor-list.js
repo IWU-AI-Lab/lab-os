@@ -4,6 +4,7 @@
 import { getLink } from "/static/link.js";
 import { armView } from "/static/arm/arm-feed.js";
 import { KINDS } from "/static/arm/kinds.js";
+import { refuse } from "/web/lock.js";
 import { STOP_FAILED } from "/web/words.js";
 import { PLUGINS } from "/plugins.js";
 
@@ -19,7 +20,8 @@ function addCard(kind, title) {
   button.className = "btn tile";
   button.innerHTML = '<svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#i-screen"/></svg><b></b><small>Connecting…</small>';
   button.querySelector("b").textContent = title;
-  button.onclick = () => {
+  button.onclick = (e) => {
+    if (refuse(e)) return; // locked to Monitor (issue #782)
     if (inHub) return parent.postMessage({ type: "lab-os-open-view", id: `monitor-${kind}` }, location.origin);
     location.href = `/monitor/${kind}${location.search}`; // ?device= stays
   };

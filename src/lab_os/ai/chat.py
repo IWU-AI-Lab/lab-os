@@ -37,7 +37,17 @@ from lab_os.ai.history import ChatStore
 from lab_os.ai.languages import LANGUAGES, clean_language
 from lab_os.ai.models import NoSetup, Setup, load_setups, pick
 from lab_os.ai.spend import SpendLog
-from lab_os.ai.tools import BRAIN, DRIVE, MISSING, REPLACED, STOPPED, TAKEN, ChatTools
+from lab_os.ai.tools import (
+    BRAIN,
+    DRIVE,
+    MISSING,
+    REPLACED,
+    SCREEN_TOOLS,
+    STOPPED,
+    TAKEN,
+    ChatTools,
+    locked_result,
+)
 from lab_os.asker import AskingScreen, drive_taken
 from lab_os.new_arm import StartArm, started_on
 from lab_os.personas import Persona
@@ -298,6 +308,8 @@ class Conversation:
         self.on_drive_taken: Callable[[str], object] = lambda tool: None
         # what each screen shows, for the device that asks (issue #542); None = not known here
         self.screens: Callable[[str], str] | None = None
+        # why the screen at (address, device) may not change a screen (a screen lock, issue #782)
+        self.locked: Callable[[str, str], str] = lambda address, device: ""
         self.tasks = None  # a goal in words starts an AI task (hub.task_desk.TaskDesk, issue #659)
         self.say_next: str | None = None  # a welcome a typed turn's page asks to hear (`say`)
         # what's on screen: {"role": "user"|"assistant", ...}; after a restart, the one kept last
@@ -661,6 +673,11 @@ class Conversation:
                         only_pages = False
                         self.on_drive_taken(call.name)
                         result = TAKEN
+                    elif call.name in SCREEN_TOOLS and (
+                        locked := self.locked(address, screen.device)
+                    ):
+                        only_pages = False
+                        result = locked_result(locked)
                     elif call.name == THINK and strong:
                         only_pages = False
                         if not answer:  # said at once, while the stronger model thinks

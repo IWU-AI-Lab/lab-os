@@ -193,6 +193,47 @@ export class HubView {
     this.menu = new PowerMenu(); // ⏻'s menu: the stage adds it (it shows over a module too)
     this.module = null; // {id, view}
     this.views = {};
+    // the screen lock (issue #782): its small lock under the way out, on every page; pointing at it, or a press on a
+    // way out of the activity, shows the words
+    this.lock = null; // {mode, id, title}, from the brain (xr-hub.js)
+    this.lockSaid = -1e9; this.lockTried = -1e9;
+    this.lockLine = new CanvasPlane(1.5, 0.08, 1000);
+    this.lockLine.mesh.position.set(0, -1.36, -D + 0.1);
+    this.lockLine.mesh.userData.hit = { hit: () => ({ kind: "lock" }) };
+    this.lockLine.mesh.visible = false;
+    this.place.add(this.lockLine.mesh);
+  }
+
+  /** What is open now, for the brain's list: a module's, a details page's or Settings' id, or null (the hub). */
+  get showing() {
+    return this.mode === "module" ? this.module?.id || null : this.mode === "details" ? this.page.id : this.mode === "settings" ? "settings" : null;
+  }
+  /** Locked: say so, and return true: the way out does nothing. */
+  refuse(now) {
+    if (!this.lock) return false;
+    this.lockSaid = now; this.sfx.error();
+    return true;
+  }
+  /** Locked: come back to the activity (after a reload, or when VR or AR starts again). */
+  keepOnActivity(now) {
+    if (!this.lock || now - this.lockTried < 1500) return;
+    const want = this.lock.id === "xr" ? null : this.lock.id;
+    if (this.showing === want) return;
+    this.lockTried = now;
+    if (want === "settings") { this.closeModule(now); this.closeDetails(now); this.openSettings(now); }
+    else this.showPage(want || "hub", now, true);
+  }
+  paintLock(now, hits) {
+    const l = this.lock, words = l && (now - this.lockSaid < 4000 || hits.some((h) => h.what.kind === "lock"));
+    this.lockLine.mesh.visible = !!l;
+    if (!l) return;
+    this.lockLine.paint((g, w, h) => {
+      icon(g, "i-lock", w / 2, h * 0.5, h * 0.6, C.accent, 1.8);
+      if (!words) return;
+      g.clearRect(0, 0, w, h);
+      g.font = `600 ${h * 0.55}px ${FONT.ui}`; g.fillStyle = C.accent; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(`This screen is locked to ${l.title}.`, w / 2, h / 2);
+    }, `${l.title}|${!!words}`);
   }
 
   /** The module buttons, from the hub's list (Training has no VR version). */
@@ -221,7 +262,8 @@ export class HubView {
     return out;
   }
   /** The assistant opened a page ("pull up arm control", "go back to the hub"): like pointing at it. */
-  showPage(id, now) {
+  showPage(id, now, back = false) {
+    if (!back && this.refuse(now)) return; // locked (issue #782); the brain refused it already
     const shown = this.mode === "module" ? this.module?.id : this.mode === "details" ? this.page.id : this.mode;
     if (shown === id) return;
     if (this.mode === "module") this.closeModule(now);
@@ -296,11 +338,14 @@ export class HubView {
     if (this.menu.mesh.visible) { // the menu is open: an item, or a press beside it closes it
       this.closeMenu(); this.sfx.blip();
       const id = hit?.what.kind === "menu" ? hit.what.id : null;
+      if ((id === "start" || id === "exit") && this.refuse(now)) return null;
       if (id === "hub-home") { this.resetPlace(null); savePlace(null); return null; }
       return id === "start" ? "power" : id === "exit" ? "exit" : null;
     }
     if (!hit) return null;
     const w = hit.what;
+    if (["back", "settings", "module", "open"].includes(w.kind) && this.refuse(now)) return null;
+    if (w.kind === "lock") { this.lockSaid = now; return null; }
     if (w.kind === "power") { this.sfx.blip(); this.openMenu(hit.obj); return null; }
     if (w.kind === "settings") { this.openSettings(now); return null; }
     if (w.kind === "set") { this.sfx.blip(); this.settings.press(w); return null; }
@@ -398,6 +443,7 @@ export class HubView {
   /** B closes what's open (issue #610: only B; Y keeps its own uses, for example Arm Control's). */
   back(now) {
     if (this.menu.mesh.visible) return this.closeMenu();
+    if (this.mode !== "hub" && this.refuse(now)) return;
     if (this.mode === "module") this.closeModule(now);
     else if (this.mode === "settings") this.closeSettings(now);
     else this.closeDetails(now);
