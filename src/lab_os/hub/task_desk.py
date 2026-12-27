@@ -10,8 +10,7 @@ another AI takes over during the task, it says which one and why. A person can n
 Claude Code, drive to the door"; issue #711).
 
 The tool is offered also when something is missing, so that the assistant can say which setting:
-AI Tasks, May drive of that robot for the asking screen, and Robots May Move, as for its other arm
-tools."""
+AI Tasks, May drive of that robot for the asking screen, and Robots May Move."""
 
 import asyncio
 import json
@@ -232,7 +231,7 @@ class TaskDesk:
             why = MAY_NOT.format(robot=name) if robot is not None else MISSING[DRIVE]
             out.append(f"{why[:1].upper()}{why[1:]}.")
         if not self.motion_allowed():
-            out.append("Robots May Move is off (Settings → Robots).")
+            out.append("This venue does not permit motion (Settings → Robots → Robots May Move).")
         return out
 
     async def close(self) -> None:

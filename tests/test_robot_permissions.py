@@ -702,7 +702,7 @@ async def test_robots_may_move_wins_over_each_mode(aiohttp_client, ai_modes):
     claude = as_client(app[BRAIN].chat.tools.server, "s1")
     for mode in (AUTO, ASK):
         ai_modes.set_mode(ARM, mode)
-        with pytest.raises(Exception, match="motion"):
+        with pytest.raises(Exception, match="Robots May Move is off"):
             await claude("move_joints", **TURN)
         assert not ai_modes.questions
 
