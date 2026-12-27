@@ -278,7 +278,7 @@ def test_the_green_follower_is_driven_like_the_white_one_at_the_lab(no_run, monk
         raise RuntimeError("stop here: no real arm in tests")
 
     monkeypatch.setattr("lab_os.plugins.so101.driver.SO101Arm", driver)
-    with pytest.raises(RuntimeError, match="stop here"):
+    with pytest.raises(SystemExit, match="so101-green: not opened. stop here"):
         cli.main(["serve", "--quiet", "--arm", "so101-green"])
     assert made == [{"name": "so101-green", "allow_motion": True}]
     with pytest.raises(SystemExit, match="not an arm lab-os can drive"):

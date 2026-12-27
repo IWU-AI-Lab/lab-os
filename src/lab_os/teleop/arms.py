@@ -25,7 +25,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 
 from lab_os.speeds import finite
-from lab_os.teleop.loop import TeleopLoop
+from lab_os.teleop.loop import UNPLUGGED, TeleopLoop
 from lab_os.teleop.mapping import MODES
 
 log = logging.getLogger(__name__)
@@ -149,6 +149,9 @@ class Arms:
                 raise CannotChoose(f"{name} is not connected.")
             if why := self.waiting.get(name):
                 raise CannotChoose(f"{name}: {why}")
+            loop = self._loops.get(name)
+            if loop and not loop.arm_connected and not loop.hand:
+                raise CannotChoose(f"{name} is not connected ({loop.arm_problem}).")
 
     def choose(self, right: str, left: str = "") -> None:
         """The arm of each hand from now on (each one is open). Nothing moves: an arm whose hand
@@ -261,11 +264,14 @@ class Arms:
     def choices(self) -> list[dict]:
         """Arm Control's lists: each arm that is connected, and each hand's arm also when it is not
         connected any more. `why`: why it can't be chosen now, or ""."""
-        out = [
-            {"name": x.arm.name, "hand": x.hand, "connected": x.arm_connected, "why": ""}
-            for x in self._loops.values()
-            if x.arm_connected or x.hand
-        ]
+        out = []
+        for x in self._loops.values():
+            # plugged in, but another program has it: the green arm, for example
+            taken = not x.arm_connected and x.arm_problem != UNPLUGGED
+            if x.arm_connected or x.hand or taken:
+                why = (x.arm_problem or "Not connected.") if taken else ""
+                here = x.arm_connected or taken
+                out.append({"name": x.arm.name, "hand": x.hand, "connected": here, "why": why})
         out += [
             {"name": name, "hand": "", "connected": True, "why": why}
             for name, why in self.waiting.items()

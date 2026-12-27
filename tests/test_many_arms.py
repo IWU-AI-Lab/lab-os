@@ -161,6 +161,15 @@ def test_an_arm_unplugged_during_a_drive_does_not_stop_the_other_one():
     assert [c["name"] for c in arms.choices()] == [GREEN, XARM]
 
 
+def test_an_open_arm_that_another_program_has_is_in_the_lists_with_the_reason():
+    arms = three()
+    arms.get(XARM).lend("The trained policy has it now.")
+    choice = next(c for c in arms.choices() if c["name"] == XARM)
+    assert choice["why"] == "The trained policy has it now."
+    with pytest.raises(CannotChoose, match="The trained policy has it now"):
+        arms.choose(XARM)
+
+
 def test_speed_and_max_speed_stay_with_the_arm():
     arms = three()
     LIMITS.set_max(XARM, 0.2)

@@ -79,6 +79,8 @@ log = logging.getLogger(__name__)
 LATE_S = 0.1  # a tick this late goes in the log (issue #454: something held the event loop)
 LATE_LOG_EVERY_S = 10.0  # at most one such line in this time
 
+UNPLUGGED = "its USB was unplugged"
+
 # A servo this warm (°C) slows teleop's 1:1 mode down to relative speed. The STS3215 protects
 # itself at its Max_Temperature_Limit (70 °C by default); this keeps well below it. A guess, not
 # measured: the logs (logs/servo-health/) will tell what 1:1 really does.
@@ -512,7 +514,7 @@ class TeleopLoop:
         self._link_t = now
         if self.arm_connected:
             if not present():
-                self._lose_arm("its USB was unplugged")
+                self._lose_arm(UNPLUGGED)
         elif present():
             self._reconnect_arm()
 
