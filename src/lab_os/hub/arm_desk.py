@@ -2,8 +2,8 @@
 the cube".
 
 The arm's AI mode decides (issue #777): in Ask, a person says yes once for each request; in
-Read-only, nothing moves. Never on a public venue, and only for a question asked on the brain's own
-computer, like visitor mode (other screens may be in a hallway). The AI
+Read-only, nothing moves. Only for a question asked on the brain's own computer, like visitor mode
+(other screens may be in a hallway). The AI
 decides when to use the tools; it never chooses the motion:
 - `move_arm_to_pose`: one of poses.yaml's named poses.
 - `hand_me_the_cube`: the brain finds the blue cube with `find_object`, as the AI tools do: all
@@ -146,12 +146,8 @@ class ArmDesk:
         )
         self.last = "nothing yet"  # how the last request ended
 
-    def allowed(self, local: bool) -> bool:
-        """Asked on the brain's own computer, and not a public venue."""
-        return local and not self.robot.venue.public
-
     def tools(self, local: bool) -> list[dict]:
-        if not self.allowed(local):
+        if not local:
             return []
         poses = sorted({p for r in self.arms for p in r.poses})
         # with one arm connected, there is no name to give
@@ -195,7 +191,7 @@ class ArmDesk:
     ) -> tuple[str, list[dict]]:
         """Run one: (the result for the AI, events for the asking page). `screen`: the screen
         that asked (lab_os.asker.AskingScreen), where the hand-over's result goes."""
-        if not self.allowed(local) or name not in (MOVE, HAND, LET_GO):
+        if not local or name not in (MOVE, HAND, LET_GO):
             return f"Error: {name} isn't a tool you have here.", []
         if self.task and not self.task.done():
             return f"Error: the arm is still {self.doing}. Wait, or press STOP.", []

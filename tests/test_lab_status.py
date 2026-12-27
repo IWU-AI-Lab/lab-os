@@ -44,8 +44,10 @@ def test_limits_off_and_warm_servos_are_warnings():
 
 
 @pytest.mark.documents
-def test_a_public_venue_says_nothing_about_spend():
-    app = make_app(venue=replace(VENUE, public=True))
+def test_visitor_mode_says_nothing_about_spend():
+    app = make_app()
+    assert "ai_spend" in lab_status(app)
+    app[BRAIN].visitor_mode = True
     assert "ai_spend" not in lab_status(app)
 
 

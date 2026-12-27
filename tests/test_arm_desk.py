@@ -9,7 +9,6 @@ import json
 import math
 import threading
 from collections import deque
-from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -238,9 +237,6 @@ async def test_offered_only_when_on_and_on_the_brains_computer(desk):
     assert desk.tools(local=False) == []
     result, _ = await desk.call(MOVE, False, '{"pose": "home"}')
     assert result.startswith("Error")
-    desk.robot.venue = replace(desk.robot.venue, public=True)  # a hallway screen's venue
-    assert desk.tools(local=True) == []
-    desk.robot.venue = replace(desk.robot.venue, public=False)
     PERMISSIONS.set_mode(desk.robot.name, READ_ONLY)  # the arm's AI mode decides (issue #777)
     result, _ = await desk.call(MOVE, True, '{"pose": "home"}')
     assert "Read-only" in result and desk.task is None  # nothing moved

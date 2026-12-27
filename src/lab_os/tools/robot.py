@@ -1130,10 +1130,6 @@ class RobotTools(PickTools, FindTools):
             self.last_target = aim
         return await self._run(path, notes, aim=aim)
 
-    def use_venue(self, venue: Venue) -> None:
-        """Another venue while running (the hub's visitor mode, quick job 35): its limits."""
-        self.venue, self.limits = venue, AiLimits.from_venue(venue)
-
     def gesture_path(self, name: str) -> tuple[list[dict], list[str]]:
         """A fixed move's waypoints (gestures.yaml): the start pose, each step, the start pose
         again; clipped to the soft limits and checked against the floor all the way, like a

@@ -310,7 +310,7 @@ async def test_the_budget_ends_a_paid_session(hub, desk):
     assert [bool(s["why"]) for s in status["services"]] == [False, True]
 
 
-async def test_the_cost_shows_but_not_on_a_public_venue(hub, desk):
+async def test_the_cost_shows_but_not_while_it_is_hidden(hub, desk):
     ws, _ = await begin(hub, "paid")
     assert (await get(ws, "cost"))["usd"] > 0
     await ws.send_json({"type": "stop"})

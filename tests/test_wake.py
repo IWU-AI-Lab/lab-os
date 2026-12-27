@@ -158,8 +158,7 @@ def test_the_venue_decides():
     def venue(**kw):
         return Venue("v", (), True, **kw)
 
-    assert venue().wake_word_on and not venue(public=True).wake_word_on
-    assert venue(public=True, wake_word=True).wake_word_on
+    assert venue().wake_word_on and venue(wake_word=True).wake_word_on  # the default is on
     assert not venue(wake_word=False).wake_word_on
 
 
@@ -167,7 +166,7 @@ def test_the_lab_venues_and_personas_have_it():
     from lab_os.personas import load_persona
     from lab_os.venues import load_venue
 
-    assert load_venue("lab").wake_word is None  # default: on (not public)
+    assert load_venue("lab").wake_word is None  # default: on
     assert load_persona("jarvis").wake_word == "hey_jarvis"
 
 
@@ -395,14 +394,14 @@ async def test_two_screens_hear_it_one_answers(aiohttp_client, aiohttp_server, k
         await ws.close()
 
 
-async def test_off_on_a_public_venue(aiohttp_client, aiohttp_server, key, tmp_path):
+async def test_off_in_this_venue(aiohttp_client, aiohttp_server, key, tmp_path):
     app, _, _ = await voice_app(aiohttp_server, tmp_path)
     from lab_os.hub.server import BRAIN
 
     app[BRAIN].voice.venue_wake = lambda: False
     client = await aiohttp_client(app)
     st = await (await client.get("/api/status")).json()
-    assert st["voice"]["wake"]["available"] is False and "public" in st["voice"]["wake"]["why"]
+    assert st["voice"]["wake"]["available"] is False and "Settings" in st["voice"]["wake"]["why"]
     ws = await client.ws_connect("/ws/voice")
     await ws.send_json({"type": "wake", "on": True})
     evs = await events_until(ws, {"wake_off"})

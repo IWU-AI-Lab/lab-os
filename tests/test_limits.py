@@ -1,6 +1,6 @@
 """Safety limits that can be switched off (quick job 2): the per-move limit and the
-floor, each on by default, off in the venue file or from Settings; never off on a public venue or
-one with `limits_locked: true`. On the fake arm; no hardware."""
+floor, each on by default, off in the venue file or from Settings; never off on a venue with
+`limits_locked: true`. On the fake arm; no hardware."""
 
 import argparse
 import asyncio
@@ -58,10 +58,10 @@ def loop_args(**kw):
 def test_all_on_by_default(home):
     write_venue(home)
     v = load_venue("home")
-    assert v.limits_off == [] and not v.limits_fixed
+    assert v.limits_off == [] and not v.limits_locked
     assert v.one_to_one and v.floor_cm == 1
-    for name in ("lab", "visit-day"):  # the repo's venues: all on
-        assert load_venue(name, config.DEFAULT_DIR).limits_off == []
+    lab = load_venue("lab", config.DEFAULT_DIR)  # the repo's venue: all on, and not locked
+    assert lab.limits_off == [] and not lab.limits_locked
 
 
 def test_each_can_be_switched_off(home):
@@ -73,9 +73,9 @@ def test_each_can_be_switched_off(home):
 
 def test_a_venue_with_the_old_speed_keys_starts_and_the_log_says_it_once(home, caplog):
     """Issue #776: the venue has no speed limit any more. An old file must not stop the brain, also
-    not with the old speed cap off in a public venue."""
+    not with the old speed cap off in a locked venue."""
     (home / "venues" / "home.yaml").write_text(
-        "name: home\nactive_devices: [fake-arm]\nmotion_allowed: true\npublic: true\n"
+        "name: home\nactive_devices: [fake-arm]\nmotion_allowed: true\nlimits_locked: true\n"
         "max_speed_scale: 0.3\none_to_one_max_deg_per_s: 180\nlimits:\n  speed_cap: off\n"
     )
     loop = make_arms(loop_args()).right
@@ -88,15 +88,13 @@ def test_a_venue_with_the_old_speed_keys_starts_and_the_log_says_it_once(home, c
     assert not load_venue("home").one_to_one and load_venue("home").limits_off == []
 
 
-def test_locked_and_public_venues_refuse(home):
+def test_a_locked_venue_refuses(home):
     write_venue(home, "  floor: off\n", "limits_locked: true\n")
     with pytest.raises(config.ConfigError, match="can't be switched off here.*limits.floor"):
         load_venue("home")
-    write_venue(home, "  per_move: off\n", "public: true\n")
+    write_venue(home, "  per_move: off\n", "limits_locked: true\n")
     with pytest.raises(config.ConfigError, match="limits.per_move is off"):
         load_venue("home")
-    # visit-day was locked until 2026-11-18; the builder then asked for no extra restrictions
-    assert not load_venue("visit-day", config.DEFAULT_DIR).limits_fixed
 
 
 def test_unknown_limit_is_an_error(home):
@@ -196,8 +194,7 @@ def test_settings_refuse_on_a_locked_venue(home):
         settings.write("venue:limits.floor", False, "home")
     assert settings.write("venue:limits.floor", True, "home") is True  # on is always fine
     assert load_venue("home").limits_off == []
-    write_venue(home, extra="public: true\n")
-    with pytest.raises(settings.SettingError, match="public venue"):
+    with pytest.raises(settings.SettingError, match="limits_locked: true"):
         settings.write("venue:limits.per_move", False, "home")
 
 
@@ -212,8 +209,7 @@ def test_the_floor_is_the_same_for_the_ai_tools_and_teleop(monkeypatch):
     measured from the table since quick job 28: 1.1 cm; 0.2 cm, then 0.8 cm since 2026-11-24
     (quick job 106: the jaw tips reach 0.6 cm below the gripper point)."""
     monkeypatch.setattr(config, "active_dir", lambda: config.DEFAULT_DIR)
-    for name in ("lab", "visit-day"):
-        v = load_venue(name, config.DEFAULT_DIR)
-        assert v.floor_cm == 0.8 and AiLimits.from_venue(v).min_z_cm == 0.8
+    v = load_venue("lab", config.DEFAULT_DIR)
+    assert v.floor_cm == 0.8 and AiLimits.from_venue(v).min_z_cm == 0.8
     loop = make_arms(loop_args(venue="lab")).right  # the fake arm stands on the table
     assert loop.mapper.config.floor_m == pytest.approx(0.008)

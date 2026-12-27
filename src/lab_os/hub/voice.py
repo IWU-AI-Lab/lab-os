@@ -455,8 +455,8 @@ class VoiceDesk:
             return "This assistant has no wake word (the persona's `wake_word: none`)."
         if not self.venue_wake():
             return (
-                "The wake word is off in this venue (`wake_word:` in its file; off by default "
-                "on a public venue)."
+                "The wake word is off in this venue (Settings → Assistant → Wake Word in This "
+                "Venue)."
             )
         return self.wake_models.why_not(self.wake_word())
 

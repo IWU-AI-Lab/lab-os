@@ -257,10 +257,7 @@ async def test_the_assistant_hears_which_setting_is_missing(brain, another_scree
     await ended(brain.task)
 
 
-async def test_no_motion_and_a_public_venue(brain):
-    arm = brain.app[TOOLS].right.name
-    brain.app[BRAIN].venue = Venue("v", ("fake-arm",), True, public=True)
-    assert "public venue" in await brain.refused(arm)
+async def test_no_motion(brain):
     brain.app[BRAIN].venue = Venue("v", ("fake-arm",), False)
     assert "Robots May Move" in await brain.refused()
 

@@ -36,7 +36,7 @@ uv run lab-os-teleop replay tests/fixtures/sample_clutch.jsonl --loop   # replay
 | Path | What |
 |---|---|
 | `src/lab_os/` | The code. `devices.py`: the device list and port safety. `robots/`: the arm interface and the fake arm. `teleop/`: the headset page, its server, the clutch mapping, recording and replay, and the 3D arm (`web/arm/`). `hub/`: the hub pages and their endpoints. `ai/`: the hub's chat (AI setups, the client, the conversation, the spend). `tools/`: the robot and project tools for AI, and the MCP server. `web/`: files that every page uses (three.js, fonts, `theme.js`, the module pages' look in `design/`). `cli.py`: `lab-os serve`. Also `venues.py`, `personas.py`, `config.py` (the place's config folder), `settings.py` (the settings page), `green.py` (the training launcher), `quest_view.py` (the Quest's view on another screen). |
-| `config/` | The lab's place (`docs/dev/places.md`): `place.yaml` (the lab's name), `devices.yaml` (the device list), `venues/` (lab, visit-day). Every place shares `theme.yaml` (the design's colors and fonts), `poses.yaml`, `gestures.yaml` (the hub's wave), `models.yaml` (the AI setups, without keys) and `personas/`. |
+| `config/` | The lab's place (`docs/dev/places.md`): `place.yaml` (the lab's name, and what visitor mode shows), `devices.yaml` (the device list), `venues/` (lab). Every place shares `theme.yaml` (the design's colors and fonts), `poses.yaml`, `gestures.yaml` (the hub's wave), `models.yaml` (the AI setups, without keys) and `personas/`. |
 | `models/` | Robot models (the SO-101 URDF and meshes) for the 3D view and the kinematics. |
 | `calibration/<robot>/` | Each arm's calibration files. They move with the arm. |
 | `tests/` | The automatic tests. They need no hardware. |

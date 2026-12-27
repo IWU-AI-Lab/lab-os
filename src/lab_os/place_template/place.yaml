@@ -10,4 +10,7 @@ chat_keep_minutes: 30    # a reset or interrupted conversation can be brought ba
 #                              # only some robots: [{192.168.1.20: [my-arm]}]
 # ai_modes: {default: ask}     # what an AI may do with a robot: auto | ask | read-only
 # start_off: [192.168.1.21]    # devices that may not start lab-os from their start screen (address)
+# visitor_mode:                # what the hub shows while visitors are here (⚙ → Visitor Mode)
+#   cards:                     # say = the words on the card, ask = what a tap asks, line = a line under it
+#     hello: {show: true, say: "Ask me about this lab", ask: "What is this lab?"}
 # domain: hub.example.com   # the brain's address name (not used yet); leave out if none

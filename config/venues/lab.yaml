@@ -3,7 +3,7 @@ name: lab
 active_devices: [fake-arm, xarm1, so101-white, so101-green]
 motion_allowed: true
 persona: default   # who the assistant is here: a persona's id (config/personas/), or `default` = the place's (place.yaml)
-wake_word: default   # the persona's wake word on screens that chose it (docs/archive/guides-2026-11-25/voice.md): on, off, or default = off on a public venue
+wake_word: default   # the persona's wake word on screens that chose it (docs/archive/guides-2026-11-25/voice.md): on, off, or default = on
 one_to_one: true   # Arm Control 1:1 (the arm follows the hand): true or false. Its top speed: the arm's robot profile and its Max Speed
 ai_tools:              # what an AI tool may do per call (docs/guides/ai-control.md); left out = these defaults
   max_joint_change_deg: 30   # move_joints / go_to_pose: no joint moves further in one call (the gripper may)

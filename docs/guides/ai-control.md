@@ -141,7 +141,7 @@ Each action of a button on a hub page is also a tool, for Claude Code, Codex and
 | `open_on_device`, `bring_back` | act | Open or close a module on another device |
 | `set_up_the_room` | act | ⚙ → Set Up the Room (`room.yaml`) |
 | `list_settings`, `change_setting`, `change_device_setting` | read, act | ⚙, and ⚙ → This Device on a device |
-| `visitor_mode` | act | ⚙ → Visitor Mode |
+| `visitor_mode` | act | ⚙ → Visitor Mode. It changes what the hub shows, and nothing about a robot |
 | `quest_view` | act | The strip's Quest view button |
 | `say_aloud` | act | Says a sentence with the assistant's voice on a screen |
 | `set_max_speed` | act | Change a robot's **Max Speed** (robot, percent). To raise it, the brain asks you each time. No tool changes the **Master Max Speed** or an AI mode: only a person can (issues #776 and #777) |
@@ -156,10 +156,10 @@ What only a page can do for itself (full screen, Desktop control, Enter VR and E
 The brain limits and refuses. It never trusts the numbers that it gets. `SAFETY.md` has the rules for people.
 - **The same path as Arm Control:** the soft limits (3° inside the real limits), the arm's **Speed** up to its limit, and at most 60°/s for a joint (all joints arrive together). A move to a named pose speeds up for 0.5 s at the start and slows down for 0.5 s at the end.
 - **Small steps for each call** (`ai_tools` in `config/venues/<venue>.yaml`): at most **30° for each joint** (`move_joints`, `go_to_pose`; not the gripper) or **10 cm** (`move_to`). A larger request goes part of the way and says so.
-- **The floor:** nothing goes below `min_z_cm` (0.8 cm above the table in both venues). The jaw tips then stop 0.2 cm above the table. The brain checks the whole path. An arm that is already lower can move up, never down. If one arm stops higher than the other, stop the brain and measure it: `uv run --extra so101 lab-os measure-arm <arm>`.
+- **The floor:** nothing goes below `min_z_cm` (0.8 cm above the table in the lab). The jaw tips then stop 0.2 cm above the table. The brain checks the whole path. An arm that is already lower can move up, never down. If one arm stops higher than the other, stop the brain and measure it: `uv run --extra so101 lab-os measure-arm <arm>`.
 - **Refused, nothing moves:** the robot is Read-only, or a person did not allow the task ("AI mode"); a STOP is on for the AI or for the robot ("Stop AI, and Resume AI"); the venue has `motion_allowed: false`; Arm Control has control; another AI move still runs; lab-os is shutting down; an unknown arm, joint or pose; a point out of reach or a path where the arm would flip; anything that is not a number.
 - **One controller at a time:** while an AI move runs, Arm Control input is refused, and the pages show the AI tools as the controller.
-- **Switching limits off:** the limit for each call and the floor are on by default. Set each one to `off` under `limits:` in the venue file, or in ⚙ → Safety Limits and Shut Down, then restart the brain. A public venue or one with `limits_locked: true` cannot switch them off. STOP, the soft joint limits and one controller at a time always stay.
+- **Switching limits off:** the limit for each call and the floor are on by default. Set each one to `off` under `limits:` in the venue file, or in ⚙ → Safety Limits and Shut Down, then restart the brain. A venue with `limits_locked: true` cannot switch them off. STOP, the soft joint limits and one controller at a time always stay.
 - **Stopping:** `stop`, Stop AI, Stop All, the arm's own STOP, or a cancelled tool call freezes the arm. After a person's STOP, a person must press its **Resume**.
 - **A real arm plugged in later:** when the brain takes a real arm in place of the fake arm, a program or a move that runs ends with "A real arm was plugged in, so this task ended. Start it again to use the real arm." The next move of an AI tool that was already connected is refused once with this sentence. The move after that goes to the real arm.
 - **Unplugged:** the move ends with `"result": "disconnected"`, and every move is refused until the arm is back. The brain connects again by itself.

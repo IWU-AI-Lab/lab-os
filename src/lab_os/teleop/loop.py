@@ -402,16 +402,6 @@ class TeleopLoop:
         self.speed_scale = round(min(max(finite(scale), self.LOWEST_SPEED), self.limit), 3)
         return self.speed_scale
 
-    def use_one_to_one(self, on: bool) -> None:
-        """Another venue's 1:1 switch while running (the hub's visitor mode, quick job 35; off:
-        back to relative). Its Max Speeds come through `LIMITS`. The clutch drops, so the next grab
-        starts under the new limits."""
-        self.one_to_one = on
-        if self.mapper.config.mode not in self.modes():
-            self.mapper.config.mode = "relative"
-        self.mapper.reset(require_release=True)
-        self.jog.reset(require_release=True)
-
     def set_mode(self, mode: str) -> str:
         """This arm's mode: "relative" or "one_to_one" (1:1). A change drops the clutch: grip again
         (released first) to move in the new mode. Returns the mode now."""

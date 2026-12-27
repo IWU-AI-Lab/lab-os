@@ -1104,7 +1104,6 @@ body.screen-locked:not(.lock-on-hub) #mod-back { opacity: 0.35; }
     <div class="brand" id="brand"></div>
     <div class="facts">
       <div class="fact" id="f-sim" title="The test mode (lab-os serve --simulate): every robot and camera is simulated, and the changes are saved apart from the real ones." hidden><svg class="ico"><use href="#i-test"/></svg><span>Simulated</span></div>
-      <div class="fact" id="f-venue" title="Venue" hidden><svg class="ico"><use href="#i-pin"/></svg><span></span></div>
       <div class="fact" id="f-persona" title="Assistant (persona)"><svg class="ico"><use href="#i-user"/></svg><span></span></div>
       <div class="fact" id="f-net" title="Internet"><svg class="ico"><use href="#i-globe"/></svg><span>Checking</span></div>
       <div class="fact off" id="f-ai" title="AI"><svg class="ico"><use href="#i-chip"/></svg><span>AI: checking</span></div>
@@ -2196,7 +2195,7 @@ function renderProject() {
 }
 function renderSpend() {
   const s = S.spend, panel = panelOf("spend");
-  panel.classList.toggle("gone", !s?.available);  // a public venue hides spend
+  panel.classList.toggle("gone", !s?.available);  // visitor mode hides it
   setMoney();
 }
 function renderCommits(c) {
@@ -2488,9 +2487,9 @@ function beginTurn(q, fromCore, voiced = false) {
   const onEvent = (ev) => {
     if (ev.type === "state") { if (!voiced && !(ev.state === "idle" && answer.content)) setState(ev.state); }  // idle once typed out; spoken: the voice decides
     else if (ev.type === "open") showPage(ev.page, ev.device || "");  // the assistant opened a page on this screen
-    else if (ev.type === "venue") {  // visitor mode on or off (quick job 35): cards, spend, settings
+    else if (ev.type === "visitor_mode") {  // visitor mode on or off (quick job 35): cards, spend, settings
       pollStatus(); refreshFacts();
-      sayAfter = !voiced && ev.visitors && S.sound;  // typed: the welcome is spoken too, once it's all there
+      sayAfter = !voiced && ev.on && S.sound;  // typed: the welcome is spoken too, once it's all there
     }
     else if (ev.type === "tool") {
       if (ev.name === "open_page") return;
@@ -4080,10 +4079,6 @@ async function reapply() {
 addEventListener("message", (e) => e.origin === location.origin && e.data?.type === "lab-os:settings" && reapply());
 addEventListener("storage", (e) => (e.key === "lab-os.screen" || e.key?.startsWith("lab-os.device.")) && reapply());
 function setFact(id, text, off) { const f = $(id); f.querySelector("span").textContent = text; f.classList.toggle("off", !!off); }
-// a venue's file name as words: "visit-day" → "Visit day"
-const venueName = (v) => { const s = String(v || "").replace(/[-_]+/g, " ").trim(); return s && s[0].toUpperCase() + s.slice(1); };
-// the start screen's place line: the place's name with the pin, and the venue when it isn't the default one
-const placeLine = (st) => [S.title, st && !st.venue_default ? venueName(st.venue) : ""].filter(Boolean).join(", ");
 // the Command Center's button in the middle of the strip (the builder, 2026-11-26), where it fits; else in line
 function showNote(msg, detail = "") {  // a calm sentence at the top of the core (e.g. why the chat is paused)
   msg = msg || null;
@@ -4123,17 +4118,15 @@ async function pollStatus() {
     return st;
   }
   S.clockOffset = st.time_ms - Date.now();
-  // the venue shows only while it isn't the place's default one (quick job 154: a lone "lab" with a pin)
-  setFact("#f-venue", venueName(st.venue)); $("#f-venue").hidden = !!st.venue_default;
   $("#f-sim").hidden = !st.simulated;  // the test mode (issue #563)
   setFact("#f-persona", st.persona.display_name); CORE?.persona?.(st.persona.id);
   renderTry(st.visitors);
-  // visitor mode or the place changed (Settings, the Command Center, another screen's assistant): the AI Spend
+  // visitor mode, what it hides or the place changed (Settings, the Command Center, another screen's assistant): the AI Spend
   // panel comes back or goes at once, not at the next minute's refresh (quick job 161)
-  const vk = `${st.venue}|${!!st.visitors}`;
+  const vk = `${st.venue}|${!!st.visitors}|${!!st.visitors?.hides_ai_spend}`;
   if (S.venueKey && S.venueKey !== vk) refreshFacts();
   S.venueKey = vk;
-  const iv = $("#ign-venue"); if (iv) iv.textContent = placeLine(st);
+  const iv = $("#ign-venue"); if (iv) iv.textContent = S.title;  // the start screen's place line
   setFact("#f-net", st.internet === true ? "Online" : st.internet === false ? "Offline" : "Checking", st.internet !== true);
   setFact("#f-ai", aiText(st.ai), st.ai.connected !== true || !!st.ai.paused);
   if (performance.now() > S.noteUntil) showNote(st.ai.paused, st.ai.paused_detail);
@@ -4156,7 +4149,7 @@ function shownState(a) {
   const talk = ["listening", "thinking", "speaking"].includes(a.state);
   return talk && (a.device || "") !== myName() ? "idle" : a.state;
 }
-// visitor mode (quick job 35): the venue's "try this" cards; tapping one asks it, like saying it. They are modules
+// visitor mode (quick job 35): its "try this" cards; tapping one asks it, like saying it. They are modules
 // beside the core (quick job 161), each in the shorter column, so the hub stays balanced.
 function renderTry(visitors, again = false) {
   const cards = visitors?.cards || [], key = JSON.stringify(cards);
@@ -4674,7 +4667,7 @@ function toStart(why) {
   body.classList.add("waiting");
   $("#ignite").addEventListener("click", () => ignite());
   ignitionText();
-  if (S.status) $("#ign-venue").textContent = S.status.venue;
+  $("#ign-venue").textContent = S.title;
   S.startGuardUntil = performance.now() + 600;
   D?.update();
 }

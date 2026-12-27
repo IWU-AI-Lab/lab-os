@@ -86,9 +86,6 @@ def test_who_picks_the_persona(monkeypatch):
     """--persona, else $LAB_OS_PERSONA, else the venue's (`default`: the place's), else the
     place's."""
     assert current_persona(venue="lab").id == "lab-assistant"  # lab.yaml: default → place.yaml
-    assert (
-        current_persona(venue="visit-day").id == "lab-assistant"
-    )  # same, until someone changes it
     monkeypatch.setenv("LAB_OS_PERSONA", "jarvis")
     assert current_persona(venue="lab").id == "jarvis"
     assert current_persona("lab-assistant", "lab").id == "lab-assistant"  # --persona wins

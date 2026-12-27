@@ -15,7 +15,7 @@ import difflib
 import io
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +49,7 @@ class Field:
     # what the brain uses when the file leaves it out (shown: the current value is always visible)
     default: Any = None
     # a safety limit (bool): the page shows clearly when it's off, and it can't be switched off
-    # in a public venue or one with `limits_locked: true`
+    # in a venue with `limits_locked: true`
     safety: bool = False
     # the name the page shows for each choice (a module's title, as the hub's button says it;
     # quick job 153: "Monitor So101" was made from the id)
@@ -241,8 +241,7 @@ SECTIONS: list[Section] = [
                 "wake_word",
                 "Wake Word in This Venue",
                 "choice",
-                "Devices that chose the wake word listen for the persona's word. Default: off on a "
-                "public venue.",
+                "Devices that chose the wake word listen for the persona's word. Default: on.",
                 choices=("default", "on", "off"),
                 applies="restart",
             ),
@@ -527,8 +526,55 @@ def register(section: Section) -> None:
     SECTIONS[:] = [s for s in SECTIONS if s.id != section.id] + [section]
 
 
+VISITOR_FIELDS = (
+    Field(
+        "place",
+        "visitor_mode.hide_settings",
+        "Hide Settings",
+        "bool",
+        "On: in visitor mode, Settings shows only the way out, and every change is refused.",
+        default=True,
+        applies="next",
+    ),
+    Field(
+        "place",
+        "visitor_mode.hide_ai_spend",
+        "Hide AI Spend",
+        "bool",
+        "On: in visitor mode, the hub does not say what the AI costs.",
+        default=True,
+        applies="next",
+    ),
+)
+
+
+def _visitor_fields() -> tuple[Field, ...]:
+    """⚙ → Visitor Mode (issue #805): what it hides, and one switch for each card in place.yaml
+    (`visitor_mode.cards`), with the card's words as its label. A new card there gets its switch."""
+    cards = tuple(
+        Field(
+            "place",
+            f"visitor_mode.cards.{cid}.show",
+            card["say"],
+            "bool",
+            "On: the hub shows this card in visitor mode.",
+            default=True,
+            applies="next",
+        )
+        for cid, card in config.visitor_mode()["cards"].items()
+    )
+    return VISITOR_FIELDS + cards
+
+
+def sections() -> list[Section]:
+    """Every section as it is now: The Lab starts with visitor mode's switches."""
+    return [
+        replace(s, fields=(*_visitor_fields(), *s.fields)) if s.id == "lab" else s for s in SECTIONS
+    ]
+
+
 def find(key: str) -> Field:
-    for s in SECTIONS:
+    for s in sections():
         for f in s.fields:
             if f.key == key:
                 return f
@@ -629,7 +675,7 @@ def read(venue: str | None = None) -> list[dict]:
 
     locked = limits_locked_why(data("venue"))
     out = []
-    for s in SECTIONS:
+    for s in sections():
         fields = []
         for f in s.fields:
             value = shown(f, _get(data(f.file), f.path))
@@ -663,8 +709,6 @@ def read(venue: str | None = None) -> list[dict]:
 
 def limits_locked_why(venue_data: dict) -> str:
     """Why the safety limits can't be switched off in this venue ("" = they can)."""
-    if venue_data.get("public"):
-        return "a public venue: the limits always stay on"
     if venue_data.get("limits_locked"):
         return "this venue has limits_locked: true: the limits always stay on"
     return ""

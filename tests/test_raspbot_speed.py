@@ -84,8 +84,9 @@ async def test_max_speed_limits_a_page_and_the_quest_and_the_slider_jumps(aiohtt
         await status_with(quest, max_speed=0.8, speed=0.3)  # a higher Max Speed moves no slider
 
 
-def test_the_old_max_speed_moves_to_the_car_in_each_venue():
+def test_the_old_max_speed_moves_to_the_car_in_each_venue(monkeypatch):
     """Before issue #776 it was one value for every venue, in local/raspbot.yaml."""
+    monkeypatch.setattr(raspbot, "venue_names", lambda: ["hall", "lab"])
     registry = Registry({"r": Device("raspbot1", "raspbot", host="10.0.0.5", speed=0.5)})
     old = config.local_dir() / raspbot.OLD_MAX_SPEED_FILE
     LIMITS.load("lab")
@@ -94,7 +95,7 @@ def test_the_old_max_speed_moves_to_the_car_in_each_venue():
     old.write_text("max_speed: 0.35\n")
     assert raspbot.from_registry(registry)[0].limit == 0.8 and not old.exists()
     LIMITS.__init__()
-    LIMITS.load("visit-day")  # the next start
+    LIMITS.load("hall")  # the next start
     (desk,) = raspbot.from_registry(registry)
     assert desk.limit == 0.35 and desk.speed == 0.35
 

@@ -767,9 +767,7 @@ class Conversation:
                         elif call.name in action_names:
                             result, events = result
                             for ev in events:
-                                welcomed = welcomed or (
-                                    ev["type"] == "venue" and ev.get("visitors")
-                                )
+                                welcomed = welcomed or (ev["type"] == "visitor_mode" and ev["on"])
                                 yield ev
                     for line in lines:  # always said, before the robot moves
                         started = True

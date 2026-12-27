@@ -1,5 +1,5 @@
-"""The Settings page's endpoints (/api/settings, /api/venue): change a setting, the venue and
-visitor mode.
+"""The Settings page's endpoints (/api/settings, /api/visitor-mode): change a setting, and visitor
+mode.
 """
 
 import asyncio
@@ -10,15 +10,13 @@ from aiohttp import web
 from lab_os import config, settings
 from lab_os.asker import ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.devices import load_registry
-from lab_os.hub.app_state import BRAIN, TOOLS, TOOLS_PROJECT, WAVES, Brain
+from lab_os.hub.app_state import BRAIN, TOOLS, WAVES, Brain
 from lab_os.hub.visitors import robots_here, spoken_name
 from lab_os.permissions import CHANGE_MODE, DEFAULT, PERMISSIONS, READ_ONLY, no_question
 from lab_os.speed_desk import MASTER_ONLY_A_PERSON
 from lab_os.speeds import LIMITS
-from lab_os.teleop.cli import LEFT_FAKE, teleop_floor_m
 from lab_os.teleop.server import ARMS, STOP_DESK, is_local, json_object
 from lab_os.tools.robot import Refused, RobotTools
-from lab_os.venues import Venue, load_venue, visitors_venue_name
 
 log = logging.getLogger(__name__)
 
@@ -26,25 +24,12 @@ log = logging.getLogger(__name__)
 VISITORS_SETTINGS = "Settings are hidden in visitor mode. Exit visitor mode to see them again."
 
 
-def _visitor_mode(request: web.Request) -> dict | None:
-    """Settings → Visitor mode: on or not, its venue, where exiting goes, and whether this page may
-    switch it (the brain's computer only). None: the place has no venue for visitors."""
-    brain = request.app[BRAIN]
-    name = brain.venue.name if brain.venue.visitors else visitors_venue_name()
-    if name is None:
-        return None
-    return {
-        "on": brain.venue.visitors,
-        "venue": name,
-        "back_to": brain.started_in,
-        "here": is_local(request),
-    }
-
-
 async def api_settings_get(request: web.Request) -> web.Response:
     brain = request.app[BRAIN]
-    mode = await asyncio.to_thread(_visitor_mode, request)
-    if brain.venue.visitors:  # visitor mode: nothing to see or change but the way out
+    # `hides`: visitor mode is on and hides the settings (its Hide Settings switch)
+    hides = brain.hides_settings
+    mode = {"on": brain.visitor_mode, "hides": hides, "here": is_local(request)}
+    if hides:  # nothing to see or change but the way out
         return web.json_response(
             {
                 "sections": [],
@@ -95,7 +80,7 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
     """Change one setting (the settings page, and the MCP tool, quick job 80): (HTTP status, the
     answer)."""
     brain = app[BRAIN]
-    if brain.venue.visitors:
+    if brain.hides_settings:
         return 403, {"ok": False, "message": VISITORS_SETTINGS}
     if by and key == settings.MASTER_MAX_SPEED:  # an AI's tool (issue #776)
         return 403, {"ok": False, "message": MASTER_ONLY_A_PERSON}
@@ -160,7 +145,7 @@ async def api_settings_reset(request: web.Request) -> web.Response:
     except (ValueError, KeyError, TypeError):
         raise web.HTTPBadRequest(text='send {"keys": ["...", ...]}') from None
     brain = request.app[BRAIN]
-    if brain.venue.visitors:
+    if brain.hides_settings:
         return web.json_response({"ok": False, "message": VISITORS_SETTINGS}, status=403)
     venue = brain.venue.name
     out: dict = {}
@@ -193,35 +178,7 @@ async def api_settings_reset(request: web.Request) -> web.Response:
     )
 
 
-def switch_venue(app: web.Application, name: str | None) -> Venue:
-    """Put the running brain in another venue (None = the one it started with): its limits for
-    the robot tools and teleop (each robot's Max Speed, 1:1, the floor), what the hub hides,
-    its cards. Read from the venue file now; lasts until the next switch or a restart. Raises
-    ValueError (a sentence) when an open arm isn't one of that venue's devices."""
-    brain, arms = app[BRAIN], app[ARMS]
-    try:
-        venue = load_venue(name or brain.started_in)
-    except config.ConfigError as e:
-        raise ValueError(str(e)) from None
-    for name in arms.names():  # the second software arm (--left-arm fake) is in no venue
-        if name != LEFT_FAKE and name not in venue.active_devices:
-            raise ValueError(
-                f"{name} isn't one of the {venue.name} venue's robots (active_devices in "
-                f"venues/{venue.name}.yaml), so I stayed in {brain.venue.name}."
-            )
-    brain.venue = venue
-    for tools in app[TOOLS]:
-        tools.use_venue(venue)
-    app[TOOLS_PROJECT].venue = venue
-    LIMITS.use_venue(venue.name)  # each robot's Max Speed there
-    arms.use_one_to_one(venue.one_to_one)
-    for each in arms:  # the floor is for each arm
-        each.mapper.config.floor_m = teleop_floor_m(venue, each.arm.name)
-    log.info("venue: now %s (visitor mode %s)", venue.name, "on" if venue.visitors else "off")
-    return venue
-
-
-def _facts(app: web.Application, venue: Venue) -> dict:
+def _facts(app: web.Application) -> dict:
     """What the visitors' welcome may say: the place, what it is, the robot arms really plugged
     in now, the cards on the screen. Only real facts: the assistant words it."""
     brain = app[BRAIN]
@@ -239,7 +196,9 @@ def _facts(app: web.Application, venue: Venue) -> dict:
     facts = {"place": place.name, "about": place.about}
     if robots:  # none plugged in: left out, so the welcome doesn't dwell on what's missing
         facts["robots_here"] = robots
-    return facts | {"cards_on_screen": [c["say"] for c in venue.cards]}
+    if cards := _cards():  # no card on the screen: the welcome names none
+        facts["cards_on_screen"] = [c["say"] for c in cards]
+    return facts
 
 
 WAVE_REFUSED = {
@@ -283,38 +242,41 @@ async def _wave(app: web.Application, tools: RobotTools) -> None:
     task.add_done_callback(app[WAVES].discard)
 
 
-async def api_venue(request: web.Request) -> web.Response:
-    """Settings → Visitor mode: start or exit it without asking the assistant (the brain's
+async def api_visitor_mode(request: web.Request) -> web.Response:
+    """Settings → Visitor Mode: start or exit it without asking the assistant (the brain's
     computer only)."""
     if not is_local(request):
         raise web.HTTPForbidden(text="Visitor mode is switched on the brain's computer.")
-    body = await json_object(request)
-    to = body.get("to")
-    if to not in ("visitors", "normal"):
-        raise web.HTTPBadRequest(text='send {"to": "visitors"} or {"to": "normal"}')
-    status, out = await visitor_mode(request.app, to == "visitors")
-    return web.json_response(out, status=status)
+    on = (await json_object(request)).get("on")
+    if not isinstance(on, bool):
+        raise web.HTTPBadRequest(text='send {"on": true} or {"on": false}')
+    set_visitor_mode(request.app, on)
+    return web.json_response({"ok": True, "on": on})
 
 
-async def visitor_mode(app: web.Application, on: bool) -> tuple[int, dict]:
-    """Visitor mode on or off (⚙'s button, and the MCP tool, quick job 80)."""
-    name = visitors_venue_name() if on else None
-    if on and name is None:
-        return 400, {"ok": False, "message": "This place has no venue for visitors."}
-    try:
-        venue = await asyncio.to_thread(switch_venue, app, name)
-    except ValueError as e:
-        return 400, {"ok": False, "message": str(e)}
-    return 200, {"ok": True, "venue": venue.name, "visitors": venue.visitors}
+def set_visitor_mode(app: web.Application, on: bool) -> None:
+    """Visitor mode on or off (the assistant, ⚙'s button, and the MCP tool, quick job 80). It
+    changes what the hub shows, and nothing about a robot (issue #805)."""
+    app[BRAIN].visitor_mode = on
+    log.info("visitor mode: %s", "on" if on else "off")
 
 
-def _visitors(venue: Venue) -> dict | None:
-    """What the hub shows in visitor mode: the cards (None: visitor mode is off)."""
-    return {"cards": list(venue.cards)} if venue.visitors else None
+def _cards() -> list[dict]:
+    """The cards that are switched on, as the hub shows them."""
+    cards = config.visitor_mode()["cards"].values()
+    return [{k: v for k, v in c.items() if k != "show"} for c in cards if c["show"]]
+
+
+def _visitors(brain: Brain) -> dict | None:
+    """What the hub shows in visitor mode: the cards, and if the AI spend is hidden (None:
+    visitor mode is off)."""
+    if not brain.visitor_mode:
+        return None
+    return {"cards": _cards(), "hides_ai_spend": brain.hides_ai_spend}
 
 
 def add_routes(app: web.Application) -> None:
     app.router.add_get("/api/settings", api_settings_get)
     app.router.add_post("/api/settings", api_settings_post)
     app.router.add_post("/api/settings/reset", api_settings_reset)
-    app.router.add_post("/api/venue", api_venue)
+    app.router.add_post("/api/visitor-mode", api_visitor_mode)

@@ -248,11 +248,6 @@ class Arms:
         for loop in self:
             loop.release()
 
-    def use_one_to_one(self, on: bool) -> None:
-        """Another venue's 1:1 switch, for every arm."""
-        for loop in self:
-            loop.use_one_to_one(on)
-
     def shut_down(self, why: str) -> None:
         """lab-os is shutting down or restarting: every arm freezes, and nothing moves again."""
         self.shutting_down = why

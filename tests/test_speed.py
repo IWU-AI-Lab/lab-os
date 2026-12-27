@@ -14,7 +14,7 @@ from lab_os import config, permissions, plugins
 from lab_os.asker import for_task_robot
 from lab_os.devices import Device, Registry
 from lab_os.hub.server import BRAIN, SPEED_DESK, TOOLS
-from lab_os.hub.settings_api import change_setting, switch_venue
+from lab_os.hub.settings_api import change_setting
 from lab_os.kinematics import so101_kinematics
 from lab_os.plugins.base import RobotPlugin
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
@@ -80,13 +80,13 @@ def test_a_restart_keeps_the_values_and_each_venue_has_its_own():
     (config.local_dir() / "place.yaml").write_text("master_max_speed: 90\n")
     LIMITS.load("lab")
     LIMITS.set_max("so101-white", 0.355)
-    LIMITS.use_venue("visit-day")
+    LIMITS.use_venue("hall")
     assert LIMITS.own("so101-white") == 1.0
     LIMITS.set_max("so101-white", 0.1)
     LIMITS.__init__()
     LIMITS.load("lab")
     assert LIMITS.own("so101-white") == 0.355 and LIMITS.master == 0.9
-    LIMITS.use_venue("visit-day")
+    LIMITS.use_venue("hall")
     assert LIMITS.own("so101-white") == 0.1
 
 
@@ -180,7 +180,7 @@ def test_what_100_percent_means_for_an_arm():
     assert (loop.relative_cap(), loop.one_to_one_cap()) == (90, 180)  # 50 % is 90°/s
     LIMITS.set_max("arm-1", 0.5)
     assert (loop.relative_cap(), loop.one_to_one_cap()) == (90, 90)  # 1:1 follows the limit
-    loop.use_one_to_one(False)
+    loop.one_to_one = False  # the venue has 1:1 off
     assert loop.relative_cap() is None and loop.modes() == ["relative"]
 
 
@@ -354,15 +354,15 @@ async def test_one_car_with_two_names_has_one_max_speed(monkeypatch):
 
 async def test_another_venue_has_its_own_max_speeds():
     app = lab_app()
-    switch_venue(app, "lab")
+    LIMITS.use_venue("lab")
     app[ARMS].right.set_speed(1.0)
-    LIMITS.use_venue("visit-day")
+    LIMITS.use_venue("hall")
     LIMITS.set_max("fake-arm", 0.4)
     LIMITS.use_venue("lab")
     app[ARMS].right.set_speed(1.0)
-    switch_venue(app, "visit-day")
+    LIMITS.use_venue("hall")
     assert app[ARMS].right.speed_scale == 0.4
-    switch_venue(app, "lab")
+    LIMITS.use_venue("lab")
     assert app[ARMS].right.limit == 1.0 and app[ARMS].right.speed_scale == 0.4
 
 

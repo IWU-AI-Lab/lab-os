@@ -32,7 +32,7 @@ import { Network } from "./xr/network.js";
 import { VR_SCRIPTS, WayOut } from "./xr/modules.js";
 import { OffCard } from "./xr/off.js";
 import { Sfx } from "./xr/sfx.js";
-import { HubView, venueName, xrPages } from "./xr/hub.js";
+import { HubView, xrPages } from "./xr/hub.js";
 import { Pointer } from "./xr/pointer.js";
 import { FAR, Sky, Stars } from "./xr/stars.js";
 import { loadLook, look, minimal } from "./xr/look.js";
@@ -511,8 +511,7 @@ async function loadFacts(show) {
   show.facts.status = st; show.facts.arm = arm;
   if (st) show.heard();
   if (st?.time_ms) show.facts.offset = st.time_ms - Date.now();
-  // the start screen's foot: the place's name, and the venue only while it isn't the default one (quick job 154)
-  show.ign.place = [hub?.title, st && !st.venue_default ? venueName(st.venue) : ""].filter(Boolean).join(", ");
+  show.ign.place = hub?.title || "";  // the start screen's foot: the place's name
 }
 async function pollPanels(show) {
   const [project, spend, commits, devices] = await Promise.all([getJSON("/api/project"), getJSON("/api/spend"), getJSON("/api/commits?days=30"), getJSON("/api/live-devices")]);

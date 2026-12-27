@@ -193,12 +193,10 @@ def test_jogging_moves_only_the_right_arm():
     assert pan(right) > 1 and pan(left) == 0.0 and left.frozen
 
 
-def test_speed_and_the_1to1_switch_reach_the_left_arm():
+def test_speed_reaches_the_left_arm():
     right, left = two_arms()
     right.group.set_speed(0.3)
     assert left.speed_scale == 0.3
-    right.group.use_one_to_one(False)  # another venue
-    assert not left.one_to_one and left.relative_cap() is None
 
 
 def test_each_arm_stops_at_its_own_limit():
@@ -225,8 +223,6 @@ def test_both_arms_have_1_to_1_and_the_mode_reaches_the_left_arm():
     assert left.mapper.config.mode == "one_to_one"
     s = left.part()
     assert s["mode"] == "one_to_one" and s["one_to_one"] is False and "capture_cm" in s
-    right.group.use_one_to_one(False)  # a venue without 1:1: both back to relative
-    assert left.mapper.config.mode == "relative"
 
 
 def test_the_left_hand_grabs_the_left_gripper_in_1_to_1():
@@ -440,13 +436,3 @@ async def test_the_status_report_and_api_have_the_left_arm(aiohttp_client):
     assert s["arms"][1] == {"name": "fake-left", "connected": False, "hand": "left"}
     alone = brain_app(arm_loop(FakeArm(), InputState(), "right"))
     assert "other_arms" not in lab_status(alone)["arm"]
-
-
-def test_a_venue_switch_reaches_the_left_arm():
-    from lab_os.hub.settings_api import switch_venue
-
-    right, left = two_arms()
-    app = brain_app(right)
-    venue = switch_venue(app, "lab")
-    assert left.one_to_one == venue.one_to_one and LIMITS.venue == "lab"
-    assert left.mapper.config.floor_m == teleop_cli.teleop_floor_m(venue, "fake-left")
