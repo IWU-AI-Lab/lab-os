@@ -8,9 +8,10 @@
 **Done on 2026-12-23 and 2026-12-24, not tried with the real robots:** the small safety fixes, the STOP overhaul (#750, #751, #772), the voice (#675: the hearing stays open, OpenAI stops `gpt-4o-mini-transcribe` on 2027-02-26), the Helios Core (#755), the live mode's first job (#756) and the downloads at the start (#771). Lab steps: SD.65 to SD.71 and VO.33 to VO.37.
 
 **Next** (issues since 2026-12-26; the decisions are in `docs/plan/log.md`):
-1. **One speed system** (#776), then **permissions for each robot** (#777), then **any number of robots of each type** (#781), all in lane 2. Each one replaces old settings; it does not add a second system beside them.
-2. At the same time: the screen locks (#782, lane 1), the hearing (#675, lane 3), the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
-3. **Not written yet:** guests with their QR code, and more than two arms (the brain chooses at most two at its start). Each one needs the builder's answers first.
+1. **One speed system** (#776), then **permissions for each robot** (#777), then **any number of robots of each type** (#781), then **of arms** (#784), all in lane 2. Each one replaces old settings; it does not add a second system beside them.
+2. At the same time: the screen locks (#782) and then the PIN or card for the Command Center (#785), both in lane 1, the hearing (#675, lane 3), the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
+3. **Not written yet:** guests with their QR code. It needs the builder's answers first.
+4. **After these jobs:** the builder's review of every page, then the large UI and UX overhaul. The time is open.
 
 One cleanup round every 20 to 30 merged issues.
 
@@ -32,6 +33,8 @@ The Current Project panel reads this list: each step's **bold title** is what th
 10. **Smoother AI arm moves.** #779. The simulated arm only.
 11. **Any number of robots of each type.** #781.
 12. **Screen locks.** #782.
+13. **A PIN or a card for the Command Center.** #785.
+14. **Any number of arms.** #784.
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
