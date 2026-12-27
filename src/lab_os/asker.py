@@ -1,11 +1,12 @@
-"""The screen that started an AI request, and whether May drive was taken away from it since (issue
-#653).
+"""The screen that started an AI request, and which robots were taken away from it since (issues
+#653 and #777).
 
 A question to the assistant, or an AI task, from another screen runs inside `asked_by(asker)`. A
 context variable carries the asker, so every step and every background task of the request has it.
-The robot tools, the programs and the task loop ask `drive_taken()` before and during each move.
-Once the permission is taken away, the request stays ended, also when the permission comes back. A
-request from the brain's own computer (also an AI tool's, over MCP) has no asker: it goes on.
+`lab_os.permissions` asks it before and during each move. Once a robot is taken away from the
+screen, the request stays ended for that robot, also when the permission comes back; it goes on with
+the screen's other robots. A request from the brain's own computer (also an AI tool's, over MCP) has
+no asker: it goes on.
 
 `TASK_ROBOT` is the robot that an AI task is for (issue #752): its programs move no other robot.
 `AI_TOOL` says which AI tool makes a call, so that a robot knows an AI tool's first move (#665).
@@ -13,33 +14,37 @@ request from the brain's own computer (also an AI tool's, over MCP) has no asker
 
 import contextlib
 import contextvars
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+
+from lab_os.stops import MARKS
 
 DRIVE_TAKEN = "May drive was taken away from the screen that started this, so it ended."
 
 
 @dataclass(frozen=True)
 class AskingScreen:
-    """The screen that asks for an AI task in words (issue #659): whether it may drive now, and
-    where its result goes."""
+    """The screen that asks for an AI task in words (issue #659): which robots it may drive
+    now, and where its result goes."""
 
-    may_drive: Callable[[], bool]  # the brain's own computer, or a screen with May drive
+    may_drive: Callable[[str], bool]  # may it drive the robot of this name now?
     device: str = ""  # its device name
     address: str = ""
     link: object = None  # its voice connection (hub.voice.VoiceLink), for a spoken question
 
 
 class Asker:
-    """One request's screen. `taken()`: how many times its address lost May drive so far."""
+    """One request's screen. `taken()`: how many times its address lost each robot so far (`""`: its
+    last robot), by the robots' names in STOP (`MARKS.body`)."""
 
-    def __init__(self, address: str, taken: Callable[[], int]):
+    def __init__(self, address: str, taken: Callable[[], Mapping[str, int]]):
         self.address = address
-        self._taken, self._before = taken, taken()
+        self._taken, self._before = taken, dict(taken())
 
-    @property
-    def lost(self) -> bool:
-        return self._taken() != self._before
+    def lost(self, robot: str = "") -> bool:
+        """The screen lost this robot since. No robot: it lost its last one."""
+        robot = MARKS.body(robot)
+        return self._taken().get(robot, 0) != self._before.get(robot, 0)
 
 
 # The AI tool that makes a call: its MCP session, "" for the brain's own AI (the assistant, a task)
@@ -71,7 +76,8 @@ def for_task_robot(name: str) -> Iterator[None]:
         TASK_ROBOT.reset(token)
 
 
-def drive_taken() -> bool:
-    """The screen that started this request lost May drive since: nothing of it moves any more."""
+def drive_taken(robot: str = "") -> bool:
+    """The screen that started this request lost the robot since (no robot: its last one): nothing
+    of the request moves it any more."""
     asker = ASKER.get()
-    return asker is not None and asker.lost
+    return asker is not None and asker.lost(robot)

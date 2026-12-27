@@ -350,7 +350,7 @@ async def test_a_program_has_no_way_to_change_max_speed():
     out = await server.call_tool("run_program", {"code": "set_max_speed(1)"})
     assert "NameError" in out.content[0].text
     assert desk.limit == 1.0
-    assert "Please raise Max Speed" in server.instructions
+    assert "the brain asks a person each time" in server.instructions
 
 
 # ---- the pages ----

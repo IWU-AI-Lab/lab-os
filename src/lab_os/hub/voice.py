@@ -975,7 +975,8 @@ class VoiceLink:
         self.key = device  # its sound's key: its device name, else its address key (quick job 169)
         self.address = ""  # its computer's address: one page of each plays a sound (issue #442)
         self.local = local  # the page runs on the brain's computer (visitor mode's tools)
-        self.may_drive: Callable[[], bool] = lambda: local  # its screen, now (issue #626)
+        # may its screen drive this robot now ("": at least one)? (issues #626 and #777)
+        self.may_drive: Callable[..., bool] = lambda robot="": local
         self.asker: Callable[[], Asker | None] = lambda: None  # for each question (issue #653)
         self.own = own  # the Quest's page: its own sound, never muted or sent to
         self.since = time.monotonic()
@@ -1875,7 +1876,7 @@ async def voice_ws(request: web.Request, desk: VoiceDesk) -> web.WebSocketRespon
     link = VoiceLink(desk, ws, device, local=is_local(request), own=own)
     link.key = device or address_key(request.remote or "")  # its sound's key (quick job 169)
     link.address = request.remote or ""
-    link.may_drive = lambda: screen_may_drive(request)
+    link.may_drive = lambda robot="": screen_may_drive(request, robot)
     link.asker = lambda: asker_of(request)
     desk.links.add(link)
     try:

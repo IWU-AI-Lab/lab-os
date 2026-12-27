@@ -19,8 +19,15 @@ ai_tasks:             # AI Control's Task panel (issue #567): the brain runs the
   time_limit_min: 5   # each task ends after this long
   cost_limit_usd: 1.0 # ... or when it has cost this much (counted in the AI spend)
   pictures: 3         # how many of its last pictures the model sees in each step (1 to 8)
-drive_from:           # other devices that may drive a real arm, by name or address; read when the brain
+ai_modes:             # what each AI may do with a robot (issue #777): auto (it moves the robot without a
+                      # question), ask (a person says yes once for each task) or read-only (it only looks).
+                      # Only a person changes it: AI Control's Task panel for one robot, ⚙ → Robots for the default.
+  default: ask        # each robot without its own mode, also one that is added later
+  robots:
+    raspbot1: auto
+drive_from:           # other devices that may drive real robots, by name or address; read when the brain
                       # starts, the same as `lab-os serve --drive-from` (quick job 95). The rest only watch.
+                      # A name alone: every robot. Only some robots: `- 192.168.8.50: [raspbot1]` (issue #777).
                       # The Command Center changes it (quick job 134: kept in local/place.yaml).
   - 192.168.8.180     # the Quest on the router's Wi-Fi (its address is reserved in the router)
 calendar:             # dates the hub's greeting mentions in the two weeks before (docs/dev/personas.md)

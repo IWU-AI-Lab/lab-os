@@ -14,6 +14,8 @@
 //     browser's storage, so it showed the theme's default).
 //   - on its own screen: Stop All with its Resume at the top left (issue #750, /web/stops.js; the hub has its own).
 //     A page with <body data-stop-all="off"> puts it in another place (the Phone Remote);
+//   - on its own screen: the question of an AI that this screen asked something (issue #777, /web/ai-question.js).
+//     AI Control says for itself that it shows the AI tools' questions too (<body data-questions="off">);
 //   - on its own screen: "lab-os is off" when the brain stops (issue #499: Cameras, Diagnostics, Settings, the
 //     System Map and others had no link to the brain, so they never heard it). A page with no link of its own
 //     after its scripts run opens a watcher's one (/static/link.js, `?role=monitor`: it gets only brain_off and errors);
@@ -25,6 +27,7 @@ import { brainWindow, fullscreenButton, goFullscreen, isFull } from "/web/fullsc
 import { theme } from "/web/theme.js";
 import "/web/no-menu.js";
 import { connectDevice, deviceName, prefs } from "/web/device.js";
+import { showQuestions } from "/web/ai-question.js";
 import { stopAll } from "/web/stops.js";
 import { onLock, setLock, watchLock } from "/web/lock.js";
 
@@ -90,6 +93,8 @@ if (!embedded && document.body.dataset.stopAll !== "off") {
   if (bar) bar.prepend(box);
   else { box.classList.add("in-corner"); document.body.append(box); }
 }
+
+if (!embedded && document.body.dataset.questions !== "off") showQuestions("page");
 
 // the bar: the place's name and the brain's clock (pages under lab-os-teleop have neither endpoint)
 const place = document.querySelector(".bar .place");

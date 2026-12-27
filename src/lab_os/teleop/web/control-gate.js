@@ -2,7 +2,8 @@
 // the AI tools do, or this page may only watch, the buttons that would take control are grey and can't
 // be pressed, and a line under them says who has control. The brain's status says it for each page:
 // `control`, `driver` (the device name of the page that drives), `may_drive` and
-// `motion_allowed` (docs/dev/protocol.md).
+// `motion_allowed` (docs/dev/protocol.md). With two arms, a screen that may drive only one of them (`may_drive_arms`,
+// issue #777) takes control as before, and the line says which arm holds still.
 //   gate(status, [buttons], lineElement)   on every status; a button this page is using stays as it is
 
 /** Why this page can't take control now, or null when it can (control free, or its own). */
@@ -32,8 +33,9 @@ export function gate(s, buttons, line) {
     b.title = why || b.dataset.ownTitle;
   }
   if (line) {
-    line.textContent = why || "";
-    line.hidden = !why;
+    const arms = [s.arm?.name, s.left_arm?.name].filter(Boolean), held = arms.filter((a) => s.may_drive_arms && !s.may_drive_arms.includes(a));
+    line.textContent = why || (held.length ? `This device may not drive ${held.join(" and ")}: it holds still.` : "");
+    line.hidden = !line.textContent;
   }
   return why;
 }

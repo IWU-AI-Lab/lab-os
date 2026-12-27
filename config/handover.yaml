@@ -1,6 +1,6 @@
 # "Hand me the cube" (preview 4, docs/archive/guides-2026-11-25/hub.md → "The assistant moves the arm"): what
 # the brain looks for, and where the arm holds it out. The hub's assistant may use it only when
-# place.yaml has `assistant_moves_arm: true` (Settings → Robots).
+# the arm's AI mode permits it (Settings → Robots → AI Control of Robots).
 
 # The name that `find_object` looks for (a word of config/labels.yaml), with every camera of the arm,
 # by the object detector and by its colour (config/colours.yaml: also the cube's size). When no

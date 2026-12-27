@@ -31,7 +31,7 @@ class RealRaspbot(FakeRaspbot):
 
 @pytest.fixture(autouse=True)
 def another_screen(monkeypatch):
-    for module in (srv, raspbot_page, ros2_page):
+    for module in (srv, raspbot_page):
         monkeypatch.setattr(module, "is_local", lambda request: False)
     monkeypatch.setattr("lab_os.hub.server.NEW_ARM_EVERY_S", 3600)
 

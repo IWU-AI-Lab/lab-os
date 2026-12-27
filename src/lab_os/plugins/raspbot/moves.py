@@ -29,7 +29,7 @@ from statistics import median
 import aiohttp
 import numpy as np
 
-from lab_os.asker import DRIVE_TAKEN, drive_taken
+from lab_os.permissions import PERMISSIONS
 from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.raspbot import driver, sight
 from lab_os.plugins.raspbot.calibration import KIND, Numbers
@@ -178,8 +178,8 @@ class Mover:
         when the request began."""
         if not self.may_move():
             return "refused", NO_MOTION
-        if drive_taken():  # issue #653
-            return "stopped", DRIVE_TAKEN
+        if why := PERMISSIONS.why_ended(self.desk.name):  # issues #653 and #777
+            return "stopped", why
         if self.desk.stops != stops or MARKS.ended(self.desk.name):
             return "stopped", "STOP ended the drive."
         if not self.desk.bot.connected:

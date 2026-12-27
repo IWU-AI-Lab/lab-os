@@ -333,7 +333,7 @@ def test_devices_that_may_drive_come_from_place_yaml(home, no_run, monkeypatch, 
     starts."""
     (home / "local").mkdir()
     (home / "local" / "place.yaml").write_text("drive_from: [192.168.8.180, quest-off.lan]\n")
-    assert config.load_place().drive_from == ("192.168.8.180", "quest-off.lan")
+    assert config.load_place().drive_from == {"192.168.8.180": "all", "quest-off.lan": "all"}
     seen = []
     real = cli.create_brain_app
     monkeypatch.setattr(
@@ -347,7 +347,7 @@ def test_devices_that_may_drive_come_from_place_yaml(home, no_run, monkeypatch, 
 
     monkeypatch.setattr(cli.socket, "gethostbyname", lookup)
     cli.main(["serve", "--config", str(home), "--drive-from", "10.0.0.9"])
-    assert seen == [frozenset({"192.168.8.180", "10.0.0.9"})]
+    assert seen == [{"192.168.8.180": "all", "10.0.0.9": "all"}]
     assert "quest-off.lan is not found now" in caplog.text  # a warning (issue #593)
 
 

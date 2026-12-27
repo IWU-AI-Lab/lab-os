@@ -11,9 +11,12 @@ time) and shows on the AI Control page. The program ends:
 - at the time limit, or at a STOP of the AI or of a robot that it used (a line tracer checks both,
   also in a loop that calls nothing; a call that runs then is cut off), or when a move says it was
   stopped;
-- when the screen that started it loses May drive (lab_os.asker, issue #653), in the same way;
+- when the screen that started it loses a robot that it used (issue #653), in the same way;
 - when a real arm takes the place of the fake arm that it used (lab_os.new_arm, issue #728);
 - at a refusal, or at any error (the line is reported).
+
+Before its first move of a robot in Ask mode, the program waits for a person's yes (issue #777). The
+time limit waits too.
 
 Which robot a call goes to (issue #752): in an AI task, a move goes only to the task's robot.
 Outside a task, a call with no name is refused when more than one connected robot can do it.
@@ -52,6 +55,7 @@ from RestrictedPython.Guards import (
 
 from lab_os.asker import ASKER, DRIVE_TAKEN, TASK_ROBOT, asked_by
 from lab_os.new_arm import NEW_ARM, START_ARM, StartArm
+from lab_os.permissions import PERMISSIONS, REQUEST, ai_request
 from lab_os.robots.profiles import Profile
 from lab_os.stops import BEGAN, MARKS
 from lab_os.tools.calllog import PROGRAM
@@ -242,11 +246,13 @@ def run_restricted(
     time_limit_s: float,
     why_stop: Callable[[], str] = lambda: "",
     keep: dict | None = None,
+    waited_s: Callable[[], float] = lambda: 0.0,
 ) -> dict:
     """Run `code` in this thread with `functions`; returns {"result": "done" | "stopped" |
     "time limit" | "error", "printed", "value" (the program's `result` variable, if set),
     "error", "line", "seconds"}. Call it from a worker thread: it sets that thread's tracer.
-    `why_stop`: why the program must end now, or "".
+    `why_stop`: why the program must end now, or "". `waited_s`: how long it waited for a person's
+    answer so far, which the time limit does not count.
     `keep`: a session's globals, used again (its variables and functions stay for the next
     program; this run's functions replace the last run's, so a kept function calls the new ones)."""
     printed: list[str] = []
@@ -265,7 +271,7 @@ def run_restricted(
     glb[OFFERED] = list(functions)
 
     def tracer(frame, event, arg):
-        if time.monotonic() > deadline:
+        if time.monotonic() > deadline + waited_s():
             raise TimeUp(f"the time limit ({time_limit_s:g} s) was reached")
         if why := why_stop():
             raise Stopped(why)
@@ -428,6 +434,7 @@ class ProgramRunner:
         # the STOPs so far: now, not when the worker thread starts (issue #625)
         self.began = MARKS.snapshot() if BEGAN.get() is None else BEGAN.get()
         self.asker = ASKER.get()  # the screen that started it (issue #653)
+        self.request = REQUEST.get()  # the AI's request that it is part of (issue #777)
         # the arms now, before any other takes their place (issue #728); those that count: the
         # AI task's that runs it, and each arm that the program used
         self.arms = [StartArm(r) for r in robots()]
@@ -570,7 +577,8 @@ class ProgramRunner:
         session.robots = set()
 
         def why_stop() -> str:
-            if self.asker is not None and self.asker.lost:
+            used = {self.task, *list(session.robots)} - {""}
+            if self.asker is not None and any(self.asker.lost(name) for name in used or {""}):
                 return DRIVE_TAKEN
             if any(s.replaced for s in self.used):
                 return NEW_ARM
@@ -624,10 +632,37 @@ class ProgramRunner:
                     return here[0]
             return (able or robots)[0]  # none can: it refuses with its own sentence
 
+        waited = [0.0]
+
+        def permit(r: ProgramRobot, tool: str, args: dict) -> None:
+            """Before a move of a robot in Ask mode, wait for a person's yes (issue #777)."""
+
+            async def ask() -> str:
+                with asked_by(self.asker), MARKS.request(self.began), ai_request(self.request):
+                    return await PERMISSIONS.ask(r.name)
+
+            session.robots.add(r.name)  # its STOP ends the program, also during the question
+            began = time.monotonic()
+            fut = asyncio.run_coroutine_threadsafe(ask(), self.loop)
+            while not concurrent.futures.wait([fut], STOP_LOOK_S).done:
+                if why := why_stop():
+                    fut.cancel()
+                    raise Stopped(why)
+            waited[0] += time.monotonic() - began
+            if why := fut.result(0):
+                if ended := why_stop():
+                    raise Stopped(ended)
+                if (log_of := getattr(r, "calls", None)) is not None:
+                    log_of.write(tool, args, "refused", why)
+                calls.append({"call": tool, "args": args, "error": why})
+                raise ProgramError(f"{tool} {why}")
+
         def go(r: ProgramRobot, tool: str, args: dict) -> dict:
             if why := why_stop():
                 raise Stopped(why)
             args = {k: v for k, v in args.items() if v is not None}
+            if tool not in (*READS, "camera"):
+                permit(r, tool, args)
             number = self.number
 
             async def tagged():  # the call log shows the call under this program
@@ -639,7 +674,7 @@ class ProgramRunner:
                     raise Stopped(NEW_ARM)
                 if pressed():  # also a STOP of this robot before the program used it
                     raise Stopped("STOP was pressed")
-                with asked_by(self.asker), MARKS.request(self.began):
+                with asked_by(self.asker), MARKS.request(self.began), ai_request(self.request):
                     return await r.call(tool, **args)
 
             fut = asyncio.run_coroutine_threadsafe(tagged(), self.loop)
@@ -722,7 +757,7 @@ class ProgramRunner:
                 time.sleep(0.05)
 
         functions = self.functions(use, snapshot, crop, wait)
-        out = run_restricted(code, functions, limit, why_stop, keep=session.glb)
+        out = run_restricted(code, functions, limit, why_stop, session.glb, lambda: waited[0])
         if out["result"] != "done":
             log.info("program: %s (%s)", out["result"], out.get("error"))
         kept = variables(session.glb)

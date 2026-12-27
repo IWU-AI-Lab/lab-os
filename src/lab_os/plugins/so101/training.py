@@ -14,6 +14,7 @@ from aiohttp import web
 from lab_os import config, green, lerobot_teleop, trained_policy
 from lab_os.activity import note
 from lab_os.hub.app_state import FEEDS
+from lab_os.permissions import PERMISSIONS, READ_ONLY, read_only
 from lab_os.plugins.base import NO_MOTION, Program
 from lab_os.plugins.so101.lelab import MOVEMENTS, LeLab
 from lab_os.stops import MARKS
@@ -135,6 +136,9 @@ async def _start_on_green(
         return f"Not started. {NO_MOTION}"
     if why := MARKS.why_not(ROBOT, ai=ai or None):
         return f"Not started. {why}"
+    # the press on Start is a person's yes in Ask; Read-only is for the trained policy too (#777)
+    if ai and PERMISSIONS.mode(ROBOT) == READ_ONLY:
+        return f"Not started. {read_only(ROBOT)}"
     began = MARKS.snapshot()
 
     def stopped() -> bool:
@@ -153,7 +157,7 @@ async def _start_on_green(
     await lend_green(app, names, runner.title)
     try:
         said = await asyncio.to_thread(runner.start, plan)
-        if stopped():  # STOP while it started: it ends now
+        if stopped() or (ai and PERMISSIONS.mode(ROBOT) == READ_ONLY):  # while it started: it ends
             await asyncio.to_thread(_end_by_stop, app, runner, "STOP")
             return runner.said
         return said

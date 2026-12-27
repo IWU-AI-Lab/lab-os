@@ -15,14 +15,13 @@ from collections.abc import Callable, Iterable
 from aiohttp import web
 
 from lab_os import plugins as robot_plugins
-from lab_os.asker import DRIVE_TAKEN as TAKEN
-from lab_os.asker import TASK_ROBOT, drive_taken
+from lab_os.asker import TASK_ROBOT
+from lab_os.permissions import PERMISSIONS
 from lab_os.plugins.base import NO_MOTION, RobotPlugin
 from lab_os.speeds import LIMITS, START_SPEED, KeptSpeed, RobotSpeed, percent
 
-ONLY_A_PERSON = "Only a person can raise Max Speed."
 MASTER_ONLY_A_PERSON = "Only a person can change the Master Max Speed."
-MAY_NOT = "Only a screen that may drive can change the speed."
+MAY_NOT = "Only a screen that may drive this robot can change its speed."
 
 
 class SpeedRefused(ValueError):
@@ -30,9 +29,9 @@ class SpeedRefused(ValueError):
 
 
 class SpeedDesk:
-    def __init__(self, loop, may_drive: Callable[[web.Request, bool | None], bool]) -> None:
-        """`may_drive(request, fake)`: may this screen drive the robot? `fake`: a plug-in's robot is
-        a fake one; None: an arm."""
+    def __init__(self, loop, may_drive: Callable[[web.Request, str, bool | None], bool]) -> None:
+        """`may_drive(request, robot, fake)`: may this screen drive the robot? `fake`: a plug-in's
+        robot is a fake one; None: an arm."""
         self.loop, self.may_drive = loop, may_drive
         self._robots: dict[str, tuple[RobotPlugin, RobotSpeed]] = {}
         self._top: dict[str, dict[str, str]] = {}  # what 100 % means for each robot
@@ -88,25 +87,30 @@ class SpeedDesk:
 
     # ---------- the changes ----------
 
-    def set_speed(self, name: str, speed: float) -> None:
+    def set_speed(
+        self, name: str, speed: float, may: Callable[[str], bool] = lambda robot: True
+    ) -> None:
+        """`may(robot)`: who asks may change that robot, for the one slider of two arms."""
         if name in self._arms():
-            self.loop.set_speed(speed)  # one slider for both arms
+            self.loop.set_speed(speed, may)
         else:
             self.robot(name).set_speed(speed)
 
-    def ai_max_speed(self, name: str, pct: float, may_move: bool) -> dict:
-        """An AI's change of Max Speed: only down, and only of a robot that it may drive."""
+    async def ai_max_speed(self, name: str, pct: float, may_move: bool) -> dict:
+        """An AI's change of Max Speed, only of a robot that it may drive. Down: at once. Up: a
+        person says yes for this one change, in every AI mode (issue #777)."""
         if name not in self.names():
             raise SpeedRefused(f"No robot called {name}. The robots: {', '.join(self.names())}.")
         if (mine := TASK_ROBOT.get()) and mine != name:
             raise SpeedRefused(f"This task is for {mine}: it changes no other robot.")
-        if drive_taken():
-            raise SpeedRefused(TAKEN)
+        if why := PERMISSIONS.why_no_ai(name, asked=False):
+            raise SpeedRefused(why)
         if not may_move:
             raise SpeedRefused(NO_MOTION)
-        if pct > percent(LIMITS.own(name)):
-            raise SpeedRefused(ONLY_A_PERSON)
-        if pct < percent(LIMITS.own(name)):
+        before = percent(LIMITS.own(name))
+        if pct > before and (why := await PERMISSIONS.ask_max_speed(name, before, pct)):
+            raise SpeedRefused(why)
+        if pct != before:
             LIMITS.set_max(name, pct / 100)
         out = {"robot": name} | LIMITS.for_ai(name)
         if LIMITS.by_master(name):
@@ -120,7 +124,7 @@ class SpeedDesk:
 
     def _may_change(self, request: web.Request, name: str) -> bool:
         entry = self._robots.get(name)
-        return self.may_drive(request, entry[1].is_fake if entry else None)
+        return self.may_drive(request, name, entry[1].is_fake if entry else None)
 
     def _answer(self, request: web.Request, name: str) -> dict:
         return self.state(name) | {"may_change": self._may_change(request, name)}
@@ -146,7 +150,7 @@ class SpeedDesk:
             if "max_speed" in body:
                 LIMITS.set_max(name, body["max_speed"])
             else:
-                self.set_speed(name, body["speed"])
+                self.set_speed(name, body["speed"], lambda n: self._may_change(request, n))
         except (ValueError, TypeError, KeyError):
             message = "Give the speed as a number."
             return web.json_response({"ok": False, "message": message}, status=400)

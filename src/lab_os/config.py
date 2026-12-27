@@ -297,8 +297,9 @@ class Place:
     # over the persona file's `speakers:`
     assistant_voices: dict = field(default_factory=dict)
     # other devices that may drive a real arm, by computer name or address (quick job 95): the
-    # same as `lab-os serve --drive-from`, read at start
-    drive_from: tuple[str, ...] = ()
+    # same as `lab-os serve --drive-from`, read at start. Each one → "all", or its robots' names
+    # (issue #777; the Command Center changes it)
+    drive_from: dict[str, str | tuple[str, ...]] = field(default_factory=dict)
     # devices that may not start lab-os from their own start screen, by address (issue #531):
     # set in the Command Center; every other device may
     start_off: tuple[str, ...] = ()
@@ -316,7 +317,6 @@ PLACE_FIELDS = {
     "persona",
     "chat_keep_minutes",
     "about",
-    "assistant_moves_arm",
     "assistant_full_access",
     "wake_words",
     "assistant_voices",
@@ -326,7 +326,13 @@ PLACE_FIELDS = {
     "hear_in",  # read by lab_os.hub.voice: what every device expects (issue #453)
     "master_max_speed",  # read by lab_os.speeds (issue #776)
     "ai_tasks",  # read by ai_tasks(): the AI Control page's tasks (issue #567)
+    "ai_modes",  # read by lab_os.permissions: what an AI may do with each robot (issue #777)
 }
+# Fields of an older version → what decides now. The log says it once.
+OLD_PLACE_FIELDS = {
+    "assistant_moves_arm": "each robot's AI mode decides (Settings → Robots)",
+}
+_old_said: set[str] = set()
 
 
 def ai_budget() -> float | None:
@@ -396,13 +402,6 @@ def lab_hear_in() -> str:
     return str(load_yaml("place.yaml").get("hear_in") or "en").strip().lower()
 
 
-def assistant_moves_arm() -> bool:
-    """place.yaml's `assistant_moves_arm` as it is now (Settings changes it while the brain runs):
-    the hub's assistant may move the arm to a pose and hand over the cube (preview 4). Off when
-    left out."""
-    return load_yaml("place.yaml").get("assistant_moves_arm") is True
-
-
 def load_place(folder: Path | None = None) -> Place:
     """The place's place.yaml with its local/ changes (default: the active place)."""
     folder = folder or active_dir()
@@ -410,6 +409,11 @@ def load_place(folder: Path | None = None) -> Place:
     if not path.is_file():
         raise ConfigError(f"{folder} has no place.yaml: start one with `lab-os new-place {folder}`")
     raw = load_yaml("place.yaml", folder)
+    for key in OLD_PLACE_FIELDS.keys() & raw.keys():
+        del raw[key]
+        if key not in _old_said:
+            _old_said.add(key)
+            log.warning("place.yaml: %s is not used any more: %s", key, OLD_PLACE_FIELDS[key])
     extra = {k: v for k, v in raw.items() if k not in PLACE_FIELDS}
     for key in extra:
         log.warning("%s: unknown field %r (kept, not used)", path, key)
@@ -427,7 +431,7 @@ def load_place(folder: Path | None = None) -> Place:
         about=" ".join(str(raw.get("about") or "").split()),
         wake_words=_by_name(raw.get("wake_words")),
         assistant_voices=_by_name(raw.get("assistant_voices")),
-        drive_from=_names(raw.get("drive_from")),
+        drive_from=_drive_from(raw.get("drive_from")),
         start_off=_names(raw.get("start_off")),
         extra=extra,
     )
@@ -436,6 +440,17 @@ def load_place(folder: Path | None = None) -> Place:
 def _by_name(value) -> dict[str, str]:
     """A section of place.yaml (name: value) as strings; {} when it is something else."""
     return {str(k): str(v) for k, v in value.items() if v} if isinstance(value, dict) else {}
+
+
+def _drive_from(value) -> dict[str, str | tuple[str, ...]]:
+    """place.yaml's `drive_from`: a list of names or addresses (each may drive every robot), and
+    `{address: [robots]}` for one that may drive only these."""
+    out: dict[str, str | tuple[str, ...]] = {}
+    for item in value if isinstance(value, list) else [value] if value else []:
+        for name, robots in item.items() if isinstance(item, dict) else [(item, "all")]:
+            if name := str(name).strip():
+                out[name] = "all" if robots == "all" else _names(robots)
+    return out
 
 
 def _names(value) -> tuple[str, ...]:

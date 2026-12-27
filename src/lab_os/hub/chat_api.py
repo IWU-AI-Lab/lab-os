@@ -126,7 +126,7 @@ async def api_chat_post(request: web.Request) -> web.StreamResponse:
             answer_in,
             local=is_local(request),
             device=device,
-            may_drive=lambda: screen_may_drive(request),
+            may_drive=lambda robot="": screen_may_drive(request, robot),
             address=request.remote or "",
         )
     )

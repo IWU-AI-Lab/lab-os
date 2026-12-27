@@ -28,6 +28,9 @@ a reason for that.
 Every move goes through the brain's own MCP tools, so it has every check an AI tool's call has
 (STOP, the soft limits, the floor, the speed caps, one controller at a time) and shows on the AI
 Control page; the loop's own steps (the task, what the AI said, the end) go in the same log.
+The start of a task is a person's yes for its robot (issue #777): in the AI mode Ask, the task moves
+that robot with no more questions until it ends. The Task panel's Start is that yes; for a goal in
+words, the assistant's question comes before (`hub.task_desk`). A Read-only robot starts no task.
 Off by default (place.yaml → ai_tasks); each task has a time and a dollar limit, and its cost goes
 in the AI spend (kind "task"). Stop AI, Stop All and the STOP of the task's robot end the task at
 once (`lab_os.stops`, issue #750): a model request and a tool that runs are cut off. The robot got
@@ -77,13 +80,14 @@ from lab_os.ai.task_history import TaskHistory
 from lab_os.ai.tools import ChatTools
 from lab_os.asker import DRIVE_TAKEN, drive_taken, for_task_robot
 from lab_os.new_arm import NEW_ARM, StartArm, arm_replaced, started_on
+from lab_os.permissions import PERMISSIONS, REQUEST, AiRequest, ai_request
 from lab_os.stops import MARKS, STOP_ENDED
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramSessions, not_the_tasks
 
 log = logging.getLogger(__name__)
 
-MAX_SPEED = "set_max_speed"  # an AI may lower its robot's Max Speed (issue #776)
+MAX_SPEED = "set_max_speed"  # to raise it, the brain asks a person each time (issue #777)
 SESSION = "task"  # the program session of a task: it ends with the task
 MAX_ROUNDS = 40  # model requests in one task (a robot that roams has no such limit)
 LAST_S, LAST_PART = (
@@ -326,6 +330,7 @@ class TaskLoop:
         self._task: asyncio.Task | None = None
         self._http: aiohttp.ClientSession | None = None
         self.state: dict = {}  # the running or last task, for the page
+        self._asks = AiRequest()  # its questions to a person (issue #777)
         self._last: dict[str, dict] = {}  # each robot's last task, for Continue (issue #694)
 
     # ---------- what the page shows ----------
@@ -369,6 +374,7 @@ class TaskLoop:
                     "name": r.name,
                     "title": r.profile.title,
                     "skills": list(r.profile.skills),
+                    "ai_mode": PERMISSIONS.own(r.name),
                 }
                 for r in self.robots()
             ],
@@ -399,41 +405,9 @@ class TaskLoop:
         not when the brain stops. `news(sentence)`: another AI took over, and why. `continues`
         (Continue, issue #694): `text` is a reply to the last task on the robot, which ended less
         than 1 hour ago; the limits are those of a new task."""
-        settings = self.settings()
-        if not settings["on"]:
-            raise TaskRefused("AI tasks are off. Switch on Settings → Assistant → AI Tasks.")
-        if self.running:
-            raise TaskRefused("A task is running. Wait for it to end, or press STOP.")
-        text = " ".join(str(text or "").split())
-        if not text:
-            raise TaskRefused("Write the task first.")
-        if len(text) > MAX_TASK_CHARS:
-            raise TaskRefused(f"The task is too long (at most {MAX_TASK_CHARS} characters).")
-        robots = self.robots()
-        robot = next((r for r in robots if r.name == robot_name), None)
-        if robot is None:
-            names = ", ".join(r.name for r in robots) or "none"
-            raise TaskRefused(f"There is no robot called {robot_name!r} (robots: {names}).")
-        if not robot.profile.skills:
-            raise TaskRefused(f"{robot.name} ({robot.profile.title}) has no skills to do a task.")
-        if why := MARKS.why_not(robot.name, ai=True):
-            raise TaskRefused(why)
-        if MARKS.ended(robot.name):  # the question that asks for it
-            raise TaskRefused(STOP_ENDED)
-        before = self._before(robot.name) if continues else None
-        if continues and before is None:
-            raise TaskRefused(
-                f"No task on {robot.name} ended in the last hour, so there is nothing to continue. "
-                "Click Start for a new task."
-            )
-        try:
-            queue = task_queue(setup_name or settings["model"], self.setups(), self.order())
-        except NoSetup as e:
-            raise TaskRefused(str(e)) from None
-        over = self._over()
-        why = [self._why_not(s, over) for s in queue]
-        if all(why):
-            raise TaskRefused(_no_ai(why))
+        text, settings, robot, before, queue = self._checked(
+            text, setup_name, robot_name, continues
+        )
         setup = queue[0]
         self.state = {
             "text": text,
@@ -452,12 +426,64 @@ class TaskLoop:
             "started": time.time(),
             "_t0": time.monotonic(),
         }
+        # its questions (a higher Max Speed) go to the screen that asked for the task
+        asked = REQUEST.get()
+        self._asks = AiRequest(setup.title, text, asked.device if asked else "", say=news)
+        self._asks.allow(robot.name)
         # a real arm in its place ends the task (issue #728), and so does a STOP from now on
-        with started_on(StartArm(robot)), MARKS.request(new=True):
+        with (
+            started_on(StartArm(robot)),
+            MARKS.request(new=True),
+            ai_request(self._asks),
+        ):
             self._task = asyncio.create_task(
                 self._run(text, queue, robot, settings, said, ended, news, before)
             )
         return self.status()
+
+    def check(self, text: str, setup_name: str | None, robot_name: str) -> None:
+        """Raises TaskRefused when this task can't start now: before a person is asked."""
+        self._checked(text, setup_name, robot_name, False)
+
+    def _checked(
+        self, text: str, setup_name: str | None, robot_name: str, continues: bool
+    ) -> tuple[str, dict, object, dict | None, list[Setup]]:
+        settings = self.settings()
+        if not settings["on"]:
+            raise TaskRefused("AI tasks are off. Switch on Settings → Assistant → AI Tasks.")
+        if self.running:
+            raise TaskRefused("A task is running. Wait for it to end, or press STOP.")
+        text = " ".join(str(text or "").split())
+        if not text:
+            raise TaskRefused("Write the task first.")
+        if len(text) > MAX_TASK_CHARS:
+            raise TaskRefused(f"The task is too long (at most {MAX_TASK_CHARS} characters).")
+        robots = self.robots()
+        robot = next((r for r in robots if r.name == robot_name), None)
+        if robot is None:
+            names = ", ".join(r.name for r in robots) or "none"
+            raise TaskRefused(f"There is no robot called {robot_name!r} (robots: {names}).")
+        if not robot.profile.skills:
+            raise TaskRefused(f"{robot.name} ({robot.profile.title}) has no skills to do a task.")
+        if why := PERMISSIONS.why_not(robot.name, ai=True, asked=False):
+            raise TaskRefused(why)
+        if MARKS.ended(robot.name):  # the question that asks for it
+            raise TaskRefused(STOP_ENDED)
+        before = self._before(robot.name) if continues else None
+        if continues and before is None:
+            raise TaskRefused(
+                f"No task on {robot.name} ended in the last hour, so there is nothing to continue. "
+                "Click Start for a new task."
+            )
+        try:
+            queue = task_queue(setup_name or settings["model"], self.setups(), self.order())
+        except NoSetup as e:
+            raise TaskRefused(str(e)) from None
+        over = self._over()
+        why = [self._why_not(s, over) for s in queue]
+        if all(why):
+            raise TaskRefused(_no_ai(why))
+        return text, settings, robot, before, queue
 
     def _before(self, robot: str) -> dict | None:
         """The last task on this robot, when it ended less than 1 hour ago (Continue)."""
@@ -489,7 +515,8 @@ class TaskLoop:
     def _cut(self) -> str | None:
         """What ends the task at once, also while an AI thinks or a program runs: STOP, May drive
         taken away, or a real arm in the fake one's place."""
-        return self._stopped() or (TAKEN if drive_taken() else REPLACED if arm_replaced() else None)
+        taken = drive_taken(self.state["robot"])
+        return self._stopped() or (TAKEN if taken else REPLACED if arm_replaced() else None)
 
     def _why_end(self, deadline: float, limit_usd: float) -> str | None:
         if why := self._cut():
@@ -566,6 +593,7 @@ class TaskLoop:
     async def _take_over(self, run: _Run, setup: Setup, failed: list[str]) -> None:
         words = f"{setup.title} took over: {_list(failed)}."
         self.state |= {"setup": setup.name, "model": setup.model, "took_over": words}
+        self._asks.ai = setup.title
         self.calls.write("ai_takeover", {}, "ok", words)
         if run.news is not None:
             run.news(words)

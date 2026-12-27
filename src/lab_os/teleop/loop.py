@@ -60,6 +60,7 @@ from datetime import datetime
 from pathlib import Path
 
 from lab_os.asker import Asker
+from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.robots.base import Arm
 from lab_os.speeds import LIMITS, START_SPEED, finite
 from lab_os.stops import MARKS
@@ -210,6 +211,9 @@ class TeleopLoop:
     _stop_failed: bool = False  # the last stop command raised (read `stop_failed`)
     _stop_held: bool = False  # A or X was down in the last tick: a new press is a new STOP
     _late_logged: float = -1e9  # when "the arm loop was late" was last logged
+    # The page that drives is on a screen that may drive only the other one of two arms (issue
+    # #777): this arm holds still and ignores the page's input
+    barred: bool = False
     # The last AI move's target while the arm still holds it (issue #693, see above), or None
     held_goal: dict[str, float] | None = None
     _arrived: dict[str, float] | None = None  # an AI move just arrived here: the next freeze holds
@@ -258,7 +262,7 @@ class TeleopLoop:
             raise RuntimeError(self.shutting_down)
         if not self.arm_connected:
             raise RuntimeError(f"{self.arm.name} is disconnected")
-        if why := MARKS.why_not(self.arm.name, ai=True):
+        if why := PERMISSIONS.why_not(self.arm.name, ai=True):
             raise RuntimeError(why)
         if self.motion is not None:
             raise RuntimeError("another move is running")
@@ -332,12 +336,15 @@ class TeleopLoop:
         self.mapper.reset(require_release=True)
         self.jog.reset(require_release=True)
 
-    def set_speed(self, scale: float) -> float:
+    def set_speed(self, scale: float, may: Callable[[str], bool] = lambda arm: True) -> float:
         """The Speed slider: 5 % up to the arm's limit. With two arms, both get it, and each one
-        stops at its own limit. Returns the slider's new value."""
-        self.speed_scale = round(min(max(finite(scale), self.LOWEST_SPEED), self.limit), 3)
+        stops at its own limit. `may(arm)`: who asks may change this arm. Returns the slider's new
+        value."""
+        scale = finite(scale)
+        if may(self.arm.name):
+            self.speed_scale = round(min(max(scale, self.LOWEST_SPEED), self.limit), 3)
         if self.left:
-            self.left.set_speed(scale)
+            self.left.set_speed(scale, may)
         return self.slider
 
     def use_one_to_one(self, on: bool) -> None:
@@ -352,19 +359,20 @@ class TeleopLoop:
         if self.left:
             self.left.use_one_to_one(on)
 
-    def set_mode(self, mode: str) -> str:
+    def set_mode(self, mode: str, may: Callable[[str], bool] = lambda arm: True) -> str:
         """The teleop page's mode: "relative" or "one_to_one" (1:1). A change drops the clutch:
-        grip again (released first) to move in the new mode. Returns what was set."""
+        grip again (released first) to move in the new mode. `may`: as for `set_speed`. Returns the
+        mode now."""
         if mode not in MODES:
             raise ValueError(f"mode: expected one of {MODES}, got {mode!r}")
         if mode == "one_to_one" and mode not in self.modes():
             raise ValueError("1:1 isn't available here (the venue has it off, or no kinematics)")
-        if mode != self.mapper.config.mode:
+        if mode != self.mapper.config.mode and may(self.arm.name):
             self.mapper.config.mode = mode
             self.mapper.reset(require_release=True)
         if self.left and mode in self.left.modes():  # two arms: the same mode for both
-            self.left.set_mode(mode)
-        return mode
+            self.left.set_mode(mode, may)
+        return self.mapper.config.mode
 
     def _follows_fast(self) -> bool:
         """The arm's follow speed applies: kinematics, a 1:1 mode, and 1:1 on in the venue."""
@@ -621,8 +629,11 @@ class TeleopLoop:
         if not self.arm_connected:
             return  # nothing to drive; check_link reconnects
         if self.motion is not None:
-            if self.motion.asker is not None and self.motion.asker.lost:  # issue #653
+            asker = self.motion.asker
+            if asker is not None and asker.lost(self.arm.name):  # issue #653
                 self._freeze()  # not a STOP: the other screens' requests go on
+            elif PERMISSIONS.mode(self.arm.name) == READ_ONLY:  # a person changed it (issue #777)
+                self._freeze()
             elif MARKS.why_not(self.arm.name, ai=True):
                 self.stop()
             else:
@@ -636,7 +647,7 @@ class TeleopLoop:
         )
         new_stop = live and stop_pressed and not self._stop_held
         self._stop_held = live and stop_pressed
-        no_input = not live or frame is None or stop_pressed
+        no_input = not live or frame is None or stop_pressed or self.barred
         # the left arm: jogging is for the right arm only
         if no_input or MARKS.stopped(self.arm.name) or (self.is_left and kind == "joints"):
             self._freeze(again=new_stop)

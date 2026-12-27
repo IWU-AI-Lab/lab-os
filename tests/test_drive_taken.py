@@ -20,6 +20,7 @@ from lab_os.asker import ASKER, DRIVE_TAKEN, Asker, asked_by
 from lab_os.devices import Device, Registry
 from lab_os.hub import chat_api, settings_api, voice
 from lab_os.hub.server import AI_TASK, BRAIN, LOOP, ROBOT_TOOLS, TOOLS, WAVES, take_new_arm
+from lab_os.permissions import PERMISSIONS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.ros2 import page as ros2_page
 from lab_os.teleop import server as srv
@@ -97,7 +98,7 @@ async def test_another_screens_task_goes_on(slow_task, another_screen):
     app, client, task, _ = await slow_task()
     srv.asker_of(type("Request", (), {"remote": OTHER, "app": app})())  # it asked something too
     await take_from(client, OTHER)
-    assert app[srv.DRIVE_LOST] == {HERE: 0, OTHER: 1}
+    assert not app[srv.DRIVE_LOST][HERE] and app[srv.DRIVE_LOST][OTHER][app[TOOLS].name] == 1
     assert (await ended(task))["result"] == "done"
 
 
@@ -188,16 +189,17 @@ async def test_a_questions_next_move_does_not_start(full, another_screen, monkey
 async def test_the_wave_ends_and_the_screen_says_why(aiohttp_client, monkeypatch):
     app = make_app()
     await aiohttp_client(app)
-    said, lost = [], {"n": 0}
+    said, lost = [], {}
+    app[srv.DRIVE_FROM].add(OTHER)
 
     async def say_text(text, device=None, address=""):
         said.append((text, address))
 
     monkeypatch.setattr(app[BRAIN].voice, "say_text", say_text)
-    with asked_by(Asker(OTHER, lambda: lost["n"])):
+    with asked_by(Asker(OTHER, lambda: lost)):
         await settings_api._wave(app)
     await until(lambda: app[LOOP].motion is not None)
-    lost["n"] += 1
+    lost[app[TOOLS].name] = 1
     await until(lambda: not app[WAVES])
     assert app[LOOP].frozen and said == [(DRIVE_TAKEN, OTHER)]
 
@@ -221,9 +223,9 @@ async def test_a_spoken_question_has_its_screen(
     await ws.send_json({"type": "end"})
     await heard(ws, "audio_end", [])
     [asker] = asked
-    assert asker.address == HERE and not asker.lost
+    assert asker.address == HERE and not asker.lost()
     await srv.check_drivers(app)  # HERE is not in drive_from
-    assert asker.lost
+    assert asker.lost()
 
 
 async def test_the_raspbots_ai_drive_ends(aiohttp_client):
@@ -247,11 +249,12 @@ async def test_the_ros2_robots_ai_drive_ends(aiohttp_client):
 
 
 async def drive_ends(robot, desk, tool: str, arg: str, long: float, short: float) -> None:
-    lost = {"n": 0}
-    with asked_by(Asker(OTHER, lambda: lost["n"])):
+    lost = {}
+    PERMISSIONS.screens.add(OTHER)
+    with asked_by(Asker(OTHER, lambda: lost)):
         drive = asyncio.create_task(robot.call(tool, direction="left", **{arg: long}))
     await until(lambda: desk.moving == "left")
-    lost["n"] += 1
+    lost[robot.name] = 1
     out = await asyncio.wait_for(drive, 2)
     assert out["result"] == "stopped" and out["message"] == DRIVE_TAKEN
     assert desk.driver is None and desk.moving == "" and desk.stops == 0
@@ -272,4 +275,4 @@ async def test_a_real_arm_that_replaces_the_fake_one_takes_no_ai_permission(
     app[srv.DRIVE_FROM].add(HERE)
     asker = srv.asker_of(type("Request", (), {"remote": HERE, "app": app})())
     assert await take_new_arm(app)
-    assert not asker.lost
+    assert not asker.lost()

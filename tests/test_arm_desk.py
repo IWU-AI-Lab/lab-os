@@ -1,6 +1,6 @@
 # ruff: noqa: F811 (`key` is a fixture from test_voice, used as an argument)
 """The hub's assistant moves the arm (preview 4): "move the arm to home" and "hand me the cube".
-Off unless place.yaml says so, on the brain's own computer only; the moves go through the robot
+As the arm's AI mode permits, on the brain's own computer only; the moves go through the robot
 tools on the fake arm; the cube is found by its colour in a test picture. No hardware."""
 
 import asyncio
@@ -28,6 +28,7 @@ from lab_os.ai.spend import SpendLog
 from lab_os.hub import arm_desk
 from lab_os.hub.arm_desk import HAND, LET_GO, MOVE, Actions, ArmDesk
 from lab_os.hub.server import BRAIN, TOOLS, create_brain_app
+from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.robots.fake import FakeArm
 from lab_os.stops import MARKS
 from lab_os.teleop.loop import InputState, TeleopLoop
@@ -88,17 +89,19 @@ def test_the_setup_and_the_handover_pose():
         arm_desk.load(config.DEFAULT_DIR / "nope.yaml")
 
 
-def test_off_unless_place_yaml_says_so(tmp_path, monkeypatch):
-    place = tmp_path / "place.yaml"
-    monkeypatch.setattr(config, "active_dir", lambda: tmp_path)
-    place.write_text("name: x\n")
-    assert config.assistant_moves_arm() is False
-    place.write_text("name: x\nassistant_moves_arm: true\n")
-    assert config.assistant_moves_arm() is True
+def test_an_old_file_with_the_removed_setting_starts(tmp_path, monkeypatch, caplog):
+    """Issue #777: the arm's AI mode decides. The log says once that the old key is not used."""
     from lab_os import settings
 
-    field = settings.find("place:assistant_moves_arm")
-    assert field.kind == "bool" and field.default is False
+    monkeypatch.setattr(config, "active_dir", lambda: tmp_path)
+    monkeypatch.setattr(config, "_old_said", set())
+    (tmp_path / "place.yaml").write_text("name: x\nassistant_moves_arm: true\n")
+    for _ in range(3):
+        assert config.load_place().extra == {}
+    said = [r.getMessage() for r in caplog.records if "assistant_moves_arm" in r.getMessage()]
+    assert len(said) == 1 and "is not used any more" in said[0]
+    with pytest.raises(settings.SettingError):
+        settings.find("place:assistant_moves_arm")
 
 
 # ---------- on the fake arm ----------
@@ -163,8 +166,7 @@ async def desk(tmp_path, monkeypatch):
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
     task = asyncio.create_task(loop.run())
     venue = Venue("test", ("fake-arm",), True, ai_tools={"deg_per_s": 900})
-    on = {"on": True}
-    d = ArmDesk(RobotTools(loop, venue, {"ws": None}), enabled=lambda: on["on"])
+    d = ArmDesk(RobotTools(loop, venue, {"ws": None}))
     d.robot.cameras = lambda: [STAND, WRIST]
     d.robot.detector = NoModel()
 
@@ -172,7 +174,7 @@ async def desk(tmp_path, monkeypatch):
         return {}
 
     d.robot.take_pictures = no_pictures
-    d.shot, d.on = shot, on
+    d.shot = shot
     yield d
     task.cancel()
 
@@ -239,10 +241,9 @@ async def test_offered_only_when_on_and_on_the_brains_computer(desk):
     desk.robot.venue = replace(desk.robot.venue, public=True)  # a hallway screen's venue
     assert desk.tools(local=True) == []
     desk.robot.venue = replace(desk.robot.venue, public=False)
-    desk.on["on"] = False
-    assert desk.tools(local=True) == []
+    PERMISSIONS._own = {desk.robot.name: READ_ONLY}  # the arm's AI mode decides (issue #777)
     result, _ = await desk.call(MOVE, True, '{"pose": "home"}')
-    assert result.startswith("Error") and desk.task is None  # nothing moved
+    assert "Read-only" in result and desk.task is None  # nothing moved
 
 
 async def test_move_the_arm_to_home(desk):
@@ -800,15 +801,13 @@ def ai_service(script: deque, seen: list):
     return app
 
 
-async def test_the_assistant_moves_the_arm_home_only_when_settings_allow(
+async def test_the_assistant_moves_the_arm_home_only_when_its_mode_permits(
     aiohttp_server,
     aiohttp_client,
     tmp_path,
     key,
     monkeypatch,
 ):
-    switch = {"on": False}
-    monkeypatch.setattr(config, "assistant_moves_arm", lambda: switch["on"])
     script, seen = deque(), []
     setup = setup_for(await aiohttp_server(ai_service(script, seen)))
     chat = Conversation(Assistant(), SpendLog(tmp_path / "spend"), setups=lambda: {"main": setup})
@@ -826,10 +825,12 @@ async def test_the_assistant_moves_the_arm_home_only_when_settings_allow(
     def offered(request) -> set[str]:
         return {t["function"]["name"] for t in request.get("tools") or []}
 
-    script.append(("words", "I can't move the arm."))
+    PERMISSIONS._own = {arm.name: READ_ONLY}
+    script.extend([("tool", MOVE, {"pose": "home"}), ("words", "I can't move the arm.")])
     await ask("move the arm to home")
-    assert not offered(seen[-1]) & {MOVE, HAND, LET_GO}  # off by default
-    switch["on"] = True
+    result = next(m["content"] for m in reversed(seen[-1]["messages"]) if m["role"] == "tool")
+    assert "Read-only" in result and not app[TOOLS].calls.entries
+    PERMISSIONS._own = {}
     script.extend([("tool", MOVE, {"pose": "home"}), ("words", "Going home.")])
     await ask("Hey Jarvis, move the arm to home")
     assert offered(seen[-2]) >= {MOVE, HAND, LET_GO}

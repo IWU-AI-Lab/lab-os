@@ -50,6 +50,7 @@ from lab_os.ai.tools import (
 )
 from lab_os.asker import AskingScreen, drive_taken
 from lab_os.new_arm import StartArm, started_on
+from lab_os.permissions import AiRequest, ai_request
 from lab_os.personas import Persona
 from lab_os.stops import MARKS
 from lab_os.term import ROUTINE
@@ -270,6 +271,25 @@ def refused_rules(refused: dict[str, str]) -> str:
         if names:
             lines.append(f"- {MISSING[need]}: {', '.join(names)}")
     return "\n".join(lines)
+
+
+async def _said_while(running: asyncio.Future, words: asyncio.Queue) -> AsyncIterator[str]:
+    """What must be said while this call runs (the question of the AI mode Ask, issue #777). It ends
+    with the call; closed before (the page went away), it cancels the call."""
+    get = None
+    try:
+        while not running.done():
+            get = asyncio.ensure_future(words.get())
+            await asyncio.wait({running, get}, return_when=asyncio.FIRST_COMPLETED)
+            if get.done():
+                yield get.result()
+    finally:
+        if get is not None:
+            get.cancel()
+        if not running.done():
+            running.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await running
 
 
 class Conversation:
@@ -547,7 +567,7 @@ class Conversation:
         answer_in: str | None = None,
         local: bool = False,
         device: str = "",
-        may_drive: Callable[[], bool] = lambda: False,
+        may_drive: Callable[..., bool] = lambda robot="": False,
         address: str = "",
         link=None,
     ) -> AsyncIterator[dict]:
@@ -555,10 +575,11 @@ class Conversation:
         this page), done or error. Never raises for AI trouble: an error event carries the
         sentence to show. `pages`: what the asking page can show ({id: title}); none = no
         open_page tool. `local`: asked on the brain's own computer (visitor mode's tools). `device`:
-        the screen that asked: only it shows thinking and speaking (quick job 58). `may_drive`:
-        whether that screen may drive now; Full Access gives no more than that (issue #626). A
-        question from another screen runs inside `asked_by` (issue #653). `address` and `link` (its
-        voice connection, for a spoken question): where an AI task's result goes (issue #659)."""
+        the screen that asked: only it shows thinking and speaking (quick job 58).
+        `may_drive(robot)`: whether that screen may drive the robot now ("": at least one); Full
+        Access gives no more than that (issue #626). A question from another screen runs inside
+        `asked_by` (issue #653). `address` and `link` (its voice connection, for a spoken question):
+        where an AI task's result goes (issue #659)."""
         text = text.strip()
         pages = clean_pages(pages)
         if not text:
@@ -594,8 +615,15 @@ class Conversation:
         full = bool(self.tools and self.tools.full_access())
         max_rounds = FULL_ACCESS_ROUNDS if full else MAX_TOOL_ROUNDS
 
-        def has(need: str) -> bool:
-            return local or (need == DRIVE and may_drive())
+        def has(need: str, robot: str = "") -> bool:
+            return local or (need == DRIVE and may_drive(robot))
+
+        # one yes of a person is for this question (issue #777). A spoken question's screen also
+        # hears what the AI wants to do
+        aloud: asyncio.Queue[str] = asyncio.Queue()
+        name = self.display_name or "The assistant"
+        say = aloud.put_nowait if link is not None else None
+        wants = AiRequest(name, text, device, say=say)
 
         tools = await self.tools.openai_tools(skip=action_names, has=has) if self.tools else []
         if self.tools and self.tools.refused:
@@ -612,7 +640,7 @@ class Conversation:
         if task_tool:
             task_name = task_tool["function"]["name"]
             tools, moves = [*tools, task_tool], moves | {task_name}
-        screen = AskingScreen(lambda: has(DRIVE), device, address, link)
+        screen = AskingScreen(lambda robot: has(DRIVE, robot), device, address, link)
         over = asyncio.get_running_loop().create_future()  # this turn's end: was it all sent?
         welcomed = False  # visitor mode started this turn: its answer is the welcome
         error, completed, rounds = None, False, 0
@@ -659,6 +687,8 @@ class Conversation:
                 started = False  # this round started an AI task
                 for call in reply.tool_calls:
                     yield {"type": "tool", "name": call.name}
+                    running = None  # a call that can wait for a person's answer
+                    robot = self.tools.robot_of(call.name, call.arguments) if self.tools else ""
                     if call.name in moves and MARKS.ended(began=began):
                         only_pages = False
                         with MARKS.request(began):
@@ -667,7 +697,7 @@ class Conversation:
                     elif call.name in moves and arm is not None and arm.replaced:
                         only_pages = False
                         result = REPLACED
-                    elif drive_taken() and (
+                    elif drive_taken(robot) and (
                         call.name == task_name or (self.tools and self.tools.needs_drive(call.name))
                     ):
                         only_pages = False
@@ -686,16 +716,9 @@ class Conversation:
                         result = await self._think_hard(strong, call.arguments)
                     elif call.name == task_name:
                         only_pages = False
-                        with MARKS.request(began):
-                            result, line = self.tasks.call(call.arguments, screen, over)
-                        if line:  # the brain says it, so it is always said, before the robot moves
-                            started = True
-                            line = f" {line}" if answer and not answer[-1].isspace() else line
-                            answer += line
-                            if self.assistant.state != "speaking":
-                                self.assistant.set("speaking", 1.0)
-                                yield {"type": "state", "state": "speaking"}
-                            yield {"type": "text", "text": line}
+                        with ai_request(wants), MARKS.request(began):
+                            work = self.tasks.call(call.arguments, screen, over)
+                            running = asyncio.ensure_future(work)
                     elif call.name == CALC:
                         only_pages = False
                         result = await asyncio.to_thread(calc_answer, call.arguments)
@@ -713,20 +736,49 @@ class Conversation:
                             result = f"Error: not a page here (one of: {', '.join(pages)})."
                     elif call.name in action_names:
                         only_pages = False
-                        with MARKS.request(began):
-                            result, events = await self.actions.call(
+                        with ai_request(wants), MARKS.request(began):
+                            work = self.actions.call(
                                 call.name, local, call.arguments, screen=screen
                             )
-                        for ev in events:
-                            welcomed = welcomed or (ev["type"] == "venue" and ev.get("visitors"))
-                            yield ev
+                            running = asyncio.ensure_future(work)
                     elif self.tools:
                         only_pages = False
-                        with started_on(arm), MARKS.request(began):
-                            result = await self.tools.call(call.name, call.arguments)
+                        with started_on(arm), ai_request(wants), MARKS.request(began):
+                            work = self.tools.call(call.name, call.arguments)
+                            running = asyncio.ensure_future(work)
                     else:
                         only_pages = False
                         result = f"Error: {call.name!r} isn't a tool you have."
+                    lines = []  # what the brain itself says now
+                    if running is not None:
+                        async with contextlib.aclosing(_said_while(running, aloud)) as asked:
+                            async for question in asked:
+                                line = f"{question} Press Allow or Don't Allow. "
+                                line = f" {line}" if answer and not answer[-1].isspace() else line
+                                answer += line
+                                if self.assistant.state != "speaking":
+                                    self.assistant.set("speaking", 1.0)
+                                    yield {"type": "state", "state": "speaking"}
+                                yield {"type": "text", "text": line}
+                        result = running.result()
+                        if call.name == task_name:
+                            result, line = result
+                            lines = [line] if line else []
+                        elif call.name in action_names:
+                            result, events = result
+                            for ev in events:
+                                welcomed = welcomed or (
+                                    ev["type"] == "venue" and ev.get("visitors")
+                                )
+                                yield ev
+                    for line in lines:  # always said, before the robot moves
+                        started = True
+                        line = f" {line}" if answer and not answer[-1].isspace() else line
+                        answer += line
+                        if self.assistant.state != "speaking":
+                            self.assistant.set("speaking", 1.0)
+                            yield {"type": "state", "state": "speaking"}
+                        yield {"type": "text", "text": line}
                     sent.append({"role": "tool", "tool_call_id": call.id, "content": result})
                 if started and len(reply.tool_calls) == 1:
                     break  # nothing more to say

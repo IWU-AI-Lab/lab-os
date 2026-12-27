@@ -40,7 +40,8 @@ export function limitedBy(s) {
 }
 
 /** A Max Speed box for each robot, in `el`: the robot's own Max Speed. With two arms, each has its name. say(text)
- * gets why a change failed. Returns { show(states, mayChange) }, as the slider's. */
+ * gets why a change failed. Returns { show(states, mayChange, only) }, as the slider's;
+ * `only`: the robots that this screen may change, when it is not all of them (one of two arms). */
 export function maxSpeedBoxes(el, say = () => {}) {
   let boxes = [], shown = "";
   async function change(robot, value) {
@@ -60,7 +61,7 @@ export function maxSpeedBoxes(el, say = () => {}) {
       const label = document.createElement("label"), name = document.createElement("span");
       const input = document.createElement("input"), unit = document.createElement("span"), line = document.createElement("small");
       label.className = "max-speed";
-      label.title = "The highest that Speed can be, for a person and for an AI. An AI can lower it, but it cannot raise it.";
+      label.title = "The highest that Speed can be, for a person and for an AI. An AI can lower it. To raise it, the AI asks you each time.";
       name.textContent = states.length > 1 ? `Max Speed ${robot}` : "Max Speed";
       Object.assign(input, { type: "number", min: 1, max: 100, step: 1, inputMode: "numeric" });
       unit.textContent = "%";
@@ -71,7 +72,7 @@ export function maxSpeedBoxes(el, say = () => {}) {
     });
   }
   return {
-    show(states, mayChange = true) {
+    show(states, mayChange = true, only = null) {
       if (!states?.length) {
         for (const b of boxes) b.input.disabled = true;
         return;
@@ -79,7 +80,7 @@ export function maxSpeedBoxes(el, say = () => {}) {
       const names = JSON.stringify(states.map((s) => s.robot));
       if (names !== shown) { shown = names; build(states); }
       states.forEach((s, i) => {
-        boxes[i].input.disabled = !mayChange;
+        boxes[i].input.disabled = !mayChange || (!!only && !only.includes(s.robot));
         boxes[i].box.show(pct(s.max_speed));
         boxes[i].line.textContent = limitedBy(s);
       });

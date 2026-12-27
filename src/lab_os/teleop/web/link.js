@@ -14,10 +14,11 @@ import { createStop } from "/web/stop.js";
 const links = {};
 const ARM_TYPES = ["arm_command", "arm_stop", "arm_resume"];
 
-/** The `watch` message for these listeners (docs/dev/protocol.md). */
-export function watchMessage(listeners) {
+/** The `watch` message for these listeners (docs/dev/protocol.md). `questions`: {questions, device}, for a page that
+ *  shows the questions of an AI (issue #777). */
+export function watchMessage(listeners, questions = null) {
   const has = (t) => (listeners[t] || []).length > 0;
-  return { type: "watch", status: has("status"), arm: ARM_TYPES.some(has) };
+  return { type: "watch", status: has("status"), arm: ARM_TYPES.some(has), ...questions };
 }
 
 /** The link that this page has opened (the input page's first), or undefined. */
@@ -29,7 +30,7 @@ export function getLink(role = "input") {
   const url = `${scheme}://${location.host}/ws${role === "input" ? "" : `?role=${role}`}`;
   const listeners = {};
   const emit = (type, msg) => (listeners[type] || []).forEach((fn) => fn(msg));
-  let ws = null, told = "", retry = 0;
+  let ws = null, told = "", retry = 0, asks = null;
   let lastStops = null; // the brain sends `stops` only when it changed: a later listener gets the last one
   function send(obj) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
@@ -40,7 +41,7 @@ export function getLink(role = "input") {
 
   // tell the brain what this page uses, again when it changes (a module that shows the arm opens later)
   function tellWatch() {
-    const text = JSON.stringify(watchMessage(listeners));
+    const text = JSON.stringify(watchMessage(listeners, asks));
     if (text === told || !ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(text);
     told = text;
@@ -87,6 +88,11 @@ export function getLink(role = "input") {
   links[role] = {
     send,
     stops,
+    /** This page shows the questions of an AI, as "ai", "hub" or "page" (/web/ai-question.js). */
+    showsQuestions(kind, device) {
+      asks = { questions: kind, device };
+      tellWatch();
+    },
     on(type, fn) {
       (listeners[type] ||= []).push(fn);
       if (type === "stops" && lastStops) fn(lastStops);

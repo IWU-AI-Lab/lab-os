@@ -10,7 +10,7 @@ import pytest
 from test_hub_server import SRC, make_app
 from test_robot_tools import FAST
 
-from lab_os import config, plugins
+from lab_os import config, permissions, plugins
 from lab_os.asker import for_task_robot
 from lab_os.devices import Device, Registry
 from lab_os.hub.server import BRAIN, SPEED_DESK, TOOLS
@@ -20,7 +20,6 @@ from lab_os.plugins.base import RobotPlugin
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.ros2.driver import FAKE_SETTINGS, Ros2Desk, Ros2Robot
 from lab_os.robots.fake import FakeArm
-from lab_os.speed_desk import ONLY_A_PERSON
 from lab_os.speeds import FILE, LIMITS
 from lab_os.teleop import server as teleop
 from lab_os.teleop.loop import InputState, Motion, TeleopLoop
@@ -385,13 +384,14 @@ async def test_the_master_max_speed_is_valid_at_once_and_kept(aiohttp_client):
 # ---- the AI ----
 
 
-async def test_an_ai_lowers_max_speed_and_cannot_raise_it():
+async def test_an_ai_lowers_max_speed_and_raises_it_only_with_a_yes(monkeypatch):
+    monkeypatch.setattr(permissions, "ANSWER_S", 0.1)  # nobody answers: no (issue #777)
     app = lab_app()
     for robot in ("fake-arm", "fake-raspbot"):
         out = await ai_sets(app, robot, 40)
         assert out["max_speed_pct"] == 40 and "message" not in out
         assert LIMITS.own(robot) == 0.4
-        with pytest.raises(Exception, match=ONLY_A_PERSON):
+        with pytest.raises(Exception, match="Nobody answered"):
             await ai_sets(app, robot, 41)
         assert LIMITS.own(robot) == 0.4
         for bad in (0, 101, float("nan")):

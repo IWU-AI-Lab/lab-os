@@ -12,10 +12,11 @@ from lab_os.asker import ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.devices import load_registry
 from lab_os.hub.app_state import BRAIN, TOOLS, TOOLS_LEFT, TOOLS_PROJECT, WAVES, Brain
 from lab_os.hub.visitors import robots_here, spoken_name
+from lab_os.permissions import CHANGE_MODE, DEFAULT, PERMISSIONS, READ_ONLY, no_question
 from lab_os.speed_desk import MASTER_ONLY_A_PERSON
 from lab_os.speeds import LIMITS
 from lab_os.teleop.cli import LEFT_FAKE, teleop_floor_m
-from lab_os.teleop.server import LOOP, is_local, json_object
+from lab_os.teleop.server import LOOP, STOP_DESK, is_local, json_object
 from lab_os.tools.robot import Refused
 from lab_os.venues import Venue, load_venue, visitors_venue_name
 
@@ -98,6 +99,8 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
         return 403, {"ok": False, "message": VISITORS_SETTINGS}
     if by and key == settings.MASTER_MAX_SPEED:  # an AI's tool (issue #776)
         return 403, {"ok": False, "message": MASTER_ONLY_A_PERSON}
+    if by and key == settings.AI_MODE:  # an AI never changes what an AI may do (issue #777)
+        return 403, {"ok": False, "message": CHANGE_MODE}
     venue = brain.venue.name
     try:
         running = await asyncio.to_thread(brain.running_values, venue)  # before the change
@@ -112,7 +115,7 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
         return 500, {"ok": False, "message": msg}
     field = settings.find(key)
     log.info("setting %s = %r (from %s)", key, value, by or "the settings page")
-    _use_master(key, value)
+    await _use_now(app, key, value)
     needed = _note_restart(brain, field, value, running)
     return 200, {
         "ok": True,
@@ -124,10 +127,16 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
     }
 
 
-def _use_master(key: str, value) -> None:
-    """The Master Max Speed is valid at once, for every robot."""
+async def _use_now(app: web.Application, key: str, value) -> None:
+    """The Master Max Speed is valid at once, for every robot, and so is the default AI mode."""
     if key == settings.MASTER_MAX_SPEED:
         LIMITS.set_master(value / 100)
+    if key == settings.AI_MODE:
+        PERMISSIONS.set_default(value)
+        if value == READ_ONLY:
+            desk = app[STOP_DESK]
+            robots = [n for n in desk.names() if PERMISSIONS.own(n) == DEFAULT]
+            await desk.end_ai_moves(robots, "AI Control of Robots: Read-only")
 
 
 def _note_restart(brain: "Brain", field: settings.Field, value, running: dict) -> dict:
@@ -161,7 +170,7 @@ async def api_settings_reset(request: web.Request) -> web.Response:
             field = settings.find(key)
             out[key] = await asyncio.to_thread(settings.reset, key, venue)
             _note_restart(brain, field, out[key], running)
-            _use_master(key, out[key])
+            await _use_now(request.app, key, out[key])
             log.info("setting %s back to its default %r (from the settings page)", key, out[key])
     except settings.SettingError as e:
         return web.json_response({"ok": False, "message": str(e), "values": out}, status=400)
@@ -242,6 +251,12 @@ WAVE_REFUSED = {
 }
 
 
+async def visitors_wave(app: web.Application) -> None:
+    """The wave for the visitors, with no question in the AI mode Ask (issue #777)."""
+    with no_question(app[TOOLS].name):
+        await _wave(app)
+
+
 async def _wave(app: web.Application) -> None:
     """Check the wave can run (raises ValueError with a sentence), then play it in the
     background: the answer doesn't wait for the arm."""
@@ -259,7 +274,9 @@ async def _wave(app: web.Application) -> None:
     async def play():
         try:
             out = await tools.call("wave")
-            if out.get("result") == "stopped" and drive_taken():  # the answer is over: said alone
+            if out.get("result") == "stopped" and drive_taken(
+                tools.name
+            ):  # the answer is over: said alone
                 await app[BRAIN].voice.say_text(DRIVE_TAKEN, address=ASKER.get().address)
         except Exception as e:  # refused after all, or the arm stopped answering: logged
             log.warning("wave: %s", e)

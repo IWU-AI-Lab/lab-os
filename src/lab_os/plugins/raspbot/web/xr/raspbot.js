@@ -496,7 +496,7 @@ export class RaspbotModule {
     else if (fresh) ({ text, bad } = this.said);
     else if (!s) text = "Connecting to the brain…";
     else if (!s.connected) { text = s.message || `${s.name} is not connected.`; bad = true; }
-    else if (!s.may_drive) { text = `View only: ${s.address || "this headset"} is not in drive_from.`; bad = true; }
+    else if (!s.may_drive) { text = `View only: the Command Center does not permit ${s.name} for ${s.address || "this headset"}.`; bad = true; }
     else {
       // the Raspbot Control page's words, with capital letters (quick jobs 53, 153): "Free", "You", "Another page"
       const who = { free: "Free", you: "You", other: "Another page" }[s.control] || "Free";

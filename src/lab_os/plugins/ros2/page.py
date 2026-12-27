@@ -10,8 +10,8 @@ Messages (docs/dev/protocol.md → "The ROS 2 Control page"): {"type": "drive", 
 {"type": "set_speed", "speed": 0 … 1}. The brain sends {"type": "ros2_status",
 ...} and {"type": "error", "message": ...}.
 
-Who may drive: the same rule as the Raspbot. A page on this computer, or from an address in
-`drive_from`, drives the real robot; any other page watches. An open page follows a change of
+Who may drive: the same rule as the Raspbot. A page on this computer, or on a screen that may drive
+this robot, drives the real robot; any other page watches. An open page follows a change of
 May drive at once (issue #624). While the venue does not permit motion, no page drives.
 The fake robot may be driven from anywhere. STOP and Resume come over /ws, as from every page
 (`lab_os.stop_desk`, issue #750).
@@ -29,13 +29,7 @@ from aiohttp import WSMsgType, web
 from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.plugins.ros2.fake import FakeRosbridge
-from lab_os.teleop.server import (
-    DRIVE_FROM,
-    MOTION_ALLOWED,
-    ROBOT_PAGES,
-    SPEED_DESK,
-    is_local,
-)
+from lab_os.teleop.server import MOTION_ALLOWED, ROBOT_PAGES, SPEED_DESK, robot_may_drive
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +40,7 @@ STATUS_S = 0.2
 
 def may_drive(request: web.Request) -> bool:
     desk = request.app[ROS2]
-    return desk.robot.is_fake or is_local(request) or request.remote in request.app[DRIVE_FROM]
+    return robot_may_drive(request, desk.name, desk.robot.is_fake)
 
 
 async def ros2_ws(request: web.Request) -> web.WebSocketResponse:

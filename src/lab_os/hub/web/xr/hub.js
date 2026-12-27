@@ -24,6 +24,7 @@
 // Units: metres in the stage's space (you at the origin, -z ahead).
 import * as THREE from "three";
 import { ALL, pressStop, unsentStops } from "/web/stops.js";
+import { QuestionWindow } from "/web/ai-question-xr.js";
 import { resumePlane, stopLine } from "/web/stops-xr.js";
 import { C, GLOW, CanvasPlane, FONT, arrive, clamp, glowText, icon, rgba, spaced } from "./draw.js";
 import { minimal } from "./look.js";
@@ -157,6 +158,10 @@ export class HubView {
     onCurve(this.all, 0, 0.9);
     this.all.add(this.allLine, this.allResume);
     this.group.add(this.all);
+    // the question of an AI (issue #777), in front of every page: Allow or Don't Allow
+    this.question = new QuestionWindow();
+    this.question.group.position.set(0, -0.15, -1.15);
+    this.place.add(this.question.group);
     // the assistant opens pages here when asked (decision 2026-11-14)
     this.ask.pages = () => this.pagesHere();
     this.ask.onOpen = (id) => this.showPage(id, this.ask.now?.() ?? performance.now());
@@ -277,6 +282,9 @@ export class HubView {
   /** What the pointer can land on. */
   targets() {
     if (this.menu.mesh.visible) return [this.menu.mesh]; // ⏻'s menu: choose, or press beside it
+    return [...this.question.targets(), ...this._pageTargets()];
+  }
+  _pageTargets() {
     if (this.mode === "details") return [this.page.mesh, this.pageBar.mesh];
     if (this.mode === "settings") return [this.settings.mesh, this.setBar.mesh];
     // Arm Control has its own Back and Exit beside its status box (quick job 102), and Raspbot Control on its
@@ -346,6 +354,7 @@ export class HubView {
     }
     if (!hit) return null;
     const w = hit.what;
+    if (w.kind === "answer") { hit.obj.userData.press(); this.sfx.blip(); return null; }
     if (["back", "settings", "module", "open"].includes(w.kind) && this.refuse(now)) return null;
     if (w.kind === "lock") { this.lockSaid = now; return null; }
     if (w.kind === "power") { this.sfx.blip(); this.openMenu(hit.obj); return null; }
@@ -558,6 +567,7 @@ export class HubView {
       else if (h.what.kind === "module") o.hover = true;
       else if (h.what.kind === "ask") askHover = true;
     }
+    this.question.step(hits);
     // a module: the hub steps back (hidden), the module's view and its tab come forward
     if (this.menu.mesh.visible) this.menu.paint();
     const inModule = this.mode === "module";

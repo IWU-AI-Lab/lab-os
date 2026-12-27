@@ -4,7 +4,7 @@
 // streams can use up the browser's connections.
 //   pressStop(["raspbot1"])        a STOP: robots' names, AI or ALL. No answer: "STOP not sent" (/web/stop.js)
 //   sentStop(link, targets, number)   a STOP that went out in another message of this link, with its number
-//   pressResume(["raspbot1"])      its Resume; the brain takes it only from a screen that may drive
+//   pressResume(["raspbot1"])      its Resume; the brain takes it only from a screen that may drive that robot
 //   onStops(fn)                    fn(state) now, and at each change; state is null before the brain's first word
 //   stopState(targets)             {stopped, said, failed, warning, name}: these targets together
 //   stopButton(btn, targets, how)  a STOP button of the page: its words, its Resume beside it, and the line under it
@@ -19,7 +19,7 @@ import { unsent } from "/web/stop.js";
 import { STOP_FAILED } from "/web/words.js";
 
 export const ALL = "all", AI = "ai";
-export const NO_RESUME = "Only a screen that may drive can press Resume.";
+export const NO_RESUME = "Only a screen that may drive this robot can press its Resume. Resume All and Resume AI need every connected robot.";
 
 let link = null, state = null;
 const listeners = new Set();
@@ -80,7 +80,9 @@ export function stopState(targets) {
     failed: failed.length ? (many ? STOP_FAILED.replace(":", ` on ${failed.join(" and ")}:`) : STOP_FAILED) : "",
     said: lines("said").join(". "),
     warning: lines("warning").join(" "),
-    mayResume: !!state?.may_resume,
+    // this screen may drive that robot; for Resume All and Resume AI, every connected one (issue #777). With two
+    // arms, one is enough: the brain resumes only the arms that this screen may drive
+    mayResume: targets.some((t) => state?.may_resume?.[t]),
   };
 }
 

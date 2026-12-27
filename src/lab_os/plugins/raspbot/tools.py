@@ -21,7 +21,8 @@ raspbot_drive does, with the same checks and the same log entry, so `run_program
 drive takes a camera picture before and after (in the AI tool log).
 
 The AI chooses its speed, up to Max Speed and a person's Speed slider (issue #665). It can lower Max
-Speed with the tool set_max_speed, for every robot; only a person can raise it (issue #776)."""
+Speed with the tool set_max_speed, for every robot; to raise it, a person
+says yes each time (issue #777)."""
 
 import asyncio
 import contextlib
@@ -921,8 +922,8 @@ def add_raspbot_tools(
         speed_pct: the speed, from 1 (slow) to speed_limit_pct (raspbot_status). Without it,
         the speed stays as it is (or goes up to the lowest that moves the car); you start at 25. A
         person can change the speed at any time, also during a move. You can lower Max Speed
-        (set_max_speed), but only a person can raise it: when the task needs more speed, say so in
-        words ("Please raise Max Speed to 60 %.")."""
+        (set_max_speed). When the task needs more speed, raise it with the same tool: the brain asks
+        a person each time."""
         mark_ai_tool(ctx)
         return await run("drive", direction=direction, cm=cm, speed_pct=speed_pct)
 

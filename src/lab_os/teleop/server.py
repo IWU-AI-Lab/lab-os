@@ -20,14 +20,17 @@ over, never grabbed. While the AI tools move the arm (lab_os.tools), they have c
 teleop input is ignored, except A/X: they are STOP from any page, at any time (issue #628).
 
 STOP and Resume (issue #750): any page, monitors included, can send `stop` with its targets: robots'
-names, "ai" or "all". `lab_os.stop_desk` does it. `resume` counts only from a screen that may drive.
-Every page of every robot sends them here, and gets the `stops` message: what is stopped and by
-which button, what is not confirmed, and the words near each STOP that lets an arm go limp.
+names, "ai" or "all". `lab_os.stop_desk` does it. `resume` counts only from a screen that may drive
+that robot (Resume All and Resume AI: every robot that is connected). Every page of every robot
+sends them here, and gets the `stops` message: what is stopped and by which button, what is not
+confirmed, and the words near each STOP that lets an arm go limp.
 
 `local_control_only` (the brain sets it for a real arm served to the network): input pages from
 other computers are watchers, so another screen can show the hub and the arm but only STOP it.
 Control stays with this computer (and the Quest over `adb reverse`, which arrives as localhost),
-plus the addresses in `drive_from` (`lab-os serve --drive-from pi01`: the builder's own screens).
+plus the screens in `drive_from` (`lab-os serve --drive-from pi01`: the builder's own screens), each
+for all robots or for some (`lab_os.permissions`, issue #777). A screen that may drive one of two
+arms drives only that one (`TeleopLoop.barred`).
 The rule holds for open pages too (issue #624): when the brain takes a real arm after the start
 (`only_listed_drive`), or when the Command Center changes May drive (`check_drivers`), each page
 becomes view-only or may drive at once. A page that drove and may not any more lets go: the robot
@@ -50,19 +53,20 @@ import contextlib
 import json
 import logging
 import time
-from collections import deque
-from collections.abc import Awaitable, Callable
+from collections import Counter, deque
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from pathlib import Path
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
-from lab_os import REPO_ROOT
+from lab_os import REPO_ROOT, config
 from lab_os import plugins as robot_plugins
 from lab_os.asker import Asker
+from lab_os.permissions import PERMISSIONS, SCREEN, DriveFrom, View
 from lab_os.plugins.base import NO_MOTION
 from lab_os.speed_desk import SpeedDesk
 from lab_os.stop_desk import StopDesk
-from lab_os.stops import ALL
+from lab_os.stops import AI, ALL, MARKS
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.messages import XRFrame, parse_frame, parse_joint_frame
 from lab_os.teleop.recording import Recorder
@@ -77,7 +81,7 @@ STOPS_S = 0.25  # how often the `stops` message is made; at once after a press
 WATCH_HZ = 25  # arm_command to a page that doesn't drive: at most this many a second (454)
 MAX_WAITING = 100  # one page's queued messages, at most (a page that reads nothing)
 # a queued one is replaced by a newer one of its arm
-NEWEST_ONLY = ("status", "arm_command", "stops")
+NEWEST_ONLY = ("status", "arm_command", "stops", "ai_questions")
 ARM_MESSAGES = ("arm_command", "arm_stop", "arm_resume")  # a page with `"arm": false` gets none
 CLOSE_WAIT_S = 1.0  # at most this long for the pages to answer the close, when the server stops
 
@@ -106,8 +110,10 @@ OFF_TELL_S = 0.2  # time for the broadcaster to send brain_off before the socket
 # {"on": bool}: a dict, because a real arm plugged in after the start turns it on (issue #624)
 LOCAL_CONTROL_ONLY = web.AppKey("local_control_only", dict)
 MOTION_ALLOWED = web.AppKey("motion_allowed", Callable[[], bool])  # the venue permits motion now
-# each open page that asked to drive the arm → may its computer drive a real arm now?
-ARM_PAGES = web.AppKey("arm_pages", dict)
+# each open page that asked to drive the arms → may its screen drive the arm of this name now?
+ARM_PAGES = web.AppKey("arm_pages", dict[web.WebSocketResponse, Callable[[str], bool]])
+# each open page that shows the questions of an AI → what it is (its `watch` message; issue #777)
+VIEWS = web.AppKey("views", dict[web.WebSocketResponse, View])
 # each open page of a plug-in's own robot → its check, run when May drive changes: a page that may
 # not drive any more lets go of its robot (issue #624)
 ROBOT_PAGES = web.AppKey("robot_pages", dict[web.WebSocketResponse, Callable[[], Awaitable[None]]])
@@ -119,10 +125,12 @@ LINKS = web.AppKey("links", dict)
 # a page on another computer that may only watch → its address, for the line that says how to let
 # it drive (quick job 95)
 WATCHERS = web.AppKey("watchers", dict)
-DRIVE_FROM = web.AppKey("drive_from", set)  # other computers' addresses that may drive
-# (a set: the Command Center changes it while the brain runs, quick job 134)
-# each screen's address that started an AI request → how many times it lost May drive (issue #653)
-DRIVE_LOST = web.AppKey("drive_lost", dict[str, int])
+# the robots that each other screen may drive, by its address (the Command Center changes it while
+# the brain runs): the same as `PERMISSIONS.screens`
+DRIVE_FROM = web.AppKey("drive_from", DriveFrom)
+# each screen's address that started an AI request → how many times it lost each robot, and with ""
+# its last one (issue #653)
+DRIVE_LOST = web.AppKey("drive_lost", dict[str, Counter])
 LOOPBACK = ("127.0.0.1", "::1")
 
 
@@ -143,17 +151,33 @@ def is_local(request: web.Request) -> bool:
     return remote in LOOPBACK or remote.startswith("::ffff:127.")
 
 
-def screen_may_drive(request: web.Request) -> bool:
-    """The page's screen may drive a real robot now: this computer, or one with May drive."""
-    return is_local(request) or (request.remote or "") in request.app[DRIVE_FROM]
+def screen_may_drive(request: web.Request, robot: str = "") -> bool:
+    """The page's screen has the permission for this robot now: this computer, or a screen that a
+    person gave it to in the Command Center. No robot: for at least one."""
+    return is_local(request) or request.app[DRIVE_FROM].drives(request.remote or "", robot)
 
 
-def robot_may_drive(request: web.Request, fake: bool | None) -> bool:
+def robot_may_drive(request: web.Request, robot: str, fake: bool | None = None) -> bool:
     """The page's screen may drive this robot now. `fake`: a plug-in's robot is a fake one, which
-    every screen may drive; None: the arms, with Arm Control's rule."""
+    every screen may drive; None: an arm, with Arm Control's rule."""
     if fake is None:
         fake = not request.app[LOCAL_CONTROL_ONLY]["on"]
-    return fake or screen_may_drive(request)
+    return fake or screen_may_drive(request, robot)
+
+
+def may_resume(request: web.Request, target: str) -> bool:
+    """The page's screen may press this Resume: a robot's own needs that robot. Resume All and
+    Resume AI need every robot that is connected."""
+    if target not in (ALL, AI):
+        return screen_may_drive(request, target)
+    app = request.app
+    if is_local(request):
+        return True
+    # the software arm that stands in while no arm is plugged in is no robot of this lab
+    stand_in = not app[LOCAL_CONTROL_ONLY]["on"] and not config.simulating()
+    arm = app[LOOP].arm.name if stand_in else ""
+    needed = [n for n in app[STOP_DESK].connected() if n != arm]
+    return screen_may_drive(request) and all(screen_may_drive(request, n) for n in needed)
 
 
 def asker_of(request: web.Request) -> Asker | None:
@@ -162,7 +186,7 @@ def asker_of(request: web.Request) -> Asker | None:
     if is_local(request):
         return None
     address, lost = request.remote or "", request.app[DRIVE_LOST]
-    lost.setdefault(address, 0)
+    lost.setdefault(address, Counter())
     return Asker(address, lambda: lost[address])
 
 
@@ -308,13 +332,34 @@ def _release_control(app: web.Application, ws) -> None:
     if app[CONTROL].get("ws") is ws:
         app[CONTROL]["ws"] = None
         app[LOOP].release()
+        for each in _arms(app):
+            each.barred = False
         log.info("control released")
 
 
+def _arms(app: web.Application) -> list[TeleopLoop]:
+    return [x for x in (app[LOOP], app[LOOP].left) if x is not None]
+
+
+def _drives_arm(app: web.Application, ws, arm: str) -> bool:
+    """This page may drive the arm of this name now."""
+    if not app[LOCAL_CONTROL_ONLY]["on"] or ws not in app[ARM_PAGES]:  # no page: the brain itself
+        return True
+    return app[ARM_PAGES][ws](arm)
+
+
+def _bar_arms(app: web.Application, ws) -> None:
+    """With two arms, this page drives only those that its screen may drive (issue #777)."""
+    for each in _arms(app):
+        each.barred = not _drives_arm(app, ws, each.arm.name)
+
+
 def check_arm_pages(app: web.Application) -> None:
-    """Who may drive the arm, for every open page, by the rule as it is now (issue #624)."""
-    for ws, listed in list(app[ARM_PAGES].items()):
-        may = listed() or not app[LOCAL_CONTROL_ONLY]["on"]
+    """Who may drive the arms, for every open page, by the rule as it is now (issue #624)."""
+    for ws in list(app[ARM_PAGES]):
+        may = any(_drives_arm(app, ws, x.arm.name) for x in _arms(app))
+        if app[CONTROL].get("ws") is ws:
+            _bar_arms(app, ws)  # one arm was taken away: it holds still in the loop's next tick
         if may == (ws in app[INPUTS]):
             continue
         if may:
@@ -332,19 +377,26 @@ def check_arm_pages(app: web.Application) -> None:
 
 
 def only_listed_drive(app: web.Application) -> None:
-    """The brain takes a real arm: from now on, only this computer and `drive_from` drive it."""
+    """The brain takes a real arm: from now on, only this computer and the screens that may drive
+    that arm drive it."""
     app[LOCAL_CONTROL_ONLY]["on"] = True
     check_arm_pages(app)
 
 
 async def check_drivers(app: web.Application) -> None:
     """`drive_from` changed: every open page of every robot follows it now (issue #624), and the
-    AI requests of a screen that may not drive any more end (issue #653)."""
-    for address in app[DRIVE_LOST]:
-        if address not in app[DRIVE_FROM]:
-            app[DRIVE_LOST][address] += 1
+    AI requests of a screen end for each robot that it may not drive any more (issue #653)."""
+    screens = app[DRIVE_FROM]
+    for address, lost in app[DRIVE_LOST].items():
+        for robot in {MARKS.body(name) for name in app[STOP_DESK].names()}:
+            if not screens.drives(address, robot):
+                lost[robot] += 1
+        if address not in screens:
+            lost[""] += 1
     check_arm_pages(app)
-    checks = [check() for check in list(app[ROBOT_PAGES].values())]
+    # each robot's desk by itself, so also a plug-in's robot whose page does not follow
+    checks = [desk.check_driver() for desk in app[STOP_DESK].desks()]
+    checks += [check() for check in list(app[ROBOT_PAGES].values())]
     for e in await asyncio.gather(*checks, return_exceptions=True):  # each robot on its own
         if isinstance(e, Exception):
             log.error("May drive changed, and a robot page's check failed", exc_info=e)
@@ -405,10 +457,18 @@ def _stop_buttons(app: web.Application, frame: XRFrame, ws, number: str) -> None
 
 
 def handle_message(
-    app: web.Application, raw: dict, ws=None, is_input: bool = True, may_resume: bool = True
+    app: web.Application,
+    raw: dict,
+    ws=None,
+    is_input: bool = True,
+    resumes: Callable[[str], bool] = lambda target: True,
+    changes: Callable[[str], bool] | None = None,
 ) -> bool:
     """Apply one message from a client. Returns False if it was ignored because another page has
-    control (so the caller can tell that page). `may_resume`: its screen may drive."""
+    control (so the caller can tell that page). `resumes(target)`: its screen may press this
+    Resume. `changes(arm)`: who asks may change this arm's Speed and mode (default: as for driving
+    it from this page)."""
+    changes = changes or (lambda arm: _drives_arm(app, ws, arm))
     loop = app[LOOP]
     kind = raw.get("type")
     if kind == "stop":  # from any page, monitors included
@@ -418,8 +478,8 @@ def handle_message(
             app[RECORDER].write(raw)
         return True
     if kind == "resume":
-        if may_resume:
-            app[STOP_DESK].resume(_targets(raw), _device(app, raw, ws))
+        if targets := [t for t in _targets(raw) if resumes(t)]:
+            app[STOP_DESK].resume(targets, _device(app, raw, ws))
         return True
     if kind == "hello":  # input pages and view-only ones (another screen's Quest) alike
         log.info("input page connected: %s", raw.get("agent", "?"), extra=ROUTINE)
@@ -438,6 +498,8 @@ def handle_message(
                 "status": bool(raw.get("status", True)),
                 "arm": bool(raw.get("arm", True)),
             }
+        if ws in app[LINKS]:
+            _keep_view(app, ws, raw)
         return True
     frame = None
     if kind == "xr_input":
@@ -460,6 +522,7 @@ def handle_message(
             log.info("control taken by an input page")
         elif control["ws"] is not ws:
             return False
+        _bar_arms(app, ws)
         loop.inputs.update(frame)
         if app[RECORDER]:
             app[RECORDER].write(raw)
@@ -470,12 +533,12 @@ def handle_message(
         if app[RECORDER]:
             app[RECORDER].write(raw)
     elif kind == "set_speed":  # the speed control; any input page on this computer
-        speed = loop.set_speed(float(raw["speed_scale"]))
+        speed = loop.set_speed(float(raw["speed_scale"]), changes)
         log.info("speed scale set to %s", speed)
         if app[RECORDER]:
             app[RECORDER].write(raw)
     elif kind == "set_mode":  # hand → arm: relative or 1:1; any input page on this computer
-        mode = loop.set_mode(str(raw.get("mode")))
+        mode = loop.set_mode(str(raw.get("mode")), changes)
         log.info("teleop mode set to %s", mode)
         if app[RECORDER]:
             app[RECORDER].write(raw)
@@ -484,19 +547,39 @@ def handle_message(
     return True
 
 
-async def _tell_stops(request: web.Request, queue: PageQueue) -> None:
-    """Send this page the `stops` message each time it changed, at once after a press."""
-    desk, last = request.app[STOP_DESK], None
+def _keep_view(app: web.Application, ws, raw: dict) -> None:
+    """The page shows the questions of an AI (`"questions": "ai" | "hub" | "page"`)."""
+    kind = raw.get("questions")
+    if kind not in ("ai", "hub", "page"):
+        app[VIEWS].pop(ws, None)
+        return
+    link = app[LINKS][ws]
+    device = str(raw.get("device") or "")[:32]
+    app[VIEWS][ws] = View(kind, device, link["remote"], link["local"])
+    app[STOP_DESK].tell()
+
+
+async def _tell_stops(request: web.Request, ws, queue: PageQueue) -> None:
+    """Send this page the `stops` message each time it changed, at once after a press, and the
+    questions of an AI that it shows (`ai_questions`, issue #777)."""
+    app = request.app
+    desk, last, asked = app[STOP_DESK], None, []
     while True:
         changed = desk.changed
         try:
-            msg = desk.state() | {"may_resume": screen_may_drive(request)}
+            msg = desk.state()
+            msg["may_resume"] = {t: may_resume(request, t) for t in (ALL, AI, *msg["robots"])}
         except Exception:  # one bad answer must not end it
             log.exception("the STOP state failed")
         else:
             if msg != last:
                 last = msg
                 queue.put(msg, json.dumps(msg))
+        questions = PERMISSIONS.shown_on(app[VIEWS][ws]) if ws in app[VIEWS] else []
+        if questions != asked:
+            asked = questions
+            msg = {"type": "ai_questions", "questions": questions}
+            queue.put(msg, json.dumps(msg))
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(changed.wait(), STOPS_S)
 
@@ -514,11 +597,16 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
     app[CLIENTS].add(ws)
     queue = app[PAGES][ws] = PageQueue()
     sender = asyncio.create_task(_page_sender(app, ws, queue))
-    app[LINKS][ws] = {"remote": request.remote or "", "agent": "", "device": ""}
-    stops = asyncio.create_task(_tell_stops(request, queue))
+    app[LINKS][ws] = {
+        "remote": request.remote or "",
+        "agent": "",
+        "device": "",
+        "local": is_local(request),
+    }
+    stops = asyncio.create_task(_tell_stops(request, ws, queue))
     if is_input:
         app[INPUTS].add(ws)
-        app[ARM_PAGES][ws] = lambda: is_local(request) or request.remote in app[DRIVE_FROM]
+        app[ARM_PAGES][ws] = lambda arm: screen_may_drive(request, arm)
         check_arm_pages(app)  # another screen: it watches (and can STOP), it never drives
     bad = 0
     told_busy = False
@@ -528,7 +616,11 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
                 continue
             try:
                 accepted = handle_message(
-                    app, json.loads(msg.data), ws, ws in app[INPUTS], screen_may_drive(request)
+                    app,
+                    json.loads(msg.data),
+                    ws,
+                    ws in app[INPUTS],
+                    lambda target: may_resume(request, target),
                 )
             except (ValueError, TypeError, KeyError) as e:
                 bad += 1
@@ -551,6 +643,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
         app[NAMES].pop(ws, None)
         app[LINKS].pop(ws, None)
         app[WATCHERS].pop(ws, None)
+        app[VIEWS].pop(ws, None)
         if is_input:
             app[ARM_PAGES].pop(ws, None)
             app[INPUTS].discard(ws)
@@ -620,6 +713,10 @@ async def _broadcaster(app: web.Application) -> None:
                 who = app[NAMES].get(driver, "") if control == "other" else ""
                 mine = {"control": control, "driver": who, "may_drive": ws in app[INPUTS]}
                 mine["motion_allowed"] = app[MOTION_ALLOWED]()
+                # with two arms, a screen can have only one of them (issue #777)
+                mine["may_drive_arms"] = [
+                    x.arm.name for x in _arms(app) if _drives_arm(app, ws, x.arm.name)
+                ]
                 if ws in app[WATCHERS]:  # view-only as another computer: its address
                     mine["address"] = app[WATCHERS][ws]
                 queue.put(msg, json.dumps(msg | mine))
@@ -650,21 +747,43 @@ async def _no_links_once_off(request: web.Request, handler):
     return await handler(request)
 
 
+@web.middleware
+async def _screen_of(request: web.Request, handler):
+    """Every request of a page carries its screen, for `lab_os.permissions` (issue #777)."""
+    token = SCREEN.set(None if is_local(request) else request.remote or "")
+    try:
+        return await handler(request)
+    finally:
+        SCREEN.reset(token)
+
+
+async def api_ai_answer(request: web.Request) -> web.Response:
+    """{"allow": true | false}: Allow or Don't Allow of a question of an AI (issue #777). Only from
+    a screen that may drive that robot."""
+    body = await json_object(request)
+    if not isinstance(body.get("allow"), bool):
+        raise web.HTTPBadRequest(text='send {"allow": true or false}')
+    address = None if is_local(request) else request.remote or ""
+    why = PERMISSIONS.answer(int(request.match_info["id"]), body["allow"], address)
+    return web.json_response({"ok": not why, "message": why}, status=409 if why else 200)
+
+
 def create_app(
     loop: TeleopLoop,
     recorder: Recorder | None = None,
     accept_input: bool = True,
     root_page: bool = True,
     local_control_only: bool = False,
-    drive_from: frozenset[str] = frozenset(),
+    drive_from: Iterable[str] | Mapping[str, str | Iterable[str]] = (),
     plugins: list | None = None,
     motion_allowed: Callable[[], bool] = lambda: True,
 ) -> web.Application:
     """The teleop server. `root_page=False` leaves `/` free (the brain serves the hub there).
-    `local_control_only`: only pages on this computer (and from the addresses in `drive_from`)
-    may drive (see the module docstring). `plugins`: the robot plug-ins that are on (default:
+    `local_control_only`: only pages on this computer (and on the screens in `drive_from`:
+    addresses, or address → "all" or its robots) may drive (see the module docstring).
+    `plugins`: the robot plug-ins that are on (default:
     devices.yaml's; issue #477). `motion_allowed`: does the venue permit motion now?"""
-    app = web.Application(middlewares=[_no_links_once_off])
+    app = web.Application(middlewares=[_no_links_once_off, _screen_of])
     app[LOOP] = loop
     app[RECORDER] = recorder
     app[ACCEPT_INPUT] = accept_input
@@ -684,12 +803,15 @@ def create_app(
     app[MOTION_ALLOWED] = motion_allowed
     app[ARM_PAGES] = {}
     app[ROBOT_PAGES] = {}
-    app[DRIVE_FROM] = set(drive_from)
+    app[VIEWS] = {}
+    app[DRIVE_FROM] = DriveFrom(drive_from)
     app[DRIVE_LOST] = {}
     app[ROBOT_PLUGINS] = list(robot_plugins.active() if plugins is None else plugins)
     app[STOP_DESK] = StopDesk(app, loop)
+    PERMISSIONS.new_brain(app[DRIVE_FROM], motion_allowed, app[STOP_DESK].tell)
     app[SPEED_DESK] = SpeedDesk(loop, robot_may_drive)
     app[SPEED_DESK].add_routes(app)
+    app.router.add_post(r"/api/ai-questions/{id:\d+}", api_ai_answer)
     if root_page:
         app.router.add_get("/", index)
     app.router.add_get(ARM_CONTROL_PAGE, index)

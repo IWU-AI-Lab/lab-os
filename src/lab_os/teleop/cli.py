@@ -17,6 +17,7 @@ from lab_os import REPO_ROOT, config, term
 from lab_os import plugins as robot_plugins
 from lab_os.devices import PortNotAllowed, load_registry, plugged_in_arms, table_z_cm
 from lab_os.kinematics import kinematics_for
+from lab_os.permissions import PERMISSIONS
 from lab_os.robots.base import Arm, MotorsNotAnswering
 from lab_os.robots.fake import FakeArm
 from lab_os.robots.profiles import profile_for
@@ -227,6 +228,7 @@ def make_loop(args) -> TeleopLoop:
     try:
         venue = load_venue(args.venue)
         LIMITS.load(venue.name)  # each robot's Max Speed here, and the Master Max Speed
+        PERMISSIONS.load()  # each robot's AI mode
     except config.ConfigError as e:
         raise SystemExit(str(e)) from None
     args.auto_arm = (

@@ -30,12 +30,12 @@ The Calibration panel (issue #657): {"type": "calibrate"} starts the car's own m
 that measures only the straight drive (issue #705). The status's "calibration" says how far
 it is and what it found. STOP ends it, and so does the page when it closes or may not drive.
 
-Who may drive: the same rule as the arm. A page on this computer, or from an address in
-`drive_from` (`--drive-from`, place.yaml), drives the real Raspbot; any other page watches and can
-press STOP. An open page follows a change of May drive at once (issue #624). While the venue does
-not permit motion, no page moves the car or its camera. The fake Raspbot (`lab-os
-serve --fake raspbot`, and the tests) may be driven from anywhere. STOP and Resume do not come over
-this socket: every page sends them over /ws (`lab_os.stop_desk`, issue #750).
+Who may drive: the same rule as the arm (`lab_os.permissions`). A page on this computer, or on a
+screen that may drive this robot (the Command Center; `drive_from` in place.yaml), drives the real
+Raspbot; any other page watches and can press STOP. An open page follows a change of May drive at
+once (issue #624). While the venue does not permit motion, no page moves the car or its camera. The
+fake Raspbot (`lab-os serve --fake raspbot`, and the tests) may be driven from anywhere. STOP and
+Resume do not come over this socket: every page sends them over /ws (`lab_os.stop_desk`, #750).
 """
 
 import asyncio
@@ -57,11 +57,11 @@ from lab_os.plugins.raspbot.calibrate import Calibrator
 from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.plugins.raspbot.programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
 from lab_os.teleop.server import (
-    DRIVE_FROM,
     MOTION_ALLOWED,
     ROBOT_PAGES,
     SPEED_DESK,
     is_local,
+    robot_may_drive,
 )
 
 log = logging.getLogger(__name__)
@@ -324,7 +324,7 @@ async def monitor_page(_request: web.Request) -> web.FileResponse:
 
 def may_drive(request: web.Request) -> bool:
     desk = request.app[RASPBOT]
-    return desk.bot.is_fake or is_local(request) or request.remote in request.app[DRIVE_FROM]
+    return robot_may_drive(request, desk.name, desk.bot.is_fake)
 
 
 async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
