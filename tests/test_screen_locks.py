@@ -480,7 +480,7 @@ async def test_a_lock_changes_no_permission(aiohttp_client):
     for mode in (UNLOCKED, VISITOR, FULL):
         for name in ("pi", "desk"):
             await hub.set_lock(name, mode)
-        assert app[DRIVE_FROM] == {PI}
+        assert app[DRIVE_FROM].listing() == {PI: "all"}
         for address, may in ((PI, True), (DESK, False)):
             ws = await client.ws_connect("/ws", headers=at(address))  # Arm Control
             assert (await next_of(ws, "status", lambda m: "may_drive" in m))["may_drive"] is may

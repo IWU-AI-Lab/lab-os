@@ -4,7 +4,9 @@ names are refused outright, so a move tool never reaches the hub's chat, unless 
 Full Access is on (quick job 80): then every tool, the move and picture tools included; a
 picture goes to the model as an image (`take_images`).
 With Full Access, the assistant may do what the asking screen may do (issue #626): each tool needs
-what its button needs (`needs`), checked when the tools are listed and again at each call."""
+what its button needs (`needs`), checked when the tools are listed and again at each call. A tool of
+one robot needs May drive for that robot (issue #777). Full Access never goes around a robot's AI
+mode: the MCP server checks it for every AI (`lab_os.permissions`)."""
 
 import json
 import logging
@@ -54,7 +56,7 @@ def remote_refused() -> frozenset[str]:
 
 
 # What the asking screen must have for a tool (issue #626), the same as for its button
-DRIVE = "drive"  # May drive
+DRIVE = "drive"  # May drive, for the tool's robot
 BRAIN = "brain"  # the brain's own computer
 MISSING = {
     DRIVE: "this screen does not have the May drive permission (the Command Center on the brain's "
@@ -62,7 +64,8 @@ MISSING = {
     BRAIN: "only the brain's own computer may do this",
 }
 ANY_SCREEN = {"open_on_device", "bring_back", "set_up_the_room", "say_aloud"}
-DRIVING_SCREEN = {"teleop_speed", "teleop_mode", "change_device_setting", "set_max_speed"}
+MAX_SPEED = "set_max_speed"
+DRIVING_SCREEN = {"teleop_speed", "teleop_mode", "change_device_setting", MAX_SPEED}
 
 
 def _moves_a_robot(ann) -> bool:  # mcp_server.MOVE
@@ -128,7 +131,8 @@ class ChatTools:
         self._names: set[str] = set()
         self.moves: set[str] = set()  # the listed tools that move a robot
         self._needs: dict[str, str] = {}  # each tool of the question → what it needs
-        self._has: Callable[[str], bool] = lambda need: True  # what the asking screen has now
+        # (need, robot): what the asking screen has now; no robot: for at least one
+        self._has: Callable[..., bool] = lambda need, robot="": True
         self.refused: dict[str, str] = {}  # the tools the asking screen may not use → the need
         self._images: list[dict] = []  # pictures from the last calls, for the model
 
@@ -136,11 +140,12 @@ class ChatTools:
         self,
         skip: set[str] | frozenset = frozenset(),
         only: set[str] | None = None,
-        has: Callable[[str], bool] = lambda need: True,
+        has: Callable[..., bool] = lambda need, robot="": True,
     ) -> list[dict]:
         """The tools for one question (`skip`: names the chat has its own tool for). `only`:
-        exactly these tools, whatever Full Access says (an AI task, issue #567). `has`:
-        whether the asking screen has DRIVE or BRAIN now (issue #626); asked again at each call."""
+        exactly these tools, whatever Full Access says (an AI task, issue #567). `has(need, robot)`:
+        whether the asking screen has DRIVE (for this robot, "" for any) or BRAIN now (issue #626);
+        asked again at each call."""
         full = self.full_access()
         hidden, brain_only = not_for_chat(), remote_refused()
         tools, moves = [], set()
@@ -177,10 +182,22 @@ class ChatTools:
         """A tool of this question that needs May drive."""
         return self._needs.get(name) == DRIVE
 
+    def robot_of(self, name: str, arguments: str) -> str:
+        """The one robot that this call is for, "" when it has none (a program)."""
+        try:
+            args = json.loads(arguments or "{}")
+        except ValueError:
+            return ""
+        if not isinstance(args, dict):
+            return ""
+        find = getattr(self.server, "robot_of", lambda _tool, _args: "")
+        return find(name, args) or (str(args.get("robot") or "") if name == MAX_SPEED else "")
+
     async def call(self, name: str, arguments: str) -> str:
         """Run a listed tool; the result (or the reason it failed) as text for the model."""
         need = self._needs.get(name, "")
-        if need and not self._has(need):  # also when May drive went off during the question
+        # also when May drive went off during the question
+        if need and not self._has(need, self.robot_of(name, arguments)):
             return f"Error: {MISSING[need]}. Nothing was done. Tell the person what is missing."
         if name not in self._names:
             return f"Error: {name!r} isn't a tool you have now."

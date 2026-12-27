@@ -13,6 +13,7 @@ import pytest
 
 from lab_os.asker import AI_TOOL, PROGRAM_RUN, Asker
 from lab_os.kinematics import IK_JOINTS, _exact_task, _task, so101_kinematics, solve_ik
+from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.plugins.so101.driver import SO101Arm
 from lab_os.robots import simulated
 from lab_os.robots.fake import SO101_JOINTS, SO101_READY, FakeArm, so101_limits
@@ -452,14 +453,25 @@ async def test_the_thread_sees_a_stop_while_the_brain_s_loop_is_busy(rig, target
 
 @needs_ruckig
 async def test_may_drive_taken_away_ends_the_goal(rig):
-    taken = [0]
-    goal = ex.Goal(path=[{"shoulder_pan": 30.0}], asker=Asker("a", lambda: taken[0]))
+    taken = {}
+    goal = ex.Goal(path=[{"shoulder_pan": 30.0}], asker=Asker("a", lambda: taken))
     rig.loop.start_goal(goal)
     await until(lambda: len(rig.sent) > 20)
-    taken[0] = 1
+    taken[rig.arm.name] = 1
     await asyncio.wait_for(goal.done.wait(), 1)
     assert goal.result == "stopped" and rig.arm.stopped
     await until(lambda: rig.loop.frozen)
+
+
+@needs_ruckig
+async def test_read_only_ends_the_goal(rig):
+    """Issue #777: a person makes the arm Read-only for an AI during its move."""
+    move = asyncio.create_task(rig.call("move_joints", joints={"shoulder_pan": 30}))
+    await until(lambda: len(rig.sent) > 20)
+    PERMISSIONS.set_mode(rig.arm.name, READ_ONLY)
+    out = await asyncio.wait_for(move, 1)
+    assert out["result"] == "stopped" and "Read-only" in str(out["clipped"])
+    assert rig.arm.stopped and not MARKS.something
 
 
 @needs_ruckig

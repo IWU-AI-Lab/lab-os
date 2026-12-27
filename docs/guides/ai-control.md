@@ -4,7 +4,7 @@ The brain (`lab-os serve`) gives AI tools two sets of tools over MCP (the standa
 - the **robot tools:** read the robot, move it a little at a time, stop it;
 - the **project tools:** read the docs, git and the device list.
 
-Every move goes through the same safety path as Arm Control, and the brain writes every call to a log. Claude Code does not ask before each move ("Permissions"), so watch the robot and keep STOP near you. Use the **fake arm** first. Then use the real `so101-white` with the builder at the arm.
+Every move goes through the same safety path as Arm Control, and the brain writes every call to a log. In the AI mode Ask, the brain asks you once for each task ("AI mode"). After your yes, the robot moves with no more questions, so watch it and keep STOP near you. Use the **fake arm** first. Then use the real `so101-white` with the builder at the arm.
 
 ## 1. Start the brain
 In a terminal, in the `lab-os` folder, run:
@@ -23,7 +23,7 @@ This adds the brain to Claude Code for this folder only (not in git). To check i
 Any other tool that speaks MCP over "streamable HTTP" (Codex, Claude Desktop, …) can connect to the same address. Its own settings decide if it asks before a move.
 
 ## Permissions
-The repository's `.claude/settings.json` **allows every brain tool without a question**, for everyone who opens the project. That includes the move tools and `run_program`. The brain keeps it safe: STOP, the limits (below), and one controller at a time. A person stays at a real robot with STOP near.
+The repository's `.claude/settings.json` **allows every brain tool without a question**, for everyone who opens the project. That includes the move tools and `run_program`. The brain keeps it safe: the robot's AI mode ("AI mode"), STOP, the limits (below), and one controller at a time. A person stays at a real robot with STOP near.
 - A coding session (a session that works on lab-os's code) still asks before it runs anything that moves a real arm (`AGENTS.md`). A session that you started to drive the arm uses the tools freely.
 - To get a question before each move in your own Claude Code only, add the move tools as `"ask"` rules in `.claude/settings.local.json`. "ask" wins over "allow".
 
@@ -35,6 +35,32 @@ In the Claude Code session, type for example:
 
 Watch **AI Control** (`/ai`) during the moves. It shows each call as it happens, with the result. **Stop AI** there stops each AI move at once.
 
+## AI mode: Auto, Ask or Read-only
+Each robot has an AI mode (issue #777). Every AI follows it.
+
+| AI mode | What the AI does |
+|---|---|
+| **Read-only** | It reads the robot's state and looks through its cameras. Each move is refused. |
+| **Ask** | You say yes once for each task. Then the AI moves the robot until the task ends. |
+| **Auto** | It moves the robot without a question. |
+
+To set the mode of one robot:
+1. Open **AI Control**. In the Task panel, select the robot.
+2. Select the **AI mode** beside **Robot**. **Default** uses the mode in Settings.
+
+To set the default, open ⚙ → Robots → **AI Control of Robots**. It is **Ask** at first. `raspbot1` has its own mode, **Auto**.
+
+When an AI asks, press **Allow** or **Don't Allow**:
+- The question of the assistant shows on the screen that asked. When you spoke to it, it also says the question.
+- The question of Claude Code or Codex shows on AI Control, and on the hub of the brain's computer.
+- **Start** in the Task panel is your yes for that task.
+- No answer in 60 seconds counts as no. Nothing moves while the question waits.
+- Your yes ends at the end of the task and at each STOP. For Claude Code and Codex, it also ends after 10 minutes with no move.
+- For another robot, the AI asks again.
+- In every mode, the AI asks before it raises **Max Speed**.
+
+A change to **Read-only** ends the AI's move at once. No AI can change a mode.
+
 ## Stop AI, and Resume AI
 **Stop AI** on AI Control stops everything that an AI does with a robot, on every robot: the assistant, AI tasks, programs, Claude Code, Codex and a trained policy. A robot that a person drives by hand continues. **Stop All** and a robot's own STOP also stop the AI, but for every robot, or for that one (`SAFETY.md` → "Stop").
 1. Make sure that the robots can move safely.
@@ -44,7 +70,7 @@ Watch **AI Control** (`/ai`) during the moves. It shows each call as it happens,
 - While a STOP is on, a move that it stops is refused. The refusal tells the AI which STOP is on and which Resume a person must press.
 - The assistant continues to answer and to open pages. The tools that move no robot, `preview_move` and `stop` continue to work.
 - An AI's own `stop` stops only its robot, and it needs no Resume.
-- Only a screen that may drive can press Resume. No AI tool can do it, and an AI tool cannot restart lab-os while a STOP is on.
+- Only a screen that may drive the robot can press its Resume. **Resume AI** and **Resume All** need every connected robot. No AI tool can do it, and an AI tool cannot restart lab-os while a STOP is on.
 - After a restart of the brain, no STOP is on.
 
 ## Claude Code does an AI task
@@ -105,7 +131,7 @@ Each move gives back where the arm **really** stopped, and a `clipped` list of w
 - The AI can also drive by what it sees, without the detector. It reads the degrees under the thing on the picture's scale, turns by them (`raspbot_turn`) and drives a short way (`raspbot_drive`).
 
 ## The hub's buttons as tools
-Each action of a button on a hub page is also a tool, for Claude Code, Codex and the hub's assistant (with Full Access). Each tool calls the same code as its button, with the same checks. The hub's assistant uses only the tools that the screen that asks may use. Moves need **May drive**. Training, settings, restart and shut down need the brain's computer. The assistant says which permission is missing.
+Each action of a button on a hub page is also a tool, for Claude Code, Codex and the hub's assistant (with Full Access). Each tool calls the same code as its button, with the same checks. The hub's assistant uses only the tools that the screen that asks may use. Moves need **May Drive** for that robot, and its AI mode ("AI mode"). Training, settings, restart and shut down need the brain's computer. The assistant says which permission is missing.
 
 | Tool | Tier | The button |
 |---|---|---|
@@ -116,7 +142,7 @@ Each action of a button on a hub page is also a tool, for Claude Code, Codex and
 | `visitor_mode` | act | ⚙ → Visitor Mode |
 | `quest_view` | act | The strip's Quest view button |
 | `say_aloud` | act | Says a sentence with the assistant's voice on a screen |
-| `set_max_speed` | act | Lower a robot's **Max Speed** (robot, percent). It cannot raise it, and no tool changes the **Master Max Speed**: only a person can (issue #776) |
+| `set_max_speed` | act | Change a robot's **Max Speed** (robot, percent). To raise it, the brain asks you each time. No tool changes the **Master Max Speed** or an AI mode: only a person can (issues #776 and #777) |
 | `teleop_speed`, `teleop_mode` | act | Arm Control's speed and its hand → arm mode |
 | `wave_arm` | move | Visitor mode's "Ask me to wave" |
 | `training_lelab`, `training_lerobot_teleop` | act | The Training page's LeLab and LeRobot Control |
@@ -129,7 +155,7 @@ The brain limits and refuses. It never trusts the numbers that it gets. `SAFETY.
 - **The same path as Arm Control:** the soft limits (3° inside the real limits), the arm's **Speed** up to its limit, and at most 60°/s for a joint (all joints arrive together). A move to a named pose speeds up for 0.5 s at the start and slows down for 0.5 s at the end.
 - **Small steps for each call** (`ai_tools` in `config/venues/<venue>.yaml`): at most **30° for each joint** (`move_joints`, `go_to_pose`; not the gripper) or **10 cm** (`move_to`). A larger request goes part of the way and says so.
 - **The floor:** nothing goes below `min_z_cm` (0.8 cm above the table in both venues). The jaw tips then stop 0.2 cm above the table. The brain checks the whole path. An arm that is already lower can move up, never down. If one arm stops higher than the other, stop the brain and measure it: `uv run --extra so101 lab-os measure-arm <arm>`.
-- **Refused, nothing moves:** a STOP is on for the AI or for the robot ("Stop AI, and Resume AI"); the venue has `motion_allowed: false`; Arm Control has control; another AI move still runs; lab-os is shutting down; an unknown arm, joint or pose; a point out of reach or a path where the arm would flip; anything that is not a number.
+- **Refused, nothing moves:** the robot is Read-only, or a person did not allow the task ("AI mode"); a STOP is on for the AI or for the robot ("Stop AI, and Resume AI"); the venue has `motion_allowed: false`; Arm Control has control; another AI move still runs; lab-os is shutting down; an unknown arm, joint or pose; a point out of reach or a path where the arm would flip; anything that is not a number.
 - **One controller at a time:** while an AI move runs, Arm Control input is refused, and the pages show the AI tools as the controller.
 - **Switching limits off:** the limit for each call and the floor are on by default. Set each one to `off` under `limits:` in the venue file, or in ⚙ → Safety Limits and Shut Down, then restart the brain. A public venue or one with `limits_locked: true` cannot switch them off. STOP, the soft joint limits and one controller at a time always stay.
 - **Stopping:** `stop`, Stop AI, Stop All, the arm's own STOP, or a cancelled tool call freezes the arm. After a person's STOP, a person must press its **Resume**.
@@ -249,7 +275,7 @@ The brain writes every call (time, tool, arguments, result and data) to `logs/ai
 ## The brain runs the task itself (AI Tasks)
 The brain can run the AI's loop itself, with any model in `config/models.yaml`: the model looks, moves with one tool or writes one program, checks the result, and goes on until the task is done.
 
-**Caution:** a task moves a real robot without a question before each move. Keep STOP near you.
+**Caution:** **Start** is your yes. After it, the task moves a real robot without a question before each move. Keep STOP near you.
 
 1. Open ⚙ → Assistant. Switch on **AI Tasks** (off by default).
 2. Open AI Control (`/ai`).
@@ -261,16 +287,16 @@ You can also give the goal to the assistant, on the hub or on the Phone Remote. 
 - The assistant says the robot and the goal first. The robot moves after that sentence. If the sentence is wrong, press STOP, or say the wake word: then the task does not start.
 - At the end, the assistant says the result on the screen that asked. It waits until nobody talks.
 - Ask "What is the Raspbot doing?" while the task runs.
-- For an arm, also switch on ⚙ → Robots → **The Assistant May Move the Arm**. If a setting or **May drive** is missing, the assistant says which one, and nothing moves.
+- In the AI mode **Ask**, the assistant asks you first. Press **Allow**. If a setting or **May Drive** for the robot is missing, the assistant says which one, and nothing moves.
 - The task uses the model in `place.yaml` → `ai_tasks`.
 
 For each task:
 - **What you see:** each step shows in "What the AI did". The Task panel shows the step, the time and the cost so far, and at the end the result (Done, Failed, Can't do it, Stopped, Time limit, Cost limit or AI error) and the cost.
 - **Stop AI**, **Stop All** and the STOP of the task's robot end the task at once.
 - **Continue** (issue #694): for 1 hour after a task on the selected robot ends, the Task panel shows **Continue** beside **Start**. Type a reply, for example a correction ("The blue cube is there. Only one face is blue."), and click **Continue**. The AI gets the last task's goal, its steps in short, its result, its last pictures and your reply. **Start** begins a new task, as before. A reply has the same limits and the same permission rules as a new task. After STOP, **Continue** is a new decision, as **Start** is. "What the AI did" shows "Task, continued".
-- **May drive:** if you turn May drive off for the device that started the task, the task ends at once and the robot holds still. The Task panel says why.
+- **May Drive:** if you take the robot away from the device that started the task, the task ends at once and the robot holds still. The Task panel says why.
 - **Limits:** each task ends after **AI Task Time Limit** (5 min by default) or **AI Task Cost Limit** ($1.00 by default), both in ⚙ → Assistant. A task does not start when the monthly AI budget is used up. One task runs at a time. Only the brain's computer and the `drive_from` devices can start a task.
-- **Max Speed:** the Task panel shows the **Max Speed** of the robot that you selected, the same number as on its page. You can change it while the task runs. The AI can lower it, but it cannot raise it ([the Raspbot's AI speed](raspbot.md#drive-with-an-ai-tool)).
+- **Max Speed:** the Task panel shows the **Max Speed** of the robot that you selected, the same number as on its page. You can change it while the task runs. The AI can lower it. To raise it, it asks you each time ([the Raspbot's AI speed](raspbot.md#drive-with-an-ai-tool)).
 - **Only its robot** (issue #752): a task moves only the robot that you selected. A move or a program that names another robot is refused, with a sentence that says which robot the task is for. A program can still read another robot's camera or state.
 - **Any robot:** the model gets only the tools of the robot's skills, `run_program` and `finish`. A task that needs another skill ends with "Can't do it".
 - **The models:** the **Model** menu lists each setup in `config/models.yaml` that sees pictures and uses tools. A setup with no key shows what is missing.

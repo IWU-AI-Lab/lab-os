@@ -56,6 +56,7 @@ def start(app: web.Application, parts: Parts) -> None:
         the Rerun view): start after its checks, or stop."""
         if on:  # it moves the follower: not while a STOP is on (issue #750)
             parts.server.check_stop("training_lerobot_teleop", {"on": on}, training.ROBOT)
+            await parts.server.permit("training_lerobot_teleop", {"on": on}, training.ROBOT)
         return await (training.lerobot_start(app) if on else training.lerobot_stop(app))
 
 

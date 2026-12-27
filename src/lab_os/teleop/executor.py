@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from lab_os.asker import Asker
+from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.robots.simulated import SimulatedArm
 from lab_os.stops import MARKS
 
@@ -474,9 +475,15 @@ class Executor:
 
     # ---------- the thread ----------
 
+    def _not_permitted(self, goal: Goal) -> bool:
+        """The screen that asked lost this arm, or a person made the arm Read-only (issue #777)."""
+        name = self.arm.name
+        lost = goal.asker is not None and goal.asker.lost(name)
+        return lost or PERMISSIONS.mode(name) == READ_ONLY
+
     def _why_end(self, goal: Goal) -> bool:
-        """A STOP is on for this arm or for the AI, or the screen that asked lost May drive."""
-        return bool(MARKS.why_not(self.arm.name, ai=True)) or bool(goal.asker and goal.asker.lost)
+        """A STOP is on for this arm or for the AI, or `_not_permitted`."""
+        return bool(MARKS.why_not(self.arm.name, ai=True)) or self._not_permitted(goal)
 
     def step(self) -> bool:
         """One step. False: no goal runs any more."""

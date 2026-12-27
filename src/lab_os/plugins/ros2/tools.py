@@ -16,7 +16,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from lab_os.asker import DRIVE_TAKEN, drive_taken
+from lab_os.permissions import PERMISSIONS
 from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.robots.profiles import profile_for
@@ -99,8 +99,8 @@ class Ros2Tools:
                 if not self.may_move():
                     result, message = "refused", NO_MOTION
                     break
-                if drive_taken():  # issue #653
-                    result, message = "stopped", DRIVE_TAKEN
+                if why := PERMISSIONS.why_ended(desk.name):  # issues #653 and #777
+                    result, message = "stopped", why
                     break
                 ended = desk.stops != stops or MARKS.ended(desk.name)
                 if ended or (started and desk.driver is not owner):

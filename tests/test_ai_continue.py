@@ -178,10 +178,10 @@ async def test_continue_has_the_permission_rules_of_start(aiohttp_server, starte
     d = await (await client.get("/api/ai-task")).json()
     assert d["can_continue"] == [arm]
     reply = body | {"task": "once more", "continue": True}
-    monkeypatch.setattr(ai_control_api, "screen_may_drive", lambda request: False)
+    monkeypatch.setattr(ai_control_api, "screen_may_drive", lambda request, robot="": False)
     r = await client.post("/api/ai-task/start", json=reply)
     assert r.status == 403 and not task.running
-    monkeypatch.setattr(ai_control_api, "screen_may_drive", lambda request: True)
+    monkeypatch.setattr(ai_control_api, "screen_may_drive", lambda request, robot="": True)
     on = task.settings
     task.settings = lambda: on() | {"on": False}
     r = await client.post("/api/ai-task/start", json=reply)

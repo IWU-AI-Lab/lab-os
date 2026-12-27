@@ -4284,6 +4284,8 @@ import("/web/stops.js").then(({ stopAll }) => {
   document.body.append(box);
   new ResizeObserver(() => document.documentElement.style.setProperty("--stop-all-w", `${Math.ceil(box.getBoundingClientRect().width)}px`)).observe(box);
 }).catch((e) => console.warn(`hub: no Stop All (${e.message})`));
+// the question of an AI (issue #777): Allow or Don't Allow
+import("/web/ai-question.js").then(({ showQuestions }) => showQuestions("hub")).catch((e) => console.warn(`hub: no AI questions (${e.message})`));
 let pageBack = null;  // the open page's Back button (issue #446): hidden there, Back closes the page as × does
 $("#mod-pback").addEventListener("click", (e) => { e.stopPropagation(); if (pageBack && !pageBack.hidden) pageBack.click(); else if (mayClose()) closeModule(); else LK?.sayLocked(); });
 function openPage(id) {

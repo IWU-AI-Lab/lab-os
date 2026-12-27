@@ -10,13 +10,15 @@ and the project tools
 stop is always allowed; move_joints, gripper, move_to, go_to_pose and search_for_object are move
 (never allow-list them: each one should ask). The hub's buttons as tools (quick job 80)
 are added by lab_os.hub.system_tools. While Stop AI, Stop All or the robot's own STOP is on, the
-move tools refuse every AI until a person presses its Resume (`LabServer`, `lab_os.stops`).
+move tools refuse every AI until a person presses its Resume (`LabServer`, `lab_os.stops`). Each
+robot's AI mode (Auto, Ask, Read-only; `lab_os.permissions`) is checked here too, before the tool.
 """
 
 import asyncio
 import contextlib
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 import uvicorn
 from mcp.server.mcpserver import Context, Image, MCPServer
@@ -24,6 +26,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from lab_os.asker import AI_TOOL
+from lab_os.permissions import PERMISSIONS, REQUEST, AiRequest, ai_request
 from lab_os.robots.profiles import ARM_SKILLS
 from lab_os.stops import MARKS, STOP_ENDED
 from lab_os.tools.calllog import PROGRAM, CallLog
@@ -74,8 +77,13 @@ answer does not fit the picture (for example a part of an arm), do not use it. t
 for the wrist camera too: an object in the wrist picture is no missing skill. When no camera sees
 it, search_for_object moves the arm to look at the other parts of the table. pose_view draws the
 arm as it is now (no camera): look at it after a move, with marks where you think the objects are,
-before you grip. Moves don't wait for approval;
-someone watches the arm with STOP in reach, so say one short line before each move. Named poses
+before you grip.
+Each robot has an AI mode, which only a person changes. Read-only: you can look, but every move is
+refused. Ask: your first move waits until a person presses Allow (at most 60 s); then you move the
+robot until the task ends. Auto: you move it without a question. A no counts for the whole request:
+tell the user, and do not try again. When you are not sure what the person wants, ask in words
+before you move. Someone watches the robot with STOP in reach, so say one short line before each
+move. Named poses
 (list_poses, go_to_pose): "ready" is the working pose, reaching forward a little above the table:
 start a task from there. "home" is the folded pose the arm is left in: go there when the user says
 you're done or asks for home.
@@ -120,17 +128,51 @@ call, name the robot in it (arm= or robot=), else the program ends and lists the
 moves only its own robot. The hub's buttons are tools too: hub_screens and open_on_device ("Open
 on…"), bring_back, set_up_the_room, list_settings and change_setting, change_device_setting,
 visitor_mode, quest_view, say_aloud, teleop_speed and teleop_mode, wave_arm, restart_lab_os and
-shut_down_lab_os (only when asked). set_max_speed lowers a robot's Max Speed, the limit of its
-speed. Only a person can raise it, and only a person can change the Master Max Speed.
+shut_down_lab_os (only when asked). set_max_speed changes a robot's Max Speed, the limit of its
+speed: to raise it, the brain asks a person each time. Only a person can change the Master Max
+Speed, a robot's AI mode, and which robots a screen may drive.
 
 Project tools (read only): project_status (the current focus and its steps), list_docs, read_doc
 (one doc, or one section of it), search_docs, git_status, git_log, list_devices. Use them instead
 of guessing about the project.
 """
 
+WAVE = "wave_arm"  # the first arm's (lab_os.hub.system_tools)
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 MOVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
 STOP = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True)
+
+
+# Every tool that moves a robot has this argument for an MCP client (`LabServer`): the assistant and
+# the AI tasks know their goal
+GOAL = "goal"
+GOAL_FIELD = {
+    "type": "string",
+    "maxLength": 300,
+    "description": "What the person asked for, in a few words (for example: pick up the red cube). "
+    "The brain shows it when it asks a person whether you may move the robot.",
+}
+CLIENTS = {"claude-code": "Claude Code", "codex-mcp-client": "Codex", "claude-ai": "Claude"}
+
+
+def client_name(context: Context) -> str:
+    """The MCP client's name as a person reads it."""
+    params = getattr(context.session, "client_params", None)
+    info = getattr(params, "client_info", None)
+    if info is None:
+        return "An AI tool"
+    return CLIENTS.get(info.name) or getattr(info, "title", None) or info.name or "An AI tool"
+
+
+def in_words(tool: str, args: dict) -> str:
+    """A move with no goal: the tool and its arguments."""
+    said = ", ".join(f"{k} {v}" for k, v in args.items() if k != "code" and v is not None)
+    return f"{tool.replace('_', ' ')} ({said})" if said else tool.replace("_", " ")
+
+
+def _moves(tool) -> bool:
+    ann = tool.annotations if tool else None
+    return bool(ann and ann.destructive_hint and ann.open_world_hint)  # MOVE
 
 
 def mark_ai_tool(ctx: Context) -> str:
@@ -148,8 +190,9 @@ def mark_ai_tool(ctx: Context) -> str:
 class LabServer(MCPServer):
     """The MCP server, where every AI's call comes in: Claude Code and the other MCP clients, the
     assistant and the AI tasks. Each call is a request of `lab_os.stops`, or part of one. A tool
-    that moves a robot is refused before it starts while a STOP is on for the AI or for that robot;
-    the robot asks again itself."""
+    that moves a robot is refused before it starts while a STOP is on for the AI or for that robot,
+    or when `lab_os.permissions` says no; in Ask it waits here for a person's yes. The robot asks
+    both again itself."""
 
     def __init__(self, *args, calls: CallLog, **kw) -> None:
         super().__init__(*args, **kw)
@@ -158,6 +201,7 @@ class LabServer(MCPServer):
         # a move tool's robot: (tool, arguments) → its name, "" when the tool has none of its own
         self.robot_of: Callable[[str, dict], str] = lambda _tool, _args: ""
         self.plugin_tools: dict[str, str] = {}  # each plug-in's tool → its robot's name
+        self.clients: dict[str, AiRequest] = {}  # each MCP session → what a person permitted it
 
     def check_stop(self, tool: str, args: dict, robot: str = "") -> None:
         """Refuse an AI's call while a STOP is on for the AI or for `robot`. Every MOVE tool has
@@ -168,18 +212,50 @@ class LabServer(MCPServer):
             self.calls.write(tool, args, "refused", why)
             raise ToolError(f"Refused: {why}")
 
+    async def permit(self, tool: str, args: dict, robot: str) -> None:
+        """Ask a person first when the robot is in Ask; refuse the call when an AI may not move it.
+        Every MOVE tool has this check; another tool that moves a robot calls it itself."""
+        if why := await PERMISSIONS.ask(robot):
+            self.calls.write(tool, args, "refused", why)
+            raise ToolError(f"Refused: {why}")
+
+    def _request(self, session: str, context: Context | None, goal: str) -> AiRequest:
+        """Whose request this call is part of. An MCP client's calls are all one request."""
+        if session:
+            if session not in self.clients:
+                self.clients[session] = AiRequest(client_name(context), client=True)
+            return replace(self.clients[session], goal=goal)  # it shares each yes and each no
+        return REQUEST.get() or AiRequest(goal=goal, client=True)
+
+    async def _handle_list_tools(self, ctx, params):
+        """An MCP client's tools: each one that moves a robot also takes the goal."""
+        # HACK: the MCP library has no public hook for this (docs/plan/current-focus.md → Hacks)
+        out = await super()._handle_list_tools(ctx, params)
+        for tool in out.tools:
+            if _moves(tool):
+                schema = tool.input_schema
+                fields = (schema.get("properties") or {}) | {GOAL: GOAL_FIELD}
+                tool.input_schema = schema | {"properties": fields}
+        return out
+
     async def call_tool(self, name: str, arguments: dict, context: Context | None = None):
-        tool = self._tool_manager.get_tool(name)
-        ann = tool.annotations if tool else None
-        if ann and ann.destructive_hint and ann.open_world_hint:  # MOVE
-            robot = self.robot_of(name, arguments)
+        moves = _moves(self._tool_manager.get_tool(name))
+        goal = ""
+        if moves:
+            arguments = dict(arguments)
+            goal = str(arguments.pop(GOAL, "") or "") or in_words(name, arguments)
+        robot = self.robot_of(name, arguments) if moves else ""
+        if moves:
             self.check_stop(name, arguments, robot)
             if MARKS.ended(robot):
                 self.calls.write(name, arguments, "refused", STOP_ENDED)
                 raise ToolError(f"Refused: {STOP_ENDED}")
-        if context is not None and (session := mark_ai_tool(context)):
+        session = mark_ai_tool(context) if context is not None else ""
+        if session:
             self.mcp_sessions.add(session)
-        with MARKS.request():
+        with ai_request(self._request(session, context, goal)), MARKS.request():
+            if robot:  # a program asks for each robot that it moves
+                await self.permit(name, arguments, robot)
             return await super().call_tool(name, arguments, context)
 
 
@@ -214,7 +290,7 @@ def create_mcp_server(
         """The one robot that a move tool is for: an arm's by its name, a plug-in's own."""
         if tool in server.plugin_tools:
             return server.plugin_tools[tool]
-        arm = tool in ARM_SKILLS or tool == SEARCH
+        arm = tool in ARM_SKILLS or tool in (SEARCH, WAVE)
         return pick(args.get("arm")).name if arm else ""
 
     server.robot_of = robot_of

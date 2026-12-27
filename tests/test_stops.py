@@ -505,7 +505,9 @@ async def told(ws, kind="stops") -> dict:
 async def test_the_pages_send_stop_and_resume_and_are_told(lab):
     async with lab.client.ws_connect("/ws?role=monitor") as ws:  # it only watches
         first = await told(ws)
-        assert set(first["robots"]) == {ARM, CAR, lab.ros.name} and first["may_resume"]
+        assert set(first["robots"]) == {ARM, CAR, lab.ros.name} and all(
+            first["may_resume"].values()
+        )
         assert not first["all"]["stopped"] and first["all"]["said"] == ""
         await ws.send_json({"type": "stop", "targets": [CAR], "device": "pi7"})
         msg = await told(ws)
@@ -523,7 +525,7 @@ async def test_the_pages_send_stop_and_resume_and_are_told(lab):
 async def test_every_screen_stops_and_only_one_that_may_drive_resumes(lab, monkeypatch):
     monkeypatch.setattr(srv, "is_local", lambda request: False)
     async with lab.client.ws_connect("/ws?role=monitor") as ws:
-        assert not (await told(ws))["may_resume"]
+        assert not any((await told(ws))["may_resume"].values())
         await ws.send_json({"type": "stop", "targets": [ALL]})
         await until(lambda: MARKS.stopped(ALL))
         await ws.send_json({"type": "resume", "targets": [ALL]})

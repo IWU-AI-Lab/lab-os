@@ -12,7 +12,7 @@ that it ended. A command that was sent is never "stopped".
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from types import MappingProxyType
 
 from aiohttp import web
@@ -34,6 +34,7 @@ class StopDesk:
         self.app, self.loop = app, loop
         self._robots: dict[str, tuple[RobotPlugin, Desk | None]] = {}
         self._hosts: dict[str, str] = {}
+        self._connected: dict[str, Callable[[str], bool]] = {}
         self.failed: set[str] = set()  # the plug-in robots whose stop is not confirmed
         self.changed = asyncio.Event()  # a press: the pages get the news at once
         self._tasks: set[asyncio.Task] = set()
@@ -47,13 +48,19 @@ class StopDesk:
         return next((n for n, h in self._hosts.items() if h == host), name) if host else name
 
     def add_robots(
-        self, plugin: RobotPlugin, names: Iterable[str], desk=None, hosts: Mapping[str, str] = EMPTY
+        self,
+        plugin: RobotPlugin,
+        names: Iterable[str],
+        desk=None,
+        hosts: Mapping[str, str] = EMPTY,
+        connected: Callable[[str], bool] = lambda name: True,
     ) -> None:
         """The brain started this plug-in. `desk`: its robot's `Desk`, when it has one. `hosts`:
-        the robots' addresses in devices.yaml."""
+        the robots' addresses in devices.yaml. `connected(name)`: is this robot there now?"""
         for name in names:
             self._robots[name] = (plugin, desk if isinstance(desk, Desk) else None)
             self._hosts[name] = hosts.get(name, "")
+            self._connected[name] = connected
 
     def _arms(self) -> list:
         return [x for x in (self.loop, self.loop.left) if x is not None]
@@ -61,6 +68,26 @@ class StopDesk:
     def names(self) -> list[str]:
         """Every robot that has a STOP: the loop's arms, then the plug-ins' robots."""
         return list(dict.fromkeys([*(x.arm.name for x in self._arms()), *self._robots]))
+
+    def connected(self) -> list[str]:
+        """The robots that are connected now: Resume All and Resume AI are for all of them."""
+        arms = {x.arm.name: x.arm_connected for x in self._arms()}
+        return [n for n in self.names() if (arms[n] if n in arms else self._connected[n](n))]
+
+    def desks(self) -> list[Desk]:
+        return list({id(d): d for _, d in self._robots.values() if d is not None}.values())
+
+    async def end_ai_moves(self, robots: Iterable[str], by: str) -> None:
+        """These robots became Read-only for an AI (issue #777): what an AI moves of them ends now,
+        and the robot holds still. No STOP is on. The arm loop ends its own AI move by itself."""
+        bodies = {MARKS.body(r) for r in robots}
+        for name, (plugin, desk) in self._robots.items():
+            if MARKS.body(name) not in bodies:
+                continue
+            if desk is not None:
+                await desk.end_ai_move()
+            if plugin.end_programs:
+                self._run(plugin.end_programs(self.app, name, by, True), f"{name}: programs")
 
     def movers(self) -> dict[str, object]:
         """Each plug-in robot that moves now → the page or the AI tool that moves it."""
@@ -82,7 +109,7 @@ class StopDesk:
         log.info("%s", said)
         self._stop_robots(targets, names, said)
         note(self.app, said, "stop")
-        self._tell()
+        self.tell()
         return targets
 
     def stop_once(self, targets: Iterable[str], by: str, number: str) -> bool:
@@ -127,7 +154,7 @@ class StopDesk:
                 pass
             finally:
                 (self.failed.discard if ok else self.failed.add)(name)
-                self._tell()
+                self.tell()
             if not ok:
                 log.warning("%s: STOP not confirmed: press it again", name)
 
@@ -139,7 +166,7 @@ class StopDesk:
                 await work
             except Exception:  # each robot on its own
                 log.exception("%s: STOP failed", what)
-            self._tell()
+            self.tell()
 
         task = asyncio.get_running_loop().create_task(run())
         self._tasks.add(task)
@@ -162,9 +189,9 @@ class StopDesk:
             log.info("%s", said)
             note(self.app, said, "stop")
         self.failed = {name for name in self.failed if MARKS.stopped(name)}
-        self._tell()
+        self.tell()
 
-    def _tell(self) -> None:
+    def tell(self) -> None:
         self.changed.set()
         self.changed = asyncio.Event()
 

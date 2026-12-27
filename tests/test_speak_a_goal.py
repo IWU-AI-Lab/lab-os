@@ -23,6 +23,7 @@ from lab_os.ai.task_loop import NOT_STARTED
 from lab_os.asker import DRIVE_TAKEN
 from lab_os.hub.server import AI_TASK, BRAIN, LOOP, TOOLS, create_brain_app
 from lab_os.hub.task_desk import GOAL, TASK, result_words, spoken
+from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.personas import Persona
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.raspbot.page import RASPBOT
@@ -39,12 +40,11 @@ TOLD = "The Raspbot car finished the task. It stands at the door."
 
 
 @pytest.fixture
-async def brain(aiohttp_server, aiohttp_client, tmp_path, key, monkeypatch):
+async def brain(aiohttp_server, aiohttp_client, tmp_path, key):
     """The brain with the fake arm and the fake Raspbot. `script`: the assistant's answers;
     `steps`: the task's AI; `on`: the settings."""
     b = SimpleNamespace(script=deque(), seen=[], steps=[DRIVE, DONE], task_seen=[])
-    b.on = {"tasks": True, "arm": True}
-    monkeypatch.setattr(config, "assistant_moves_arm", lambda: b.on["arm"])
+    b.on = {"tasks": True}
     chat = conversation(setup_for(await aiohttp_server(ai_service(b.script, b.seen))), tmp_path)
     voice = gemini_setup(await aiohttp_server(fake_voice()))
     b.bot = FakeRaspbot(distance_mm=1000)
@@ -249,11 +249,11 @@ async def test_the_assistant_hears_which_setting_is_missing(brain, another_scree
     said = await brain.refused()
     assert "AI Tasks" not in said and "May drive" in said
     brain.app[srv.DRIVE_FROM].add(HERE)
-    brain.on["arm"] = False
     arm = brain.app[TOOLS].name
-    assert "The Assistant May Move the Arm" in await brain.refused(arm)
+    PERMISSIONS.set_mode(arm, READ_ONLY)  # the arm's AI mode (issue #777)
+    assert "is Read-only for an AI" in await brain.refused(arm)
     brain.goal()
-    assert await brain.ask() == SAID  # the car does not need the arm's setting
+    assert await brain.ask() == SAID  # the car has its own mode
     await ended(brain.task)
 
 

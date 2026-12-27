@@ -71,10 +71,11 @@ import math
 import time
 from collections.abc import Awaitable, Callable
 
-from lab_os.asker import AI_TOOL, ASKER, DRIVE_TAKEN, drive_taken, which_ai
+from lab_os.asker import AI_TOOL, ASKER, which_ai
 from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
 from lab_os.new_arm import NEW_ARM, START_ARM, StartArm, started_on
 from lab_os.object_labels import shared_detector
+from lab_os.permissions import PERMISSIONS
 from lab_os.robots.base import JointLimit
 from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
 from lab_os.robots.simulated import SimulatedArm
@@ -130,7 +131,7 @@ WAIT_STEP_S = 0.25  # a move's time limit follows the arm's Speed this often
 STILL_DEG = 0.5  # a joint that turned more during a wrist picture: the arm moved
 SEARCH = "search_for_object"  # it moves too: pictures before and after (issue #692)
 STOPPED_NOTE = "STOP was pressed. Don't move again until the user says so."
-TAKEN_NOTE = f"{DRIVE_TAKEN} Don't move again, and tell the user why."
+ENDED_NOTE = "Don't move again, and tell the user why."  # after another reason than STOP
 
 
 class RobotTools(PickTools, FindTools):
@@ -546,8 +547,9 @@ class RobotTools(PickTools, FindTools):
 
     def stopped(self) -> bool:
         """STOP of this arm or of the AI came since this request began, also when nothing moved at
-        that moment; or its screen lost May drive, or a real arm took the fake one's place."""
-        return drive_taken() or self.arm_replaced() or MARKS.ended(self.arm.name)
+        that moment; or its screen lost this arm, a person made it Read-only, or a real arm took the
+        fake one's place."""
+        return bool(self._why_ended()) or MARKS.ended(self.arm.name)
 
     def arm_replaced(self) -> bool:
         """This request began on the arm that this one replaced (issue #728)."""
@@ -556,29 +558,32 @@ class RobotTools(PickTools, FindTools):
 
     def _why_ended(self) -> str:
         """Why this request ended, when it was no STOP; or ""."""
-        return DRIVE_TAKEN if drive_taken() else NEW_ARM if self.arm_replaced() else ""
+        why = PERMISSIONS.why_ended(self.arm.name)
+        return why or (NEW_ARM if self.arm_replaced() else "")
 
     def _stopped_note(self) -> str:
-        return TAKEN_NOTE if drive_taken() else NEW_ARM if self.arm_replaced() else STOPPED_NOTE
+        why = PERMISSIONS.why_ended(self.arm.name)
+        return f"{why} {ENDED_NOTE}" if why else NEW_ARM if self.arm_replaced() else STOPPED_NOTE
 
     # ---------- checks shared by every move ----------
 
-    def _check_can_move(self, arm: str | None) -> None:
+    def _check_can_move(self, arm: str | None, asked: bool = True) -> None:
+        """`asked=False`: before the question of the AI mode Ask."""
         self._check_arm(arm)
         sim = PREVIEW.get()
         if sim is not None:  # a preview: say why it can't move now, and check the rest
             try:
-                self._check_now()
+                self._check_now(asked=False)  # nothing moves: it does not wait for the question
             except Refused as e:
                 sim["now"] = str(e)
             return
-        self._check_now()
+        self._check_now(asked)
 
-    def _check_now(self) -> None:
+    def _check_now(self, asked: bool = True) -> None:
         """What stops any move right now: the shutdown, a STOP, the venue, the USB, who drives."""
         if self.loop.shutting_down:  # quick job 44: from the shutdown on, nothing moves
             raise Refused(f"{self.loop.shutting_down}: nothing moves any more")
-        if why := MARKS.why_not(self.arm.name, ai=True):
+        if why := PERMISSIONS.why_not(self.arm.name, ai=True, asked=asked):
             raise Refused(why)
         if not self.venue.motion_allowed:
             raise Refused(
@@ -730,8 +735,8 @@ class RobotTools(PickTools, FindTools):
             notes.append(
                 f"stopped before arriving: {self.loop.shutting_down}. Nothing moves now."
                 if self.loop.shutting_down
-                else f"stopped before arriving: {TAKEN_NOTE}"
-                if drive_taken()
+                else f"stopped before arriving: {self._stopped_note()}"
+                if PERMISSIONS.why_ended(self.arm.name)
                 else "stopped before arriving (STOP was pressed, or the arm was frozen). Don't "
                 "move again until the user says so."
             )

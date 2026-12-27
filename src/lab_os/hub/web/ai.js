@@ -1,6 +1,8 @@
 // AI Control: the arm from its side (real geometry, /api/arm 5×/s), where the last move aimed, and every
 // robot-tool call as it happens (/api/ai-calls 1×/s). Stop AI: /web/stops.js.
 import { getLink } from "/static/link.js";
+import { showQuestions } from "/web/ai-question.js";
+import { deviceName } from "/web/device.js";
 import { AI, stopButton, stopState } from "/web/stops.js";
 import { drawRes } from "/web/screen.js";
 import { STOP_FAILED_PILL, cap, jointLabel } from "/web/words.js";
@@ -11,6 +13,7 @@ import { PLUGINS } from "/plugins.js";
 const $ = (s) => document.querySelector(s);
 const link = getLink("monitor");  // a watcher: it can only stop
 stopButton($("#stop"), () => [AI]);
+showQuestions("ai"); // also those of the AI tools (issue #777)
 
 const TOOL = {
   arm_status: "Read the arm", list_poses: "Listed the poses", move_joints: "Move joints", gripper: "Gripper",
@@ -148,6 +151,33 @@ function fill(select, items, value) {
     if (items.some((i) => i.value === keep)) select.value = keep;
   }
 }
+const MODE = { auto: "Auto", ask: "Ask", "read-only": "Read-only" };
+let modeSetAt = -Infinity; // after a change here, an older answer of the brain can still be on its way
+/** The chosen robot's AI mode (issue #777). */
+function showMode(robot, standard) {
+  const select = $("#task-mode");
+  $("#task-mode-label").hidden = !robot;
+  if (!robot) return;
+  const html = [["default", `Default (${MODE[standard]})`], ...Object.entries(MODE)].map(([v, name]) => `<option value="${v}">${name}</option>`).join("");
+  if (select.dataset.html !== html) select.innerHTML = select.dataset.html = html;
+  select.disabled = !robot.may_drive;
+  if (document.activeElement !== select && performance.now() - modeSetAt > 800) select.value = robot.ai_mode;
+}
+$("#task-mode").addEventListener("change", async () => {
+  const select = $("#task-mode"), robot = $("#task-robot").value;
+  modeSetAt = performance.now();
+  select.blur();
+  try {
+    const r = await fetch(`/api/ai-mode/${encodeURIComponent(robot)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: select.value }) });
+    const d = await r.json();
+    taskNote = d.ok ? "" : d.message || "The AI mode did not change.";
+    if (!d.ok) modeSetAt = -Infinity;
+  } catch {
+    taskNote = "The brain is not reachable.";
+  }
+  pollTask();
+});
+$("#task-robot").addEventListener("change", () => { modeSetAt = -Infinity; pollTask(); });
 async function pollTask() {
   let d;
   try {
@@ -157,6 +187,9 @@ async function pollTask() {
   }
   fill($("#task-model"), d.setups.map((s) => ({ value: s.name, label: s.usable ? `${s.name} (${s.model})` : `${s.name}: ${s.why}` })), d.model);
   fill($("#task-robot"), d.robots.map((r) => ({ value: r.name, label: r.name })), d.robots[0]?.name);
+  const robot = d.robots.find((r) => r.name === $("#task-robot").value);
+  const mayStart = !!robot?.may_drive; // this screen, for the chosen robot (issue #777)
+  showMode(robot, d.ai_mode_default);
   const t = d.task || {};
   // Claude Code's API equivalent is not money, so the two are never added (issue #711)
   const real = (t.cost_usd || 0).toFixed(4), like = (t.api_equivalent_usd || 0).toFixed(2);
@@ -173,19 +206,21 @@ async function pollTask() {
     line = `${goal} ${t.message || ""}${other} ${cost("")} in ${Math.round(t.seconds || 0)} s (${t.robot}, ${t.setup}).`.trim();
   } else if (!d.on) {
     line = "AI tasks are off. Switch on Settings → Assistant → AI Tasks.";
-  } else if (!d.may_start) {
-    line = "Start a task on the brain's computer.";
+  } else if (!mayStart) {
+    line = robot ? `This screen may not drive ${robot.name}. The Command Center can permit it.` : "No robot is here.";
   } else {
     line = `Each task stops after ${d.time_limit_min} min or $${d.cost_limit_usd.toFixed(2)}.`;
   }
   if (!d.running && chosen?.why) line = `${chosen.why} Another AI takes over, if one is ready. ${line}`;
+  // a change to Read-only ends the AI's program, and then the arm goes limp
+  if (robot?.read_only_warning) line = `${line} A change to Read-only is a STOP for the AI's program. ${robot.read_only_warning}`;
   $("#task-line").textContent = taskNote || line;
   const state = d.running ? "running" : t.result;
   $("#task-state").textContent = state ? RESULT[state] || cap(state) : "";
-  $("#task-start").disabled = d.running || !d.on || !d.may_start;
+  $("#task-start").disabled = d.running || !d.on || !mayStart;
   // Continue (issue #694): for 1 hour after the last task on the chosen robot ended
   $("#task-continue").hidden = d.running || !(d.can_continue || []).includes($("#task-robot").value);
-  $("#task-continue").disabled = !d.on || !d.may_start;
+  $("#task-continue").disabled = !d.on || !mayStart;
   // a task ended here or on another page, or the page just opened
   const key = d.running ? finishedKey : `${t.started || 0} ${t.result || ""}`;
   if (key !== finishedKey) pollFinished(key);
@@ -269,7 +304,7 @@ $("#task-continue").addEventListener("click", () => startTask(true));
 // Start: a new task. Continue: the text is a reply to the last task on the robot (issue #694).
 async function startTask(reply) {
   taskNote = "";
-  const body = { task: $("#task-text").value, model: $("#task-model").value, robot: $("#task-robot").value, continue: reply };
+  const body = { task: $("#task-text").value, model: $("#task-model").value, robot: $("#task-robot").value, continue: reply, device: deviceName() };
   try {
     const r = await fetch("/api/ai-task/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json();

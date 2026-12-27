@@ -24,7 +24,7 @@ The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, thr
 - **Before an object, an AI move forward becomes slower:** from 1 m in front, down to the lowest speed that moves the car each time, at 40 cm. The **Speed** slider does not move. The stop at 20 cm is the same.
 - **An AI move** lasts 5 seconds at most (an approach: 10 seconds). Then the car stops, and the AI says how far it came.
 - **The calibration** has the same rules. It moves the car by itself, so stay near it and keep **STOP** in reach.
-- **Who may drive:** a page on the brain's computer. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`), or the Command Center allows it. The page says which address to add. When you turn **May drive** off in the Command Center, the open page becomes view-only at once, and the car stops if that page drives it. STOP still works.
+- **Who may drive:** a page on the brain's computer. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`), or the Command Center permits this robot for it (**May Drive**). The page says which address to add. When you take the robot away in the Command Center, the open page becomes view-only at once, and the car stops if that page drives it. STOP still works.
 - **The venue:** when the venue does not permit motion, the page does not move the car or its camera. It says "This venue does not permit motion." STOP still works.
 
 ## Set up the Raspbot (once)
@@ -76,7 +76,7 @@ The car has no gyroscope and no wheel counters. In the calibration, it measures 
 6. On the Raspbot Control page, in the Calibration panel, press **Start**. Keep the page open and stay near the car.
 
 - The panel shows the step, then the result and its date, for example "Turn 90° left: 88° to 93°". The brain keeps the result for this car.
-- **STOP** ends the calibration. It also ends when you move **Speed** or **Max Speed**, close the page that started it, or take **May drive** away from that screen. Before the drives sideways, the car then keeps its earlier numbers.
+- **STOP** ends the calibration. It also ends when you move **Speed** or **Max Speed**, close the page that started it, or take the robot away from that screen. Before the drives sideways, the car then keeps its earlier numbers.
 - If the car does not move well enough up to **Max Speed**, the panel says which **Max Speed** it needs. The calibration never changes **Max Speed**.
 - If you set **Max Speed** above the measured speeds later, the AI's numbers at those speeds are estimates. Calibrate again.
 - If the camera cannot measure the drives sideways well enough, or the car turns too much during them, the panel says so, and the AI does not drive sideways.
@@ -135,7 +135,8 @@ For single moves, tell the AI to turn by degrees, to drive forward or back by ce
 - The AI starts at 25 % (or at **Max Speed**, if that is lower). It can choose its speed up to **Max Speed**. The **Speed** slider on each open page moves with it.
 - To slow the AI down, move the **Speed** slider. You can do this during a move, and you do not need control of the car. The AI then cannot go faster than your value, until you move the slider again or a new AI task starts.
 - At 0 %, the AI's move ends and the car stands still. The AI's answer says why.
-- The AI can lower **Max Speed**, but it cannot raise it. If it needs more speed, it asks you. **Max Speed** is also in AI Control's Task panel.
+- The AI can lower **Max Speed**. To raise it, it asks you each time: press **Allow** or **Don't Allow** (issue #777).
+- `raspbot1` has the AI mode **Auto**: the AI moves it without a question. To change it, select the robot in AI Control's Task panel, then select **Ask** or **Read-only** in **AI mode** ([AI mode](ai-control.md#ai-mode-auto-ask-or-read-only)). **Max Speed** is also in AI Control's Task panel.
 
 ## Give the Raspbot a goal
 The car drives by itself to do a task. **Warning:** the car has no distance sensor at its sides or its back, and the front sensor does not see stairs, table edges, cables or thin legs. Use the floor only. Close the way to stairs.

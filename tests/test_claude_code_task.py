@@ -25,6 +25,7 @@ from lab_os.asker import DRIVE_TAKEN, Asker, AskingScreen, asked_by
 from lab_os.hub.server import BRAIN, LOOP, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.stops import AI, MARKS
+from lab_os.teleop.server import DRIVE_FROM
 
 TURN = call("move_joints", joints={"shoulder_pan": 3}, relative=True)
 DONE = call("finish", result="done", summary="Turned a little.")
@@ -226,11 +227,12 @@ async def test_a_task_starts_only_after_resume(brain):
 
 async def test_may_drive_taken_away_ends_the_program(brain):
     b = await brain([call("arm_status"), "hang"])
-    taken = [0]
-    with asked_by(Asker("192.168.8.50", lambda: taken[0])):
+    taken = {}
+    b.app[DRIVE_FROM].add("192.168.8.50")
+    with asked_by(Asker("192.168.8.50", lambda: taken)):
         b.task.start("Look", "code", b.arm)
     await until(lambda: b.runs() and b.runs()[0]["answers"])
-    taken[0] = 1
+    taken[b.arm] = 1
     out = await ended(b.task, 1.0)
     assert out["result"] == "stopped" and out["message"] == DRIVE_TAKEN
     assert not alive(b.runs()[0]["pid"])
@@ -395,7 +397,7 @@ async def test_the_assistant_can_name_claude_code(brain):
     over = asyncio.get_running_loop().create_future()
     over.set_result(True)
     args = {"goal": "look around", "robot": bot.name, "ai": "code"}
-    _, line = desk.call(json.dumps(args), AskingScreen(lambda: True), over)
+    _, line = await desk.call(json.dumps(args), AskingScreen(lambda robot: True), over)
     assert line == "I start a task with the Raspbot car and Claude Code: look around."
     out = await ended(b.task, 10)
     assert out["result"] == "done" and out["setup"] == "code"

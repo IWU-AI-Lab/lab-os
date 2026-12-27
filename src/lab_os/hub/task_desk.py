@@ -1,16 +1,17 @@
 """Speak (or type) a goal to the hub's assistant: it starts an AI task on a robot (issue #659).
 
 "Drive the Raspbot to the door" → the model calls `start_robot_task` with the goal and the robot →
-`TaskDesk.start` starts the same task as AI Control's Task panel (lab_os.ai.task_loop). The brain
-itself says the robot and the goal, and the robot moves only after that sentence: a new question or
-a stop press during it ends the task, so a wrong understanding moves nothing. At the end, the screen
-that asked shows and says the result, when nobody talks (`VoiceDesk.tell`). When another AI takes
-over during the task, it says which one and why. A person can name the AI ("with Claude Code, drive
-to the door"; issue #711).
+the brain asks for a person's yes when the robot's AI mode is Ask (issue #777), on the screen that
+asked. Then `TaskDesk.start` starts the same task as AI Control's Task panel (lab_os.ai.task_loop).
+The brain itself says the robot and the goal, and the robot moves only after that sentence: a new
+question or a stop press during it ends the task, so a wrong understanding moves nothing. At the
+end, the screen that asked shows and says the result, when nobody talks (`VoiceDesk.tell`). When
+another AI takes over during the task, it says which one and why. A person can name the AI ("with
+Claude Code, drive to the door"; issue #711).
 
 The tool is offered also when something is missing, so that the assistant can say which setting:
-AI Tasks, May drive for the asking screen, Robots May Move, and for an arm The Assistant May Move
-the Arm (and no public venue, as for its other arm tools)."""
+AI Tasks, May drive of that robot for the asking screen, Robots May Move, and for an arm no public
+venue, as for its other arm tools."""
 
 import asyncio
 import json
@@ -18,11 +19,11 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 
-from lab_os import config
 from lab_os.ai.task_loop import NOT_STARTED, TaskLoop, TaskRefused
 from lab_os.ai.tools import DRIVE, MISSING
 from lab_os.asker import AskingScreen
 from lab_os.hub.voice import VoiceDesk
+from lab_os.permissions import MAY_NOT, PERMISSIONS
 
 log = logging.getLogger(__name__)
 
@@ -82,9 +83,8 @@ class TaskDesk:
         voice: Callable[[], VoiceDesk],
         motion_allowed: Callable[[], bool],
         public: Callable[[], bool],
-        moves_arm: Callable[[], bool] = lambda: config.assistant_moves_arm(),
     ):
-        self.task, self.voice, self.moves_arm = task, voice, moves_arm
+        self.task, self.voice = task, voice
         self.motion_allowed, self.public = motion_allowed, public
         self._tells: set[asyncio.Task] = set()
 
@@ -145,9 +145,11 @@ class TaskDesk:
             now += f" Another AI took over during the task. {t['took_over']}"
         return RULES.format(robots=robots or "- none", now=now)
 
-    def call(self, arguments: str, screen: AskingScreen, over: Awaitable[bool]) -> tuple[str, str]:
+    async def call(
+        self, arguments: str, screen: AskingScreen, over: Awaitable[bool]
+    ) -> tuple[str, str]:
         """The model's call: (the result for the model, the sentence to say now or ""). `over`: the
-        turn's end, True when its answer was all sent."""
+        turn's end, True when its answer was all sent. In Ask, it waits for a person's yes."""
         try:
             args = json.loads(arguments or "{}")
             goal, robot = str(args.get("goal") or ""), str(args.get("robot") or "")
@@ -157,6 +159,10 @@ class TaskDesk:
         if not robot:
             return "Error: no robot. Ask the person which robot.", ""
         try:
+            self._check(robot, screen)
+            self.task().check(goal, ai or None, robot)  # no question for a task that can't start
+            if why := await PERMISSIONS.ask(robot, goal):
+                raise TaskRefused(why)
             line = self.start(goal, robot, screen, over, ai)
         except TaskRefused as e:
             log.info("assistant: no task on %s: %s", robot, e)
@@ -171,14 +177,13 @@ class TaskDesk:
         over: Awaitable[bool],
         ai: str = "",
     ) -> str:
-        """Start a task from text, for the screen that asks: the sentence to say before the robot
-        moves. `ai`: the setup that the person named (default: place.yaml's). The robot waits for
-        the sentence: until `over` is True (it was sent), and until a spoken one has played. The
-        screen gets the result. Raises TaskRefused with what is missing."""
+        """Start a task from text, for the screen that asks (a person said yes already): the
+        sentence to say before the robot moves. `ai`: the setup that the person named (default:
+        place.yaml's). The robot waits for the sentence: until `over` is True (it was sent), and
+        until a spoken one has played. The screen gets the result. Raises TaskRefused with what is
+        missing."""
         robots = self._robots()
-        robot = next((r for r in robots if r.name == robot_name), None)
-        if missing := self._missing(robot, screen):
-            raise TaskRefused(" ".join(missing))
+        robot = self._check(robot_name, screen)
         name = spoken(robot, robots) if robot else ""  # no such robot: the loop says so
         said = screen.link.all_said(over) if screen.link is not None else over
 
@@ -202,23 +207,25 @@ class TaskDesk:
         with_ai = f" and {by}" if by else ""
         return f"I start a task with {name}{with_ai}: {status['task']['text'].rstrip(' .!?')}."
 
-    def _missing(self, robot, screen: AskingScreen) -> list[str]:
+    def _check(self, robot_name: str, screen: AskingScreen):
+        """The robot, or None when there is none of this name. TaskRefused: what is missing."""
+        robot = next((r for r in self._robots() if r.name == robot_name), None)
+        if missing := self._missing(robot, robot_name, screen):
+            raise TaskRefused(" ".join(missing))
+        return robot
+
+    def _missing(self, robot, name: str, screen: AskingScreen) -> list[str]:
         """Each setting or permission that is missing, as a sentence."""
         out = []
         if not self.task().settings()["on"]:
             out.append("AI tasks are off. Switch on Settings → Assistant → AI Tasks.")
-        if not screen.may_drive():
-            out.append(f"{MISSING[DRIVE][:1].upper()}{MISSING[DRIVE][1:]}.")
+        if not screen.may_drive(name if robot is not None else ""):
+            why = MAY_NOT.format(robot=name) if robot is not None else MISSING[DRIVE]
+            out.append(f"{why[:1].upper()}{why[1:]}.")
         if not self.motion_allowed():
             out.append("This venue does not permit motion (Settings → Robots → Robots May Move).")
-        if robot is not None and robot.profile.kind == "arm":
-            if not self.moves_arm():
-                out.append(
-                    "The assistant may not move an arm. Switch on Settings → Robots → The "
-                    "Assistant May Move the Arm."
-                )
-            elif self.public():
-                out.append("The assistant does not move an arm in a public venue.")
+        if robot is not None and robot.profile.kind == "arm" and self.public():
+            out.append("The assistant does not move an arm in a public venue.")
         return out
 
     async def close(self) -> None:

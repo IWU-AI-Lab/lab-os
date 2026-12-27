@@ -101,7 +101,7 @@ import contextlib
 import logging
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from aiohttp import web
@@ -111,6 +111,7 @@ from lab_os import (
     camera_feed,
     config,
 )
+from lab_os import devices as devices_on_usb
 from lab_os import plugins as robot_plugins
 from lab_os.activity import ACTIVITY, Activity, note
 from lab_os.ai.assistant import ASSISTANT_STATES, Assistant  # noqa: F401 (used by tests)
@@ -186,13 +187,14 @@ from lab_os.hub.project import FOCUS_FILE, project_summary
 from lab_os.hub.quest_view_api import _quest_view_task
 from lab_os.hub.room import RoomDesk
 from lab_os.hub.screens import ScreensDesk
-from lab_os.hub.settings_api import _facts, _visitors, _wave, switch_venue
+from lab_os.hub.settings_api import _facts, _visitors, switch_venue, visitors_wave
 from lab_os.hub.shutdown_api import _close_hub_pages, _tell_off_on_stop
 from lab_os.hub.system_tools import add_system_tools
 from lab_os.hub.task_desk import TaskDesk
 from lab_os.hub.visitors import VisitorDesk
 from lab_os.hub.voice import VoiceDesk
 from lab_os.new_arm import StartArm
+from lab_os.permissions import PERMISSIONS
 from lab_os.personas import Persona, current_persona
 from lab_os.plugins import Parts, RobotPlugin
 from lab_os.quest_view import (
@@ -1030,6 +1032,17 @@ def _robot_names(app: web.Application, plugin: RobotPlugin, tools) -> list[str]:
     return names or [plugin.name]  # `--fake`: no device, and it must have a STOP too
 
 
+def _port_there(ports: dict[str, tuple[str, ...]]) -> Callable[[str], bool]:
+    """For a plug-in's robot that the brain has no connection to (the green arm, which LeRobot's
+    own programs drive): is its USB port there? One with no port counts as connected."""
+
+    def there(name: str) -> bool:
+        mine = ports.get(name, ())
+        return not mine or any(devices_on_usb.port_exists(p) for p in mine)
+
+    return there
+
+
 def create_brain_app(
     loop: TeleopLoop,
     venue: Venue,
@@ -1043,7 +1056,7 @@ def create_brain_app(
     persona: Callable[[], Persona] | None = None,
     local_control_only: bool = False,
     recorder: Recorder | None = None,
-    drive_from: frozenset[str] = frozenset(),
+    drive_from: Iterable[str] | Mapping[str, str | Iterable[str]] = (),
     voices: Callable[[], dict[str, VoiceSetup]] | None = None,
     device_settings: DeviceSettings | None = None,
     quest_view: QuestView | None = None,
@@ -1081,6 +1094,7 @@ def create_brain_app(
         motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
     )
     LIMITS.use_venue(venue.name)
+    PERMISSIONS.load()  # a wrong AI mode in place.yaml stops the start, with a sentence
     plugins = app[ROBOT_PLUGINS]
     robots = robots or {}
     calls = CallLog.for_this_run() if mcp_port else CallLog()
@@ -1125,7 +1139,7 @@ def create_brain_app(
         visitors_venue=visitors_venue_name,
         switch=lambda name: switch_venue(app, name),
         facts=lambda v: _facts(app, v),
-        wave=lambda: _wave(app),
+        wave=lambda: visitors_wave(app),
     )
     if chat.tools is None:  # a conversation made elsewhere (tests): the brain's tools too
         chat.tools = ChatTools(server, full_access=config.assistant_full_access)
@@ -1260,6 +1274,7 @@ def create_brain_app(
     devices = load_registry().devices.values()
     hosts = {d.name: d.host for d in devices if d.host}
     speeds = {d.name: d.speed for d in devices}
+    ports = {d.name: tuple(d.ports) for d in devices}
     for p in plugins:
         for page in p.pages:
             if page.file and p.web is not None:
@@ -1273,7 +1288,10 @@ def create_brain_app(
         if tools is not None:
             app[ROBOT_TOOLS].append(tools)
         names = _robot_names(app, p, tools)
-        app[STOP_DESK].add_robots(p, names, getattr(tools, "desk", None), hosts)
+        there = _port_there(ports)
+        if hasattr(tools, "connected"):
+            there = lambda _name, t=tools: t.connected  # noqa: E731
+        app[STOP_DESK].add_robots(p, names, getattr(tools, "desk", None), hosts, there)
         app[SPEED_DESK].add_robots(p, names, getattr(tools, "desk", None), speeds)
         if len(names) == 1:  # a STOP of this robot refuses its tools (issue #750)
             server.plugin_tools |= dict.fromkeys(_tool_names(server) - had, names[0])

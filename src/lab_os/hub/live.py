@@ -140,7 +140,7 @@ class LiveCall:
         setup: LiveSetup,
         device: str,
         pages: dict[str, str],
-        has: Callable[[str], bool] = lambda need: True,
+        has: Callable[..., bool] = lambda need, robot="": True,
         asker: Asker | None = None,
         address: str = "",
     ):
@@ -564,7 +564,7 @@ class LiveDesk:
         ws,
         data: dict,
         device: str,
-        has: Callable[[str], bool],
+        has: Callable[..., bool],
         asker: Asker | None,
         address: str = "",
     ) -> LiveCall | None:
@@ -623,8 +623,8 @@ async def live_ws(request: web.Request) -> web.WebSocketResponse:
     device = re.sub(r"[^a-z0-9-]", "", request.query.get("device", "").lower())[:32]
     local = is_local(request)
 
-    def has(need: str) -> bool:
-        return local or (need == DRIVE and screen_may_drive(request))
+    def has(need: str, robot: str = "") -> bool:
+        return local or (need == DRIVE and screen_may_drive(request, robot))
 
     call: LiveCall | None = None
     desk.sockets.add(ws)

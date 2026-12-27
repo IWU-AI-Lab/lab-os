@@ -104,6 +104,32 @@ def _every_robot_at_100_percent(_no_env_file_and_default_place):
     LIMITS.__init__()
 
 
+@pytest.fixture(autouse=True)
+def _no_ai_waits_for_a_question(request, monkeypatch, _no_env_file_and_default_place):
+    """`lab_os.permissions.PERMISSIONS` is for the whole process: each test starts with a new one.
+    Every robot is in the AI mode Auto, so that a test of a move waits for no person's answer. A
+    test of the modes (issue #777) uses the fixture `ai_modes`: then place.yaml decides."""
+    from lab_os.permissions import AUTO, PERMISSIONS
+
+    PERMISSIONS.__init__()
+
+    def auto():
+        PERMISSIONS._default, PERMISSIONS._own, PERMISSIONS._loaded = AUTO, {}, True
+
+    if "ai_modes" not in request.fixturenames:
+        monkeypatch.setattr(PERMISSIONS, "load", auto)
+    yield
+    PERMISSIONS.__init__()
+
+
+@pytest.fixture
+def ai_modes():
+    """The AI modes of place.yaml: Ask, and raspbot1 in Auto."""
+    from lab_os.permissions import PERMISSIONS
+
+    return PERMISSIONS
+
+
 @pytest.fixture
 def locked():
     """A registry with off-limits devices: the lab has none since step 11 (the green arms are

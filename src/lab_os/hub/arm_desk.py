@@ -1,9 +1,9 @@
 """The hub's assistant moves the arm (preview 4, 2026-11-20): "Move the arm to home" and "Hand me
 the cube".
 
-Off unless place.yaml has `assistant_moves_arm: true` (Settings → Robots), never on a public venue,
-and only for a question asked on the brain's own computer, like visitor mode (other screens may be
-in a hallway). The AI
+The arm's AI mode decides (issue #777): in Ask, a person says yes once for each request; in
+Read-only, nothing moves. Never on a public venue, and only for a question asked on the brain's own
+computer, like visitor mode (other screens may be in a hallway). The AI
 decides when to use the tools; it never chooses the motion:
 - `move_arm_to_pose`: one of poses.yaml's named poses.
 - `hand_me_the_cube`: the brain finds the blue cube with `find_object`, as the AI tools do: all
@@ -12,7 +12,8 @@ decides when to use the tools; it never chooses the motion:
   look at the other parts of the table with the wrist camera. It picks the cube with `pick_at`
   (the wrist camera looks once more above it) and holds it out at the `handover` pose
   (config/handover.yaml).
-- `let_go_of_the_cube`: opens the gripper when the person says so.
+- `let_go_of_the_cube`: opens the gripper when the person says so. It is the end of the same task as
+  the hand-over, so it asks no second question.
 The assistant says only what is true (issue #693): at the start, that the arm begins to bring
 the cube. At the end, the brain shows and says the result on the screen that asked (`tell`): the
 cube is held out, or it did not work and why, in one sentence. "Let go" is offered only when the
@@ -37,6 +38,8 @@ import yaml
 from lab_os import config
 from lab_os.ai.tools import REPLACED, STOPPED
 from lab_os.new_arm import NEW_ARM
+from lab_os.permissions import PERMISSIONS, no_question
+from lab_os.stops import MARKS
 from lab_os.tools import colour_search
 from lab_os.tools.robot import ENDED, Refused, RobotTools
 
@@ -111,10 +114,10 @@ def _cameras(names: list[str]) -> str:
 
 
 class ArmDesk:
-    """The assistant's arm tools. `robot`: the brain's robot tools; `enabled()`: place.yaml's
-    switch, read each turn; `setup()`: config/handover.yaml; `say(text)`: say a sentence aloud,
-    for a STOP that comes after the answer; `tell(text, screen)`: show and say a sentence on the
-    screen that asked (the hand-over's result, issue #693)."""
+    """The assistant's arm tools. `robot`: the brain's robot tools; `setup()`:
+    config/handover.yaml; `say(text)`: say a sentence aloud, for a STOP that comes after the answer;
+    `tell(text, screen)`: show and say a sentence on the screen that asked (the hand-over's result,
+    issue #693)."""
 
     moves = frozenset((MOVE, HAND, LET_GO))  # not after a STOP in the same question
     wants_screen = True  # Actions.call passes the screen that asked
@@ -122,22 +125,24 @@ class ArmDesk:
     def __init__(
         self,
         robot: RobotTools,
-        enabled: Callable[[], bool] = lambda: config.assistant_moves_arm(),
         setup: Callable[[], HandOver] = load,
         say: Callable[[str], Awaitable[object]] | None = None,
         tell: Callable[[str, object], Awaitable[object]] | None = None,
     ):
-        self.robot, self.enabled, self.setup, self.say = robot, enabled, setup, say
+        self.robot, self.setup, self.say = robot, setup, say
         self.tell = tell
         self.screen = None  # the screen that asked for the running request
         self.task: asyncio.Task | None = None
         self.doing = ""  # what the running move is doing, for "still busy"
         self.holding = False  # holding the cube out at the hand-over pose
+        self._handed: dict[str, int] | None = (
+            None  # the STOPs when a person permitted the hand-over
+        )
         self.last = "nothing yet"  # how the last request ended
 
     def allowed(self, local: bool) -> bool:
-        """Asked on the brain's own computer, switched on, and not a public venue."""
-        return local and self.enabled() and not self.robot.venue.public
+        """Asked on the brain's own computer, and not a public venue."""
+        return local and not self.robot.venue.public
 
     def tools(self, local: bool) -> list[dict]:
         if not self.allowed(local):
@@ -183,7 +188,7 @@ class ArmDesk:
         if self.task and not self.task.done():
             return f"Error: the arm is still {self.doing}. Wait, or press STOP.", []
         try:
-            self.robot._check_can_move(None)
+            self.robot._check_can_move(None, asked=False)
         except Refused as e:
             return f"Error: the arm can't move now: {e}. Say so kindly.", []
         self.screen = screen
@@ -191,13 +196,28 @@ class ArmDesk:
             try:
                 if self.robot.stopped():  # a STOP came after the question: nothing starts
                     raise Stopped
-                return await self._do(name, arguments), []
+                return await self._permitted(name, arguments), []
             except Stopped:
                 if self.robot.arm_replaced():
                     self.last = "stopped: a real arm was plugged in"
                     return REPLACED, []
                 self.last = "stopped by STOP"
                 return STOPPED, []
+
+    async def _permitted(self, name: str, arguments: str) -> str:
+        """Run it when the arm's AI mode permits it: in Ask, after a person's yes."""
+        arm = self.robot.name
+        same_task = name == LET_GO and self.holding and self._handed is not None
+        if same_task and not MARKS.ended(arm, self._handed):
+            with no_question(arm):
+                return await self._do(name, arguments)
+        if why := await PERMISSIONS.ask(arm):
+            if self.robot.stopped():
+                raise Stopped
+            return f"Error: {why}"
+        if name == HAND:
+            self._handed = MARKS.snapshot()
+        return await self._do(name, arguments)
 
     async def _do(self, name: str, arguments: str) -> str:
         if name == LET_GO:

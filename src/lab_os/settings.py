@@ -25,6 +25,7 @@ from ruamel.yaml import YAML
 from lab_os import config
 
 MASTER_MAX_SPEED = "place:master_max_speed"  # one for the lab; only a person changes it
+AI_MODE = "place:ai_modes.default"  # the default for each robot; only a person changes it
 QUALITY = ("maximal", "full", "reduced", "minimal")
 
 
@@ -263,9 +264,10 @@ SECTIONS: list[Section] = [
                 "assistant_full_access",
                 "Full Access",
                 "bool",
-                "On: the assistant gets every tool of the brain: it moves the arms, looks through "
-                "the cameras, changes settings and more. On another screen, it does only what "
-                "that screen may do. The robot safety limits stay. Off by default.",
+                "On: the assistant gets every tool of the brain: it looks through the cameras, "
+                "changes settings and more. It moves a robot only as that robot's AI mode "
+                "permits. On another screen, it does only what that screen may do. The robot "
+                "safety limits stay. Off by default.",
                 default=False,
                 applies="next",
             ),
@@ -414,14 +416,16 @@ SECTIONS: list[Section] = [
             ),
             Field(
                 "place",
-                "assistant_moves_arm",
-                "The Assistant May Move the Arm",
-                "bool",
-                "On: asked on this computer, it moves the arm to a named pose and hands over the "
-                "cube. An AI task on an arm that you ask the assistant for needs it too. In every "
-                "venue.",
-                default=False,
+                "ai_modes.default",
+                "AI Control of Robots",
+                "choice",
+                "What each AI may do with a robot that has no AI mode of its own (AI Control's "
+                "Task panel sets one). Auto: it moves the robot without a question. Ask: you say "
+                "yes once for each task. Read-only: it only looks. In every venue, at once.",
+                ("auto", "ask", "read-only"),
+                default="ask",
                 applies="next",
+                titles=lambda: {"auto": "Auto", "ask": "Ask", "read-only": "Read-only"},
             ),
             Field(
                 "place",

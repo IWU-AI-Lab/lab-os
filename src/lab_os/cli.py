@@ -9,7 +9,9 @@ import logging
 import os
 import socket
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 from lab_os import brainlog, config, downloads, logparts, startup_summary, term
 from lab_os import plugins as robot_plugins
@@ -71,25 +73,28 @@ def _summary(app, args, handler: term.TerminalHandler, log_file: Path | None):
     return show
 
 
-def _addresses(names: list[str], place_names: tuple[str, ...] = ()) -> frozenset[str]:
-    """--drive-from names and place.yaml's `drive_from` → IP addresses (looked up once, at
-    start). A wrong --drive-from stops the brain; a place.yaml name that isn't found (that device
-    is off now) is only said, so the brain still starts (quick job 95)."""
-    out = set()
+def _addresses(
+    names: list[str], place_names: Mapping[str, str | tuple[str, ...]] = MappingProxyType({})
+) -> dict[str, str | tuple[str, ...]]:
+    """--drive-from names (every robot) and place.yaml's `drive_from` (every robot, or some) → the
+    robots of each IP address (looked up once, at start). A wrong --drive-from stops the brain; a
+    place.yaml name that isn't found (that device is off now) is only said, so the brain still
+    starts (quick job 95)."""
+    out: dict[str, str | tuple[str, ...]] = {}
     for name in names:
         try:
-            out.add(socket.gethostbyname(name))
+            out[socket.gethostbyname(name)] = "all"
         except OSError:
             raise SystemExit(f"--drive-from {name}: no computer by that name here") from None
-    for name in place_names:
+    for name, robots in place_names.items():
         try:
-            out.add(socket.gethostbyname(name))
+            out.setdefault(socket.gethostbyname(name), robots)
         except OSError:
             log.warning(
                 "place.yaml drive_from: %s is not found now. It cannot drive until a restart.",
                 name,
             )
-    return frozenset(out)
+    return out
 
 
 def _table_map(args) -> None:

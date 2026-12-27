@@ -27,6 +27,9 @@ link.on("close", () => {
   slider.show(null);
   maxSpeed.show(null);
 });
+/** This screen may not drive this one of the two arms. */
+const barred = (s, arm) => !!s.may_drive_arms && !s.may_drive_arms.includes(arm);
+
 // one Speed for the arms, and a Max Speed for each (issue #776)
 const slider = speedSlider($("speed-set"), $("speed-out"), (speed) => link.send({ type: "set_speed", speed_scale: speed }));
 const maxSpeed = maxSpeedBoxes($("max-speed"), (text) => { $("speed-msg").textContent = text; });
@@ -57,7 +60,7 @@ link.on("status", (s) => {
   $("gripper").textContent = g === undefined ? "—" : `${Math.round(((g - lo) / (hi - lo)) * 100)}% open`;
   $("speed").textContent = `${Math.round(s.speed_scale * 100)}%`;
   slider.show(s.speeds, s.may_drive !== false);
-  maxSpeed.show(s.speeds, s.may_drive !== false);
+  maxSpeed.show(s.speeds, s.may_drive !== false, s.may_drive_arms);
 });
 // Two arms at once (preview 3): the left controller's arm, next to the right one's state.
 link.on("status", (s) => {
@@ -67,7 +70,10 @@ link.on("status", (s) => {
   $("two-arms-hint").hidden = !l;
   $("arm-label").textContent = l ? "Right arm" : "Arm";
   if (!l) return;
+  // a screen that may drive only one of the two arms (issue #777)
+  if (s.may_drive !== false && barred(s, s.arm.name)) setPill($("state"), "View only", "warn");
   if (l.connected === false) setPill($("left-state"), "Disconnected (USB)", "warn");
+  else if (s.may_drive !== false && barred(s, l.name)) setPill($("left-state"), "View only", "warn");
   else if (l.frozen) { const h = heldState(l); setPill($("left-state"), h.text, h.cls, h.why); }
   else if (l.clutch) setPill($("left-state"), "Following (clutch)", "on");
   else setPill($("left-state"), "Holding", "off");

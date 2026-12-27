@@ -8,10 +8,9 @@ hub, each device's settings). Two things are its own:
 - **The workspace's layout**: where each item sits, which items are hidden, and which screens a
   person grouped under another device. It is only the picture in the workspace: it never changes a
   real device. Kept in the place's `local/command-center.yaml` (not in git).
-- **The teleop permission**: which devices may drive a real arm (`drive_from` in `place.yaml`, read
-  at start before this job). A change applies at once (the brain's set of addresses) and is kept in
-  the place's `local/place.yaml`. A device's Arm Control or Raspbot Control page checks it when it
-  connects.
+- **May drive** (issue #777): the robots that each device may drive, All Robots or some
+  (`drive_from` in `place.yaml`; `lab_os.permissions`). A change applies at once, also to open
+  pages and AI requests, and is kept in the place's `local/place.yaml`.
 - **The start permission** (issue #531): which devices may start lab-os from their own start
   screen. Every device may, unless its address is in `start_off` (the place's `local/place.yaml`).
   A change applies at once: the brain tells that device's hub pages.
@@ -38,9 +37,18 @@ from aiohttp import web
 
 from lab_os import config, settings
 from lab_os.activity import ACTIVITY, public_text
+from lab_os.devices import load_registry
 from lab_os.hub.hub_devices import HUB_DEVICES, DeviceError, on_this_computer
 from lab_os.hub.screen_locks import MODES
-from lab_os.teleop.server import DRIVE_FROM, check_drivers, json_object
+from lab_os.permissions import ALL_ROBOTS
+from lab_os.stops import MARKS
+from lab_os.teleop.server import (
+    DRIVE_FROM,
+    ROBOT_PLUGINS,
+    STOP_DESK,
+    check_drivers,
+    json_object,
+)
 
 log = logging.getLogger(__name__)
 
@@ -117,30 +125,61 @@ def _resolve(name: str) -> str:
         return ""
 
 
-def place_drive_from() -> list[str]:
-    """place.yaml's `drive_from` as it is now (every layer), names or addresses."""
+def place_drive_from() -> dict[str, str | tuple[str, ...]]:
+    """place.yaml's `drive_from` as it is now (every layer): names or addresses → "all" or the
+    robots' names."""
     try:
-        return list(config.load_place().drive_from)
+        return dict(config.load_place().drive_from)
     except (config.ConfigError, OSError):
-        return []
+        return {}
 
 
-def set_drive_from(app: web.Application, address: str, allowed: bool) -> list[str]:
-    """Let the device at `address` drive a real arm, or not: at once (the brain's set) and kept
-    (local/place.yaml). A name in place.yaml that stands for this address goes too. Returns the
-    addresses that may drive now."""
-    now: set = app[DRIVE_FROM]
-    listed = place_drive_from()
-    if allowed:
-        now.add(address)
-        keep = listed if address in listed else [*listed, address]
+def robots_to_choose(app: web.Application) -> list[str]:
+    """The robots that a person can choose for a screen: those of the brain now, and the place's
+    others (devices.yaml), also while they are not connected. A robot with two names: once."""
+    names = app[STOP_DESK].names()
+    try:
+        devices = load_registry().devices.values()
+    except (config.ConfigError, OSError):
+        devices = []
+    for p in app[ROBOT_PLUGINS]:
+        kinds = set(p.kinds) - set(p.leader_kinds)
+        names += [d.name for d in devices if d.kind in kinds and not d.off_limits]
+    return list(dict.fromkeys(MARKS.body(n) for n in names))
+
+
+def with_robot(app: web.Application, address: str, robot: str, allowed: bool):
+    """The robots of the screen at `address` after one switch: `robot` is a name, or "all"."""
+    now = app[DRIVE_FROM].of(address)
+    if robot == ALL_ROBOTS:
+        return ALL_ROBOTS if allowed else frozenset()
+    if now == ALL_ROBOTS:  # All Robots without this one: the others that there are now
+        if allowed:
+            return now
+        now = frozenset(robots_to_choose(app))
+    return now | {robot} if allowed else frozenset(r for r in now if MARKS.body(r) != robot)
+
+
+def keep_drive_from(app: web.Application, address: str) -> None:
+    """Keep the robots of the screen at `address` in local/place.yaml. A name in place.yaml that
+    stands for this address goes: its own line takes its place."""
+    listed, mine = place_drive_from(), app[DRIVE_FROM].of(address)
+    robots = mine if mine == ALL_ROBOTS else tuple(sorted(mine))
+    keep = {n: r for n, r in listed.items() if n == address or _resolve(n) != address}
+    if robots:
+        if address not in keep and any(
+            _resolve(n) == address and r == robots for n, r in listed.items()
+        ):
+            keep = listed  # the name says the same already
+        else:
+            keep[address] = robots
     else:
-        now.discard(address)
-        keep = [n for n in listed if n != address and _resolve(n) != address]
+        keep.pop(address, None)
     if keep != listed:
-        settings.write_value("place", "drive_from", keep, flow=True)
-    log.info("command center: %s %s drive a real arm", address, "may" if allowed else "may not")
-    return sorted(now)
+        lines = [n if r == ALL_ROBOTS else {n: list(r)} for n, r in keep.items()]
+        settings.write_value("place", "drive_from", lines, flow=True)
+    said = "every robot" if robots == ALL_ROBOTS else ", ".join(robots) or "no robot"
+    log.info("command center: %s may drive %s", address, said)
 
 
 # ---------- the start permission (issue #531) ----------
@@ -189,7 +228,8 @@ async def api_state(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "layout": layout,
-            "drive_from": sorted(request.app[DRIVE_FROM]),
+            "drive_from": request.app[DRIVE_FROM].listing(),
+            "robots": await asyncio.to_thread(robots_to_choose, request.app),
             "start_off": sorted(request.app[HUB_DEVICES].start_off),
         }
     )
@@ -221,23 +261,28 @@ async def _addresses_body(request: web.Request) -> tuple[list[str], bool] | web.
 
 
 async def api_drive(request: web.Request) -> web.Response:
-    """{"addresses": [...], "allowed": bool}: those devices may (or may not) drive a real arm."""
+    """{"addresses": [...], "allowed": bool, "robot": name}: those devices may (or may not) drive
+    this robot; "robot" left out or "all": every robot."""
     if (no := _brain_only(request)) is not None:
         return no
     got = await _addresses_body(request)
     if isinstance(got, web.Response):
         return got
     addresses, allowed = got
+    app = request.app
+    robot = str((await request.json()).get("robot") or ALL_ROBOTS)
+    if robot != ALL_ROBOTS and robot not in robots_to_choose(app):
+        return web.json_response({"ok": False, "message": f"No robot called {robot}."}, status=404)
     # the open pages first (issue #624): the saving looks names up, which can take seconds
-    drivers = request.app[DRIVE_FROM]
-    (drivers.update if allowed else drivers.difference_update)(addresses)
-    await check_drivers(request.app)
+    for a in addresses:
+        app[DRIVE_FROM].add(a, with_robot(app, a, robot, allowed))
+    await check_drivers(app)
     try:
         for a in addresses:
-            now = await asyncio.to_thread(set_drive_from, request.app, a, allowed)
+            await asyncio.to_thread(keep_drive_from, app, a)
     except (config.ConfigError, OSError) as e:
         return web.json_response({"ok": False, "message": f"Couldn't save: {e}"}, status=500)
-    return web.json_response({"ok": True, "drive_from": now})
+    return web.json_response({"ok": True, "drive_from": app[DRIVE_FROM].listing()})
 
 
 async def api_may_start(request: web.Request) -> web.Response:

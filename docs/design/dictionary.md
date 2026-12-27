@@ -39,7 +39,7 @@ Page            has an address (/command-center); its name is in All Pages
 | **Panel** | A large part of a page or a window, with its own title. It stays where it is. Each panel on a page is different. | the hub's Commits panel, the Command Center's Devices panel and Inspector panel | section, callout, widget, box, area |
 | **Card** | A small framed box for one thing (a device, a robot). It is one of many cards of the same shape, usually in a panel. It shows facts, and a press selects or opens it. | the Command Center's device cards, the hub's Device Card, the robot cards on Monitor | tile, item |
 | **Button** | A press does one thing once. Name it by its words, or by its tooltip if it is an icon. | Fit, Start All, ⚙ (Settings button), the page buttons in the Command Center's Pages panel | tile, icon, link, chip |
-| **Switch** | A button that stays on or off, and shows which. | May drive, May start, Select Multiple, each device in the Plays on list | toggle, checkbox |
+| **Switch** | A button that stays on or off, and shows which. | each robot of May Drive, May start, Select Multiple, each device in the Plays on list | toggle, checkbox |
 | **Tab** | A button in a row that chooses which panel or part shows. | the Command Center's Workspace, Devices, Pages and Inspector tabs | |
 | **Menu** | A list of choices that drops down under its button. | Power (⏻), Open on…, ⋯ | drop-down, popover |
 | **List** | One item on each line. | the Command Center's Activity list | |
@@ -80,6 +80,10 @@ One rule: a STOP stops exactly what its name says (issue #750, `SAFETY.md` → "
 | **Stop <robot>** (Stop so101-white, Stop raspbot1) | The large button on that robot's pages, and on the Window Bar over them: that one robot. With two arms on Arm Control: **Stop both arms**. In VR: A or X. | the arm's STOP, the page's STOP |
 | **Stop AI** | The large button on AI Control: everything that an AI does with a robot. | pause the AI |
 | **Resume All**, **Resume <robot>**, **Resume AI** | The green button beside a STOP while it is on. It moves nothing. | unlock, start again, continue |
+| **May Drive** | The robots that a device may drive, in the Command Center's Inspector: All Robots, or a switch for each robot. | drive permission, teleop permission, can control |
+| **AI mode** | What each AI may do with one robot: Default, Auto, Ask or Read-only. In AI Control's Task panel, beside Robot. | permission mode, autonomy |
+| **AI Control of Robots** | The default AI mode, for each robot without its own. In ⚙ → Robots. | the AI default |
+| **Question** | The box in which an AI asks a person before it moves a robot, with Allow and Don't Allow. | approval, prompt, pop-up, dialog |
 
 "STOP" (capital letters) means each of the three.
 

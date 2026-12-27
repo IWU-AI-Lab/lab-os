@@ -19,7 +19,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from lab_os.asker import ASKER as asking_screen
 from lab_os.hub.app_state import TOOLS
+from lab_os.permissions import PERMISSIONS
 from lab_os.speed_desk import SpeedRefused
 from lab_os.stops import AI_WAITS, MARKS
 from lab_os.teleop.server import MOTION_ALLOWED, SPEED_DESK
@@ -176,16 +178,17 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
     # ---------- the speed ----------
 
     @server.tool(annotations=ACT)
-    def set_max_speed(robot: str, percent: MaxSpeedPct) -> dict:
-        """Lower a robot's Max Speed, the highest that its speed can be, for a person and for an AI.
-        `robot`: its name (so101-white, raspbot1); `percent`: 1 to 100 of its top speed, valid at
-        once, also for a move that runs now. You can only lower it: only a person can raise it, so
-        ask for that in words. "speed_limit_pct" in the answer: the lower of this and the lab's
-        Master Max Speed, which only a person changes."""
+    async def set_max_speed(robot: str, percent: MaxSpeedPct) -> dict:
+        """Change a robot's Max Speed, the highest that its speed can be, for a person and for an
+        AI. `robot`: its name (so101-white, raspbot1); `percent`: 1 to 100 of its top speed, valid
+        at once, also for a move that runs now. To lower it needs no question. To raise it, the
+        brain asks a person each time and waits for the answer (at most 60 s): raise it only when
+        the task needs it. Refused while the robot is Read-only. "speed_limit_pct" in the answer:
+        the lower of this and the lab's Master Max Speed, which only a person changes."""
         args = {"robot": robot, "percent": percent}
         calls = app[TOOLS].calls
         try:
-            out = app[SPEED_DESK].ai_max_speed(robot, percent, app[MOTION_ALLOWED]())
+            out = await app[SPEED_DESK].ai_max_speed(robot, percent, app[MOTION_ALLOWED]())
         except SpeedRefused as e:
             calls.write("set_max_speed", args, "refused", str(e))
             raise ToolError(str(e)) from None
@@ -193,12 +196,18 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
 
     # ---------- teleop ----------
 
+    def asker_drives(arm: str) -> bool:
+        """The screen that asks may drive this arm (an AI tool: the brain's own computer)."""
+        asker = asking_screen.get()
+        return asker is None or PERMISSIONS.screens.drives(asker.address, arm)
+
     @server.tool(annotations=ACT)
     def teleop_speed(speed_scale: float) -> dict:
         """Arm Control's speed, like the slider on the Arm Control page: 0.05 up to the arm's
         limit (both arms; each one stops at its own limit). arm_status gives the limit."""
         try:
-            handle_message(app, {"type": "set_speed", "speed_scale": float(speed_scale)})
+            message = {"type": "set_speed", "speed_scale": float(speed_scale)}
+            handle_message(app, message, changes=asker_drives)
         except ValueError as e:
             raise ToolError(str(e)) from None
         return {"ok": True, "speed_scale": app[hub.LOOP].slider}
@@ -209,7 +218,7 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
         hand's moves move the arm) or "one_to_one" (1:1: the arm follows the hand, where the venue
         allows it). A change drops the clutch: the person grips again to move."""
         try:
-            handle_message(app, {"type": "set_mode", "mode": str(mode)})
+            handle_message(app, {"type": "set_mode", "mode": str(mode)}, changes=asker_drives)
         except ValueError as e:
             raise ToolError(str(e)) from None
         loop = app[hub.LOOP]

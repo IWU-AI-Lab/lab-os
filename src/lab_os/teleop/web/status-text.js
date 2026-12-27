@@ -7,10 +7,14 @@
 // Two arms at once (status.left_arm, preview 3): `left` is the left arm's {state, level}, and `state`
 // says "Right …"; the panel draws the left one on the left. Bare hands drive only the right arm.
 
-/** The left arm's state (two arms at once), from status.left_arm. */
-function leftText(l) {
+/** This screen may not drive this arm: none of them, or not this one of the two (issue #777). */
+const viewOnly = (s, arm) => s.may_drive === false || (!!s.may_drive_arms && !s.may_drive_arms.includes(arm));
+
+/** The left arm's state (two arms at once), from status.left_arm. `barred`: this screen drives only the right one. */
+function leftText(l, barred) {
   return l.connected === false ? ["Left disconnected", "offline"]
     : l.stop_failed ? ["Left: STOP not confirmed", "problem"]
+    : barred ? ["Left: view only", "warning"]
     : l.stopped ? ["Left stopped", "held"] // a STOP is on (issue #750)
     : l.frozen ? [l.needs_release ? "Left stopped: let go" : "Left stopped", "held"]
     : l.clutch ? [l.one_to_one ? "Left following 1:1" : "Left following", "following"]
@@ -41,13 +45,14 @@ export function panelText(feed, noController, source, moving = false, off = null
     delete one.release;
     return { ...one, left: null };
   }
-  const [state, level] = leftText(l);
+  const barred = feed.status.may_drive !== false && viewOnly(feed.status, l.name);
+  const [state, level] = leftText(l, barred);
   const hands = source === "hands";
   const oneToOne = feed.status.mode === "one_to_one";
   // an arm that waits for its grip to be let go: the hint says it, as with one arm (issue #628)
   const { may_drive: may, control } = feed.status;
   const free = may !== false && control !== "ai" && control !== "other";
-  const letGo = one.release || (!hands && free && l.connected !== false && l.frozen && l.needs_release);
+  const letGo = one.release || (!hands && free && !barred && l.connected !== false && l.frozen && l.needs_release);
   const hint = one.level === "problem" || level === "problem" ? stopAgain(hands)
     : feed.status.stopped || l.stopped ? stopOn(feed.status.stopped || l.stopped)
     : letGo && !moving ? letGoHint(hands)
@@ -82,7 +87,7 @@ function oneArmText(feed, noController, source) {
     : !s ? ["Connecting…", "offline"]
     : s.arm?.connected === false ? ["Arm disconnected", "offline"]
     // one page drives at a time (quick jobs 76, 97): this one can't now, so it says who can
-    : s.may_drive === false ? ["View only", "warning"]
+    : viewOnly(s, s.arm?.name) ? ["View only", "warning"]
     : s.motion_allowed === false ? ["No motion in this venue", "warning"] // issue #624
     : s.stopped ? ["Stopped", "held"] // a STOP is on (issue #750)
     : s.control === "ai" ? ["The AI tools have control", "warning"]
@@ -105,9 +110,9 @@ function oneArmText(feed, noController, source) {
   // stopped, and it waits for the grip (or the pinch) to be let go: say what to do (quick job 66; it
   // said "frozen: release grip", which didn't say either)
   const release = !failed && !noController && !!s && s.arm?.connected !== false && feed.frozen && !!s.needs_release;
-  const stopped = !failed && !noController && !!s?.stopped && s.arm?.connected !== false && s.may_drive !== false;
-  const taken = !stopped && !noController && !!s && s.arm?.connected !== false && (s.may_drive === false || s.motion_allowed === false || s.control === "ai" || s.control === "other");
-  const hint = failed ? stopAgain(hands) : stopped ? stopOn(s.stopped) : taken ? s.may_drive === false ? ["Driven from the brain's computer", "The Command Center can allow it"] : s.motion_allowed === false ? ["This venue does not permit motion"] : ["It must stop first"]
+  const stopped = !failed && !noController && !!s?.stopped && s.arm?.connected !== false && !viewOnly(s, s.arm?.name);
+  const taken = !stopped && !noController && !!s && s.arm?.connected !== false && (viewOnly(s, s.arm?.name) || s.motion_allowed === false || s.control === "ai" || s.control === "other");
+  const hint = failed ? stopAgain(hands) : stopped ? stopOn(s.stopped) : taken ? viewOnly(s, s.arm?.name) ? ["Driven from the brain's computer", "The Command Center can allow it"] : s.motion_allowed === false ? ["This venue does not permit motion"] : ["It must stop first"]
     : release ? letGoHint(hands)
     : oneToOne && !noController
     ? hands ? ["1:1: right wrist in the ball", "left pinch = move"] : ["1:1: hand in the ball", "hold grip = move", "A or X = stop"]

@@ -53,7 +53,7 @@ async def test_page_and_layout(aiohttp_client):
     assert {"id": "command", "title": "Command Center", "page": "/command-center"} in hub["views"]
     state = await (await client.get("/api/command-center")).json()
     assert state["layout"] == {"places": {}, "hidden": [], "groups": {}}
-    assert state["drive_from"] == []  # make_app gives no --drive-from
+    assert state["drive_from"] == {}  # make_app gives no --drive-from
     lay = {"places": {"d:desk": [5, 6]}, "hidden": ["s:desk#1"], "groups": {}}
     r = await (await client.post("/api/command-center/layout", json=lay)).json()
     assert r["ok"] and r["layout"]["places"] == {"d:desk": [5.0, 6.0]}
@@ -139,7 +139,7 @@ def test_the_page_keeps_its_rules():
     assert "const carry = {" in js and "start(view, x, y)" in js and "drop(x, y)" in js
     assert "function openPageOn(view, key)" in js and "function renderInspector(" in js
     # issues #445, #531: May drive and May start, each one switch; the settings come with the list
-    assert '["drive", mayDrive, "i-pad"' in js and "DRIVE_WORDS" not in js
+    assert '{ kind: "drive", perm: true' in js and "DRIVE_WORDS" not in js
     assert "Allow driving" not in js
     assert "/settings`)).settings" not in js  # no request of its own for each device's settings
 
@@ -398,9 +398,10 @@ def test_the_brains_computer_always_may_start():
     assert devices.may_start(w) and not devices.may_start(other)
 
 
-def test_the_two_switches_are_icons():
-    """Issue #531: May drive (a game controller) and May start (a key) are each an icon and an
-    on/off switch with no words; the tooltip and the screen reader label say what it is. The mark
+def test_may_drive_has_a_switch_for_each_robot_and_may_start_is_an_icon():
+    """Issue #777: May Drive has a switch for All Robots and for each robot, with its name. Issue
+    #531: May start (a key) is an icon and an on/off switch with no words; the tooltip and the
+    screen reader label say what it is. The mark
     in the Devices list and on the cards is the game controller. The start screen says where to
     start when this device may not."""
     js = (SRC / "hub" / "web" / "command-center.js").read_text()
@@ -409,7 +410,9 @@ def test_the_two_switches_are_icons():
     device = (SRC / "web" / "device.js").read_text()
     icons = (SRC / "web" / "design" / "icons.svg").read_text()
     assert '<symbol id="i-startkey"' in icons and '<symbol id="i-pad"' in icons
-    assert 'DRIVE_LABEL = "May drive a real robot", START_LABEL = "May start lab-os"' in js
+    assert 'START_LABEL = "May start lab-os"' in js
+    assert '["all", "All Robots", (d) => drivesOf(d) === "all"], ...S.robots.map(' in js
+    assert 'title="${esc(driveTitle(d))}"' in js  # the mark names the robots
     assert 'b.setAttribute("aria-label", a.label);' in js and "b.title = a.label;" in js
     assert '"/api/command-center/start"' in js and 'ico("i-hand")' not in js
     assert ".btn.perm .sw {" in html
