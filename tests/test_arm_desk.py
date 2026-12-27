@@ -241,7 +241,7 @@ async def test_offered_only_when_on_and_on_the_brains_computer(desk):
     desk.robot.venue = replace(desk.robot.venue, public=True)  # a hallway screen's venue
     assert desk.tools(local=True) == []
     desk.robot.venue = replace(desk.robot.venue, public=False)
-    PERMISSIONS._own = {desk.robot.name: READ_ONLY}  # the arm's AI mode decides (issue #777)
+    PERMISSIONS.set_mode(desk.robot.name, READ_ONLY)  # the arm's AI mode decides (issue #777)
     result, _ = await desk.call(MOVE, True, '{"pose": "home"}')
     assert "Read-only" in result and desk.task is None  # nothing moved
 
@@ -825,12 +825,12 @@ async def test_the_assistant_moves_the_arm_home_only_when_its_mode_permits(
     def offered(request) -> set[str]:
         return {t["function"]["name"] for t in request.get("tools") or []}
 
-    PERMISSIONS._own = {arm.name: READ_ONLY}
+    PERMISSIONS.set_mode(arm.name, READ_ONLY)
     script.extend([("tool", MOVE, {"pose": "home"}), ("words", "I can't move the arm.")])
     await ask("move the arm to home")
     result = next(m["content"] for m in reversed(seen[-1]["messages"]) if m["role"] == "tool")
     assert "Read-only" in result and not app[TOOLS].calls.entries
-    PERMISSIONS._own = {}
+    PERMISSIONS.set_mode(arm.name, "default")
     script.extend([("tool", MOVE, {"pose": "home"}), ("words", "Going home.")])
     await ask("Hey Jarvis, move the arm to home")
     assert offered(seen[-2]) >= {MOVE, HAND, LET_GO}

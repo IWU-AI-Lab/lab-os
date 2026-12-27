@@ -250,7 +250,7 @@ async def test_the_assistant_hears_which_setting_is_missing(brain, another_scree
     assert "AI Tasks" not in said and "May drive" in said
     brain.app[srv.DRIVE_FROM].add(HERE)
     arm = brain.app[TOOLS].name
-    PERMISSIONS._own = {arm: READ_ONLY}  # the arm's AI mode (issue #777)
+    PERMISSIONS.set_mode(arm, READ_ONLY)  # the arm's AI mode (issue #777)
     assert "is Read-only for an AI" in await brain.refused(arm)
     brain.goal()
     assert await brain.ask() == SAID  # the car has its own mode
