@@ -9,6 +9,7 @@ GET /remote              the phone's remote (quick job 124): talk or type to the
                          phone opening / gets it (`?hub=1`: the whole hub)
 GET /lab-os-ca.crt       the place's certificate authority, for a phone to trust the https hub
 GET /api/remote          {"https_port"}: where the hub is over https (0 = not)
+GET /api/screen-lock     the screen lock of the device that asks (issue #782), or null
 GET /api/activity        the newest 20 activity events, for any computer, no addresses (job 173)
 GET /plugins.js          the robot plug-ins that are on, for the pages (teleop server; issue #477)
 GET /api/shutdown        may this page shut lab-os down, and what to warn about first
@@ -168,7 +169,9 @@ from lab_os.hub.hub_devices import (
     HUB_DEVICES,
     DeviceSettings,
     HubDevices,
+    Screen,
     on_this_computer,
+    screen_of,
 )
 from lab_os.hub.internet import InternetCheck
 from lab_os.hub.live_devices import (
@@ -217,6 +220,7 @@ from lab_os.tools.robot import Refused, RobotTools
 from lab_os.venues import Venue, visitors_venue_name
 
 HUB_WEB_DIR = Path(__file__).parent / "web"
+OLD_ADDRESSES = {"/teleop": "/arm-control"}  # a page's address from before
 HUB_PAGE = "design.html"  # the hub at / (the plain hub is archived: quick job 131)
 
 # Every shared module the hub knows: id → (button title, page). The theme's hub.modules picks
@@ -412,6 +416,53 @@ async def hub_page(request: web.Request) -> web.FileResponse:
     if _phone(request):
         return await _file(request, "remote.html")
     return await _file(request, HUB_PAGE)
+
+
+def _root(request: web.Request) -> str:
+    """The kind of page that "/" is for this request, as `hub_page` gives it."""
+    return "xr" if _headset_start(request) else "remote" if _phone(request) else "hub"
+
+
+def _sent_back(request: web.Request, path: str) -> str:
+    """The address of the activity that this device is locked to, when `path` is another page
+    (issue #782); "" when it may have the page."""
+    if on_this_computer(request):
+        return ""
+    agent = request.headers.get("User-Agent", "")
+    # what makes "/" the hub there, not the start page of VR or the Phone Remote
+    query = "?flat=1" if "OculusBrowser" in agent else "?hub=1" if "Mobile" in agent else ""
+    path = OLD_ADDRESSES.get(path, path)
+    return request.app[HUB_DEVICES].sent_back(path, request.remote or "", _root(request), query)
+
+
+@web.middleware
+async def _stay_on_activity(request: web.Request, handler):
+    """Another page's address, typed on a locked device: back to its activity (issue #782)."""
+    pages = {p for p, _, _ in pages_now(request.app[ROBOT_PLUGINS])} | set(OLD_ADDRESSES)
+    if request.method == "GET" and request.path in pages:
+        to = _sent_back(request, request.path)
+        if to:
+            log.info("screen lock: %s asked for %s: back to %s", request.remote, request.path, to)
+            raise web.HTTPFound(to)
+    return await handler(request)
+
+
+async def api_screen_lock(request: web.Request) -> web.Response:
+    """The screen lock of the device that asks (issue #782), for a page with no link to the
+    brain's device list: {"lock": null, or {"mode", "id", "title"}, "back": the address to go to
+    when `?path=` is not its activity (a page from the browser's own copy), else ""}."""
+    hub = request.app[HUB_DEVICES]
+    lock = None if on_this_computer(request) else hub.lock_at(screen_of(request))
+    path = request.query.get("path", "")
+    view = hub.page_ids().get(path, "")
+    here = lock and any(a.view == view for a in lock.shown)
+    title = lock and (hub.activity_title(view) if here else hub.locked_to(lock))
+    return web.json_response(
+        {
+            "lock": {"mode": lock.mode, "id": view, "title": title} if lock else None,
+            "back": _sent_back(request, path) if lock and path else "",
+        }
+    )
 
 
 async def web_manifest(request: web.Request) -> web.Response:
@@ -1094,6 +1145,8 @@ def create_brain_app(
     )
     # what each screen shows, in every turn's instructions (issue #542)
     chat.screens = lambda device: app[HUB_DEVICES].summary(device)
+    # a question from a locked screen changes no screen (issue #782)
+    chat.locked = lambda address, device: app[HUB_DEVICES].may_change(Screen(address, device))
     voice = VoiceDesk(
         chat,
         assistant,
@@ -1153,6 +1206,8 @@ def create_brain_app(
     app[LIVE_SCAN] = live_scan or (
         (lambda: ([], [], [])) if config.simulating() else (lambda: live_devices_api.scan_system())
     )
+    app.middlewares.append(_stay_on_activity)
+    app.router.add_get("/api/screen-lock", api_screen_lock)
     app.router.add_get("/", hub_page)
     app.router.add_get("/design", design_page)
     app.router.add_get("/ai", ai_page)

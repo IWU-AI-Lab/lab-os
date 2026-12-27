@@ -66,6 +66,7 @@ Page            has an address (/command-center); its name is in All Pages
 | **Workspace** | The middle of the Command Center: a card for each device, with its screens. | canvas, stage, wall |
 | **Inspector** | The Command Center's right panel, under Pages: the selected items' details and actions. | sidebar, details panel |
 | **Focus window** | The Command Center's window for one device: its screens, modules, facts and actions. The ⤢ on a card opens it. | focus modal, focus view, device modal, device popup |
+| **Screen Lock** | The Command Center's choice for one device: **Unlocked**, **Visitor Lock** or **Fully Locked**. It keeps the device on its **activity**: what it shows at that moment (a page, a window on the hub, or the hub). | kiosk mode, pin, freeze |
 
 ## The STOP buttons
 

@@ -36,7 +36,8 @@ import { Pointer } from "./xr/pointer.js";
 import { FAR, Sky, Stars } from "./xr/stars.js";
 import { loadLook, minimal } from "./xr/look.js";
 import { getLink } from "/static/link.js";
-import { deviceName } from "/web/device.js";
+import { connectDevice, deviceName } from "/web/device.js";
+import { setLock } from "/web/lock.js";
 import { HeadsetStops } from "/web/stops-xr.js";
 
 const $ = (s) => document.querySelector(s);
@@ -150,7 +151,10 @@ class Show {
 
   /** The trigger or a pinch (or a click on a screen); `hit`: what that pointer is on. */
   press(now, hit) {
-    if (hit?.what.kind === "exit") return this.leave(); // Exit: back to the browser, from any page
+    if (hit?.what.kind === "exit") { // Exit: back to the browser, from any page (not from a locked one, issue #782)
+      if (this.off || !this.hub.refuse(now)) this.leave();
+      return;
+    }
     if (this.off) return; // lab-os is off: nothing else to press
     if (this.asking) return; // still asking the brain (below)
     if (this.unsure()) { // a shutdown this page didn't hear about? Ask the brain before anything starts
@@ -358,7 +362,11 @@ class Show {
     this.exit.close = this.hub.mode === "details" || this.hub.mode === "settings";
     this.exit.hover = this.pointer.all().find((h) => h.obj === this.exit.mesh)?.what || null;
     if (this.exit.mesh.visible) this.exit.paint();
-    this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh] : []);
+    this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh].concat(this.hub.lock ? this.hub.lockLine.mesh : []) : []);
+    this.hub.lock = screenLock;
+    if (P === "hub") this.hub.keepOnActivity(now);
+    this.hub.paintLock(now, this.pointer.all());
+    tellShowing(P === "hub" ? this.hub.showing : null);
     const head = camera.getWorldPosition(new THREE.Vector3());
     this.hub.cameraPos = this.place.worldToLocal(head.clone());
     // the head's turn in the hub's space: the docked core follows it in Arm Control (issue #458)
@@ -406,6 +414,23 @@ class Show {
     const twelve = theme.clock === "12h", h = d.getHours();
     return `${String(twelve ? h % 12 || 12 : h).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
+}
+
+/* ---------- the screen lock (issue #782) ---------- */
+// The headset's page is a device in the Command Center, so a person can lock it: it tells the brain which window is
+// open in VR or AR, and gets its lock. No page opens on it from another device. Only in a headset: the preview on a
+// computer is a page of that computer.
+let screenLock = null, showing = null, device = null;
+function tellShowing(id) {
+  if (id === showing) return;
+  showing = id;
+  device?.update();
+}
+function joinDevices() {
+  device = connectDevice({
+    kind: "xr", state: () => ({ stage: "hub", showing }),
+    onLock: (lock) => { screenLock = lock; setLock(lock); },
+  });
 }
 
 /* ---------- the brain's facts ---------- */
@@ -602,6 +627,7 @@ async function start(mode) {
   session.addEventListener("end", () => {
     r.setAnimationLoop(null); clearInterval(timer); clearInterval(timer2);
     show.hub.closeModule(clockNow()); // Arm Control open (Exit, or the headset taken off): the arm freezes
+    tellShowing(null);
     show.dispose(); // its startup and greeting stop, its voice closes (issue #505)
     $("#msg").textContent = `Left ${ar ? "AR" : "VR"}. Press a button to go back in.`;
   });
@@ -620,6 +646,7 @@ async function init() {
   vr.querySelector(".label").textContent = hasVR ? "Enter VR" : "No VR here";
   ar.hidden = !hasAR;
   const headset = /OculusBrowser/.test(navigator.userAgent);
+  if (headset) joinDevices();
   if (!hasVR && !hasAR && headset && !window.isSecureContext) {
     // over Wi-Fi the address isn't "secure", and the browser offers no VR there (GOTCHAS 2026-10-24)
     $("#msg").textContent = `VR needs a secure address. In the Quest's browser, open chrome://flags, find "Insecure origins treated as secure", add ${location.origin}, select Enabled, then Relaunch. Over a USB cable, http://localhost:8080 works as it is.`;
