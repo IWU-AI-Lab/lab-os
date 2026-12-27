@@ -227,8 +227,8 @@ export function connectDevice(h) {
         h.onDevices?.(list);
       } else if (m.type === "live-devices") h.onLive?.(m.devices || []);
       else if (m.type === "settings") applySettings(m.settings, false);
-      else if (m.type === "open") h.onOpen?.(m.module, m.from || "", m.from_window || "");
-      else if (m.type === "close") h.onClose?.();
+      else if (m.type === "open") h.onOpen?.(m.module, m.from || "", m.from_window || "", m);
+      else if (m.type === "close") h.onClose?.(m);
       else if (m.type === "card") h.onCard?.();
       else if (m.type === "card_wait") h.onCardWait?.(m.on === true);
       else if (m.type === "start") h.onStart?.(m.how === "card" ? "card" : "tap", m.from || "");
@@ -264,6 +264,8 @@ export function connectDevice(h) {
     started: (how = "tap") => send({ type: "start", how }),
     /** A card's number, for the Command Center that waits for it (issue #785). The brain refuses it at any other time. */
     card: (number) => send({ type: "card", number }),
+    /** A headset's answer to `open` and `close` (issue #795): it did it, or why not. */
+    opened: (number, ok, why = "") => send({ type: "opened", number, ok, why }),
     /** Open a module on another device (window: a monitor the brain asked about). */
     openOn: (module, device, window = "") =>
       postJSON("/api/hub-devices/open", { module, device, window, from: name, from_window: wid })

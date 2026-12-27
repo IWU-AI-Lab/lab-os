@@ -211,6 +211,7 @@ from lab_os.teleop.server import (
     SPEED_DESK,
     STOP_DESK,
     create_app,
+    driven_from,
     is_local,
     only_listed_drive,
 )
@@ -1199,6 +1200,7 @@ def create_brain_app(
         # a simulated screen with no tab goes back to its start screen like a hub (issue #564)
         idle_after_s=lambda: reset_after_s(load_theme(), app[BRAIN].venue),
         page_ids=lambda: {page: vid for vid, (_, page) in device_views(plugins).items() if page},
+        drives=lambda w: driven_from(app, w.address, w.agent, w.device),  # issue #795
     )
     center_lock.add_to(app)  # the Command Center's PIN and cards (issue #785)
     app[QUEST_VIEW] = quest_view or QuestView()

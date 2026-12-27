@@ -32,7 +32,7 @@ import { Network } from "./xr/network.js";
 import { VR_SCRIPTS, WayOut } from "./xr/modules.js";
 import { OffCard } from "./xr/off.js";
 import { Sfx } from "./xr/sfx.js";
-import { HubView, venueName } from "./xr/hub.js";
+import { HubView, venueName, xrPages } from "./xr/hub.js";
 import { Pointer } from "./xr/pointer.js";
 import { FAR, Sky, Stars } from "./xr/stars.js";
 import { loadLook, look, minimal } from "./xr/look.js";
@@ -185,12 +185,8 @@ class Show {
     this.sfx.unlockAudio();
     if (this.phase === "ignite" && minimal()) {
       // minimal (quick job 157): no unlock, no jump, no flash: the hub is there at once
-      this.run++;
       this.speakGreeting(); // on the hub at once: finishBoot plays the greeting as it comes
-      this.placeAt(this.camera);
-      this.bootAt = now - T.brake;
-      this.phase = "boot";
-      this.finishBoot();
+      this.hubNow(now);
     } else if (this.phase === "ignite") {
       this.ign.unlock(now); this.sfx.unlock();
       this.run++;
@@ -203,6 +199,21 @@ class Show {
       if (r === "power") this.toIgnite(); // back to the start screen: the next start greets
       else if (r === "exit") this.leave(); // leave VR or AR (the menu's Exit)
     }
+  }
+  /** From the start screen to the hub at once, with no startup. */
+  hubNow(now) {
+    this.run++;
+    this.placeAt(this.camera);
+    this.bootAt = now - T.brake;
+    this.phase = "boot";
+    this.finishBoot();
+  }
+  /** Another device opens a page here, or closes it ("hub"; issue #795): from the start screen too, as on a screen. */
+  async openFor(id) {
+    const now = clockNow();
+    if (this.phase === "ignite" || this.phase === "unlock") this.hubNow(now);
+    else if (this.phase !== "hub") this.finishBoot();
+    await this.hub.openFor(id, now);
   }
   /** The VR hub is its own device (issue #529): every start asks for the spoken greeting, also when another
    *  screen shows the hub, after a reload, or when you enter VR again. Played as it's typed; a skipped startup
@@ -384,7 +395,7 @@ class Show {
     this.hub.lock = screenLock;
     if (P === "hub") this.hub.keepOnActivity(now);
     this.hub.paintLock(now, this.pointer.all());
-    tellShowing(P === "hub" ? this.hub.showing : null);
+    tellShowing(P === "hub" ? this.hub.showing : null, !this.screen);
     const head = camera.getWorldPosition(new THREE.Vector3());
     this.hub.cameraPos = this.place.worldToLocal(head.clone());
     // the head's turn in the hub's space: the docked core follows it in Arm Control (issue #458)
@@ -436,18 +447,50 @@ class Show {
 
 /* ---------- the screen lock (issue #782) ---------- */
 // The headset's page is a device in the Command Center, so a person can lock it: it tells the brain which window is
-// open in VR or AR, and gets its lock. No page opens on it from another device. Only in a headset: the preview on a
-// computer is a page of that computer.
-let screenLock = null, showing = null, device = null;
-function tellShowing(id) {
-  if (id === showing) return;
-  showing = id;
+// open in VR or AR, and gets its lock. Only in a headset: the preview on a computer is a page of that computer.
+// Another device can open a page here (issue #795): the page sends its own list of the pages that it can show, and if
+// it is in VR or AR now. The brain decides (the lock, and nobody drives a robot from here); this page answers if the
+// page opened. It says no when a hand here took a robot in the same moment.
+let screenLock = null, showing = null, inXR = false, sent = null, opening = 0, device = null, running = null;
+function tellShowing(id, xr) {
+  if (id === showing && xr === inXR) return;
+  showing = id; inXR = xr;
+  if (!opening && id !== sent?.id) sent = null; // a person closed it, or opened another page
   device?.update();
 }
+function takeLock(lock) {
+  screenLock = lock;
+  setLock(lock);
+  if (running) running.hub.lock = lock;
+}
+/** `m`: the brain's `open` or `close`. Its lock is the new activity: valid only when the page opens. */
+async function openFromBrain(id, m) {
+  const answer = (ok, why) => device.opened(m.number, ok, why);
+  if (!running || !inXR || running.off) return answer(false, "not_in_xr");
+  if (running.hub.module?.view.driving) return answer(false, "drives");
+  const before = screenLock;
+  if (m.lock !== undefined) takeLock(m.lock);
+  sent = id === "hub" ? null : { id, from: m.from || "", from_window: m.from_window || "" };
+  opening++;
+  try {
+    await running.openFor(id);
+    answer(true);
+  } catch (e) {
+    console.error(`hub: ${id} did not open (${e.message})`);
+    if (m.lock && screenLock === m.lock) takeLock(before); // not when another page came after this one
+    answer(false, "failed");
+  } finally {
+    opening--;
+  }
+}
 function joinDevices() {
+  const pages = xrPages();
   device = connectDevice({
-    kind: "xr", state: () => ({ stage: "hub", showing }),
-    onLock: (lock) => { screenLock = lock; setLock(lock); },
+    kind: "xr",
+    state: () => ({ stage: "hub", showing, in_xr: inXR, pages, from: (showing && sent?.from) || "", from_window: (showing && sent?.from_window) || "" }),
+    onLock: (lock, type) => { if (type !== "open" && type !== "close") takeLock(lock); },
+    onOpen: (id, from, fromWindow, m) => openFromBrain(id, m),
+    onClose: (m) => openFromBrain("hub", m),
   });
 }
 
@@ -548,6 +591,7 @@ async function start(mode) {
   show = new Show(ar, chosen);
   window.__xrShow?.dispose(); // entered again after leaving: the old Show is done
   timers.length = 0; // and its startup's waits never end
+  running = show;
   window.__xrShow = show; // for tests and the console
   window.__xrNow = clockNow;
   show.hub.ask.now = clockNow;
@@ -650,10 +694,13 @@ async function start(mode) {
     if (show.hub.module?.id === "teleop" && key === "left") return; // the left hand is teleop's clutch
     show.press(clockNow(), show.pointer.hitOf(key));
   });
+  // the headset was taken off: no page opens there until a frame is drawn again (issue #795)
+  session.addEventListener("visibilitychange", () => { if (session.visibilityState === "hidden") tellShowing(showing, false); });
   session.addEventListener("end", () => {
     r.setAnimationLoop(null); clearInterval(timer); clearInterval(timer2);
     show.hub.closeModule(clockNow()); // Arm Control open (Exit, or the headset taken off): the arm freezes
-    tellShowing(null);
+    running = null;
+    tellShowing(null, false);
     show.dispose(); // its startup and greeting stop, its voice closes (issue #505)
     $("#msg").textContent = `Left ${ar ? "AR" : "VR"}. Press a button to go back in.`;
   });

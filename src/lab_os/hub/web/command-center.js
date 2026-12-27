@@ -179,6 +179,16 @@ const mayStart = (d) => d.here || !(d.address && S.startOff.has(d.address));
 // the words of the two switches: each is only an icon and a switch, so its tooltip and screen reader label say it
 const DRIVE_LABEL = "May drive a real robot", START_LABEL = "May start lab-os";
 
+// ---------- a headset in VR or AR (issue #795) ----------
+// It sends its own list of the pages that it can show (`pages`: id → title; an old page there sends none). No list of
+// VR pages is written here. Its hub is the view "xr".
+const atHub = (w) => !w.showing || ("pages" in w && w.showing.id === "xr");
+const showsPages = (w) => !w.remote || !!w.pages;
+/** The pages for these screens when each one is a headset: the ones in their lists. Else null: every page. */
+function headsetPages(targets) {
+  return targets?.length && targets.every((s) => s.w.pages) ? Object.assign({}, ...targets.map((s) => s.w.pages)) : null;
+}
+
 // ---------- the screen lock (issue #782) ----------
 // Unlocked, Visitor Lock or Fully Locked, for the whole device. A lock is only about where the screen can go. The
 // brain's own computer has none: its menu does not show it.
@@ -402,8 +412,9 @@ function renderLists(devs, scr) {
 }
 
 // ---------- the Pages list ----------
-function pages() {
-  const views = [{ id: "hub", title: "The Hub" }, ...S.views].filter((v) => !NOT_ELSEWHERE.has(v.id));
+function pages(only = null) {
+  let views = [{ id: "hub", title: "The Hub" }, ...S.views].filter((v) => !NOT_ELSEWHERE.has(v.id));
+  if (only) views = views.filter((v) => Object.hasOwn(only, v.id));
   const groups = PAGE_GROUPS.map(([name, ids]) => [name, ids.map((id) => views.find((v) => v.id === id)).filter(Boolean)]);
   const known = new Set(PAGE_GROUPS.flatMap(([, ids]) => ids));
   groups.push(["Other", views.filter((v) => !known.has(v.id))]);
@@ -417,8 +428,10 @@ $("#pages").addEventListener("scroll", pageFade);
 new ResizeObserver(pageFade).observe($("#pages"));
 function renderPages() {
   const box = $("#pages"), want = S.pageSearch.trim().toLowerCase();
+  const only = headsetPages(selectedScreens(screens(devices())));
+  S.pagesFor = JSON.stringify(only);
   box.innerHTML = "";
-  for (const [name, vs] of pages()) {
+  for (const [name, vs] of pages(only)) {
     const shown = vs.filter((v) => !want || `${v.title} ${name}`.toLowerCase().includes(want));
     if (!shown.length) continue;
     box.insertAdjacentHTML("beforeend", `<div class="grp">${esc(name)}</div>`);
@@ -445,7 +458,7 @@ function selectedScreens(scr) {
   }
   return [...out.values()];
 }
-const pageOf = (w) => w.showing?.id || "hub";
+const pageOf = (w) => (atHub(w) ? "hub" : w.showing.id);
 function shownPage(targets) {
   const ids = new Set(targets.map((s) => pageOf(s.w)));
   return ids.size === 1 ? [...ids][0] : "";
@@ -889,17 +902,20 @@ async function openOn(targets, view) {
   if (!view) return say("Choose a page first: press it in Pages, or drag it onto a screen.", true);
   if (view === "hub") return backToHub(targets);
   const said = [];
+  let done = 0;
   for (const s of targets) {
     const r = await postJSON("/api/hub-devices/open", { module: view, device: s.device.name, window: s.w.id, from: "the Command Center" });
-    if (!r.ok) said.push(`${devTitle(s.device)}: ${r.message}`);
+    if (r.ok) done++;
+    else said.push(`${devTitle(s.device)}: ${r.message}`);
   }
   await refresh();
-  say(said.length ? said.join(" ") : `${viewTitle(view)} is open on ${plural(targets.length, "screen")}.`, !!said.length);
+  if (done) said.unshift(`${viewTitle(view)} is open on ${plural(done, "screen")}.`);
+  say(said.join(" "), done < targets.length);
 }
 async function backToHub(targets) {
-  if (!targets.some((t) => t.w.showing)) return say(`${plural(targets.length, "screen")} already ${targets.length === 1 ? "shows" : "show"} the hub.`);
+  if (targets.every((t) => atHub(t.w))) return say(`${plural(targets.length, "screen")} already ${targets.length === 1 ? "shows" : "show"} the hub.`);
   const said = [];
-  for (const s of targets.filter((t) => t.w.showing)) {
+  for (const s of targets.filter((t) => !atHub(t.w))) {
     const r = await postJSON("/api/hub-devices/close", { device: s.device.name, window: s.w.id });
     if (!r.ok) said.push(`${devTitle(s.device)}: ${r.message}`);
   }
@@ -971,18 +987,19 @@ function actionsFor(keys, devs, scr) {
   for (const k of keys) {
     const mine = screensOf(k, scr);
     if (!mine.length) allScreens = false;
-    // a Phone Remote shows no pages and has no start screen (issue #542): no page or start actions for it
-    for (const s of mine) if (!seen.has(s.key) && !s.w.remote) { seen.add(s.key); targets.push(s); }
+    // a Phone Remote shows no pages and has no start screen (issue #542): no page or start actions for it. A headset
+    // shows pages, and has no start actions (issue #795)
+    for (const s of mine) if (!seen.has(s.key) && showsPages(s.w)) { seen.add(s.key); targets.push(s); }
   }
   if (allScreens && targets.length) {
     const one = targets.length === 1, n = plural(targets.length, "screen");
     // the page list opens the page at once, with no Open button (quick job 167)
     acts.push({ kind: "page", part: "screen", real: true, targets, title: one ? "The page this screen shows: choose another to open it there" : `The page ${n} show: choose another to open it on them`, run: (view) => openOn(targets, view) });
-    const busy = targets.filter((t) => t.w.showing), m = plural(busy.length, "screen");
+    const busy = targets.filter((t) => !atHub(t.w)), m = plural(busy.length, "screen");
     if (busy.length) acts.push({ part: "screen", real: true, icon: "i-back", label: one ? "Back to the hub" : `Hub on ${m}`, title: `Close what ${m} show: back to the hub`, run: () => backToHub(busy) });
     const waiting = targets.filter((t) => t.w.stage === "start"), st = plural(waiting.length, "screen");
     if (waiting.length) acts.push({ part: "screen", real: true, icon: "i-power", label: one ? "Start" : `Start ${st}`, title: `Start the start screen on ${st}`, run: () => startScreens(waiting) });
-    const started = targets.filter((t) => t.w.stage !== "start"), sd = plural(started.length, "screen");
+    const started = targets.filter((t) => t.w.stage !== "start" && !t.w.remote), sd = plural(started.length, "screen");
     if (started.length) acts.push({ part: "screen", real: true, icon: "i-power", label: one ? "Start screen" : `Start screen on ${sd}`, title: `Put ${sd} back on the start screen`, run: () => toStartScreen(started) });
   }
   const hubs = [...new Map(keys.map((k) => hubOf(k, devs, scr)).map((d) => [d?.key, d])).values()];
@@ -1014,7 +1031,7 @@ function actionsFor(keys, devs, scr) {
 }
 // the page list shows what the screens show now, and follows a change from another device (quick job 167)
 function pageOptions(targets) {
-  const now = shownPage(targets), all = pages().flatMap(([, vs]) => vs);
+  const now = shownPage(targets), all = pages(headsetPages(targets)).flatMap(([, vs]) => vs);
   const opts = all.map((v) => `<option value="${esc(v.id)}"${v.id === now ? " selected" : ""}>${esc(v.title)}</option>`);
   if (!now) opts.unshift(`<option value="" selected disabled>Different pages</option>`);
   else if (!all.some((v) => v.id === now)) {  // a page that cannot open elsewhere (the Command Center itself)
@@ -1534,6 +1551,7 @@ function render(force = false) {
   if (!document.querySelector(".menu")) renderInspector(force);
   $("#all-idle").hidden = !toIdleAll(scr).length;
   refreshFocus();
+  if (!press && S.pagesFor !== JSON.stringify(headsetPages(selectedScreens(scr)))) renderPages();  // a headset's own list
   syncPageSelects();  // the ⋯ menu's list, and any list a person was choosing in
   markTiles();
   if ($("#stage").children.length) requestAnimationFrame(() => autoFit());

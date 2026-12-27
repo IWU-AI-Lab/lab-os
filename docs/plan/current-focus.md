@@ -34,7 +34,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 12. **Screen locks.** (done 2026-12-26) #782. Lab step SD.72.
 13. **A PIN or a card for the Command Center.** (done 2026-12-26) #785. Lab step SD.73.
 14. **Any number of arms.** #784.
-15. **Pages on a headset from the Command Center.** #795.
+15. **Pages on a headset from the Command Center.** (done 2026-12-27) #795. Lab step VR.45.
 16. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
 
 ## Waiting on others

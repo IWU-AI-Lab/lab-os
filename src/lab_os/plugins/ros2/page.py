@@ -32,9 +32,10 @@ from lab_os.plugins.ros2.fake import FakeRosbridge
 from lab_os.teleop.server import (
     DRIVE_FROM,
     MOTION_ALLOWED,
-    ROBOT_PAGES,
     SPEED_DESK,
+    add_robot_page,
     is_local,
+    remove_robot_page,
 )
 
 log = logging.getLogger(__name__)
@@ -68,7 +69,7 @@ async def ros2_ws(request: web.Request) -> web.WebSocketResponse:
             await asyncio.sleep(STATUS_S)
 
     status = asyncio.create_task(send_status())
-    request.app[ROBOT_PAGES][ws] = check_drive
+    add_robot_page(request, ws, check_drive)
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -94,7 +95,7 @@ async def ros2_ws(request: web.Request) -> web.WebSocketResponse:
             except (ValueError, TypeError, AttributeError, KeyError) as e:
                 log.warning("ros2 page: ignored a bad message: %s", e)
     finally:
-        request.app[ROBOT_PAGES].pop(ws, None)
+        remove_robot_page(request.app, ws)
         status.cancel()
         await desk.release(ws)  # the driver's page closed: a zero velocity
     return ws

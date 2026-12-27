@@ -62,6 +62,11 @@ class StopDesk:
         """Every robot that has a STOP: the loop's arms, then the plug-ins' robots."""
         return list(dict.fromkeys([*(x.arm.name for x in self._arms()), *self._robots]))
 
+    def movers(self) -> dict[str, object]:
+        """Each plug-in robot that moves now → the page or the AI tool that moves it."""
+        desks = ((name, desk) for name, (_, desk) in self._robots.items() if desk)
+        return {name: desk.mover for name, desk in desks if desk.mover is not None}
+
     # ---------- a press ----------
 
     def stop(self, targets: Iterable[str], by: str = "") -> list[str]:
