@@ -10,7 +10,8 @@
 **Next** (issues since 2026-12-26; the decisions are in `docs/plan/log.md`):
 1. **One speed system** (#776), then **permissions for each robot** (#777), then **any number of robots of each type** (#781), then **of arms** (#784), all in lane 2. Each one replaces old settings; it does not add a second system beside them.
 2. At the same time: the screen locks (#782) and then the PIN or card for the Command Center (#785) and pages on a headset (#795), all in lane 1, the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
-3. **Then no new features until the UI and UX overhaul** (the builder, 2026-12-26). The builder reviews every page with `docs/plan/ui-review.md`. The guest QR code is a part of the overhaul. Lane 5's work without pages can continue.
+3. **Then no new features until the UI and UX overhaul** (the builder, 2026-12-26). First the builder reviews every page in their own way (`docs/plan/ui-review.md` helps). Lane 5's work without pages can continue.
+4. **After the overhaul,** new features again: the list "After the overhaul" below.
 
 One cleanup round every 20 to 30 merged issues.
 
@@ -25,10 +26,10 @@ The Current Project panel reads this list: each step's **bold title** is what th
 3. **The new voice.** (done 2026-12-23) #675.
 4. **The Helios Core.** (done 2026-12-23) #755. Classic stays.
 5. **The live mode, first job.** (done 2026-12-23) #756. The hub's tools, no robot.
-6. **One speed system.** #776.
-7. **Permissions for each robot.** #777. Guests come after it.
+6. **One speed system.** (done 2026-12-26) #776. Lab steps AR.26 to AR.29.
+7. **Permissions for each robot.** (done 2026-12-27) #777. Lab steps AI.45 to AI.47, and SD.74 before a real robot relies on it.
 8. **The hearing.** (done 2026-12-26) #675. Lab step VO.38.
-9. **The chosen Core everywhere.** #778. The 3D System Map and the headset.
+9. **The chosen Core everywhere.** (done 2026-12-26) #778. The 3D System Map and the headset. Lab step VR.44.
 10. **Smoother AI arm moves.** (done 2026-12-26) #779. The simulated arm only: `docs/dev/motion-executor.md` says what `so101-white` needs.
 11. **Any number of robots of each type.** (done 2026-12-27) #781. Lab steps RB.54 and RB.55.
 12. **Screen locks.** (done 2026-12-26) #782. Lab step SD.72.
@@ -36,6 +37,12 @@ The Current Project panel reads this list: each step's **bold title** is what th
 14. **Any number of arms.** #784.
 15. **Pages on a headset from the Command Center.** (done 2026-12-27) #795. Lab step VR.45.
 16. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
+
+## After the overhaul
+The overhaul is one step (step 16). These features come after it (the builder, 2026-12-27). None is an issue yet. The overhaul's concept leaves a place for each one, so that nobody designs a page twice.
+- **Guests with their QR code.** The builder's answers come first: what a guest sees and may do.
+- **Add a Robot,** a window in the Command Center: `docs/plan/ideas.md` → "Add a robot in a window".
+- **Local hearing,** for the assistant with no internet: `docs/plan/ideas.md` → "Offline lite mode".
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.

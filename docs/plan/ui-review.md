@@ -93,4 +93,4 @@ Write here, or tell the planning session.
 ## After the review
 1. The planning session sorts the answers and asks about the open ones. First what each page is for, and which pages go or join. Then the look.
 2. A concept with a few pages that you can click. You approve it before an agent builds.
-3. The shared parts, alone. Then the pages, in parallel lanes. The guest QR code and its screens are a part of this.
+3. The shared parts, alone. Then the pages, in parallel lanes. New features come after the overhaul (`docs/plan/current-focus.md` → "After the overhaul"): the concept leaves a place for them.
