@@ -1433,3 +1433,7 @@ The VR Raspbot window moved only when you held the grip. On the Quest, a tracked
 ### 2026-12-10 — pick_at said `missed` with a pen in the gripper (issue #734)
 **What:** A 1 cm pen stopped the SO-101's jaws at 10 % open. `pick_at` counted only a stop above `held_pct` (15 %) as held, so it said `missed` and "the gripper shut all the way". A cube stops at about 20 %, so the cube passed. The AI then believed the label over its pictures: the tool text said that a held object fills much of the wrist picture, and a pen does not.
 **Fix:** `pick_at` and `place_at` compare the stop with `empty_close_pct` (8.5 % for the SO-101; an empty close reads 7.8 %). The message gives the true number. The tool text says that a thin object shows as a thin line between the jaws, and that the stand camera shows if the object left its place.
+
+### 2026-12-27 — Arm Control in a headset has control before anybody drives (issue #795)
+**What:** The headset sends `xr_input` in each frame from the moment Arm Control opens, so the brain gives it control at once. A check "who has control" alone says that a person drives while nobody holds the grip.
+**Fix:** `driven_robots` in `teleop/server.py` counts an arm as driven while a grip or a key is held in the newest input of the page that has control. A plug-in robot's `Desk` has a driver only while a button or a stick is held, so there the driver is enough.

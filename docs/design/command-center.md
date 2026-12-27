@@ -138,3 +138,9 @@ From the practice run on 2026-12-01. The builder chose free places, pan and zoom
 - **Moving around:** a pan glides on after the release and slows down. The mouse wheel zooms, as before.
 - **The lines between the panels:** each has a short, dim grip in its middle, in the gap that was there before. The line glows under the pointer.
 - **Kept for later:** the places stay plain 2D numbers (for a 3D view), and the drag keeps its four steps (for a webcam hand).
+
+## Built (issue #795, 2026-12-27)
+- **Pages on a headset in VR or AR:** with a headset selected, the Pages list and the page lists show only the pages that this headset can show. A press or a drag opens the page there, and "The Hub" goes back to the VR hub. The headset sends its own list, so a new VR page appears by itself.
+- **Several devices, one is a headset:** the lists show every page. A page with no VR version opens on the others, and the message names the headset that did not get it.
+- **Refused, with the reason:** while a person drives a robot with the headset, and while it is not in VR or AR.
+- A headset has no start screen here: Start, Start All and All to the Start Screen leave it out.

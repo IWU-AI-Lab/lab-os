@@ -52,6 +52,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from aiohttp import WSCloseCode, WSMsgType, web
@@ -111,6 +112,8 @@ ARM_PAGES = web.AppKey("arm_pages", dict)
 # each open page of a plug-in's own robot → its check, run when May drive changes: a page that may
 # not drive any more lets go of its robot (issue #624)
 ROBOT_PAGES = web.AppKey("robot_pages", dict[web.WebSocketResponse, Callable[[], Awaitable[None]]])
+# each open page that can drive a robot → the device it is on (issue #795)
+SCREENS = web.AppKey("screens", dict[web.WebSocketResponse, "PageScreen"])
 VIEW_ONLY = "view only: the arm is driven from the brain's computer"
 NAMES = web.AppKey("names", dict)  # page → its device name, from `hello` (quick job 76)
 # page → {"remote", "agent", "device"}: every open teleop page, for the live device list (a Quest
@@ -164,6 +167,64 @@ def asker_of(request: web.Request) -> Asker | None:
     address, lost = request.remote or "", request.app[DRIVE_LOST]
     lost.setdefault(address, 0)
     return Asker(address, lambda: lost[address])
+
+
+@dataclass(frozen=True)
+class PageScreen:
+    """The device that a page is on, as its connection says it."""
+
+    address: str
+    agent: str  # the browser (User-Agent)
+
+
+def add_robot_page(
+    request: web.Request, ws: web.WebSocketResponse, check: Callable[[], Awaitable[None]]
+) -> None:
+    """A page of a plug-in's own robot opened. `check` runs when May drive changes."""
+    request.app[ROBOT_PAGES][ws] = check
+    _on_screen(request, ws)
+
+
+def remove_robot_page(app: web.Application, ws: web.WebSocketResponse) -> None:
+    app[ROBOT_PAGES].pop(ws, None)
+    app[SCREENS].pop(ws, None)
+
+
+def _on_screen(request: web.Request, ws: web.WebSocketResponse) -> None:
+    app = request.app
+    app[SCREENS][ws] = PageScreen(request.remote or "", request.headers.get("User-Agent", ""))
+
+
+def driven_robots(app: web.Application) -> dict[str, web.WebSocketResponse]:
+    """Each robot that a person drives now → the page they drive it from (issue #795). An arm: the
+    page that has control, while a hand holds the clutch or a key is down. In a headset, Arm Control
+    has control from the moment it opens, so that alone is not driving."""
+    loop, ws = app[LOOP], app[CONTROL].get("ws")
+    out = {name: page for name, page in app[STOP_DESK].movers().items() if page in app[SCREENS]}
+    fresh = time.monotonic() - loop.inputs.received_at <= loop.stale_after
+    if ws is None or not loop.inputs.connected or not fresh or loop.motion_active:
+        return out
+    frame = loop.inputs.latest
+    if isinstance(frame, XRFrame):
+        for hand, each in (("right", loop), ("left", loop.left)):
+            held = frame.hands.get(hand)
+            if each is not None and held and held.grip >= each.mapper.config.grip_off:
+                out[each.arm.name] = ws
+    elif frame is not None and (frame.held or any(frame.rates.values())):
+        out[loop.arm.name] = ws
+    return out
+
+
+def driven_from(app: web.Application, address: str, agent: str, device: str = "") -> list[str]:
+    """The robots that a person drives now from this device: the same address and browser and, where
+    both pages said one, the same device name (two headsets on USB cables have one address)."""
+
+    def here(ws) -> bool:
+        said = app[NAMES].get(ws, "")
+        same = app[SCREENS].get(ws) == PageScreen(address, agent)
+        return same and (not said or not device or said == device)
+
+    return [robot for robot, ws in driven_robots(app).items() if here(ws)]
 
 
 async def _page(name: str) -> web.FileResponse:
@@ -515,6 +576,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
     queue = app[PAGES][ws] = PageQueue()
     sender = asyncio.create_task(_page_sender(app, ws, queue))
     app[LINKS][ws] = {"remote": request.remote or "", "agent": "", "device": ""}
+    _on_screen(request, ws)
     stops = asyncio.create_task(_tell_stops(request, queue))
     if is_input:
         app[INPUTS].add(ws)
@@ -550,6 +612,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
         app[PAGES].pop(ws, None)
         app[NAMES].pop(ws, None)
         app[LINKS].pop(ws, None)
+        app[SCREENS].pop(ws, None)
         app[WATCHERS].pop(ws, None)
         if is_input:
             app[ARM_PAGES].pop(ws, None)
@@ -684,6 +747,7 @@ def create_app(
     app[MOTION_ALLOWED] = motion_allowed
     app[ARM_PAGES] = {}
     app[ROBOT_PAGES] = {}
+    app[SCREENS] = {}
     app[DRIVE_FROM] = set(drive_from)
     app[DRIVE_LOST] = {}
     app[ROBOT_PLUGINS] = list(robot_plugins.active() if plugins is None else plugins)

@@ -139,6 +139,8 @@ export class RaspbotModule {
   }
   /** What STOP on the right wing (hub.js presses it) and A or X (xr-hub.js) stop: the car. */
   stopTargets() { return this.status?.name ? [this.status.name] : []; }
+  /** A stick drives the car now: no page opens over this window from another device (issue #795). */
+  get driving() { return !!this.sent?.driving; }
   targets() { return [...(this.resume.visible ? [this.resume] : []), this.bar.mesh, this.ctl.p.mesh, this.video.mesh, this.info.p.mesh, this.line.mesh, this.grabBar.mesh]; }
   /** The window bar: ⏻, EXIT and × at its right end (hub.js does what they do), the title elsewhere. */
   _barAt(u, v) {
