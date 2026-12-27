@@ -355,6 +355,7 @@ The USB microphone is in the desktop's front port. Run `uv run lab-os serve --ho
 - **VO.35** Issue #675, the other voices. Take Kokoro out of the order: `cd ~/lab-os && sed -i 's/speak_order: \[local, /speak_order: [/' config/models.yaml`. Restart the brain. Ask "(wake word), what is an SO-101, and what is the Raspbot?". → did a voice read the whole answer, with no added words? (yes / no) → were the long pauses acceptable? (yes / no) → did it say "SO-101" and "Raspbot" correctly? (yes / no) Run `cd ~/lab-os && git checkout config/models.yaml`, and restart the brain.
 - **VO.36** Issue #675. Open ⚙ → **Assistant**. Change **Voice: J.A.R.V.I.S.** and **Voice: Lab Assistant**. → does J.A.R.V.I.S. offer only men? (yes / no) Ask each assistant a question. → did each one speak with its new voice? (yes / no) → which voice do you prefer for each?
 - **VO.37** Issue #675, the live mode. Choose the Lab Assistant and press **Live**. Say "hello" with Gemini, then with **OpenAI**. → did a woman answer each time? (yes / no) Choose J.A.R.V.I.S. and do it again. → did a man answer each time? (yes / no)
+- **VO.38** Issue #675, the new hearing. Ask three questions by voice, one with "Raspbot" (for example "Where is the Raspbot?"). → were the words right? (yes / no: copy the wrong words) → was the answer later than before? (yes / no)
 
 ## TM. The test mode (5 min)
 Use any computer. You need no robot and no camera.

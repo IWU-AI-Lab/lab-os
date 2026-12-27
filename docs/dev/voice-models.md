@@ -1,6 +1,6 @@
 # The voice after OpenAI's old speech models (issue #675, Part 1)
 
-Tested on 2026-12-14 on the lab desktop. OpenAI stops `tts-1-hd`, `tts-1` and `gpt-4o-mini-tts` on 2027-01-06, and `gpt-4o-mini-transcribe` and `whisper-1` on 2027-02-26 ([OpenAI's deprecations](https://developers.openai.com/api/docs/deprecations)). This page compares the replacements. The builder chose on 2026-12-23: the next part says what the code does now. The parts after it are the tests, as they were written then.
+Tested on 2026-12-14 on the lab desktop. OpenAI stops `tts-1-hd`, `tts-1` and `gpt-4o-mini-tts` on 2027-01-06, and `gpt-4o-mini-transcribe` and `whisper-1` on 2027-02-26 ([OpenAI's deprecations](https://developers.openai.com/api/docs/deprecations)). This page compares the replacements. The builder chose on 2026-12-23: the next part says what the code does now. The parts after it are the tests, as they were written then. The hearing changed on 2026-12-26.
 
 ## What speaks now (2026-12-23)
 | Order | Voice | J.A.R.V.I.S. | Lab Assistant | First sound | Price |
@@ -17,7 +17,24 @@ The times are one run for each voice, on the builder's Mac.
 - **GPT-Live speaks at normal speed,** so the page plays the sound in pieces while it comes. There was a gap of 1.9 to 3.3 s between the first sentence and the rest of the answer.
 - **The words:** `src/lab_os/ai/spoken.py` has one list of spoken forms for every voice.
 - **The settings:** ⚙ → Assistant → **Voice** changes Kokoro's voice for each assistant (`place.yaml` → `assistant_voices`). A persona's `speakers:` has the defaults.
-- **Still open:** the hearing. `gpt-4o-mini-transcribe` stops on 2027-02-26.
+
+## What hears now (2026-12-26)
+OpenAI's `gpt-transcribe` hears (`hear:` in `config/models.yaml`), for $0.0045 a minute. It replaced `gpt-4o-mini-transcribe`. Gemini's `gemini-3.5-transcribe-live` is still the backup when there is no OpenAI key. OpenAI's pages gave the same name, stop date and price on 2026-12-26.
+
+**The test:** the 16 sound files of 2026-12-14, cut at their pauses into 48 pieces. Each piece went one time through the brain's own code (`RecordedHearing` in `src/lab_os/ai/speech.py`), from the builder's Mac, with `language: en` and the hint with the lab's words. The request did not change. The whole test cost about $0.02.
+
+| What | Result |
+|---|---|
+| Pieces with the right words | 47 of 48 |
+| The wrong one | "Jarvis, pick it up" for "Shall I pick it up?" (Piper's northern voice). "Jarvis" is in the hint |
+| "Raspbot" | Right 16 of 16 times. On 2026-12-14, with a shorter hint, 1 of 2 |
+| Time for one piece | Median 0.57 s, from 0.35 to 1.84 s |
+
+**Recordings with no words** (digital silence, quiet and louder noise, and a click; 0.5 s and 2 or 3 s long):
+- The brain does not send silence or steady noise (`has_speech`). It sends a click.
+- The test also sent the silence and the noise, with that check off. The model answered with an empty text each time, and never with the hint.
+- The check for the hint (`repeats_hint`) stays. This model gave it nothing to catch, so only the tests with a fake service use it.
+- The first 0.2 s of "Good evening", sent with the check off, came back as "Even." and "Evening.": real sounds, not the hint.
 
 ## The audition with lab-os's accounts (2026-12-23)
 The builder wants a voice close to the films' JARVIS, and an Irish or British woman for a second persona. This part tests Gemini's voice library and OpenAI's GPT-Live. The builder listens and chooses. Nothing in the voice's code changed.
@@ -100,7 +117,7 @@ Each sentence of the sound files above (48 sentences) went to both models, with 
 
 | Model | Price for a minute | Median time for one sentence (the whole file) | Words wrong (without "Raspbot") | Endpoint |
 |---|---|---|---|---|
-| `gpt-4o-mini-transcribe` (today; stops 2027-02-26) | $0.003 | 0.39 s | 1 sentence ("creper" for "gripper") | `/v1/audio/transcriptions` |
+| `gpt-4o-mini-transcribe` (until 2026-12-26; stops 2027-02-26) | $0.003 | 0.39 s | 1 sentence ("creper" for "gripper") | `/v1/audio/transcriptions` |
 | `gpt-transcribe` | $0.0045 | 0.51 s | 1 sentence ("greenham" for "green arm", Piper's northern voice) | `/v1/audio/transcriptions`, also streamed |
 | `gpt-live-transcribe` (not tested) | $0.017 | – | – | `/v1/realtime` only |
 
@@ -121,7 +138,7 @@ The names are service, model and voice: for example `local-kokoro-bm_fable.wav` 
 
 ## Sources
 - The audition (read 2026-12-23): Gemini [speech](https://aistudio.google.com/docs/speech-generation), [Voice Design](https://aistudio.google.com/docs/voice-design), [pricing](https://aistudio.google.com/docs/pricing); OpenAI [`gpt-live-1.2`](https://developers.openai.com/api/docs/models/gpt-live-1.2), [Live WebSocket](https://developers.openai.com/api/reference/resources/live/primary-websocket), [prompting](https://developers.openai.com/api/docs/guides/live-prompting).
-- OpenAI: [deprecations](https://developers.openai.com/api/docs/deprecations), [pricing](https://developers.openai.com/api/docs/pricing), [`gpt-realtime-2.1-mini`](https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini), [`gpt-transcribe`](https://developers.openai.com/api/docs/models/gpt-transcribe) (read 2026-12-14).
+- OpenAI: [deprecations](https://developers.openai.com/api/docs/deprecations), [pricing](https://developers.openai.com/api/docs/pricing), [`gpt-realtime-2.1-mini`](https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini), [`gpt-transcribe`](https://developers.openai.com/api/docs/models/gpt-transcribe) (read 2026-12-14; the deprecations and `gpt-transcribe` again on 2026-12-26).
 - Kokoro: [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), model files `model-files-v1.1`.
 - Piper: [piper-voices](https://huggingface.co/rhasspy/piper-voices) (each voice's `MODEL_CARD` gives its license).
 - ElevenLabs: [API pricing](https://elevenlabs.io/pricing/api).
