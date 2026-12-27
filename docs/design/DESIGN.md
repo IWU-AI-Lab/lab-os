@@ -157,7 +157,7 @@ Things **never just pop in**. Lines trace, rings sweep open, panels unfold from 
 
 **Classic, the 3D core** (quick job 159; an armillary sphere since quick job 160, after the builder's references `armillary_sphere.jpg`, `jarvis_sphere1.jpeg` and `jarvis_sphere2.jpg` in `docs/design/references/`): every ring is a circle in 3D on a gimbal. It turns about its own axis, and that axis is fixed to its parent ring, so the inner rings tumble with the outer ones and cross through the middle. Some rings sit at a fixed slant in their gimbal, like the armillary's wide band. The hub draws each ring with perspective (the near side larger, the far half dimmer). Asymmetry: the arcs are uneven, an open meridian ring has a bright end, and the band has a gap. The outer rings only swing a little, so the core keeps its round outline. Its motion shows the state: listening lines every ring up flat (it focuses on you), thinking turns the gimbals fast, speaking moves them with the voice. Each persona has its own set: the Lab Assistant calm and slow, all one way; J.A.R.V.I.S. bolder and faster, rings turning against each other; another persona gets a set made from its id. The near and far halves of a ring split exactly where the ring crosses, and a dashed ring is drawn as its dashes, fixed to the ring, so the bright arcs and the dashes glide (quick job 161: they moved in steps). When a page closes, the light behind the docked core goes first, then the core flies home. The hub (SVG, drawn in 3D each frame) and the VR hub (three.js) share `web/core-gyro.js`. Minimal keeps a flat core.
 
-**Helios** (issue #755, the first version; the source is the concept `core-redesign-concept-codex-helios.html`): a dark opening with a disk of glowing gas in the middle, etched plates and rails on gimbals around it, and a cloud of light grains, in gold and ice blue. It keeps its own colors with each persona. The hub only: the VR hub, the Phone Remote and the System diagram show Classic.
+**Helios** (issue #755, the first version; the source is the concept `core-redesign-concept-codex-helios.html`): a dark opening with a disk of glowing gas in the middle, etched plates and rails on gimbals around it, and a cloud of light grains, in gold and ice blue. It keeps its own colors with each persona. The Phone Remote and the System diagram show Classic.
 
 | State | Helios |
 |---|---|
@@ -178,7 +178,9 @@ A change of state goes on from the present position. Level of Detail:
 
 On a screen that cannot keep up, Helios draws fewer pixels, then fewer frames, so that the controls stay quick. A browser with no WebGL 2 shows Classic, and the setting says why.
 
-**A third Core** is one file in `src/lab_os/hub/web/cores/` and one line in `cores.json` there. `cores.js` in the same folder describes the interface. The hub's own code names no Core.
+**The Core in 3D** (issue #778): the 3D System Map and the hub in VR and AR show the Core that the device chose, as an object in the room. Helios has the same shapes, shaders and movements there as on the hub. Its star turns to the viewer, and its sheet of gas keeps its place: thin from the side, round from above. When it listens, its rings lie flat to the front, so from the side they are a line. It has no bloom in 3D: a soft light around the star takes its place. In the map, a device in front of the Core hides it. On Minimal it stands still.
+
+**A third Core** is one file in `src/lab_os/hub/web/cores/` and one line in `cores.json` there. `cores.js` in the same folder describes the interface. Its 3D version is a second file, named by `in_3d` in the same line; `cores-3d.js` describes that interface. Without one, the map and the headset show Classic. The code of the hub, the map and the headset names no Core.
 
 ## Startup
 The first thing people see, so it's the flashiest part.

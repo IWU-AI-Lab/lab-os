@@ -513,7 +513,9 @@ function makeRenderer(ar) {
 }
 async function start(mode) {
   // this headset's Level of Detail (quick job 157) and its Core (issue #778), before the scene is made
-  await Promise.all([loadLook(), loadPrefs()]);
+  const own = loadPrefs();
+  await loadLook();
+  await own;
   let show = null;
   const chosen = new ChosenCore(0.005, (core) => show?.setCore(core));
   await chosen.want(prefs().core, look.q);
