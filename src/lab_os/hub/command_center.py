@@ -16,6 +16,8 @@ hub, each device's settings). Two things are its own:
   screen. Every device may, unless its address is in `start_off` (the place's `local/place.yaml`).
   A change applies at once: the brain tells that device's hub pages.
 
+- **The lock** (issue #785, `hub/center_lock.py`): with a PIN set, every endpoint here answers only
+  after the unlock.
 - **The screen locks** (issue #782, `hub/screen_locks.py`): keep a device on its activity.
 
 The endpoints answer only to the brain's own computer: another screen can't give itself the right

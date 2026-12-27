@@ -10,6 +10,8 @@ GET /remote              the phone's remote (quick job 124): talk or type to the
 GET /lab-os-ca.crt       the place's certificate authority, for a phone to trust the https hub
 GET /api/remote          {"https_port"}: where the hub is over https (0 = not)
 GET /api/screen-lock     the screen lock of the device that asks (issue #782), or null
+/api/command-center/...  only on the brain's own computer; with a PIN set, only after the unlock
+                         (hub/center_lock.py, issue #785)
 GET /api/activity        the newest 20 activity events, for any computer, no addresses (job 173)
 GET /plugins.js          the robot plug-ins that are on, for the pages (teleop server; issue #477)
 GET /api/shutdown        may this page shut lab-os down, and what to warn about first
@@ -125,6 +127,7 @@ from lab_os.downloads import start as start_downloads
 from lab_os.hub import (
     ai_control_api,
     cameras_api,
+    center_lock,
     chat_api,
     command_center,
     diagnostics,
@@ -390,8 +393,8 @@ def in_use(app: web.Application) -> list[str]:
     return used
 
 
-async def _file(request: web.Request, name: str) -> web.FileResponse:
-    return web.FileResponse(HUB_WEB_DIR / name)
+async def _file(request: web.Request, name: str, **headers: str) -> web.FileResponse:
+    return web.FileResponse(HUB_WEB_DIR / name, headers=headers or None)
 
 
 def _headset_start(request: web.Request) -> bool:
@@ -524,12 +527,15 @@ async def api_diagnostics(request: web.Request) -> web.Response:
 
 
 async def command_center_page(request: web.Request) -> web.StreamResponse:
-    """The Command Center (quick job 134): only on the brain's own computer for now."""
+    """The Command Center (quick job 134): only on the brain's own computer for now. Locked
+    (issue #785): the unlock view, at the same address."""
     if not on_this_computer(request):
         return web.Response(
             text=OTHER_COMPUTER.format(address=request.host), content_type="text/html", status=403
         )
-    return await _file(request, "command-center.html")
+    page = "command-center-unlock" if center_lock.is_locked(request) else "command-center"
+    # the browser's own copy could be the other one of the two
+    return await _file(request, f"{page}.html", **{"Cache-Control": "no-store"})
 
 
 OTHER_COMPUTER = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -1191,6 +1197,7 @@ def create_brain_app(
         idle_after_s=lambda: reset_after_s(load_theme(), app[BRAIN].venue),
         page_ids=lambda: {page: vid for vid, (_, page) in device_views(plugins).items() if page},
     )
+    center_lock.add_to(app)  # the Command Center's PIN and cards (issue #785)
     app[QUEST_VIEW] = quest_view or QuestView()
     app[QUEST_WIFI] = quest_wifi_results
     app[RESTART] = {"asked": False}

@@ -13,6 +13,7 @@ from lab_os import plugins as robot_plugins
 from lab_os.devices import Registry, load_registry, users_of
 from lab_os.hub import card_reader
 from lab_os.hub.app_state import LIVE, LIVE_SCAN
+from lab_os.hub.center_lock import CENTER_LOCK
 from lab_os.hub.hub_devices import HUB_DEVICES
 from lab_os.hub.live_devices import (
     SIMULATED_VIA,
@@ -243,10 +244,16 @@ async def _live_devices_task(app: web.Application):
 
 async def _card_reader_task(app: web.Application):
     """The card swipe without the page in focus (quick job 113): on Linux, the brain reads its own
-    card reader and starts the hub pages on this computer (quick job 139: every start screen)."""
-    task = None
+    card reader and starts the hub pages on this computer (quick job 139: every start screen).
+    While the Command Center's lock waits for a card, the swipe is only for the lock (#785)."""
+    task, lock = None, app[CENTER_LOCK]
+
+    async def on_swipe(number: str) -> None:
+        if not await lock.swipe(number):
+            await app[HUB_DEVICES].swipe()
+
     if sys.platform == "linux" and not config.simulating():  # the test mode opens no device
-        task = asyncio.create_task(card_reader.run(load_registry(), app[HUB_DEVICES].swipe))
+        task = asyncio.create_task(card_reader.run(load_registry(), on_swipe, readers=lock.readers))
     yield
     if task:
         task.cancel()

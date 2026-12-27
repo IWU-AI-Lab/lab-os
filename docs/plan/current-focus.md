@@ -32,7 +32,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 10. **Smoother AI arm moves.** #779. The simulated arm only.
 11. **Any number of robots of each type.** #781.
 12. **Screen locks.** (done 2026-12-26) #782. Lab step SD.72.
-13. **A PIN or a card for the Command Center.** #785.
+13. **A PIN or a card for the Command Center.** (done 2026-12-26) #785. Lab step SD.73.
 14. **Any number of arms.** #784.
 15. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
 

@@ -11,7 +11,8 @@ read. Reading `/dev/input/` needs the `input` group (`docs/guides/plug-in.md`).
 
 As on the start screen (`design.html`, quick job 79): only a plain number (a student ID, with or
 without the stripe's ; and ? marks) is a swipe. The data is only tested here: never stored, logged
-or sent. Python-evdev does the same, but it is built from C; this needs 24 bytes per key.
+or sent, except to the Command Center's lock while it waits for a card (`hub/center_lock.py`, issue
+#785). Python-evdev does the same, but it is built from C; this needs 24 bytes per key.
 """
 
 import asyncio
@@ -20,6 +21,7 @@ import os
 import re
 import struct
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from lab_os.devices import Registry
@@ -82,24 +84,32 @@ def find_readers(ids: set[tuple[int, int | None]], root: Path = INPUT_SYS) -> li
     return out
 
 
+@dataclass
+class Readers:
+    """The card readers plugged in now: the ones the brain reads, and the ones it may not."""
+
+    reading: set[str] = field(default_factory=set)
+    refused: set[str] = field(default_factory=set)
+
+
 class Swipe:
-    """Turns key events into swipes: `key()` returns True when Enter ends a plain number."""
+    """Turns key events into swipes: `key()` returns the plain number that Enter ends, else ""."""
 
     def __init__(self) -> None:
         self.data, self.shift, self.last = "", False, 0.0
 
-    def key(self, code: int, value: int, t: float) -> bool:
+    def key(self, code: int, value: int, t: float) -> str:
         if code in SHIFTS:
             self.shift = value != 0
-            return False
+            return ""
         if value != 1:  # 0 = up, 2 = held: only the press counts
-            return False
+            return ""
         if t - self.last > GAP_S:
             self.data = ""
         self.last = t
         if code in (ENTER, KP_ENTER):
             data, self.data = self.data, ""
-            return bool(PLAIN.match(data))
+            return data if PLAIN.match(data) else ""
         if code in DIGITS and not self.shift:
             self.data += DIGITS[code]
         elif code == SEMICOLON and not self.shift:
@@ -108,7 +118,7 @@ class Swipe:
             self.data += "?"
         else:
             self.data += "\0"  # anything else: not a plain number
-        return False
+        return ""
 
 
 def _read_events(fd: int) -> list[tuple[float, int, int]]:
@@ -122,7 +132,7 @@ def _read_events(fd: int) -> list[tuple[float, int, int]]:
     return out
 
 
-async def _watch(path: Path, on_swipe: Callable[[], Awaitable[None]]) -> None:
+async def _watch(path: Path, on_swipe: Callable[[str], Awaitable[None]]) -> None:
     """Read one reader until it is unplugged."""
     import fcntl  # not on Windows
 
@@ -144,9 +154,9 @@ async def _watch(path: Path, on_swipe: Callable[[], Awaitable[None]]) -> None:
             except BlockingIOError:
                 continue
             for t, code, value in events:
-                if swipe.key(code, value, t):
-                    log.info("card reader: a swipe")
-                    await on_swipe()
+                if number := swipe.key(code, value, t):
+                    log.info("card reader: a swipe")  # never the number
+                    await on_swipe(number)
     except OSError as e:  # unplugged (ENODEV)
         log.info("card reader %s: gone (%s)", path.name, e)
     finally:
@@ -156,17 +166,21 @@ async def _watch(path: Path, on_swipe: Callable[[], Awaitable[None]]) -> None:
 
 async def run(
     registry: Registry,
-    on_swipe: Callable[[], Awaitable[None]],
+    on_swipe: Callable[[str], Awaitable[None]],
     root: Path = INPUT_SYS,
     dev: Path = DEV_INPUT,
+    readers: Readers | None = None,
 ) -> None:
-    """Look for card readers every few seconds and read each one while it is plugged in."""
+    """Look for card readers every few seconds and read each one while it is plugged in.
+    `readers`: kept up to date, for who asks if there is one."""
+    readers = readers or Readers()
     ids = reader_ids(registry)
     watching: dict[str, asyncio.Task] = {}
     told: set[str] = set()
     try:
         while True:
-            _look(ids, root, dev, watching, told, on_swipe)
+            readers.refused = _look(ids, root, dev, watching, told, on_swipe)
+            readers.reading = {n for n, t in watching.items() if not t.done()}
             await asyncio.sleep(LOOK_EVERY_S)
     finally:
         for t in watching.values():
@@ -179,13 +193,16 @@ def _look(
     dev: Path,
     watching: dict[str, asyncio.Task],
     told: set[str],
-    on_swipe: Callable[[], Awaitable[None]],
-) -> None:
-    """Start reading each card reader that was plugged in since the last look."""
+    on_swipe: Callable[[str], Awaitable[None]],
+) -> set[str]:
+    """Start reading each card reader that was plugged in since the last look. Returns the ones
+    that the brain may not read."""
+    refused = set()
     for name in find_readers(ids, root):
         if name in watching and not watching[name].done():
             continue
         if not os.access(dev / name, os.R_OK):
+            refused.add(name)
             if name not in told:
                 told.add(name)
                 log.warning(
@@ -196,3 +213,4 @@ def _look(
                 )
             continue
         watching[name] = asyncio.create_task(_watch(dev / name, on_swipe))
+    return refused

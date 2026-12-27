@@ -67,6 +67,8 @@ Page            has an address (/command-center); its name is in All Pages
 | **Inspector** | The Command Center's right panel, under Pages: the selected items' details and actions. | sidebar, details panel |
 | **Focus window** | The Command Center's window for one device: its screens, modules, facts and actions. The ⤢ on a card opens it. | focus modal, focus view, device modal, device popup |
 | **Screen Lock** | The Command Center's choice for one device: **Unlocked**, **Visitor Lock** or **Fully Locked**. It keeps the device on its **activity**: what it shows at that moment (a page, a window on the hub, or the hub). | kiosk mode, pin, freeze |
+| **Unlock view** | What `/command-center` shows while the Command Center is locked: the PIN field, the number buttons and Stop All. | login page, lock screen |
+| **Access window** | The Command Center's window for its own lock: the PIN, Lock After and the cards. The **Access** button opens it. | security settings, PIN dialog |
 
 ## The STOP buttons
 
