@@ -347,7 +347,7 @@ The Yahboom expansion board has more parts that `Raspbot_Lib` controls. The buil
 ## Recent ideas (2026-11-20)
 
 ### For the builder's design review
-The builder plans one design review pass. Collected for it: the card that opens when you tap a device in the Devices panel (too much text in one paragraph, and it appears with no animation, unlike the rest); the Quest's pages from the main page (the VR and AR page looks bare and unplanned; maybe a 3D model of the Quest); wording on every page. Teleop's words are quick job 66.
+Moved to `docs/plan/ui-review.md` (2026-12-26).
 
 ## Recent ideas (2026-11-19)
 
