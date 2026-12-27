@@ -466,7 +466,7 @@ async def test_live_opens_nothing_from_a_locked_screen(desk, aiohttp_client):  #
     await until(lambda: len(model.results) == 3)
     results = {call: text for call, text, _ in model.results}
     assert LOCKED in results["c1"] and LOCKED in results["c2"]
-    assert results["c3"] == "lab_status ran" and "open_on_device" not in desk.ran
+    assert results["c3"] == '{"result": "lab_status ran"}' and "open_on_device" not in desk.ran
     assert asked[0] == ("127.0.0.1", "desk")
 
 
