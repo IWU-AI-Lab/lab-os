@@ -10,8 +10,9 @@
 **Next** (issues since 2026-12-26; the decisions are in `docs/plan/log.md`):
 1. **One speed system** (#776), then **permissions for each robot** (#777), then **any number of robots of each type** (#781), then **of arms** (#784), all in lane 2. Each one replaces old settings; it does not add a second system beside them.
 2. At the same time: the screen locks (#782) and then the PIN or card for the Command Center (#785) and pages on a headset (#795), all in lane 1, the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
-3. **Then no new features until the UI and UX overhaul** (the builder, 2026-12-26). First the builder reviews every page in their own way (`docs/plan/ui-review.md` helps). Lane 5's work without pages can continue.
-4. **After the overhaul,** new features again: the list "After the overhaul" below.
+3. **Before the review** (the builder, 2026-12-27): visitor mode (#805), then the venues (#806), both in lane 1. At the same time, the STOP note's test (#807, lane 3). Only simple controls: the overhaul gives them their final look.
+4. **Then no new features until the UI and UX overhaul** (the builder, 2026-12-26). First the builder reviews every page in their own way (`docs/plan/ui-review.md` helps). Lane 5's work without pages can continue.
+5. **After the overhaul,** new features again: the list "After the overhaul" below.
 
 One cleanup round every 20 to 30 merged issues.
 
@@ -36,10 +37,12 @@ The Current Project panel reads this list: each step's **bold title** is what th
 13. **A PIN or a card for the Command Center.** (done 2026-12-26) #785. Lab step SD.73.
 14. **Any number of arms.** (done 2026-12-27) #784. Lab steps AR.30 to AR.32.
 15. **Pages on a headset from the Command Center.** (done 2026-12-27) #795. Lab step VR.45.
-16. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
+16. **Visitor mode on top of any venue.** #805. "visit-day" and `public` go away. Lab step SD.75.
+17. **Venues save only their differences.** #806, after #805. A rebuild: nothing of the old model stays. Lab step SD.76 before a real robot relies on it.
+18. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
 
 ## After the overhaul
-The overhaul is one step (step 16). These features come after it (the builder, 2026-12-27). None is an issue yet. The overhaul's concept leaves a place for each one, so that nobody designs a page twice.
+The overhaul is one step (step 18). These features come after it (the builder, 2026-12-27). None is an issue yet. The overhaul's concept leaves a place for each one, so that nobody designs a page twice.
 - **Guests with their QR code.** The builder's answers come first: what a guest sees and may do.
 - **Add a Robot,** a window in the Command Center: `docs/plan/ideas.md` → "Add a robot in a window".
 - **Local hearing,** for the assistant with no internet: `docs/plan/ideas.md` → "Offline lite mode".
