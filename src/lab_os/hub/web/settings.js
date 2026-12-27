@@ -192,6 +192,9 @@ function valueWords(f, v) {
 }
 /** This device's setting: changed while the brain keeps a value for it under this device. */
 const devReset = (f, keys = [f.key]) => ({ label: valueWords(f, f.def), prefs: keys, changed: keys.some(isSet) });
+// in a venue (issue #806), a reset of a section or of all takes only that venue's own values
+const venueRows = (rows) => rows.filter((r) => !VENUE || r.reset.onlyIn);
+const sectionRows = (g) => (g.id === "g-device" ? changedRows(g) : venueRows(changedRows(g)));
 const changedRows = (root = document) => [...root.querySelectorAll("#list .rows > .row")].filter((r) => r.reset?.changed);
 /** The ↺ of each changed row, and the section's and the page's reset buttons only where they have work. */
 function syncResets() {
@@ -214,7 +217,7 @@ function syncResets() {
   }
   for (const g of document.querySelectorAll("#list .group")) {
     const b = g.querySelector(".reset-action");
-    b?.classList.toggle("unavailable", !changedRows(g).length);
+    b?.classList.toggle("unavailable", !sectionRows(g).length);
   }
   const all = $("#reset-all .reset-action");
   all?.classList.toggle("unavailable", !allRows().length);
@@ -268,8 +271,8 @@ function group(id, title, note = "", { icon = "i-gear", risky = false } = {}) {
   // the section's reset (quick job 161): only while one of its settings is changed; asks first
   const holder = g.querySelector(".greset"), reset = btn("Reset Section…", "reset-action unavailable");
   holder.append(reset);
-  askFirst(holder, reset, () => `Reset ${plural(changedRows(g).length, "setting")} in ${title} to ${VENUE ? "the normal value" : "the default"}?`, "Reset",
-    () => runResets(changedRows(g).map((r) => r.reset)));
+  askFirst(holder, reset, () => `Reset ${plural(sectionRows(g).length, "setting")} in ${title} to ${VENUE && id !== "device" ? "the normal value" : "the default"}?`, "Reset",
+    () => runResets(sectionRows(g).map((r) => r.reset)));
   const fold = (on) => { g.classList.toggle("folded", on); head.setAttribute("aria-expanded", String(!on)); folded[id] = on; keepFolded(); };
   if (folded[id]) fold(true);
   head.addEventListener("click", () => fold(!g.classList.contains("folded")));
@@ -837,7 +840,7 @@ function draw(data, voice, shutdown, personas, venues) {
 }
 /** "Reset All to Default…" in the sidebar (quick job 161): every changed setting this page can change. In a venue
  * (issue #806): only that venue's own values; not this device's, and not the values of every venue. */
-const allRows = () => changedRows().filter((r) => !VENUE || r.reset.onlyIn);
+const allRows = () => venueRows(changedRows());
 function allReset() {
   const holder = $("#reset-all"), b = btn("Reset All to Default…", "reset-action");
   holder.replaceChildren(b);

@@ -176,7 +176,8 @@ def use_config(args, say=print) -> None:
             sim = config.start_simulation()
             say(f"TEST MODE: simulated robots and cameras; changes are saved in {sim}")
         if not hasattr(args, "venue"):  # not a start of the brain (`start_place`)
-            config.load_place()
+            with config.in_venue(""):  # `lab-os logs` works also with a damaged venue
+                config.load_place()
     except config.ConfigError as e:
         raise SystemExit(str(e)) from None
     if not config.is_default():
