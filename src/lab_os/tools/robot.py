@@ -10,6 +10,10 @@ refuses; it never trusts the numbers it's given:
   another move is running; lab-os is shutting down (quick job 44); an unknown arm, joint or
   pose; a target below the floor (`min_z_cm`) or out of reach; a path that needs a sudden big
   joint swing.
+- **replaced** (a simulated arm only, issue #779): move_joints, gripper, go_to_pose and move_to go
+  through the motion executor there (lab_os.teleop.executor). A new one of the same AI during its
+  move changes the target at once, and the earlier call returns "replaced". A real arm refuses the
+  new move, as above.
 - **clipped** (it moves, and says so): targets past the soft limits (3° inside the real ones, like
   teleop); more than `max_joint_change_deg` per call (all joints go the same fraction of the way;
   the gripper is exempt); more than `max_move_cm` per call for move_to.
@@ -61,17 +65,21 @@ the gripper's tilt in degrees, 0 = pointing up, 90 = forward, 180 = straight dow
 
 import asyncio
 import contextlib
+import itertools
 import logging
 import math
+import time
 from collections.abc import Awaitable, Callable
 
-from lab_os.asker import AI_TOOL, ASKER, DRIVE_TAKEN, drive_taken
+from lab_os.asker import AI_TOOL, ASKER, DRIVE_TAKEN, drive_taken, which_ai
 from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
 from lab_os.new_arm import NEW_ARM, START_ARM, StartArm, started_on
 from lab_os.object_labels import shared_detector
 from lab_os.robots.base import JointLimit
 from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
+from lab_os.robots.simulated import SimulatedArm
 from lab_os.stops import MARKS
+from lab_os.teleop.executor import BelowFloor, Goal, can_use
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
 from lab_os.teleop.mapping import soft_bounds
 from lab_os.tools import arm_camera, table_map, tic_tac_toe
@@ -83,18 +91,27 @@ from lab_os.tools.robot_pictures import frame_jpeg, grab_jpeg, take_pictures
 from lab_os.tools.robot_rules import (
     ANGLE_TOLERANCE_DEG,
     BIG_SWING_DEG,
+    ENDED,
+    FAST_DAMPING,
+    FAST_STEPS,
     FLOOR_SAMPLES,
     HOLD_S,
     IN_MOVE,
     LIMIT_MARGIN_DEG,
     LINE_STEP_CM,
     MAX_WAYPOINT_JUMP_DEG,
+    MOVE_CALL,
     MOVE_TOOLS,
     PREVIEW,
     PREVIEW_MAX,
     REACH_TOLERANCE_CM,
+    REPLACED_NOTE,
+    REPLACING,
     SETTLE_S,
     SHORT_PCT,
+    STILL_LOOK_S,
+    STILL_MOVED_DEG,
+    STILL_WAIT_S,
     SUBSTEP_DEG,
     AiLimits,
     Refused,
@@ -109,7 +126,6 @@ from lab_os.venues import Venue
 log = logging.getLogger(__name__)
 
 STILL_DEG = 0.5  # a joint that turned more during a wrist picture: the arm moved
-ENDED = ("stopped", "disconnected")  # a move that ended so: nothing more moves
 SEARCH = "search_for_object"  # it moves too: pictures before and after (issue #692)
 STOPPED_NOTE = "STOP was pressed. Don't move again until the user says so."
 TAKEN_NOTE = f"{DRIVE_TAKEN} Don't move again, and tell the user why."
@@ -134,6 +150,8 @@ class RobotTools(PickTools, FindTools):
         self.limits = AiLimits.from_venue(venue)
         self.control = control
         self._poses, self._gestures = poses, gestures
+        self._numbers = itertools.count(1)  # the move tools' calls
+        self._last_goal: tuple[tuple, int] | None = None  # the executor's newest: (AI, call)
         self.moving = 0  # the move tools' calls that run now, also between two moves
         # the AI tools (AI_TOOL) that used the brain, and those that must still hear that a real
         # arm took the fake one's place: their next move is refused once (issue #728)
@@ -210,7 +228,8 @@ class RobotTools(PickTools, FindTools):
         sim = PREVIEW.get()
         if sim is not None:
             return dict(sim["joints"])
-        return self.arm.read_joints() | (self.loop.held_goal or {})
+        moving = self.loop.executor.commanded() if self.loop.executor else None
+        return moving or self.arm.read_joints() | (self.loop.held_goal or {})
 
     def _measured(self) -> dict[str, float]:
         """Where the motors really are. Drivers report where they were told to be while driving
@@ -568,13 +587,26 @@ class RobotTools(PickTools, FindTools):
                 "a person has control: an Arm Control page is driving the arm. Ask the user; "
                 "the move tools work again once that page lets go."
             )
-        if who == "ai":
+        if who == "ai" and not self._may_replace():
             raise Refused("another move is still running; wait for it to finish")
         # last: the AI tool hears it only for a move that would run now
         if (tool := AI_TOOL.get()) in self._not_told and not self.arm_replaced():
             if PREVIEW.get() is None:
                 self._not_told.discard(tool)
             raise Refused(f"{NEW_ARM} Nothing moved. The arm is {self.arm.name} now")
+
+    def _may_replace(self) -> bool:
+        """This move may change the target of the one that runs (issue #779): a simulated arm, the
+        same AI, and one of the four tools that go through the executor. A step of an older
+        pick_at may not: `_follow_goal` tells it that it was replaced."""
+        goal = self.loop.executor.goal if self.loop.executor else None
+        call = MOVE_CALL.get()
+        return (
+            goal is not None
+            and goal.mover == which_ai()
+            and call is not None
+            and (call[1] in REPLACING or call[0] <= goal.call)
+        )
 
     def _clip_to_limits(self, current: dict, target: dict, notes: list[str]) -> dict:
         bounds = soft_bounds(self.arm.limits, current, LIMIT_MARGIN_DEG)
@@ -638,7 +670,9 @@ class RobotTools(PickTools, FindTools):
         ended = await self._follow(path, notes, smooth, pendulum)
         if ended is not None:
             return ended
-        await asyncio.sleep(SETTLE_S)
+        await self._settle()
+        if self._is_replaced():
+            return self._replaced(notes)
         joints = self._measured()
         trimmed = await self._trim(path[-1], joints, aim)
         if trimmed is not None and "result" in trimmed:  # STOP or the USB during the correction
@@ -653,7 +687,10 @@ class RobotTools(PickTools, FindTools):
     async def _follow(
         self, path: list[dict], notes: list[str], smooth: bool = False, pendulum: bool = False
     ) -> dict | None:
-        """Run one Motion along `path`. None when it arrived, else the result (stopped, the USB)."""
+        """Run one Motion along `path`. None when it arrived, else the result (stopped, the USB).
+        On a simulated arm, the executor's goal instead (the wave stays a Motion)."""
+        if can_use(self.arm) and not pendulum:
+            return await self._follow_goal(path, notes)
         motion = Motion(
             path=path,
             deg_per_s=self.limits.deg_per_s,
@@ -677,13 +714,17 @@ class RobotTools(PickTools, FindTools):
             if motion.result is None:  # the AI tool went away mid-move: freeze (dead-man)
                 self.loop.stop()
             raise
-        if motion.result == "disconnected":
+        return self._ended_so(motion.result, notes)
+
+    def _ended_so(self, result: str | None, notes: list[str]) -> dict | None:
+        """A move that ended before its target: the tool's result. None: it arrived."""
+        if result == "disconnected":
             notes.append(
                 "the arm was disconnected during the move (its USB was unplugged). Don't move "
                 "again until the user says so."
             )
             return {"result": "disconnected", "clipped": notes, "problem": self._disconnected()}
-        if motion.result != "arrived":
+        if result != "arrived":
             notes.append(
                 f"stopped before arriving: {self.loop.shutting_down}. Nothing moves now."
                 if self.loop.shutting_down
@@ -695,6 +736,80 @@ class RobotTools(PickTools, FindTools):
             return {"result": "stopped", "clipped": notes} | self._where()
         return None
 
+    # ---------- a simulated arm's moves: the executor (issue #779) ----------
+
+    def _is_replaced(self) -> bool:
+        """A newer call of the same AI took the arm since this call began."""
+        call = MOVE_CALL.get()
+        if call is None or self._last_goal is None:
+            return False
+        ai, number = self._last_goal
+        return ai == which_ai() and number > call[0]
+
+    def _replaced(self, notes: list[str]) -> dict:
+        return {"result": "replaced", "clipped": notes, "message": REPLACED_NOTE} | self._where()
+
+    async def _follow_goal(self, path: list[dict], notes: list[str]) -> dict | None:
+        """Run one goal of the executor along `path`, in place of the same AI's goal that runs."""
+        if self._is_replaced():  # a later step of a pick_at, after a newer move
+            return self._replaced(notes)
+        start = self._joints_now()
+        call = MOVE_CALL.get()
+        number = call[0] if call is not None else next(self._numbers)
+        goal = Goal(
+            path=path,
+            deg_per_s=self.limits.deg_per_s,
+            bounds=soft_bounds(self.arm.limits, start, LIMIT_MARGIN_DEG),
+            mover=which_ai(),
+            call=number,
+            asker=ASKER.get(),
+        )
+        if self.kin:
+            goal.lowest_cm = self._lowest_z_cm
+            goal.floor_cm = min(self.limits.min_z_cm, self._lowest_z_cm(start) - 0.1)
+        try:
+            self.loop.start_goal(goal)
+        except BelowFloor as e:
+            raise Refused(
+                f"the way there would take the arm to {e.z_cm:.1f} cm above the table, below the "
+                f"{self.limits.min_z_cm:g} cm floor; nothing moved"
+            ) from None
+        self._last_goal = (goal.mover, number)
+        began, speed = time.monotonic(), max(self.loop.speed_scale, 0.01)
+        slowest = speed  # a lower Speed during the move makes it longer
+        try:
+            while not goal.done.is_set():
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(goal.done.wait(), 1.0)
+                slowest = min(slowest, max(self.loop.speed_scale, 0.01))
+                longest = goal.planned_s * speed / slowest + 5.0
+                if not goal.done.is_set() and time.monotonic() - began > longest:
+                    self.loop.stop()
+                    notes.append("took far longer than expected, so it was stopped")
+        except asyncio.CancelledError:
+            if goal.result is None:  # the AI tool went away mid-move: freeze (dead-man)
+                self.loop.stop()
+            raise
+        if goal.result == "replaced":
+            return self._replaced(notes)
+        if goal.result == "braked":
+            return {"result": "braked", "clipped": notes} | self._where()
+        return self._ended_so(goal.result, notes)
+
+    async def _settle(self) -> None:
+        """Wait until the motors are still, before the reading of where the arm is. A simulated
+        arm says it (its servos are late); a real one gets a fixed time."""
+        if not can_use(self.arm):
+            await asyncio.sleep(SETTLE_S)
+            return
+        before = None
+        for _ in range(round(STILL_WAIT_S / STILL_LOOK_S)):
+            await asyncio.sleep(STILL_LOOK_S)
+            now = self._measured()
+            if before and all(abs(now[j] - before[j]) < STILL_MOVED_DEG for j in now):
+                return
+            before = now
+
     async def _trim(self, target: dict, joints: dict, aim: tuple | None) -> dict | None:
         """One small correction when the arm stands still off target (issue #693; the profile's
         `trim`): each joint of the move (not the gripper) gets `gain` times its miss more, at most
@@ -703,7 +818,8 @@ class RobotTools(PickTools, FindTools):
         t, kin = self.profile.trim, self.kin
         moved = [j for j in target if j != "gripper" and j in joints]
         # a driver that can't read the load can't tell that something is in the way: none
-        if t is None or not kin or not moved or not hasattr(self.arm, "read_health"):
+        reads_load = hasattr(self.arm, "read_health") or isinstance(self.arm, SimulatedArm)
+        if t is None or not kin or not moved or not reads_load:
             return None
         commanded = self._joints_now() | target  # where it was sent (the held target)
         sent = tuple(v / 100 for v in aim[0]) if aim is not None else kin.fk(commanded)[0]
@@ -729,7 +845,7 @@ class RobotTools(PickTools, FindTools):
         ended = await self._follow([fix], notes)
         if ended is not None:
             return ended
-        await asyncio.sleep(SETTLE_S)
+        await self._settle()
         now = self._measured()
         after = math.dist(sent, kin.fk(commanded | {j: now[j] for j in moved})[0]) * 100
         log.info("%s: corrected the sag: %.1f cm → %.1f cm", self.arm.name, off_cm, after)
@@ -747,6 +863,8 @@ class RobotTools(PickTools, FindTools):
             self._check_now()  # one controller at a time, the venue, the USB
         except Refused as e:
             return str(e)
+        if isinstance(self.arm, SimulatedArm):  # it has no load to read: nothing is in the way
+            return None
         try:
             health = self.arm.read_health()
         except Exception as e:  # a dropped packet: no load, no correction
@@ -927,8 +1045,12 @@ class RobotTools(PickTools, FindTools):
                 f"{self.limits.max_joint_change_deg:g}° of tilt per call; call again to continue"
             )
         end = tuple(s + (g - s) * k for s, g in zip(start, goal, strict=True))
+        exact = can_use(self.arm)  # a new target during a move must not wait for the plan
+        apart = FAST_STEPS if exact else 1.0
         steps = max(
-            1, math.ceil(math.dist(start, end) / LINE_STEP_CM), math.ceil(abs(d_angle * k) / 5)
+            1,
+            math.ceil(math.dist(start, end) / (LINE_STEP_CM * apart)),
+            math.ceil(abs(d_angle * k) / (5 * apart)),
         )
         bounds = {
             j: JointLimit(lo, hi)
@@ -939,7 +1061,9 @@ class RobotTools(PickTools, FindTools):
         def solve(f: float) -> tuple[dict, tuple]:
             p_cm = tuple(s + (e - s) * f for s, e in zip(start, end, strict=True))
             a = angle0 + d_angle * k * f
-            q = solve_ik(self.kin, seed, tuple(v / 100 for v in p_cm), a, bounds, iterations=80)
+            at = tuple(v / 100 for v in p_cm)
+            fast = {"exact": True, "damping": FAST_DAMPING} if exact else {}
+            q = solve_ik(self.kin, seed, at, a, bounds, iterations=80, **fast)
             (rx, ry, rz), ra = self.kin.fk(q)
             miss = math.dist(p_cm, (rx * 100, ry * 100, rz * 100))
             if miss > REACH_TOLERANCE_CM or abs(angle_diff(ra, a)) > ANGLE_TOLERANCE_DEG:
@@ -954,12 +1078,12 @@ class RobotTools(PickTools, FindTools):
 
         for i in range(1, steps + 1):
             q, jump = solve(i / steps)
-            if jump > MAX_WAYPOINT_JUMP_DEG:
+            if jump > MAX_WAYPOINT_JUMP_DEG * apart:
                 raise Refused(
                     "that path needs a sudden big joint swing (the arm would flip); nothing "
                     "moved. Try another tool angle or a nearer point."
                 )
-            n = math.ceil(jump / SUBSTEP_DEG)
+            n = math.ceil(jump / (SUBSTEP_DEG * apart))
             for sub in range(1, n):  # extra waypoints on the line, solved from the previous one
                 q_sub, _ = solve((i - 1 + sub / n) / steps)
                 path.append({j: q_sub[j] for j in IK_JOINTS})
@@ -1092,23 +1216,39 @@ class RobotTools(PickTools, FindTools):
         moves = tool in MOVE_TOOLS or tool == SEARCH
         with self.request():
             self.moving += moves
+            token = None
+            if moves and MOVE_CALL.get() is None:
+                token = MOVE_CALL.set((next(self._numbers), tool))
             try:
                 return await self._call(tool, args)
             finally:
                 self.moving -= moves
+                if token is not None:
+                    MOVE_CALL.reset(token)
+
+    async def _pictures(self) -> dict[str, bytes] | None:
+        """A picture from each of the robot's cameras; None when it has none."""
+        cameras = self.cameras()
+        return await self.take_pictures(cameras) if cameras else None
 
     async def _call(self, tool: str, args: dict) -> dict:
         pictures: dict = {}
+        result: dict = {}
         moves = tool in MOVE_TOOLS or tool == SEARCH
-        cameras = self.cameras() if moves and not IN_MOVE.get() else []
-        if cameras:
-            before = await self.take_pictures(cameras)
-        token = IN_MOVE.set(True) if cameras else None
+        before = None
+        if moves and not IN_MOVE.get():
+            before = asyncio.create_task(self._pictures())
+            if not self.loop.goal_active:  # a new target for a moving arm must not wait for them
+                await before
+        token = IN_MOVE.set(True) if before else None
         try:
             result = await getattr(self, tool)(**args)
         except Refused as e:
+            goal = self.loop.executor.goal if self.loop.executor else None
+            if goal is not None and goal.mover == which_ai():
+                e = Refused(f"{str(e).rstrip('.')}. The arm goes on to your last target")
             self.calls.write(tool, args, "refused", str(e))
-            raise
+            raise e from None
         except asyncio.CancelledError:  # a STOP cut it off, or the AI tool went away
             self.calls.write(tool, args, "stopped", "The call ended before its result.")
             raise
@@ -1118,10 +1258,12 @@ class RobotTools(PickTools, FindTools):
         finally:
             if token is not None:
                 IN_MOVE.reset(token)
-        if cameras:
-            after = await self.take_pictures(cameras)
+            if before is not None and not (result and result.get("result") != "replaced"):
+                before.cancel()  # refused, or replaced: that one returns at once
+        if before is not None and result.get("result") != "replaced" and await before is not None:
+            after = await self._pictures() or {}
             pictures = {
-                "before": self.calls.save_pictures("before", before),
+                "before": self.calls.save_pictures("before", await before),
                 "after": self.calls.save_pictures("after", after),
             }
             result = result | {
@@ -1143,6 +1285,8 @@ class RobotTools(PickTools, FindTools):
             if result.get("result") == "stop_not_confirmed"
             else "short"
             if result.get("result") == "stopped_short"
+            else "replaced"
+            if result.get("result") == "replaced"
             else "clipped"
             if result.get("clipped")
             else "ok"

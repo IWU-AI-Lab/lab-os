@@ -133,7 +133,7 @@ The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, 
 
 A plug-in's page that drives its own robot checks who may drive and `MOTION_ALLOWED` for each message, not only when it connects. It also puts a check in `ROBOT_PAGES` (`lab_os.teleop.server`): the brain runs it when May drive changes, and the robot holds still if that page drove it (example: `plugins/raspbot/page.py`). An AI tool that moves its own robot asks `drive_taken()` (`lab_os.asker`) before each move and again and again during it: when it is true, the robot holds still and the result is `stopped` with `DRIVE_TAKEN` (example: `_move` in `plugins/raspbot/tools.py`).
 
-The arms drive through the shared teleop loop (`lab_os.teleop`), the shared arm tools (`lab_os.tools.robot`) and the shared kinematics (`lab_os.kinematics`). The shared fake arm (`--arm fake`, `lab_os.robots.fake.FakeArm`) is a software SO-101. It is a device of kind `fake` in `devices.yaml`, not a plug-in.
+The arms drive through the shared teleop loop (`lab_os.teleop`), the shared arm tools (`lab_os.tools.robot`) and the shared kinematics (`lab_os.kinematics`). The shared fake arm (`--arm fake`, `lab_os.robots.simulated.SimulatedArm`) is a software SO-101 whose servos are late and hang low, like real ones (issue #779). Give your arm plug-in's `simulated_arm` and `fake_arms` a `SimulatedArm` too. `lab_os.robots.fake.FakeArm` arrives at once: use it in tests. It is a device of kind `fake` in `devices.yaml`, not a plug-in.
 
 ## What we chose (prior work)
 

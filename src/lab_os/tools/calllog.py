@@ -1,6 +1,6 @@
 """A log of every AI tool call: time, tool, arguments, outcome (ok / clipped / short / refused /
-stopped / error) and the result, one JSON line each, one file per brain run in logs/ai-tools/, so
-runs can be compared later.
+stopped / replaced / error) and the result, one JSON line each, one file per brain run in
+logs/ai-tools/, so runs can be compared later.
 
 A move's before and after camera pictures (issue #566) are JPEG files in a folder next to the run's
 file (logs/ai-tools/<run>/); its entry names them under "pictures". A call made by a program

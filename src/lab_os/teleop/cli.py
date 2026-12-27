@@ -18,7 +18,7 @@ from lab_os import plugins as robot_plugins
 from lab_os.devices import PortNotAllowed, load_registry, plugged_in_arms, table_z_cm
 from lab_os.kinematics import kinematics_for
 from lab_os.robots.base import Arm, MotorsNotAnswering
-from lab_os.robots.fake import FakeArm
+from lab_os.robots.simulated import SimulatedArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.mapping import MODES, ClutchMapper, MappingConfig
 from lab_os.teleop.messages import JointFrame, parse_frame, parse_joint_frame
@@ -90,7 +90,7 @@ def _make_printer(out=sys.stdout):
 def software_arms() -> dict[str, Callable[[str], Arm]]:
     """The software arms, at every place: the shared fake arm (a software SO-101) and each robot
     plug-in's ("fake-xarm1": the same model, limits and IK as the real xArm; issue #477)."""
-    out: dict[str, Callable[[str], Arm]] = {"fake": lambda _name: FakeArm()}  # named fake-arm
+    out: dict[str, Callable[[str], Arm]] = {"fake": lambda _name: SimulatedArm()}  # named fake-arm
     for p in robot_plugins.discover().values():
         out |= p.fake_arms
     return out
@@ -114,7 +114,7 @@ def simulated_arm(name: str) -> Arm:
             f"--arm {name}: not an arm in devices.yaml. Choose {', '.join(software_arms())} "
             f"or a simulated arm: {', '.join(arms) or 'none listed'}"
         )
-    return plugin.simulated_arm(name) if plugin.simulated_arm else FakeArm(name=name)
+    return plugin.simulated_arm(name) if plugin.simulated_arm else SimulatedArm(name=name)
 
 
 def simulated_arms() -> list[str]:
@@ -173,7 +173,7 @@ LEFT_FAKE = "fake-left"  # `--left-arm fake`: a second software SO-101, by its o
 
 def _open_arm(option: str, name: str, venue) -> Arm:
     """Make and connect the arm `name` (from --arm or --left-arm), or stop with a sentence."""
-    arm = FakeArm(name=LEFT_FAKE) if option == "--left-arm" and name == "fake" else None
+    arm = SimulatedArm(name=LEFT_FAKE) if option == "--left-arm" and name == "fake" else None
     arm = arm or _make_arm(name, venue)
     try:
         arm.connect()

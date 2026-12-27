@@ -17,12 +17,14 @@ from lab_os.teleop.mapping import soft_bounds
 from lab_os.tools.robot_rules import (
     ANGLE_TOLERANCE_DEG,
     DOWN_DEG,
+    ENDED,
     LIMIT_MARGIN_DEG,
     PREVIEW,
     REACH_TOLERANCE_CM,
     Refused,
     angle_diff,
     check_finite,
+    ended_at,
 )
 
 PLACE_BELOW_MAX_CM = 15.0  # place_at: the tallest thing to put an object on
@@ -170,15 +172,15 @@ class PickTools:
             return out | (r if self._disconnected() else self._where())
 
         r = await step(1, "open the gripper", "gripper", open_pct=open_pct)
-        if r["result"] in ("stopped", "disconnected"):
-            return ended(f"{r['result']} at step 1. Don't move again until the user says so.", r)
+        if r["result"] in ENDED:
+            return ended(ended_at(r["result"], 1), r)
         looked: dict = {}
         moves = [(2, f"go above it, tool angle {angle:g}°", above), (3, "go straight down", grip)]
         while moves:
             n, say, (x, y, z) = moves.pop(0)
             r = await step(n, say, "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
-            if r["result"] in ("stopped", "disconnected"):
-                why = f"{r['result']} at step {n}. Don't move again until the user says so."
+            if r["result"] in ENDED:
+                why = ended_at(r["result"], n)
                 return ended(why, r) | ({"last_look": looked} if looked else {})
             if r.get("off_by_cm", 0.0) > g.pick_off_cm:
                 return ended(
@@ -196,12 +198,12 @@ class PickTools:
                     )
                     moves = [(2, again, above), (3, "go straight down", grip)]
         r = await step(4, "close the gripper", "gripper", open_pct=0)
-        if r["result"] in ("stopped", "disconnected"):
-            return ended(f"{r['result']} at step 4. Don't move again until the user says so.", r)
+        if r["result"] in ENDED:
+            return ended(ended_at(r["result"], 4), r)
         x, y, z = above
         r = await step(5, "lift", "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
-        if r["result"] in ("stopped", "disconnected"):
-            return ended(f"{r['result']} at step 5. Don't move again until the user says so.", r)
+        if r["result"] in ENDED:
+            return ended(ended_at(r["result"], 5), r)
         if preview:
             sim = PREVIEW.get()
             sim["held"] = self._holds(height_cm, grip[2], angle, self._joints_now())
@@ -455,7 +457,7 @@ class PickTools:
             """The per-call limit may need more than one call."""
             for _ in range(TURN_CALLS_MAX):
                 r = await step(n, say, "move_joints", joints={"wrist_roll": roll})
-                if r["result"] in ("stopped", "disconnected"):
+                if r["result"] in ENDED:
                     break
                 if not any("went" in c for c in r.get("clipped", [])):
                     break
@@ -469,13 +471,13 @@ class PickTools:
 
         def stopped(n: int, r: dict) -> dict:
             still = " The object may still be in the gripper." if n < 5 else ""
-            why = f"{r['result']} at step {n}.{still} Don't move again until the user says so."
+            why = ended_at(r["result"], n, still)
             return ended(why, r)
 
         if turns:
             say = f"turn the wrist {turn:+.0f}° for the object's direction"
             r = await turn_wrist(1, say, plan["roll"])
-            if r["result"] in ("stopped", "disconnected"):
+            if r["result"] in ENDED:
                 return stopped(1, r)
         moves = [
             (2, f"go above the place, tool angle {angle:.0f}°", above),
@@ -483,7 +485,7 @@ class PickTools:
         ]
         for n, say, (x, y, z) in moves:
             r = await step(n, say, "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
-            if r["result"] in ("stopped", "disconnected"):
+            if r["result"] in ENDED:
                 return stopped(n, r)
             if r.get("off_by_cm", 0.0) > g.pick_off_cm:
                 return ended(
@@ -511,12 +513,12 @@ class PickTools:
         held_now = g.empty_close_pct if now_pct is None else now_pct
         open_to = min(100.0, held_now + g.place_open_pct)
         r = await step(4, f"open the gripper to {open_to:.0f} %", "gripper", open_pct=open_to)
-        if r["result"] in ("stopped", "disconnected"):
+        if r["result"] in ENDED:
             return stopped(4, r)
         let_go = r.get("message", "")
         x, y, z = above
         r = await step(5, "go straight up", "move_to", x_cm=x, y_cm=y, z_cm=z, tool_angle_deg=angle)
-        if r["result"] in ("stopped", "disconnected"):
+        if r["result"] in ENDED:
             return stopped(5, r)
         back = ""
         if turns:  # the next pick starts with the wrist as it was (issue #733)
@@ -525,7 +527,7 @@ class PickTools:
             except Refused as e:
                 back = f"the wrist did not turn back: {e}"
             else:
-                if r6["result"] in ("stopped", "disconnected"):
+                if r6["result"] in ENDED:
                     return stopped(6, r6)
                 r = r6
         out: dict = {"tool_angle_deg": angle, "turned_deg": turned}

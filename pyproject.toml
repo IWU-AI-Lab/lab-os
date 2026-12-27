@@ -20,6 +20,7 @@ dependencies = [
     "pyyaml>=6.0",
     "restrictedpython>=8.0",
     "ruamel-yaml>=0.19.1",
+    "ruckig>=0.19.4,<1 ; (platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32')",
 ]
 
 [project.scripts]

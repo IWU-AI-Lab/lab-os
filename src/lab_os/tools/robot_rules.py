@@ -22,6 +22,10 @@ REACH_TOLERANCE_CM = 0.5  # "reached" = the IK lands this close...
 ANGLE_TOLERANCE_DEG = 5.0  # ...with the tool angle this close
 SUBSTEP_DEG = 5.0  # near full stretch 1 cm can need ~20° of joint motion: split such steps so
 # the gripper stays on the line between waypoints
+# A simulated arm (issue #779): its executor makes one smooth curve of the points, so a point each
+# 3 cm keeps the gripper on the line, and a new target during a move does not wait for the plan.
+FAST_STEPS = 3.0  # times as far between two points as above
+FAST_DAMPING = 0.005  # the solver's: a third of its rounds in the worst cases
 MAX_WAYPOINT_JUMP_DEG = 30.0  # more than this for 1 cm of path = a flip of the arm: refuse
 HOLD_S = 0.5  # after the last waypoint, keep sending it this long so trailing servos catch up
 SETTLE_S = 0.2  # after the hold and the freeze, before reading where the arm really is
@@ -32,14 +36,32 @@ SHORT_PCT = 5.0  # the gripper's opening ended further than this from the one as
 FLOOR_SAMPLES = 20  # points checked along a joint-space move
 # The move tools: a picture before and after each call, and what preview_move checks.
 MOVE_TOOLS = ("move_joints", "gripper", "go_to_pose", "move_to", "pick_at", "place_at")
+# On a simulated arm, one of these during a move of the same AI replaces its target (issue #779)
+REPLACING = ("move_joints", "gripper", "go_to_pose", "move_to")
 PREVIEW_MAX = 20  # moves in one preview
 BIG_SWING_DEG = 45.0  # preview: a joint that turns more than this in one move gets a warning
 PICTURE_WAIT_S = 4.0  # a camera that gives no picture this long is left out
 PICTURE_WIDTH_PX = 640
+# A simulated arm's move is over: the motors are still, or this long passed
+STILL_WAIT_S, STILL_LOOK_S, STILL_MOVED_DEG = 0.4, 0.03, 0.05
 # In this task: a preview's planned joints (nothing moves), or a move tool already running (its
 # own steps take no pictures). Per task, so a real move and a preview at once never mix.
 PREVIEW: contextvars.ContextVar[dict | None] = contextvars.ContextVar("preview", default=None)
+# The move tool's call that the AI made: (its number, the tool); its own steps are part of it
+MOVE_CALL: contextvars.ContextVar[tuple[int, str] | None] = contextvars.ContextVar(
+    "move_call", default=None
+)
 IN_MOVE: contextvars.ContextVar[bool] = contextvars.ContextVar("in_move", default=False)
+
+# A move that ended so: nothing more of its request moves ("replaced", "braked": issue #779)
+ENDED = ("stopped", "disconnected", "replaced", "braked")
+REPLACED_NOTE = "A newer move of yours replaced this one: the arm goes to its target instead."
+
+
+def ended_at(result: str, step: int, more: str = "") -> str:
+    """Why a pick_at or place_at ended at this step (its result is one of ENDED)."""
+    after = REPLACED_NOTE if result == "replaced" else "Don't move again until the user says so."
+    return f"{result} at step {step}.{more} {after}"
 
 
 class Refused(Exception):

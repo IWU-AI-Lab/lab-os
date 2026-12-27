@@ -178,6 +178,7 @@ Sent the moment the Arm Control loop calls the arm driver, one message per call,
 {"type": "arm_resume", "seq": 414, "device": "fake-arm"}
 ```
 - `joints` / `speed_scale`: the arguments of `Arm.move_joints(...)`, unmodified (degrees, shared joint names).
+- During an AI move of a **simulated** arm (issue #779), the motion executor calls the driver 100 times a second in its own thread. The loop sends the newest command in each of its ticks (about 50 a second).
 - `driver_joints`: what the driver reported right after that call. Differences = the driver clamped the command.
 - `arm_stop` is sent only when the stop command worked (or the arm is disconnected). After a stop that failed, `status` has `stop_failed`. The xArm sends its stop a moment later in its own thread: there `arm_stop` can come first.
 - `seq` increases by one per message; on the driving page, a gap means it missed something.
