@@ -404,8 +404,9 @@ def test_the_menu_opens_all_pages_and_all_pages_comes_back():
     html = REMOTE_HTML.read_text()
     menu = html[html.index('<div id="menu"') : html.index('<section id="win-conv"')]
     assert 'id="m-pages"' in menu and "All Pages" in menu and "#i-apps" in menu
-    click = 'location.href = "/pages"; });'
-    assert '$("#m-pages").addEventListener("click", () => { openMenu(false); ' + click in (
+    # issue #782: not while the phone is locked
+    click = 'if (!refuse(e)) location.href = "/pages"; });'
+    assert '$("#m-pages").addEventListener("click", (e) => { openMenu(false); ' + click in (
         REMOTE_JS.read_text()
     )
     pages = (REPO_ROOT / "src/lab_os/hub/web/pages.html").read_text()

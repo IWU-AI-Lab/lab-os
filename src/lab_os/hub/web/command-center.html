@@ -240,6 +240,11 @@
     .btn.perm.on .sw > span { left: calc(100% - 0.85rem); background: var(--bg); }
     .btn.perm:disabled { opacity: 0.85; cursor: default; }
     .drv { color: var(--ok); white-space: nowrap; }
+    /* the screen lock (issue #782): its choice beside the two switches, and a locked device's mark */
+    .lockf { display: flex; align-items: center; gap: 0.45rem; flex: 1 1 100%; font: 500 0.85rem/1.2 var(--f-ui); }
+    .lockf > span { flex: none; }
+    .lockf select { flex: 1; min-width: 0; }
+    .lck { flex: none; display: inline-flex; align-items: center; gap: 0.3rem; color: var(--accent); white-space: nowrap; font: 500 0.75rem/1 var(--f-ui); }
     .node .head .drv { display: inline-flex; }
     .node .head .drv.off { visibility: hidden; }
     .cc-tabs, .side .multi { display: none; }

@@ -57,8 +57,9 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
 
     @server.tool(annotations=READ)
     def hub_screens() -> dict:
-        """The devices with the hub open now: each device, its windows (monitors) and what each
-        shows; the pages that can open on a device ("views"). For open_on_device."""
+        """The devices with the hub open now: each device, its screen lock ("lock": only a person
+        at the Command Center can change it), its windows (monitors) and what each shows; the
+        pages that can open on a device ("views"). For open_on_device."""
         views = {vid: title for vid, (title, _) in hub.device_views(app[hub.ROBOT_PLUGINS]).items()}
         devices = app[hub.HUB_DEVICES]
         return {"devices": devices.listing(), "sent": devices.sent(), "views": views}

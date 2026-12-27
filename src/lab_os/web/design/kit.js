@@ -19,12 +19,14 @@
 //     after its scripts run opens a watcher's one (/static/link.js, `?role=monitor`: it gets only brain_off and errors);
 //   - on a phone, on its own screen: the page is a device in the Command Center, as the Phone Remote is. A phone has
 //     no hub around the page, so without this the phone was not listed and its May drive could not be changed;
+//   - on its own screen: the screen lock (issue #782, /web/lock.js): ← Hub goes, and a link to another page is off;
 //   <script type="module" src="/web/design/kit.js"></script>
 import { brainWindow, fullscreenButton, goFullscreen, isFull } from "/web/fullscreen.js";
 import { theme } from "/web/theme.js";
 import "/web/no-menu.js";
 import { connectDevice, deviceName, prefs } from "/web/device.js";
 import { stopAll } from "/web/stops.js";
+import { onLock, setLock, watchLock } from "/web/lock.js";
 
 const root = document.documentElement.style;
 const colors = theme.colors || {};
@@ -98,8 +100,11 @@ if (!embedded) {
     .then((r) => (r.ok ? r.json() : null))
     .then((h) => {
       if (!h) return;
-      toHub.hidden = false;
-      if (onPhone && document.body.dataset.hubLink !== "off") connectDevice({ kind: "page", state: () => ({ stage: "hub" }) });
+      onLock((lock) => (toHub.hidden = !!lock));
+      const phonePage = onPhone && document.body.dataset.hubLink !== "off";
+      if (phonePage) connectDevice({ kind: "page", state: () => ({ stage: "hub" }), onLock: setLock });
+      // the Phone Remote and the headset's page hear the lock on their own link
+      watchLock(!phonePage && document.body.dataset.hubLink !== "off" && !document.body.classList.contains("xr"));
       if (h.title && place) place.textContent = h.title;
     })
     .catch(() => {});

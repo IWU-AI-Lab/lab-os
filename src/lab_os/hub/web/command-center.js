@@ -167,6 +167,25 @@ const mayStart = (d) => d.here || !(d.address && S.startOff.has(d.address));
 // the words of the two switches: each is only an icon and a switch, so its tooltip and screen reader label say it
 const DRIVE_LABEL = "May drive a real robot", START_LABEL = "May start lab-os";
 
+// ---------- the screen lock (issue #782) ----------
+// Unlocked, Visitor Lock or Fully Locked, for the whole device. A lock is only about where the screen can go. The
+// brain's own computer has none: its menu does not show it.
+const LOCKS = [["unlocked", "Unlocked"], ["visitor", "Visitor Lock"], ["full", "Fully Locked"]];
+const lockMode = (d) => d.hub?.lock?.mode || "unlocked";
+const lockName = (d) => LOCKS.find(([id]) => id === lockMode(d))[1];
+/** A locked device's mark: a lock and the mode; the tooltip says the activity. `word`: with the mode's name. */
+function lockMark(d, word) {
+  if (d.kind !== "hub" || d.gone || !d.hub?.lock) return "";
+  const title = `${lockName(d)}, to ${d.hub.lock.title}`;
+  return `<span class="lck" title="${esc(title)}" role="img" aria-label="${esc(title)}">${ico("i-lock")}${word ? esc(lockName(d)) : ""}</span>`;
+}
+async function setScreenLock(hubs, mode) {
+  const devs = hubs.filter((d) => !d.here), left = hubs.length > devs.length;
+  const r = await postJSON("/api/command-center/lock", { devices: devs.map((d) => d.hub.name), mode });
+  await refresh();
+  say(`${r.message}${r.ok && left ? " The brain's own computer has no screen lock, so it is left out." : ""}`, !r.ok);
+}
+
 // ---------- where each device's sounds play (issue #457; it replaces mute, solo and cover) ----------
 // Each card and each row of the list has a microphone button and a speaker button. The speaker button opens the
 // "Plays on" list: one switch for each device. The device's answers, greeting and start sounds play on each device
@@ -328,7 +347,7 @@ function devRow(d) {
   const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="drv" title="${DRIVE_LABEL}" role="img" aria-label="${DRIVE_LABEL}">${ico("i-pad")}</span>` : "";
   // one line (quick job 166): the device name after a display name; ⤢ is on the card in the workspace
   r.title = KIND_WORD[d.kind];
-  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b class="dn" title="${esc(d.title)}">${drive}<span class="nm">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}</span></b>`
+  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b class="dn" title="${esc(d.title)}">${drive}${lockMark(d)}<span class="nm">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}</span></b>`
     + soundButtons(d) + eye(d.key);
   return r;
 }
@@ -600,7 +619,7 @@ function renderWorkspace(devs, scr) {
     // the game controller keeps its space when it may not drive, so the card keeps one size (issues #445, #531)
     const may = !d.gone && mayDrive(d);
     const drive = d.kind === "hub" ? `<span class="drv${may ? "" : " off"}"${may ? ` title="${DRIVE_LABEL}" role="img" aria-label="${DRIVE_LABEL}"` : ' aria-hidden="true"'}>${ico("i-pad")}</span>` : "";
-    el.innerHTML = `<div class="head"><span class="k">${ico(KIND_ICON[d.kind])}</span><span class="nm"><b>${esc(d.title)}</b>${d.sub ? `<small>${esc(d.sub)}</small>` : ""}</span>${drive}<span class="grow"></span>`
+    el.innerHTML = `<div class="head"><span class="k">${ico(KIND_ICON[d.kind])}</span><span class="nm"><b>${esc(d.title)}</b>${d.sub ? `<small>${esc(d.sub)}</small>` : ""}</span>${drive}${lockMark(d, true)}<span class="grow"></span>`
       + soundButtons(d)
       + (d.gone ? "" : `<button class="iconbtn more" type="button" title="Settings and actions">⋯</button>`
         + `<button class="iconbtn foc" type="button" title="Focus: its screens, actions and modules">${ico("i-open")}</button>`) + `</div>`
@@ -945,6 +964,11 @@ function actionsFor(keys, devs, scr) {
       acts.push({ kind, perm: true, real: true, state: all ? "on" : some ? "some" : "off", fixed, icon, label, run: () => set(hubs, !all) });
     }
   }
+  // the screen lock, beside them; the brain's own computer has none and is left out
+  if (hubs.length && hubs.every((d) => d && !d.gone) && hubs.some((d) => !d.here)) {
+    const modes = new Set(hubs.filter((d) => !d.here).map(lockMode));
+    acts.push({ kind: "lock", perm: true, real: true, mode: modes.size === 1 ? [...modes][0] : "", run: (mode) => setScreenLock(hubs, mode) });
+  }
   if (keys.every((k) => k.startsWith("s:"))) {
     acts.push({ kind: "group", label: "Group under", run: (target) => { groupUnder(keys, target); saveLayout(); render(true); } });
     if (keys.some((k) => S.layout.groups[k])) acts.push({ label: "Ungroup", title: "Back under its own device", run: () => { keys.forEach((k) => { delete S.layout.groups[k]; delete S.layout.places[k]; }); saveLayout(); render(true); } });
@@ -989,6 +1013,17 @@ function actButtons(box, acts, devs, after = () => {}) {
       sel.title = a.title;
       sel.addEventListener("change", () => { if (sel.value) { a.run(sel.value); after(); } });
       box.append(wrap);
+      continue;
+    }
+    if (a.kind === "lock") {
+      const field = document.createElement("label");
+      field.className = "lockf";
+      field.title = "Keep the device on what it shows now. Everything there works as before.";
+      const mixed = a.mode ? "" : `<option value="" selected disabled>Different locks</option>`;
+      field.innerHTML = `${ico("i-lock")}<span>Screen Lock</span><select aria-label="Screen Lock">${mixed}${LOCKS.map(([id, name]) => `<option value="${id}"${id === a.mode ? " selected" : ""}>${name}</option>`).join("")}</select>`;
+      const sel = field.querySelector("select");
+      sel.addEventListener("change", () => { const mode = sel.value; sel.blur(); a.run(mode); after(); });
+      box.append(field);
       continue;
     }
     if (a.perm) {  // an icon and an on/off switch, no words (issue #531): one size in every state

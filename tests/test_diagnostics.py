@@ -89,7 +89,9 @@ def test_back_beside_the_close_button():
     assert '$("#back").hidden = !one' in js and '$("#back").addEventListener("click"' in js
     hub = (SRC / "hub" / "web" / "design.html").read_text()
     assert 'id="mod-pback"' in hub and 'querySelector("[data-hub-back]")' in hub
-    assert "if (pageBack && !pageBack.hidden) pageBack.click(); else closeModule();" in hub
+    # issue #782: a locked screen keeps the page
+    back = "if (pageBack && !pageBack.hidden) pageBack.click(); else if (mayClose()) closeModule();"
+    assert back in hub
     cc_html = (SRC / "hub" / "web" / "command-center.html").read_text()
     assert cc_html.index('id="module-pback"') < cc_html.index('id="module-back"')
     cc = (SRC / "hub" / "web" / "command-center.js").read_text()

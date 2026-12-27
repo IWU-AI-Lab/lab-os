@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-26 — A Quest on a USB cable counts as the brain's own computer (issue #782)
+**What:** found by reading the code, not seen in the lab. Over `adb reverse`, the Quest opens the hub at `localhost`, so its address is `127.0.0.1`. The brain's own computer has no screen lock, so the Command Center cannot lock the Quest while it uses the cable's address.
+**Also:** the hub in VR and AR (`/xr`) was not a device in the Command Center before. It now connects to `/ws/hub-device` with `kind=xr`, so it is listed and can be locked.
+**Fix:** open the hub over Wi-Fi in a Quest that you want to lock.
+
 ### 2026-12-24 — A browser keeps a dead WebSocket open for some seconds, and `send` says nothing (issue #772)
 **What:** found by reading the code, not seen in the lab. When the Wi-Fi drops, `readyState` stays `OPEN`. `send()` puts the message in a buffer and gives no error. `close()` on this connection does not help at once: its `onclose` can come much later.
 **Fix:** the brain answers each STOP (`stop_received`). With no answer in 0.5 s, `link.js` (`renew`) leaves the old connection, ignores its later events, and opens a new one. The network can still deliver the first copy late, so each STOP has a number, and the brain counts it once.

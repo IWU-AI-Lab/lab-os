@@ -313,7 +313,7 @@ def test_the_hand_comes_before_a_long_name():
     long name cannot hide it; the list has no column headings (issue #506 was undone)."""
     js = (SRC / "hub" / "web" / "command-center.js").read_text()
     html = (SRC / "hub" / "web" / "command-center.html").read_text()
-    assert '<b class="dn" title="${esc(d.title)}">${drive}<span class="nm">' in js
+    assert '<b class="dn" title="${esc(d.title)}">${drive}${lockMark(d)}<span class="nm">' in js
     assert ".row b.dn .drv { flex: none;" in html
     assert "text-overflow: ellipsis" in html.split(".row b.dn .nm {")[1].split("}")[0]
     assert "issue #506" not in html and "issue #506" not in js

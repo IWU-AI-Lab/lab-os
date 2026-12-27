@@ -16,9 +16,12 @@ hub, each device's settings). Two things are its own:
   screen. Every device may, unless its address is in `start_off` (the place's `local/place.yaml`).
   A change applies at once: the brain tells that device's hub pages.
 
+- **The screen locks** (issue #782, `hub/screen_locks.py`): keep a device on its activity.
+
 The endpoints answer only to the brain's own computer: another screen can't give itself the right
-to drive an arm or to start lab-os. `GET /api/activity` (the Phone Remote's recent actions, quick
-job 173) is the one read-only list for any computer.
+to drive an arm or to start lab-os, and can't unlock itself. No AI tool locks or unlocks.
+`GET /api/activity` (the Phone Remote's recent actions, quick job 173) is the one read-only list
+for any computer.
 """
 
 import asyncio
@@ -33,7 +36,8 @@ from aiohttp import web
 
 from lab_os import config, settings
 from lab_os.activity import ACTIVITY, public_text
-from lab_os.hub.hub_devices import HUB_DEVICES, on_this_computer
+from lab_os.hub.hub_devices import HUB_DEVICES, DeviceError, on_this_computer
+from lab_os.hub.screen_locks import MODES
 from lab_os.teleop.server import DRIVE_FROM, check_drivers, json_object
 
 log = logging.getLogger(__name__)
@@ -254,6 +258,35 @@ async def api_may_start(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "start_off": now})
 
 
+async def api_lock(request: web.Request) -> web.Response:
+    """{"devices": [name, ...], "mode": "unlocked" | "visitor" | "full"}: the screen lock of those
+    devices (issue #782). The brain's own computer has none: it is left out, and the answer says
+    so."""
+    if (no := _brain_only(request)) is not None:
+        return no
+    body = await json_object(request)
+    mode, names = body.get("mode"), body.get("devices")
+    if mode not in MODES or not isinstance(names, list) or not names:
+        return web.json_response(
+            {"ok": False, "message": "Name the devices and the screen lock."}, status=400
+        )
+    hub = request.app[HUB_DEVICES]
+    done, whys = [], []
+    for name in dict.fromkeys(str(n) for n in names):
+        try:
+            await hub.set_lock(name, mode)
+            done.append(hub.shown(name))
+        except DeviceError as e:
+            whys.append(str(e))
+        except (config.ConfigError, OSError) as e:
+            return web.json_response({"ok": False, "message": f"Couldn't save: {e}"}, status=500)
+    said = [f"{', '.join(done)}: {MODES[mode]}."] if done else []
+    return web.json_response(
+        {"ok": bool(done), "locked": done, "message": " ".join([*said, *whys])},
+        status=200 if done else 400,
+    )
+
+
 async def api_activity(request: web.Request) -> web.Response:
     """The activity list (quick job 149): the newest events first."""
     if (no := _brain_only(request)) is not None:
@@ -280,3 +313,4 @@ def add_routes(app: web.Application, store: LayoutStore | None = None) -> None:
     app.router.add_post("/api/command-center/layout", api_layout)
     app.router.add_post("/api/command-center/drive", api_drive)
     app.router.add_post("/api/command-center/start", api_may_start)
+    app.router.add_post("/api/command-center/lock", api_lock)

@@ -46,6 +46,10 @@
     #menu button { display: grid; grid-template-columns: 1.3rem minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; width: 100%; min-height: 2.9rem;
       padding: 0.35rem 0.6rem; border: 0; background: none; color: var(--text); font: 500 0.9rem/1.2 var(--f-ui); text-align: left; cursor: pointer; }
     #menu button[hidden] { display: none; }
+    #menu button[aria-disabled="true"] { opacity: 0.4; }
+    /* the screen lock (issue #782): in the bar, so that it covers no button of the text box */
+    body.remote #screen-lock { top: calc(env(safe-area-inset-top) + 1.5rem); right: calc(env(safe-area-inset-right) + 4.6rem); bottom: auto; }
+    body.remote #screen-lock-say { bottom: 6rem; width: max-content; }
     #menu button:focus-visible, #menu button:hover { background: color-mix(in srgb, var(--c) 16%, transparent); outline: none; }
     #menu button .ico { color: var(--c); font-size: 1.15rem; }
     #menu button small { display: block; margin-top: 0.15rem; font: var(--w-lines) 0.72rem/1.2 var(--f-lines); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
