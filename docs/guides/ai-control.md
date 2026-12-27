@@ -262,6 +262,8 @@ It needs something in the gripper. It uses the height and the tool angle that `p
 ## "Arrived" or "stopped short"
 After each move, the brain holds the target for 0.5 s, then reads where the motors really are. The result is `arrived` when each joint is within 4° of its target and, for `move_to` and `pick_at`, the gripper point is within 0.5 cm. Otherwise it is `stopped_short`, with `off_by_cm`, `joints_short_deg` and a `message`. The white arm's usual sag (up to 3.5°, mostly the elbow) can still make `move_to` say `stopped_short`. AI Control shows these as "short".
 
+**On a simulated arm only (issue #779):** the AI can send a new `move_joints`, `move_to`, `go_to_pose` or `gripper` call during its own move. The arm then goes to the new target at once, and the earlier call returns `replaced`. There is no wait of 0.5 s: the brain reads the position when the motors are still.
+
 **The arm that hangs low (issue #693):** an SO-101 holds the target of its last move. The next move starts from that target, not from where the motors hang. When the arm stands more than 0.3 cm from where it was sent, the brain sends one small correction: each joint of the move gets 60 % of its miss more, at most 4°. The correction keeps the soft limits, the floor, the speed, STOP and one controller at a time. There is no correction when the miss is more than 3 cm, when a joint's load is more than 80 % (something may be in the way), or when it would go below the floor. The answer's `sag_trim` says what happened. The numbers are in `config/robots/so101.yaml` → `trim`.
 
 ## Checking a move first

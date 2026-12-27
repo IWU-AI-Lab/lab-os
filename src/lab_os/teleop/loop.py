@@ -12,6 +12,11 @@ Stopped (issue #750): the loop asks `lab_os.stops` in each tick and at each star
 STOP is on for its arm, nothing moves the arm; after Resume, the driver must let go and take the
 grip or the keys again.
 
+A simulated arm's AI moves (issue #779): `start_goal` gives a `Goal` to the motion executor
+(lab_os.teleop.executor), which steps it in its own thread; the AI's next move can replace it. The
+loop collects the goals that ended, sends the messages, and ends the goal on each freeze. The
+executor refuses a real arm: its AI moves are always a `Motion`.
+
 The arm's USB (quick job 27): for drivers that can tell (`port_present()`), the loop checks every
 `link_check_s` that the port is still there. When it goes: freeze, end any move, let go of the
 port without writing (`drop()`), and say so in `status`; teleop input is ignored. When it comes
@@ -64,6 +69,7 @@ from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.robots.base import Arm
 from lab_os.speeds import LIMITS, START_SPEED, finite
 from lab_os.stops import MARKS
+from lab_os.teleop.executor import Executor, Goal
 from lab_os.teleop.jog import JogMapper
 from lab_os.teleop.mapping import MODES, ClutchMapper
 from lab_os.teleop.messages import JointFrame, XRFrame
@@ -179,6 +185,7 @@ class TeleopLoop:
     last_command: dict | None = None
     input_kind: str | None = None  # "pose" / "joints": which mapper the latest input used
     motion: Motion | None = None  # the AI tools' move in progress, if any
+    executor: Executor | None = None  # a simulated arm's AI moves (start_goal)
     # 1:1 mode, and relative mode where 1:1 is available: the arm's top joint speed at 100 % (°/s,
     # its robot profile's `follow_deg_per_s`; 0 = no 1:1 mode)
     follow_deg_per_s: float = 0.0
@@ -254,20 +261,63 @@ class TeleopLoop:
 
     @property
     def motion_active(self) -> bool:
-        return self.motion is not None
+        return self.motion is not None or self.goal_active
+
+    @property
+    def goal_active(self) -> bool:
+        """The executor moves the arm (only a simulated one)."""
+        return self.executor is not None and self.executor.active
 
     def start_motion(self, motion: Motion) -> None:
         """Run an AI move (the caller checked that nobody else has control)."""
+        self._check_start()
+        if self.motion_active:
+            raise RuntimeError("another move is running")
+        motion.start_from(self.arm.read_joints() | (self.held_goal or {}))
+        self.motion = motion
+
+    def _check_start(self) -> None:
         if self.shutting_down:
             raise RuntimeError(self.shutting_down)
         if not self.arm_connected:
             raise RuntimeError(f"{self.arm.name} is disconnected")
         if why := PERMISSIONS.why_not(self.arm.name, ai=True):
             raise RuntimeError(why)
+
+    def start_goal(self, goal: Goal) -> None:
+        """Run an AI move through the executor, in place of the goal that runs now (the caller
+        checked that it may). Only a simulated arm: the executor refuses another. Raises
+        `BelowFloor` when the planned path goes below the floor: then nothing changed."""
+        self._check_start()
+        self._collect_goals()
         if self.motion is not None:
             raise RuntimeError("another move is running")
-        motion.start_from(self.arm.read_joints() | (self.held_goal or {}))
-        self.motion = motion
+        if self.executor is None or self.executor.arm is not self.arm:
+            self.executor = Executor(self.arm, lambda: self.speed_scale)
+        self.executor.check(goal, self.arm.read_joints() | (self.held_goal or {}))
+        self._collect_goals()  # the goal before it may have ended meanwhile: go on from its end
+        start = self.arm.read_joints() | (self.held_goal or {})
+        self._resume()  # before the thread's first command
+        self.executor.take(goal, start, self._collect_goals)
+        self.held_goal = self._arrived = None
+
+    def brake(self) -> bool:
+        """End the executor's goal with a smooth stop; the arm then holds (not a STOP: the next
+        move needs no Resume). False: no goal runs."""
+        return self.executor is not None and self.executor.brake()
+
+    def _collect_goals(self) -> None:
+        """The executor's goals that ended by themselves: what the arm holds now."""
+        if self.executor is None:
+            return
+        for goal, result, at in self.executor.collect():
+            if self.executor.goal is None:
+                if result == "stopped":  # a STOP, May drive taken away, or a failed step
+                    self._freeze()
+                else:  # as at the end of a Motion: the next freeze holds the target (#693)
+                    self._emit_command(at)
+                    self.held_goal, self._arrived = dict(at), dict(at)
+            goal.finish(result)
 
     @property
     def stop_failed(self) -> bool:
@@ -320,6 +370,8 @@ class TeleopLoop:
         self._arrived = None
         if again or why != "stopped":  # STOP, the USB, a lend, the shutdown: forget the target
             self.held_goal = None
+        if self.executor is not None:  # first: no step may come after the stop command
+            self.executor.end(why)
         if self.motion is not None:
             self.motion.finish(why)
             self.motion = None
@@ -441,7 +493,7 @@ class TeleopLoop:
         holds its grip or a key can take control before that tick, and the arm would follow it
         with no new grab (issue #647). The left arm freezes too."""
         self.inputs.disconnect()
-        if self.motion is None:
+        if not self.motion_active:
             self._freeze()
         if self.left:
             self.left.release()
@@ -534,6 +586,7 @@ class TeleopLoop:
         old = self.arm
         self._freeze("stopped")
         self.arm, self.mapper, self.health_log = other.arm, other.mapper, other.health_log
+        self.executor = None  # it was the old arm's
         self.follow_deg_per_s = other.follow_deg_per_s
         self._limit_changed()  # the new arm has its own Max Speed
         self.arm_connected, self.arm_problem, self.health = True, None, None
@@ -573,14 +626,7 @@ class TeleopLoop:
         moving = {j for wp in m.path for j in wp}
         targets = {j: m._commanded[j] for j in moving}
         self.arm.move_joints(targets, self.speed_scale)
-        self._emit(
-            {
-                "type": "arm_command",
-                "joints": dict(targets),
-                "speed_scale": self.speed_scale,
-                "driver_joints": getattr(self.arm, "commanded_joints", self.arm.read_joints)(),
-            }
-        )
+        self._emit_command(targets)
         if m._index >= len(m.path):
             # Hold the last waypoint a little longer before the freeze: a freeze holds where the
             # motors ARE, so a joint still trailing (load) would be locked short (GOTCHAS).
@@ -594,6 +640,16 @@ class TeleopLoop:
             # computer) must not let it start from the joints that hang low. A freeze that stops
             # instead forgets it.
             self.held_goal = dict(m._commanded)
+
+    def _emit_command(self, targets: dict[str, float]) -> None:
+        self._emit(
+            {
+                "type": "arm_command",
+                "joints": dict(targets),
+                "speed_scale": self.speed_scale,
+                "driver_joints": getattr(self.arm, "commanded_joints", self.arm.read_joints)(),
+            }
+        )
 
     @staticmethod
     def _swing(m: Motion, top: float, dt: float) -> None:
@@ -628,6 +684,13 @@ class TeleopLoop:
             return  # frozen by shut_down(); nothing may move again (quick job 44)
         if not self.arm_connected:
             return  # nothing to drive; check_link reconnects
+        self._collect_goals()
+        if self.goal_active:  # the executor's thread moves the arm: the pages see each tick
+            if MARKS.why_not(self.arm.name, ai=True):
+                self.stop()
+            elif at := self.executor.commanded():
+                self._emit_command(at)
+            return
         if self.motion is not None:
             asker = self.motion.asker
             if asker is not None and asker.lost(self.arm.name):  # issue #653

@@ -53,7 +53,7 @@ from RestrictedPython.Guards import (
     safer_getattr,
 )
 
-from lab_os.asker import ASKER, DRIVE_TAKEN, TASK_ROBOT, asked_by
+from lab_os.asker import ASKER, DRIVE_TAKEN, TASK_ROBOT, asked_by, in_program
 from lab_os.new_arm import NEW_ARM, START_ARM, StartArm
 from lab_os.permissions import PERMISSIONS, REQUEST, ai_request
 from lab_os.robots.profiles import Profile
@@ -679,7 +679,12 @@ class ProgramRunner:
                     raise Stopped(NEW_ARM)
                 if pressed():  # also a STOP of this robot before the program used it
                     raise Stopped("STOP was pressed")
-                with asked_by(self.asker), MARKS.request(self.began), ai_request(self.request):
+                with (
+                    asked_by(self.asker),
+                    MARKS.request(self.began),
+                    ai_request(self.request),
+                    in_program(id(self)),
+                ):
                     return await r.call(tool, **args)
 
             fut = asyncio.run_coroutine_threadsafe(tagged(), self.loop)

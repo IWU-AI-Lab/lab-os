@@ -142,7 +142,7 @@ The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, 
 - An AI's long move asks `PERMISSIONS.why_ended(robot)` in its loop, and ends with that sentence (example: `plugins/ros2/tools.py`).
 - The page shows `robot_may_drive(request, robot, fake)` (`lab_os.teleop.server`) as its `may_drive`, checks `MOTION_ALLOWED` for each message, and puts a check in `ROBOT_PAGES` for its own parts, such as a recording (example: `plugins/raspbot/page.py`).
 
-The arms drive through the shared teleop loop (`lab_os.teleop`), the shared arm tools (`lab_os.tools.robot`) and the shared kinematics (`lab_os.kinematics`). The shared fake arm (`--arm fake`, `lab_os.robots.fake.FakeArm`) is a software SO-101. It is a device of kind `fake` in `devices.yaml`, not a plug-in.
+The arms drive through the shared teleop loop (`lab_os.teleop`), the shared arm tools (`lab_os.tools.robot`) and the shared kinematics (`lab_os.kinematics`). The shared fake arm (`--arm fake`, `lab_os.robots.simulated.SimulatedArm`) is a software SO-101 whose servos are late and hang low, like real ones (issue #779). Give your arm plug-in's `simulated_arm` and `fake_arms` a `SimulatedArm` too. `lab_os.robots.fake.FakeArm` arrives at once: use it in tests. It is a device of kind `fake` in `devices.yaml`, not a plug-in.
 
 ## What we chose (prior work)
 

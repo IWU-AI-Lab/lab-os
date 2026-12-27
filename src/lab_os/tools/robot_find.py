@@ -20,7 +20,7 @@ from lab_os.kinematics import IK_JOINTS
 from lab_os.object_labels import load_words
 from lab_os.tools import arm_camera, colour_search, table_map
 from lab_os.tools import find_object as finder
-from lab_os.tools.robot_rules import PREVIEW, Refused
+from lab_os.tools.robot_rules import ENDED, PREVIEW, Refused
 
 SEARCH_S = 75.0  # the search ends after this (a program's call waits 90 s at most)
 # The places the wrist camera looks from: (cm out from the base, cm up, tool angle), the arm then
@@ -178,7 +178,7 @@ class FindTools:
         for part in (others, {"shoulder_pan": q["shoulder_pan"]}):
             for _ in range(MOVE_TRIES):
                 r = await self.call("move_joints", joints=part)
-                if r.get("result") in ("stopped", "disconnected"):
+                if r.get("result") in ENDED:
                     return r
                 if not any(c.startswith("went") for c in r.get("clipped", [])):
                     break
