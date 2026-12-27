@@ -724,7 +724,7 @@ async def test_a_made_up_plug_in_gets_both_parts(ai_modes, monkeypatch):
             ai_modes.set_mode("sample1", READ_ONLY)
             with pytest.raises(Exception, match="Read-only"):
                 await claude("sample_drive")
-            assert app[sample_robot.BOT].drives == 2
+            assert app[sample_robot.BOTS]["sample1"].drives == 2
         assert "sample1" in app[srv.STOP_DESK].connected()
     finally:
         plugins.unregister("sample")

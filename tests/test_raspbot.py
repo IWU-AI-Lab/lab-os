@@ -397,14 +397,14 @@ async def test_raspbot_monitor_can_stop_and_cannot_drive(aiohttp_client):
 
 
 async def test_a_real_raspbot_is_view_only_from_another_computer(aiohttp_client):
-    from lab_os.plugins.raspbot import page as raspbot_page
+    from lab_os.teleop.server import robot_may_drive
 
     app = make_app(robots={"raspbot": [RaspbotDesk(TcpRaspbot("raspbot1", "127.0.0.1", 9))]})
     client = await aiohttp_client(app)
     req = type("R", (), {"app": app, "remote": "192.168.8.50"})()
-    assert not raspbot_page.may_drive(req)
+    assert not robot_may_drive(req, "raspbot1", the_car(app).desk.is_fake)
     req.remote = "127.0.0.1"
-    assert raspbot_page.may_drive(req)
+    assert robot_may_drive(req, "raspbot1", the_car(app).desk.is_fake)
     assert client  # served
 
 

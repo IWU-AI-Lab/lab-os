@@ -105,7 +105,7 @@ async def test_a_view_only_page_that_held_at_stop_must_let_go(aiohttp_client, mo
     desk.INPUT_TIMEOUT_S = 60
     client = await aiohttp_client(make_app(robots={"raspbot": [desk]}))
     allowed = False
-    monkeypatch.setattr(raspbot_page, "may_drive", lambda request: allowed)
+    monkeypatch.setattr(raspbot_page, "robot_may_drive", lambda request, robot, fake: allowed)
     async with client.ws_connect("/ws/raspbot") as ws:
         await ws.send_json({"type": "drive", "dir": "forward"})
         await until(lambda: desk.held)
@@ -128,7 +128,7 @@ def test_the_vr_window_waits_for_its_sticks_after_a_reconnect():
     connect = js[js.index("  _connect() {") : js.index("  _say(text")]
     drive = js[js.index("    const driving = !!(") : js.index("  /** The window in front of the")]
     code = """
-      const sockets = [], DRIVE_MS = 100;
+      const sockets = [], DRIVE_MS = 100, withRobot = (path) => path;
       globalThis.location = { protocol: "http:", host: "x" };
       globalThis.WebSocket = class { static OPEN = 1; readyState = 1; sent = [];
         constructor() { sockets.push(this); } send(m) { this.sent.push(JSON.parse(m).type); } };
