@@ -58,6 +58,18 @@ The offline lite mode is a decided plan (`docs/plan/log.md` → "Mobility, porta
 - **Watch out:** the graphics card is shared with training. Whisper can write words when nobody talks (`docs/dev/GOTCHAS.md`, search "push-to-talk press of 0.5 s"): the guard in `src/lab_os/ai/speech.py` must catch it. Check each license. The model's files go in the one list of downloads (`src/lab_os/downloads.py`).
 - **Plugs into:** `config/models.yaml` → `voices` (`hear`), `src/lab_os/ai/speech.py`, and `docs/dev/voice-models.md` for the results.
 
+### Add a robot in a window (after the overhaul)
+The builder's idea, and the answers of 2026-12-27. It is for a robot of a type that lab-os knows. Since #781 (and #784 for the arms), such a robot needs only an entry in `devices.yaml`.
+
+- **What:** a window **Add a Robot** in the Command Center. A person chooses the type and gives a name and an address. The brain checks them (the name is free, the address or port answers and is not used) and saves the entry. Nobody opens a file.
+- **USB:** for an arm, the window shows what is plugged in, and the person selects it. **No search of the network** (decided on 2026-12-21).
+- **The next steps:** the window then shows the steps of that type, for example the program on a Raspbot, the camera and the calibration. The plug-in gives the steps, so a new type gets the window with no change to it. Today they are in `docs/dev/add-a-robot.md`.
+- **The assistant** can fill in the window and explain a step that fails. **Only a person presses Add.**
+- **Change and remove:** also in the window. Not for the green arms (`AGENTS.md` → "Hard rules") and not while the robot moves. A removed robot keeps its calibration, in case it comes back.
+- **A restart stays necessary:** the brain connects to its robots only at its start. The window has a **Restart** button. It warns first: an SO-101 arm goes limp when the brain stops.
+- **A new type of robot** stays a job for a coding agent: somebody must write its driver.
+- **To settle in the issue:** where the brain saves the entry. `config/devices.yaml` is in git, so a change there by the window can stop a `git pull`. The place's `local/` folder has no such problem, but only that computer then knows the robot.
+
 ### Troubleshooting suite
 Was "Up next" after teleop (decision 2026-10-24); the builder chose the core first (2026-10-30). Its roll call / health checks start in the core focus; the rest waits here: microphone (level meter, noise, record + play back), cameras (live view, "is it sending images?"), robots (live joints; a test wiggle only with the builder's OK), network (reachable? delay?), accounts (API keys present and working, credits), Quest connected. Each check writes a **report file** humans and agents can read. *Why:* the roll call will find problems, and the builder, a future maintainer or an AI agent need an easy way to diagnose them.
 
@@ -147,7 +159,7 @@ The builder's full description is in §13: an "audio mode" in the Command Center
 - **From the earlier entries:** the room has one conversation today, and "Bring back" returns it for 30 minutes; the rules are hard to follow, and stay until this redo. A project list also explains why a device is in use ("Used by: SO-101 training").
 
 ### Smaller ones
-- **Add a robot (§14):** by hand, with no network discovery. A second unit of a known kind is only configuration. Since issue #781, this is so for the Raspbot and ROS 2 (`docs/dev/add-a-robot.md`); the arms are #784. For a new kind, a coding agent writes the plug-in, the fake robot and the tests.
+- **Add a robot (§14):** by hand, with no network discovery; later in a window ("Add a robot in a window" above). A second unit of a known kind is only configuration. Since issue #781, this is so for the Raspbot and ROS 2 (`docs/dev/add-a-robot.md`); the arms are #784. For a new kind, a coding agent writes the plug-in, the fake robot and the tests.
 - **A guide for a new person (§15):** a short "Start here" beside the launcher. Test: someone new starts lab-os and prepares the Quest demo without help. Wait for the stable version (the guides are paused).
 - **Failing tests on `main` (§15):** GitHub opens one issue, and an agent looks at it.
 - **Virtual to Real (§20; low priority):** scan, change or design an object, then print it. Try the phone, the Kinect and the Quest first, and compare with real measurements. See "The assistant works in the engineers' programs".
