@@ -5,7 +5,7 @@ The Raspbot Control page (`/raspbot`) drives a Raspbot (a Yahboom Raspbot v2, fo
 - Hold an arrow under **Drive** to move straight, sideways or diagonally. Hold a curved arrow to turn in place. Let go to stop.
 - Hold an arrow under **Pan and Tilt** to turn the camera. The centre button between the arrows turns the camera straight ahead.
 - **Speed** sets the speed from 0 % to 100 % of the top speed. The slider ends at the car's limit: its **Max Speed**, or the **Master Max Speed** (⚙ → Robots) if that is lower.
-- **Max Speed** is the speed limit for the pages, the Quest and the AI. It is 100 % until you change it. The brain keeps it after a restart, for each venue. ROS 2 Control shows the same number for this car. If you set it below **Speed**, the slider jumps to it.
+- **Max Speed** is the speed limit for the pages, the Quest and the AI. It is 100 % until you change it. The brain keeps it after a restart. In a venue, a change is only for that venue. ROS 2 Control shows the same number for this car. If you set it below **Speed**, the slider jumps to it.
 - The status strip shows the connection, control, motion and the ultrasonic distance.
 - On a phone, hold the screen sideways. Full screen locks the phone in landscape when the browser allows it.
 
@@ -26,7 +26,7 @@ The Raspbot Control page (`/raspbot`) drives a Raspbot (a Yahboom Raspbot v2, fo
 - **An AI move** lasts 5 seconds at most (an approach: 10 seconds). Then the car stops, and the AI says how far it came.
 - **The calibration** has the same rules. It moves the car by itself, so stay near it and keep **STOP** in reach.
 - **Who may drive:** a page on the brain's computer. A page on another device only watches and can press STOP, unless its address is in `drive_from` in `config/place.yaml` (or `--drive-from`), or the Command Center permits this robot for it (**May Drive**). The page says which address to add. When you take the robot away in the Command Center, the open page becomes view-only at once, and the car stops if that page drives it. STOP still works.
-- **The venue:** when the venue does not permit motion, the page does not move the car or its camera. It says "This venue does not permit motion." STOP still works.
+- **Robots May Move** (⚙ → Robots): while it is off, the page does not move the car or its camera. It says "Robots May Move is off (Settings → Robots)." STOP still works.
 
 ## Set up the Raspbot (once)
 raspbot1 runs one of two programs: the Yahboom program (Yahboom's app program, started at login) or the lab-os program (the user service `lab-os-raspbot`). Both use the motors and the camera, so only one runs at a time.

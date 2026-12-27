@@ -66,4 +66,4 @@ No change in the shared code is necessary. `tests/test_robot_profiles.py` → `t
 - **The profiles are YAML files, not Python.** A new robot then needs no change in the code. A class that is written by hand is named by its import path.
 - **The xArm keeps its hand-made kinematics.** `models/xarm/xarm.urdf` has other joint names, signs and zero positions, and no gripper. The hand-made model matches the 3D view (`web/arm/arm-model.js`). So the xArm has no `pose_view` skill.
 - **The fake arm takes the profile of the model it plays** (`so101` by default). The `fake` profile is the bare robot: the template for a new robot and the tests' robot with few skills.
-- **The venue keeps the floor and the limits for each call** (`config/venues/`). They are rules of the room, not of the robot.
+- **`place.yaml` keeps the floor and the limits for each call** (a venue can have other ones). They are rules of the room, not of the robot.

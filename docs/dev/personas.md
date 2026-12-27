@@ -9,16 +9,15 @@ There are two:
 | `jarvis` | J.A.R.V.I.S. | the show persona: calm, precise, dry wit |
 
 ## Switching
-The place has a default persona, and each venue can have its own (decisions 2026-11-10). The first of these that says one wins:
+The place has one persona, and a venue can have another one (`docs/dev/places.md` → "Venues"). The first of these that says one wins:
 1. `--persona jarvis` on `lab-os serve` (just this run);
 2. `LAB_OS_PERSONA=jarvis` in the shell or the place's `.env`;
-3. `persona: jarvis` in the venue's file (`config/venues/<venue>.yaml`). Every venue starts with `persona: default`, which means "the place's", until someone changes it;
-4. `persona: jarvis` in the place's `place.yaml` (the lab: `config/place.yaml`, `lab-assistant`);
-5. otherwise the plain `lab-assistant`.
+3. ⚙ → Assistant → **Persona**. In the normal values, it is `persona:` in `place.yaml` (the lab: `lab-assistant`). In a venue, a change is only for that venue;
+4. otherwise the plain `lab-assistant`.
 
-For example, to make the lab's venue J.A.R.V.I.S.: `persona: jarvis` in `config/venues/lab.yaml`. Visitor mode does not change the persona.
+Visitor mode does not change the persona.
 
-**Switching is a config edit + reload:** change `persona:` in the venue's file or `place.yaml` (or edit a persona file), then reload the hub page. No restart: the brain re-reads the files on every request. The status strip shows `Assistant: <name>`. An unknown or broken persona in the files falls back to `lab-assistant` with a warning in the brain's output, so the hub keeps working; a mistyped `--persona` stops the brain at start with the list of personas.
+**Switching needs no restart:** change the row in ⚙, or edit `persona:` in `place.yaml` (or edit a persona file) and reload the hub page. The brain re-reads the files on every request. The status strip shows `Assistant: <name>`. An unknown or broken persona in the files falls back to `lab-assistant` with a warning in the brain's output, so the hub keeps working; a mistyped `--persona` stops the brain at start with the list of personas.
 
 To try J.A.R.V.I.S. without editing anything: `uv run lab-os serve --persona jarvis`.
 

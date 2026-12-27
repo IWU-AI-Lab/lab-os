@@ -113,7 +113,7 @@ function oneArmText(feed, noController, source) {
   const release = !failed && !noController && !!s && s.arm?.connected !== false && feed.frozen && !!s.needs_release;
   const stopped = !failed && !noController && !!s?.stopped && s.arm?.connected !== false && !viewOnly(s, s.arm?.name);
   const taken = !stopped && !noController && !!s && s.arm?.connected !== false && (viewOnly(s, s.arm?.name) || s.motion_allowed === false || s.control === "ai" || s.control === "other");
-  const hint = failed ? stopAgain(hands) : stopped ? stopOn(s.stopped) : taken ? viewOnly(s, s.arm?.name) ? ["Driven from the brain's computer", "The Command Center can allow it"] : s.motion_allowed === false ? ["This venue does not permit motion"] : ["It must stop first"]
+  const hint = failed ? stopAgain(hands) : stopped ? stopOn(s.stopped) : taken ? viewOnly(s, s.arm?.name) ? ["Driven from the brain's computer", "The Command Center can allow it"] : s.motion_allowed === false ? ["Settings → Robots → Robots May Move"] : ["It must stop first"]
     : release ? letGoHint(hands)
     : oneToOne && !noController
     ? hands ? ["1:1: right wrist in the ball", "left pinch = move"] : ["1:1: hand in the ball", "hold grip = move", "A or X = stop"]

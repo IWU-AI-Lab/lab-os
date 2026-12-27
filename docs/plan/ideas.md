@@ -15,7 +15,7 @@ Not ideas any more: agreed features, paused when the teleop focus closed (the de
 
 ### Teleop demo: what's left
 - **Hand tracking (step 6)**, the original goal: a visitor's bare hand drives the arm (pinch = gripper, open hand = release). Same pipeline as the controllers; per-user calibration with comfortable thresholds + hysteresis (the glove lessons). **First version built and tried 2026-11-10:** right wrist = the controller, left pinch = clutch, right pinch = gripper (fixed thresholds: 6 cm apart = 0, 1.5 cm = 1; `docs/guides/quest-setup.md`). It works but is hard to steer (builder). Left: tune it from recordings, per-user thresholds, and a one-handed clutch if two hands feel clumsy.
-- **Speed and feel (step 7).** Builder, 2026-10-30, SO-101 + Quest at `--speed 0.2` (24 °/s per joint): "much more intuitive if it was much faster". Raise `--speed` step by step to the lab venue's 0.5 (60 °/s); then smoothing, end-to-end delay. (The hand-to-gripper scale: the 1:1 mode, built 2026-11-11, `docs/guides/quest-setup.md` → "1:1 mode".) Above 0.5 is the builder's call (`config/venues/lab.yaml`).
+- **Speed and feel (step 7).** Builder, 2026-10-30, SO-101 + Quest at `--speed 0.2` (24 °/s per joint): "much more intuitive if it was much faster". Raise `--speed` step by step to the lab's 0.5 (60 °/s); then smoothing, end-to-end delay. (The hand-to-gripper scale: the 1:1 mode, built 2026-11-11, `docs/guides/quest-setup.md` → "1:1 mode".) Above 0.5 is the builder's call (`config/place.yaml`).
 - **Quest display (step 5).** Visitor hint until the first grab; joints that turn red near their limits (= the workspace warning) on the 3D arm, which can now be moved onto the real one (2026-11-10; the lazy-follow HUD mini-arm of decision 2026-10-28 is the other option); the status panel lazy-follows.
 - **Visitor polish + portability test (step 8).** Script, casting to a monitor, one run from the laptop away from the lab, tag, 60-second clip. The SO-101 port check uses Linux paths (`/dev/serial/by-id/`, sysfs): a Windows/macOS field laptop needs the USB-ID lookup `xarm1` already uses.
 - **`so101-white-leader`.** Build and set it up (spare board `5B41532183`; `python -m lab_os.plugins.so101.setup setup-motors --arm so101-white-leader` after its port is in `config/devices.yaml`). For recording training demonstrations (second act B), not needed for the visitor demo.
@@ -32,7 +32,7 @@ Not ideas any more: agreed features, paused when the teleop focus closed (the de
 
 ### Core plumbing (waits for the lab router)
 From the first draft of the core focus (2026-10-30); the builder chose the hub first. Build when the router is here (Milestone 1):
-- **Map what exists** → `docs/architecture.md`: the `Arm` protocol + drivers (fake, xArm, SO-101), device registry with off-limits devices, venue profiles, the WebSocket server with control handover + STOP, `docs/dev/protocol.md`, the theme file; which slot each belongs to, what's still teleop-specific.
+- **Map what exists** → `docs/architecture.md`: the `Arm` protocol + drivers (fake, xArm, SO-101), device registry with off-limits devices, venues, the WebSocket server with control handover + STOP, `docs/dev/protocol.md`, the theme file; which slot each belongs to, what's still teleop-specific.
 - **Plug-in description:** done in issue #477 (2026-12-05): each robot kind is a folder in `src/lab_os/plugins/` with a `RobotPlugin` description, its requirements and a read-only `check()` (`docs/dev/add-a-robot.md`).
 - **Roll call:** `lab-os roll-call` and in the hub: plugged in? requirements met? off limits? A table + a report file (seed of the troubleshooting suite). Missing robots are normal (decision 2026-10-28). **Read-only**: never moves anything, never opens an off-limits port or camera. Include the checks we already know (Quest plugged in, xArm answers); microphone, network, accounts later.
 - **Inputs as plug-ins:** Quest page, desktop control, replay picked in the page instead of command-line flags.
@@ -417,7 +417,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 ### The hub's own chat moving the arm
 - **A first version is a preview for the 2026-12-03 demo** (2026-11-19): "Hand me the cube" (`docs/plan/current-focus.md` → "Until the demo", preview 4). **Built 2026-11-20:** a named pose, the cube's hand-over and "let go", off unless ⚙ → Robots → The Assistant May Move the Arm, never on a public venue, the brain's own computer only (`docs/archive/guides-2026-11-25/hub.md`). Still an idea: other moves ("pick up the cube" and put it somewhere).
 - **What:** someone asks the hub's assistant (typed or by voice) to move the arm ("wave", "pick up the cube"), not only a developer's AI tool (the builder, 2026-11-13).
-- **Watch out:** today the hub's chat stays in the read tier because anyone in the room can talk to it (current focus, "A public screen"). Needs: which venues allow it (never `public: true`), one controller at a time, STOP on every screen, and probably a person nearby.
+- **Watch out:** today the hub's chat stays in the read tier because anyone in the room can talk to it (current focus, "A public screen"). Needs: which venues allow it (never while visitor mode is on), one controller at a time, STOP on every screen, and probably a person nearby.
 - **Plugs into:** the move tools (same safety layer), voice, the persona.
 
 ## Recent ideas (2026-11-12)
@@ -472,7 +472,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 ### Past conversations (more than "bring back the last one")
 - **What:** a list of recent conversations on the hub (or per person, once the hub knows who's there), to reopen one and continue: e.g. a drafted prompt from yesterday, or picking up after lunch.
 - **Built so far (2026-11-10, quick version):** the last conversation is kept for `chat_keep_minutes` and can be brought back after an accidental reset or a restart (`docs/dev/chat.md` → "Kept for a while").
-- **Watch out:** a public screen; anyone can tap. Past conversations probably need a private screen (venue not `public`) or a sign-in, and a clear way to delete them.
+- **Watch out:** a public screen; anyone can tap. Past conversations probably need a private screen (not while visitor mode is on) or a sign-in, and a clear way to delete them.
 - **Plugs into:** the conversation manager (`lab_os.ai.history`), the hub's History page.
 
 ## Recent ideas (2026-11-09)
@@ -482,7 +482,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 - **In the focus already:** rule 9 (nothing place-specific in code; another place = another config folder outside the repo, `--config`) and one brain per network (step 8).
 - **Later:** a short "set up your own place" guide (copy the example config, name your devices, your own `.env` keys, an optional domain or just `localhost`); example configs for a home (one screen, a fake arm or one robot) and a lab.
 - **Watch out:** the lab's hard rules (the green arm) stay in the lab's config, and the lab's domain name is updated only by the lab's brain.
-- **Plugs into:** config/venues; the brain program; docs.
+- **Plugs into:** `config/place.yaml`; the brain program; docs.
 
 ### Sending more than a module to another screen
 - **Opening a module on another screen is in the focus** (`docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` step 8).
@@ -626,7 +626,7 @@ Turn a photo into a 3D Gaussian-splat scene to step into in the Quest (someone d
 ### Clap to activate / deactivate
 - **What:** a double clap turns the system on or off.
 - **Why:** fun to show off. Usually kept **off** (loud noises could set it off), switched on occasionally.
-- **Plugs into:** Triggers slot (one trigger plug-in, off by default, switchable per venue profile).
+- **Plugs into:** Triggers slot (one trigger plug-in, off by default, switchable per venue).
 
 ### "Log out" (and similar phrases) to deactivate
 - **What:** spoken phrases that put the system to sleep or log out.

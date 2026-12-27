@@ -10,8 +10,8 @@ another AI takes over during the task, it says which one and why. A person can n
 Claude Code, drive to the door"; issue #711).
 
 The tool is offered also when something is missing, so that the assistant can say which setting:
-AI Tasks, May drive of that robot for the asking screen, Robots May Move, and for an arm no public
-venue, as for its other arm tools."""
+AI Tasks, May drive of that robot for the asking screen, and Robots May Move, as for its other arm
+tools."""
 
 import asyncio
 import json

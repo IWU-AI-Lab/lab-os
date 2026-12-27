@@ -15,11 +15,11 @@ Concrete situations lab-os should handle, used to decide which features matter. 
 
 ### 2. Getting ready for a visit
 **Who:** the builder, an hour before visitors.
-1. Picks the `visit-day` venue (only that venue's devices are expected) and, separately, the `jarvis` persona.
+1. Picks the venue in ⚙ → Venues (it has the persona, the limits and the panels for that place), and starts visitor mode.
 2. Asks "is everything ready?" → list: Quest battery 40% (charge it), `so101-white` connected, limits set, internet: no (fine, offline mode).
 3. Runs the teleop once with STOP tested.
 
-**Needs:** venue profiles, personas, battery/diagnostics in device cards, a readiness check (roll call + venue checklist), teleop.
+**Needs:** venues, personas, battery/diagnostics in device cards, a readiness check (roll call + venue checklist), teleop.
 
 ### 3. The visit
 **Who:** 3–10 visitors, the builder running it.

@@ -785,7 +785,7 @@ function draw(data, voice, shutdown, personas, venues) {
   writableHere = !!data.writable;
   showProblems(data.problems);
   const ICON = { assistant: "i-chat", lab: "i-pin", robots: "i-hand", limits: "i-warn" };
-  const offNow = new Map();  // safety limits that are off in the venue file: label → true
+  const offNow = new Map();  // safety limits that are off now: label → true
   const showOff = () => {
     $("#limits-off").hidden = offNow.size === 0;
     $("#limits-off .pill").textContent = [...offNow.keys()].join(", ");

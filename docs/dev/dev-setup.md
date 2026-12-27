@@ -106,7 +106,7 @@ To run all tests on your computer, use `uv run pytest -q -n auto`. It uses every
 When one part takes much longer than the others, measure the times again: run `uv run pytest -q -n auto --store-durations --clean-durations`, then commit `.test_durations`.
 
 ## Working away from the lab
-**Most of the system is plain software and can be built anywhere** — your own laptop at home. Give home its own config folder (its name, devices, venues, `.env`): `uv run lab-os new-place ~/my-lab-os`, then `uv run lab-os serve --config ~/my-lab-os` (`docs/dev/places.md`).
+**Most of the system is plain software and can be built anywhere** — your own laptop at home. Give home its own config folder (its name, devices, settings, `.env`): `uv run lab-os new-place ~/my-lab-os`, then `uv run lab-os serve --config ~/my-lab-os` (`docs/dev/places.md`).
 
 ### What works at home
 - The core: the brain, slots and plug-in structure, message protocol, model router, agent harness, GUI, boot animation, voice pipeline (with your laptop's mic), personas.

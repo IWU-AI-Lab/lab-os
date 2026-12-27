@@ -99,9 +99,10 @@ One rule: a STOP stops exactly what its name says (issue #750, `SAFETY.md` → "
 | **Brain** | The lab-os program that runs on one computer. | the hub |
 | **Live mode** | One open call with the assistant: it hears all the time, sees the camera when it is on, and speaks. The hub's Live button starts and ends it. | conversation mode (it waits for each question), the live device list |
 | **Speed** | How fast a robot goes now, in percent of its own top speed: the Speed slider on its page. | Max Speed |
-| **Max Speed** | The highest that one robot's Speed can be, for a person and for an AI, in percent: a box on the robot's page and in AI Control's Task panel. Each robot has its own, for each venue. | the Speed slider, Top Speed (the venue's old limit) |
+| **Max Speed** | The highest that one robot's Speed can be, for a person and for an AI, in percent: a box on the robot's page and in AI Control's Task panel. Each robot has its own. A venue can have another one. | the Speed slider, Top Speed (an old limit) |
+| **Venue** | A real place with a name ("Doe Hall Atrium") and only the settings that are different there. Each other setting has its normal value: the lab's. In ⚙ → Venues, **Use** switches to it. The lab itself is no venue: it is "the normal values". | a place (where a brain runs, with its own config folder), a profile, a preset |
 | **Visitor Mode** | On or off, on top of any venue. It changes what the hub shows (the visitor cards; Settings and the AI spend hidden), and nothing about a robot. Start it and choose what it shows in ⚙ → Visitor Mode. | Visitor Lock (one device stays on its activity), demo mode, a venue for visitors |
-| **Master Max Speed** | One number for the whole lab, in percent: no robot goes above it. A row in ⚙ → Robots. A robot's limit is the lower of its Max Speed and this. | Default Max Speed (there is none) |
+| **Master Max Speed** | One number for all robots, in percent: no robot goes above it. A venue can have another one. A row in ⚙ → Robots. A robot's limit is the lower of its Max Speed and this. | Default Max Speed (there is none) |
 
 ## Names in the code
 
