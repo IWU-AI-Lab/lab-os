@@ -10,8 +10,7 @@
 **Next** (issues since 2026-12-26; the decisions are in `docs/plan/log.md`):
 1. **One speed system** (#776), then **permissions for each robot** (#777), then **any number of robots of each type** (#781), then **of arms** (#784), all in lane 2. Each one replaces old settings; it does not add a second system beside them.
 2. At the same time: the screen locks (#782) and then the PIN or card for the Command Center (#785), both in lane 1, the hearing (#675, lane 3), the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
-3. **Not written yet:** guests with their QR code. It needs the builder's answers first.
-4. **After these jobs:** the builder's review of every page, then the large UI and UX overhaul. The time is open.
+3. **Then no new features until the UI and UX overhaul** (the builder, 2026-12-26). The builder reviews every page with `docs/plan/ui-review.md`. The guest QR code is a part of the overhaul. Lane 5's work without pages can continue.
 
 One cleanup round every 20 to 30 merged issues.
 
@@ -35,6 +34,7 @@ The Current Project panel reads this list: each step's **bold title** is what th
 12. **Screen locks.** #782.
 13. **A PIN or a card for the Command Center.** #785.
 14. **Any number of arms.** #784.
+15. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.
