@@ -330,7 +330,7 @@ async def measure(args) -> None:
 async def show(port: int) -> None:
     """A brain in the test mode with one simulated arm, whose target changes during its moves."""
     from lab_os.hub.server import TOOLS, create_brain_app
-    from lab_os.teleop.server import serve
+    from lab_os.teleop.cli import serve
 
     config.start_simulation()
     arm = SimulatedArm()
