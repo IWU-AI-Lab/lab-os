@@ -11,9 +11,7 @@ from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import Venue
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "lab_os"
-VENUE = Venue(
-    name="test-venue", active_devices=("fake-arm",), motion_allowed=True, max_speed_scale=0.5
-)
+VENUE = Venue(name="test-venue", active_devices=("fake-arm",), motion_allowed=True)
 FRAME = {"type": "joint_input", "t": 1, "rates": {"gripper": 0.5}}
 
 

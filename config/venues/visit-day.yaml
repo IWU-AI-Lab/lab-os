@@ -1,19 +1,17 @@
-# Venue profile: visitors (visitor mode, quick job 35): the lab with guests. The same robots, speed and 1:1 as the
+# Venue profile: visitors (visitor mode, quick job 35): the lab with guests. The same robots and 1:1 as the
 # lab (the builder, 2026-11-18: no extra restrictions); the hub hides Settings and the AI spend and shows the cards.
 name: visit-day
 active_devices: [fake-arm, xarm1, so101-white, so101-green]   # as the lab's
 motion_allowed: true
 persona: default   # who the assistant is here: a persona's id (config/personas/), or `default` = the place's (place.yaml)
 wake_word: default   # the persona's wake word on screens that chose it (docs/archive/guides-2026-11-25/voice.md): on, off, or default = off on a public venue
-max_speed_scale: 0.5   # fraction of each arm's max speed (as the lab's)
-one_to_one_max_deg_per_s: 180   # teleop 1:1: fastest joint turn (°/s), as the lab's; 1:1 is the most intuitive way to drive from the headset
+one_to_one: true   # Arm Control 1:1, as the lab's; 1:1 is the most intuitive way to drive from the headset
 ai_tools:              # what an AI tool may do per call (docs/guides/ai-control.md); left out = these defaults
   max_joint_change_deg: 30   # move_joints / go_to_pose: no joint moves further in one call (the gripper may)
   max_move_cm: 10            # move_to: the gripper moves at most this far in one call
   min_z_cm: 0.8              # nothing goes lower than this (cm) above the table; also teleop's floor. From the table since quick job 28 (2026-11-18). 0.8 since 2026-11-24 (quick job 106: the jaw tips reach 0.6 cm below the gripper point, so they stop 0.2 cm above the table; docs/plan/log.md)
 limits:                # safety limits that can be switched off (here or Settings → Safety limits); on by default.
   per_move: on               # the AI tools' per-call limit (max_joint_change_deg, max_move_cm)
-  speed_cap: on              # max_speed_scale and one_to_one_max_deg_per_s (off: up to full speed)
   floor: on                  # min_z_cm, for the AI tools and teleop alike
 visitors: true         # visitor mode (quick job 35): the assistant switches here when told visitors are here ("hey
                        # Jarvis, it's demo time"), and back when told to exit visitor mode; so does ⚙ → Visitor mode.

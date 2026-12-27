@@ -8,6 +8,7 @@ import { gate } from "./control-gate.js";
 import { initCams, pauseCams } from "./cams.js";
 import { deviceName } from "/web/device.js";
 import { armNames, stopButton } from "/web/stops.js";
+import { maxSpeedBoxes, speedSlider } from "/web/speed.js";
 import { heldState } from "/web/words.js";
 import { setPill } from "./pill.js";
 
@@ -21,7 +22,14 @@ link.on("open", () => {
   setPill($("conn"), "Connected", "on");
   link.send({ type: "hello", agent: navigator.userAgent, device: deviceName() });
 });
-link.on("close", () => setPill($("conn"), "Disconnected", "off"));
+link.on("close", () => {
+  setPill($("conn"), "Disconnected", "off");
+  slider.show(null);
+  maxSpeed.show(null);
+});
+// one Speed for the arms, and a Max Speed for each (issue #776)
+const slider = speedSlider($("speed-set"), $("speed-out"), (speed) => link.send({ type: "set_speed", speed_scale: speed }));
+const maxSpeed = maxSpeedBoxes($("max-speed"), (text) => { $("speed-msg").textContent = text; });
 link.on("error", (m) => ($("xr-msg").textContent = m.message));
 let status = null;
 link.on("status", (s) => { status = s; });
@@ -48,12 +56,8 @@ link.on("status", (s) => {
   const [lo, hi] = s.limits.gripper || [0, 1];
   $("gripper").textContent = g === undefined ? "—" : `${Math.round(((g - lo) / (hi - lo)) * 100)}% open`;
   $("speed").textContent = `${Math.round(s.speed_scale * 100)}%`;
-  // the slider goes up to the venue's cap; it follows the arm's speed unless it's being dragged
-  const sp = $("speed-set");
-  if (!sp) return; // a page without the speed slider
-  sp.disabled = false;
-  sp.max = Math.round((s.max_speed_scale ?? 1) * 100);
-  if (document.activeElement !== sp) sp.value = Math.round(s.speed_scale * 100);
+  slider.show(s.speeds, s.may_drive !== false);
+  maxSpeed.show(s.speeds, s.may_drive !== false);
 });
 // Two arms at once (preview 3): the left controller's arm, next to the right one's state.
 link.on("status", (s) => {
@@ -76,16 +80,16 @@ link.on("status", (s) => {
   for (const o of sel.options) o.disabled = !(s.modes || ["relative"]).includes(o.value);
   if (document.activeElement !== sel) sel.value = s.mode;
   const off = !(s.modes || []).includes("one_to_one");
-  const top = s.one_to_one_deg_per_s == null ? "the servos' own top speed" : `${s.one_to_one_deg_per_s}°/s`;
+  const left = s.left_arm && s.left_arm.one_to_one_deg_per_s !== s.one_to_one_deg_per_s ? ` (the left arm: ${s.left_arm.one_to_one_deg_per_s}°/s)` : "";
+  const top = `${s.one_to_one_deg_per_s}°/s${left}`;
   const warm = s.servos?.hot ? ` Servos warm (${Math.round(s.servos.max_temp_c)} °C): slowed to relative speed.` : "";
   const both = s.left_arm ? " Both arms use it." : "";
   $("mode-speed").textContent = off
-    ? "1:1 is off in this venue (⚙ Settings → Robots → Arm Control 1:1 Top Joint Speed)."
-    : `1:1 follows as fast as ${top}; the Speed slider applies to relative only.${both}${warm}`;
+    ? "1:1 is off in this venue (⚙ Settings → Robots → Arm Control 1:1)."
+    : `1:1 follows as fast as ${top}. It follows Max Speed; the Speed slider applies to relative only.${both}${warm}`;
   $("mode-hint").hidden = s.mode !== "one_to_one";
 });
 if ($("mode-set")) $("mode-set").onchange = (e) => link.send({ type: "set_mode", mode: e.target.value });
-if ($("speed-set")) $("speed-set").oninput = (e) => link.send({ type: "set_speed", speed_scale: e.target.value / 100 });
 
 // ---- Shared UI helpers for the input sources ---------------------------------------------
 function fmt(c) {

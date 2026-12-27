@@ -29,7 +29,7 @@ FAST = {"deg_per_s": 900}
 async def make(arm: FakeArm, poses: dict | None = None):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    venue = Venue("test", (arm.name,), True, 1.0, ai_tools=FAST)
+    venue = Venue("test", (arm.name,), True, ai_tools=FAST)
     tools = RobotTools(loop, venue, {"ws": None}, poses=poses)
     return tools, asyncio.create_task(loop.run())
 

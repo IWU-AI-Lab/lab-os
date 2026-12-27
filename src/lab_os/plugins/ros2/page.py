@@ -33,6 +33,7 @@ from lab_os.teleop.server import (
     DRIVE_FROM,
     MOTION_ALLOWED,
     ROBOT_PAGES,
+    SPEED_DESK,
     is_local,
 )
 
@@ -60,6 +61,7 @@ async def ros2_ws(request: web.Request) -> web.WebSocketResponse:
     async def send_status():
         while not ws.closed:
             msg = desk.status(ws) | {"may_drive": may_drive(request)}
+            msg["speeds"] = [request.app[SPEED_DESK].state(desk.name)]  # the slider and the box
             if not msg["may_drive"]:
                 msg["page_address"] = request.remote or ""
             await ws.send_json(msg)

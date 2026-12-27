@@ -11,6 +11,9 @@ urdf: models/xarm/xarm.urdf  # the 3D view's model; pose_view can't draw it (oth
 # Worked out on its model with the default limits, not measured: pick_at reaches about 20-23 cm
 # out, tilted 40-50° from straight down (its 14.5 cm hand is long for pointing straight down).
 reach_cm: [15, 30]
+# Arm Control's 1:1 mode, and relative mode where 1:1 is available: the fastest a joint turns at
+# 100 %, °/s (issue #776; 180 is half a turn in a second; the driver's own cap (120) stays).
+follow_deg_per_s: 180
 cameras: []
 allowances:
   short_cm: 0.5

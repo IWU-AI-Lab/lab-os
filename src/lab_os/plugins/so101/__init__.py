@@ -9,7 +9,7 @@ our own arms (setup.py: never for a borrowed one, AGENTS.md), the Training page 
 
 from pathlib import Path
 
-from lab_os.plugins.base import MonitorKind, Page, Requirements, RobotPlugin
+from lab_os.plugins.base import MonitorKind, Page, Requirements, RobotPlugin, arm_top_speeds
 
 
 def _hook(name: str):
@@ -31,6 +31,7 @@ PLUGIN = RobotPlugin(
     programs=_hook("programs"),
     end_programs=_hook("end_programs"),
     live_kind="arm",
+    top_speeds=lambda _name: arm_top_speeds("so101"),
     monitor=MonitorKind(
         "so101",
         "SO-101 Monitor",

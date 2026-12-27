@@ -59,7 +59,9 @@
       </div></section>
 
       <details id="desk-help" class="card" open><summary>Controls</summary><div class="in">
-        <label class="row">Speed <input id="speed-set" type="range" min="5" max="100" step="5" value="50" disabled></label>
+        <label class="row speed"><span>Speed</span><input id="speed-set" type="range" min="5" max="100" step="1" value="50" disabled><output id="speed-out" for="speed-set">—</output></label>
+        <div id="max-speed"></div>
+        <p id="speed-msg" class="msg" aria-live="polite"></p>
         <label class="row stack">Hand → arm
           <select id="mode-set" disabled>
             <option value="relative">Relative: half scale, grab again to recenter</option>

@@ -20,8 +20,8 @@ large and near the middle before the detector lost it is "near": probably direct
 raspbot_drive does, with the same checks and the same log entry, so `run_program` drives it. A
 drive takes a camera picture before and after (in the AI tool log).
 
-The AI chooses its speed, up to Max Speed and a person's Speed slider (issue #665). No tool here
-changes Max Speed: only a person does, on a page."""
+The AI chooses its speed, up to Max Speed and a person's Speed slider (issue #665). It can lower Max
+Speed with the tool set_max_speed, for every robot; only a person can raise it (issue #776)."""
 
 import asyncio
 import contextlib
@@ -43,6 +43,7 @@ from lab_os.plugins.raspbot.moves import APPROACH_MAX_S, LEAST_S, MOVE_MAX_S, Mo
 from lab_os.plugins.raspbot.moves import now as clock
 from lab_os.plugins.raspbot.trip import Trip, side, wrap
 from lab_os.robots.profiles import profile_for
+from lab_os.speeds import LIMITS
 from lab_os.stops import MARKS
 from lab_os.tools import find_object as finder
 from lab_os.tools.calllog import CallLog
@@ -159,8 +160,6 @@ class RaspbotTools:
     def connected(self) -> bool:
         return self.desk.bot.connected
 
-    max_speed_api = "/api/raspbot/max-speed"  # for the Max Speed box in AI Control's Task panel
-
     def start_task(self) -> None:
         """An AI task starts on the car."""
         self.desk.start_ai_task()
@@ -268,7 +267,7 @@ class RaspbotTools:
         if self.desk.ai_limit < low:
             return (
                 f"{what}, and your limit is {percent(self.desk.ai_limit)} %. Ask the person to "
-                "raise the Speed slider or Max Speed."
+                f"raise the Speed slider or {LIMITS.limit_name(self.name)}."
             )
         if speed is not None and speed < low:
             return f"{what}: give speed_pct {percent(low)} or more."
@@ -323,14 +322,15 @@ class RaspbotTools:
         if not person_moved and (asked is None or asked <= desk.ai_limit):
             return ""
         limit = f"{percent(desk.ai_limit)} %"
-        if desk.ai_limit < desk.max_speed:
+        if desk.ai_limit < desk.limit:
             return (
                 f"A person set the Speed slider to {limit}: you can't drive faster. If the task "
                 "needs more speed, ask the person to raise the slider."
             )
+        name = LIMITS.limit_name(self.name)
         return (
-            f"Max Speed is {limit}: you can't drive faster. If the task needs more speed, ask the "
-            "person to raise Max Speed."
+            f"{name} is {limit}: you can't drive faster. If the task needs more speed, ask the "
+            f"person to raise {name}."
         )
 
     async def _picture(self) -> dict[str, bytes]:
@@ -375,9 +375,8 @@ class RaspbotTools:
         """The car's status, with the speeds in percent, as the move tools take them."""
         status = self.desk.status()
         limit = status.pop("person_limit")
+        status |= {"speed_pct": percent(status.pop("speed"))} | LIMITS.for_ai(self.name)
         return status | {
-            "speed_pct": percent(status.pop("speed")),
-            "max_speed_pct": percent(status.pop("max_speed")),
             "person_set_limit": limit is not None,
             "person_limit_pct": None if limit is None else percent(limit),
         }
@@ -837,12 +836,13 @@ def add_raspbot_tools(
     async def raspbot_status() -> dict:
         """Read the Raspbot's connection, control, motion, camera and front distance in mm,
         and its skills (drive, turn, look, approach, camera): a tool it has no skill for is refused.
-        Also the speed (speed_pct), Max Speed (max_speed_pct: your limit, only a person changes
-        it), and whether a person set your limit with the Speed slider (person_set_limit,
-        person_limit_pct). "calibration" is the date when the car measured itself, "none" without
-        one. "lowest_speed_pct": a slower move is refused, because the car does not move each time.
-        "drive_directions": what raspbot_drive can do now. "camera_direction" and "camera_up_deg":
-        where the camera looks from the car's front."""
+        Also the speed (speed_pct), your limit (speed_limit_pct: the lower of the car's Max
+        Speed, max_speed_pct, and the lab's master_max_speed_pct), and whether a person set a
+        lower limit with the Speed slider (person_set_limit, person_limit_pct). "calibration" is
+        the date when the car measured itself, "none" without one. "lowest_speed_pct": a slower
+        move is refused, because the car does not move each time. "drive_directions": what
+        raspbot_drive can do now. "camera_direction" and "camera_up_deg": where the camera looks
+        from the car's front."""
         return await run("status")
 
     @server.tool(annotations=READ)
@@ -918,10 +918,11 @@ def add_raspbot_tools(
         ("measured", or "estimate" with why) and the front distance. Check the camera and the
         distance first. The car has no distance sensor at its sides or its back: a person checks
         the clearance there.
-        speed_pct: the speed, from 1 (slow) to Max Speed (raspbot_status). Without it, the speed
-        stays as it is (or goes up to the lowest that moves the car); you start at 25. A person can
-        change the speed at any time, also during a move. You can't change Max Speed: when the task
-        needs more speed, say so in words ("Please raise Max Speed to 60 %.")."""
+        speed_pct: the speed, from 1 (slow) to speed_limit_pct (raspbot_status). Without it,
+        the speed stays as it is (or goes up to the lowest that moves the car); you start at 25. A
+        person can change the speed at any time, also during a move. You can lower Max Speed
+        (set_max_speed), but only a person can raise it: when the task needs more speed, say so in
+        words ("Please raise Max Speed to 60 %.")."""
         mark_ai_tool(ctx)
         return await run("drive", direction=direction, cm=cm, speed_pct=speed_pct)
 

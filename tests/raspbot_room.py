@@ -13,6 +13,7 @@ from lab_os.plugins.raspbot.calibrate import Calibrator
 from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.plugins.raspbot.moves import Mover
 from lab_os.plugins.raspbot.world import Room, RoomRaspbot
+from lab_os.speeds import LIMITS
 
 SMALL = (320, 240)  # the camera's picture: 4 times less work
 
@@ -58,6 +59,7 @@ class Car:
     def __init__(self, **room) -> None:
         self.room = Room(**{"size": SMALL} | room)
         self.bot = RoomRaspbot(room=self.room)
+        LIMITS.set_max(self.bot.name, 0.5)  # a calibration up to 50 %, as in the lab
         self.desk = RaspbotDesk(self.bot)
         self.allowed = True
         self.mover = Mover(self.desk, self.bot.pictures, lambda: self.allowed)

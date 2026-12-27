@@ -16,9 +16,6 @@
     .pad .btn { min-height: 3.6rem; padding: 0; touch-action: none; font-size: 1.4rem; }
     .pad .btn.lit { background: var(--c); color: var(--bg); }
     .pad .stop { min-height: 3.6rem; padding: 0; font-size: 0.75rem; letter-spacing: 0.1em; }
-    .speed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
-    .speed input { width: 100%; min-height: 2.6rem; margin: 0; }
-    .speed output { font-variant-numeric: tabular-nums; color: var(--c); }
     .view { position: relative; aspect-ratio: 4 / 3; max-height: 55vh; width: 100%; background: var(--bg); border: 1px solid var(--line);
       display: grid; place-items: center; overflow: hidden; }
     .view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -60,7 +57,8 @@
           <button class="btn" type="button" data-dir="back" aria-label="Back" title="Back" disabled>↓</button>
           <span></span>
         </div>
-        <label class="speed"><span>Speed</span><input id="speed" type="range" min="0" max="100" step="5" value="50" disabled><output id="speed-out" for="speed">50%</output></label>
+        <label class="speed"><span>Speed</span><input id="speed" type="range" min="0" max="100" step="1" value="50" disabled><output id="speed-out" for="speed">50%</output></label>
+        <div id="max-speed"></div>
       </div></section>
       <section class="card"><div class="in">
         <h2>Camera</h2>
@@ -87,6 +85,7 @@
 <script type="module" src="/web/design/kit.js"></script>
 <script type="module">
   import { bindPad } from "/web/hold-pad.js";
+  import { maxSpeedBoxes, speedSlider } from "/web/speed.js";
   import { onStops, stopButton, stopState } from "/web/stops.js";
 
   const $ = (s) => document.querySelector(s);
@@ -94,8 +93,7 @@
   const MOTION = { forward: "Forward", back: "Back", left: "Turning left", right: "Turning right" };
   const CHECK = { ok: ["Yes", "on"], failed: ["No", "bad"], checking: ["Checking", "warn"], not_yet: ["Before the first drive", "off"] };
   const pad = $("#drive-pad");
-  const speed = $("#speed");
-  let ws = null, camOn = false, error = "", errorAt = 0, sliding = false, robot = "", last = null;
+  let ws = null, camOn = false, error = "", errorAt = 0, robot = "", last = null;
 
   function send(msg) {
     if (ws?.readyState !== WebSocket.OPEN) return false;
@@ -111,17 +109,12 @@
   $(".pad-stop").onclick = stop;
   onStops(() => { if (last) showDrive(last); });
 
-  speed.addEventListener("input", () => {
-    $("#speed-out").textContent = `${speed.value}%`;
-    send({ type: "set_speed", speed: Number(speed.value) / 100 });
-  });
-  speed.addEventListener("pointerdown", () => { sliding = true; });
-  for (const ev of ["pointerup", "pointercancel", "change"]) speed.addEventListener(ev, () => { sliding = false; });
-  speed.addEventListener("pointerup", () => speed.blur());
+  const slider = speedSlider($("#speed"), $("#speed-out"), (speed) => send({ type: "set_speed", speed }));
+  const maxSpeed = maxSpeedBoxes($("#max-speed"), (text) => { error = text; errorAt = Date.now(); });
   const keyName = (e) => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
   addEventListener("keydown", (e) => {
     if (e.key === " ") { e.preventDefault(); if (!e.repeat) stop(); return; }
-    if (e.target === speed) return;
+    if (e.target.matches?.("input")) return;  // the slider and the box use the arrow keys
     const key = keyName(e);
     const dir = KEYS[key];
     if (dir) {
@@ -163,11 +156,8 @@
     $("#distance").textContent = s.distance_mm != null ? `${(s.distance_mm / 10).toFixed(1)} cm` : "Unavailable";
     $("#battery").textContent = s.battery_v != null ? `${s.battery_v.toFixed(2)} V` : "Unavailable";
     showDrive(s);
-    speed.disabled = !s.connected || !s.may_drive;
-    if (!sliding && document.activeElement !== speed) {
-      speed.value = Math.round(s.speed * 100);
-      $("#speed-out").textContent = `${speed.value}%`;
-    }
+    slider.show(s.speeds, s.connected && s.may_drive);
+    maxSpeed.show(s.speeds, s.may_drive);
     if (!s.camera) $("#cam-why").textContent = "No camera picture.";
     camera(!!(s.camera && s.connected));
     if (s.stop_check !== "checking" && error.startsWith("Checking")) error = "";  // the check ended
@@ -191,7 +181,8 @@
       pill($("#check"), "Unavailable", "off");
       for (const id of ["#moving", "#distance", "#battery"]) $(id).textContent = "Unavailable";
       $("#msg").textContent = "";
-      speed.disabled = true;
+      slider.show(null);
+      maxSpeed.show(null);
       for (const b of pad.querySelectorAll("button[data-dir]")) b.disabled = true;
       camera(false);
       setTimeout(connect, 2000);

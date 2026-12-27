@@ -9,11 +9,10 @@ Swappable parts, so nothing here names a robot or a model:
   same tools, and each of its calls comes to this loop.
 - **The robot:** any robot object with `name`, `profile` (config/robots/), `ai_tools()` (the MCP
   tools that drive or read it) and `robot_arg` (the tools' argument that names it, or None). The
-  loop offers only those tools, plus `run_program` and `finish`, and tells the model the robot's
-  skills: a task that needs another skill ends with "cannot". A task moves only its robot (issue
-  #752): a move or a program that names another one is refused. A robot may also have `start_task()`
-  (called before a task's first model request) and `max_speed_api` (the address of its Max Speed,
-  for the Task panel's box; issue #665).
+  loop offers only those tools, plus `run_program`, `set_max_speed` and `finish`, and tells the
+  model the robot's skills: a task that needs another skill ends with "cannot". A task
+  moves only its robot (issue #752): a move or a program that names another one is refused. A robot
+  may also have `start_task()` (called before a task's first model request).
 - **A robot that roams** (`roams`, a car; issue #658): its goal may have an end ("drive to the
   chair") or be open ("wander for 3 minutes"); the model reads that from the words. No number of
   steps ends such a task, only the time, the cost, STOP, failed steps in a row, or the robot's
@@ -84,6 +83,7 @@ from lab_os.tools.program import DEFAULT_LIMIT_S, ProgramSessions, not_the_tasks
 
 log = logging.getLogger(__name__)
 
+MAX_SPEED = "set_max_speed"  # an AI may lower its robot's Max Speed (issue #776)
 SESSION = "task"  # the program session of a task: it ends with the task
 MAX_ROUNDS = 40  # model requests in one task (a robot that roams has no such limit)
 LAST_S, LAST_PART = (
@@ -276,7 +276,7 @@ class _Run:
 
     def __post_init__(self) -> None:
         self.roams = getattr(self.robot, "roams", False)
-        self.look = set(getattr(self.robot, "look_tools", ()))
+        self.look = {*getattr(self.robot, "look_tools", ()), MAX_SPEED}  # nothing moves
         self.not_failures = getattr(self.robot, "not_failures", frozenset())
         self.ideas = recovery.ROAM_IDEAS if self.roams else recovery.ARM_IDEAS
         self.params = {
@@ -369,7 +369,6 @@ class TaskLoop:
                     "name": r.name,
                     "title": r.profile.title,
                     "skills": list(r.profile.skills),
-                    "max_speed_api": getattr(r, "max_speed_api", ""),
                 }
                 for r in self.robots()
             ],
@@ -649,7 +648,7 @@ class TaskLoop:
             text,
             robot,
             settings,
-            await self.tools.openai_tools(only=set(robot.ai_tools()) | {"run_program"}),
+            await self.tools.openai_tools(only=set(robot.ai_tools()) | {"run_program", MAX_SPEED}),
             TaskPictures(self.store, robot.name, text, settings["pictures"]),
             recovery.Failures(in_a_row=roams),
             news,

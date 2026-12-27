@@ -260,7 +260,7 @@ def tools(monkeypatch):
     arm.connect()
     arm.joints = _joints(POSES[1])
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    t = RobotTools(loop, Venue("lab", (), True, 0.5), {"ws": None}, poses={}, table_z_cm=-1.6)
+    t = RobotTools(loop, Venue("lab", (), True), {"ws": None}, poses={}, table_z_cm=-1.6)
     monkeypatch.setattr(devices, "camera_device", lambda cam: "/dev/video-fake")
     for mount in (arm_camera.FIXED, arm_camera.WRIST):
         arm_camera.save(_camera(mount))

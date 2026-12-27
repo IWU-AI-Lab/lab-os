@@ -14,6 +14,7 @@ The folder's `__init__.py` makes one `RobotPlugin` called `PLUGIN` (`src/lab_os/
 | How its robot stops (needed) | `stop` | the Raspbot's STOP; an arm's: `stop_arms(app, ("xarm1s",))` |
 | Its robots that have a STOP (only if `start` returns no tools and `devices.yaml` does not name them) | `robots` | `so101-green`, also while only LeRobot moves it |
 | A program that moves its robot past the brain: what runs now, with the warning near STOP, and how a STOP ends it | `programs`, `end_programs` | the SO-101's LeRobot Control, trained policy and LeLab's movements |
+| What Speed 100 % means | `top_speeds` | `{"Drive": "0.2 m/s", "Turn": "1 rad/s"}` |
 | Its pages | `pages` (`Page`) | Raspbot Control at `/raspbot`, with its icon |
 | An arm's Monitor page | `monitor` (`MonitorKind`) | `/monitor/xarm` |
 | Its Command Center modules | `modules` | `("raspbot",)` |
@@ -32,7 +33,7 @@ The web files are in the folder's `web/`. The brain serves them at `/plugins/<na
 
 1. Make the folder `src/lab_os/plugins/<name>/`.
 2. Write the driver and its fake in the folder. Test the fake first (AGENTS.md: fake robot first).
-3. Write `__init__.py` with `PLUGIN = RobotPlugin(...)`. Give `name`, `title`, `kinds` and `stop`.
+3. Write `__init__.py` with `PLUGIN = RobotPlugin(...)`. Give `name`, `title`, `kinds`, `stop` and `top_speeds`.
 4. Add a robot profile in `config/robots/` for the AI tools (`docs/dev/robot-profiles.md`).
 5. Add the pages: a `Page` for each. Put a simple page's HTML in `web/` and give its name in `file`.
 6. Add the 3D model's script in `web/`. It exports `loadModel(model, { style })` and returns an object with `object` (a three.js object). Put the model files in `models/<name>/`.
@@ -106,7 +107,7 @@ Leave out a topic that the robot does not have. The brain uses the first `kind: 
 The shared safety layer stays in charge. STOP sends a zero velocity at once. A page drives only while it sends its button again and again (every 100 ms). The brain sends a zero velocity when that input stops for 0.3 s, and when the page closes.
 
 When the brain or the Wi-Fi stops, nobody sends the zero. So the robot's own driver must stop when the commands stop (a `cmd_vel` timeout). The plug-in checks this before the first drive after each connection:
-- **With an `odom` topic:** the plug-in sends a slow pulse for 0.4 s, then no command. The odometry must show the motion, and then the stop within `cmd_vel_timeout_s` (1 s if it is 0) plus 0.5 s.
+- **With an `odom` topic:** the plug-in sends a slow pulse for 0.4 s (20 % of the top speed, or the robot's limit if that is lower), then no command. The odometry must show the motion, and then the stop within `cmd_vel_timeout_s` (1 s if it is 0) plus 0.5 s.
 - **With no `odom` topic:** `cmd_vel_timeout_s` above 0 tells the plug-in that the lab saw the robot stop by itself. To check, run `ros2 topic pub --times 5 -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}}"` on the robot. The robot must stop within about 1 s after the last message.
 - **Neither:** the plug-in does not drive the robot. The page says why.
 
@@ -124,12 +125,16 @@ A package outside this repository can add a kind. Give it an entry point in the 
 
 ## What stays shared
 
-The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, the freeze when input stops, one controller at a time, who may drive, the soft limits and the speed caps. A plug-in cannot leave out `stop`. The brain calls each plug-in's `stop` when it ends.
+The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, the freeze when input stops, one controller at a time, who may drive, the soft limits and the speed limits. A plug-in cannot leave out `stop`. The brain calls each plug-in's `stop` when it ends.
 
 **STOP and Resume** (issue #750): a plug-in has no rules of its own for them. The brain gives each robot a **Stop <robot>** with its Resume (`lab_os.stop_desk`), and one place keeps what is stopped (`lab_os.stops`). Do these three things:
 - Derive the robot's controller from `Desk` (`lab_os.plugins.desk`), and give the page and the AI tools the same one. `Desk` then refuses `press` and `look` while a STOP is on, and makes each page let go after it. `stop` returns `False` when the command did not go out: the pages say "STOP not confirmed". A robot without a `Desk` is stopped too, also by Stop AI, because nobody knows who drives it.
 - Give each AI tool that moves the robot the annotation `MOVE` (`lab_os.tools.mcp_server`). The brain then refuses it for every AI while a STOP is on. A tool that takes several steps asks `MARKS.ended(name)` between them: a STOP came since the request began.
 - On the robot's page, call `stopButton(button, () => [name])` (`/web/stops.js`). It gives the button its words, its Resume and the lines under it. Send no STOP on the page's own WebSocket.
+
+**Speed and Max Speed** (issue #776): with `top_speeds`, the robot gets its Speed, its own Max Speed, the limit of the Master Max Speed, the AI tool `set_max_speed`, the box in AI Control's Task panel and `/api/speed/<name>`. Write no code for them. Do these two things:
+- Drive at `speed` × the top speed. `Desk` has `speed` (0 … the limit), `set_speed` and `limit`. It takes the limit's changes itself. For a robot with no `Desk`, read `app[SPEED_DESK].robot(name).speed` (`lab_os.teleop.server`) for each command. A move that the driver makes by itself obeys `limit` too.
+- On the robot's page, use `speedSlider` and `maxSpeedBoxes` (`/web/speed.js`). Give them the robot's state from `/api/speed/<name>`, or put it in the page's status as `speeds` (example: `plugins/ros2/page.py`).
 
 A plug-in's page that drives its own robot checks who may drive and `MOTION_ALLOWED` for each message, not only when it connects. It also puts a check in `ROBOT_PAGES` (`lab_os.teleop.server`): the brain runs it when May drive changes, and the robot holds still if that page drove it (example: `plugins/raspbot/page.py`). An AI tool that moves its own robot asks `drive_taken()` (`lab_os.asker`) before each move and again and again during it: when it is true, the robot holds still and the result is `stopped` with `DRIVE_TAKEN` (example: `_move` in `plugins/raspbot/tools.py`).
 

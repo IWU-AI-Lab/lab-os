@@ -30,6 +30,7 @@ from lab_os.plugins.raspbot.page import CALIBRATOR
 from lab_os.plugins.raspbot.steer import BACK_S, SURE_S, Steering
 from lab_os.plugins.raspbot.tools import RaspbotTools, Refused
 from lab_os.plugins.raspbot.world import RoomRaspbot
+from lab_os.speeds import LIMITS
 from lab_os.teleop import server as teleop
 from lab_os.tools.calllog import CallLog
 
@@ -196,7 +197,7 @@ def test_a_car_that_needs_more_speed_says_which_max_speed(monkeypatch):
         async with Car(dead=0.35) as car:
             said = await car.calibrate()
             assert "does not turn reliably at 50 %" in said and "Max Speed of about 65 %" in said
-            assert car.desk.max_speed == 0.5 and not car.desk.calibration.measured
+            assert car.desk.limit == 0.5 and not car.desk.calibration.measured
             sent = [max(abs(w) for w in c[1:]) for c in car.bot.sent if c[0] == "drive"]
             assert max(sent) <= 0.5
 
@@ -342,7 +343,7 @@ def test_a_calibration_ends_and_keeps_the_old_numbers(monkeypatch, how):
             elif how == "the venue":
                 car.allowed = False
             else:
-                desk.set_max_speed(0.4)
+                LIMITS.set_max(desk.name, 0.4)
             if how == "STOP":
                 await until(lambda: not car.calibrator.running, 5)
             await until(lambda: not car.calibrator.running, 10)
@@ -352,7 +353,7 @@ def test_a_calibration_ends_and_keeps_the_old_numbers(monkeypatch, how):
                 "the slider": "moved the Speed slider",
                 "the page": "The page that started it closed",
                 "the venue": "does not permit motion",
-                "Max Speed": "Max Speed changed",
+                "Max Speed": "The speed limit changed",
             }
             assert words[how] in said and "keeps the numbers" in said
             assert desk.calibration is old and desk.reserved is None and desk.driver is None
@@ -633,7 +634,7 @@ def test_straight_only_measures_the_gap_and_keeps_the_other_numbers(monkeypatch)
             assert (cal.date, cal.levels, cal.lowest) == (old.date, old.levels, old.lowest)
             assert cal.straight_date and calibration.load(car.bot.name) == cal
             sent = [max(abs(w) for w in c[1:]) for c in car.bot.sent if c[0] == "drive"]
-            assert max(sent) <= desk.max_speed
+            assert max(sent) <= desk.limit
             # STOP keeps the numbers
             assert car.calibrator.start(object(), True) == ""
             await until(lambda: desk.moving, 60)
@@ -772,11 +773,11 @@ def test_above_the_measured_speeds_it_is_an_estimate(monkeypatch):
     async def scene():
         async with Car() as car:
             car.desk.calibration = known()
-            car.desk.set_max_speed(0.7)
+            LIMITS.set_max(car.desk.name, 0.7)
             out = await tools_for(car).call("turn", direction="right", degrees=60, speed_pct=70)
             assert out["speed_pct"] == 70 and "did not measure this speed" in out["how"]
             assert "above the measured 50 %" in car.calibrator.status()["above"]
-            car.desk.set_max_speed(0.5)
+            LIMITS.set_max(car.desk.name, 0.5)
             assert car.calibrator.status()["above"] == ""
 
     play(monkeypatch, scene)

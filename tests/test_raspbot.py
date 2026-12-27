@@ -36,9 +36,8 @@ def onboard():
 
 
 def full_speed(bot) -> RaspbotDesk:
-    """A desk at 100 % of the program's cap: Max Speed is 50 % until a person changes it (#665)."""
+    """A desk at 100 % of the program's cap: the Speed slider starts at 50 %."""
     desk = RaspbotDesk(bot)
-    desk.set_max_speed(1.0)
     desk.set_speed(1.0)
     return desk
 

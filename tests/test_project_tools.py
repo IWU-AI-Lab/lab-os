@@ -22,7 +22,7 @@ from lab_os.tools.robot import RobotTools
 from lab_os.venues import Venue
 
 REPO = Path(__file__).resolve().parents[1]
-VENUE = Venue("test", ("fake-arm",), True, 0.5)
+VENUE = Venue("test", ("fake-arm",), True)
 READ_TOOLS = {
     "project_status",
     "list_docs",

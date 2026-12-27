@@ -337,7 +337,7 @@ def make_app(conv, venue=None):
 
     arm = FakeArm()
     arm.connect()
-    venue = venue or Venue("test", ("fake-arm",), True, 0.5)
+    venue = venue or Venue("test", ("fake-arm",), True)
     return create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), venue, chat=conv)
 
 
@@ -365,7 +365,7 @@ async def test_a_public_venue_hides_spend(aiohttp_client, tmp_path):
     from lab_os.venues import Venue
 
     conv = conversation(Setup("main", "http://x/v1", "m"), tmp_path)
-    venue = Venue("hallway", ("fake-arm",), True, 0.5, public=True)
+    venue = Venue("hallway", ("fake-arm",), True, public=True)
     client = await aiohttp_client(make_app(conv, venue))
     assert await (await client.get("/api/spend")).json() == {"available": False}
 

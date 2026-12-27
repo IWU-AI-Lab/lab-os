@@ -1,4 +1,4 @@
-"""Safety limits that can be switched off (quick job 2): the per-move limit, the speed cap and the
+"""Safety limits that can be switched off (quick job 2): the per-move limit and the
 floor, each on by default, off in the venue file or from Settings; never off on a public venue or
 one with `limits_locked: true`. On the fake arm; no hardware."""
 
@@ -10,6 +10,7 @@ import pytest
 
 from lab_os import REPO_ROOT, config, settings
 from lab_os.robots.fake import FakeArm
+from lab_os.speeds import LIMITS
 from lab_os.teleop.cli import make_loop
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools.robot import AiLimits, Refused, RobotTools
@@ -27,8 +28,8 @@ def home(tmp_path):
 
 def write_venue(home, limits: str = "", extra: str = "", name: str = "home") -> None:
     (home / "venues" / f"{name}.yaml").write_text(
-        f"name: {name}\nactive_devices: [fake-arm]\nmotion_allowed: true\nmax_speed_scale: 0.3\n"
-        f"one_to_one_max_deg_per_s: 180\nai_tools:\n  min_z_cm: 1\n{FAST}{extra}"
+        f"name: {name}\nactive_devices: [fake-arm]\nmotion_allowed: true\n"
+        f"one_to_one: true\nai_tools:\n  min_z_cm: 1\n{FAST}{extra}"
         + (f"limits:\n{limits}" if limits else "")
     )
 
@@ -58,36 +59,41 @@ def test_all_on_by_default(home):
     write_venue(home)
     v = load_venue("home")
     assert v.limits_off == [] and not v.limits_fixed
-    assert v.speed_cap_scale == 0.3 and v.one_to_one_cap == 180 and v.floor_cm == 1
+    assert v.one_to_one and v.floor_cm == 1
     for name in ("lab", "visit-day"):  # the repo's venues: all on
         assert load_venue(name, config.DEFAULT_DIR).limits_off == []
 
 
 def test_each_can_be_switched_off(home):
-    write_venue(home, "  per_move: off\n  speed_cap: off\n  floor: off\n")
+    write_venue(home, "  per_move: off\n  floor: off\n")
     v = load_venue("home")
-    assert v.limits_off == ["per_move", "speed_cap", "floor"]
-    assert v.speed_cap_scale == 1.0 and v.one_to_one_cap == math.inf
+    assert v.limits_off == ["per_move", "floor"]
     assert v.floor_cm == -math.inf
-    assert v.max_speed_scale == 0.3  # still where it starts
 
 
-def test_speed_cap_off_leaves_1to1_off_where_it_is_off(home):
-    write_venue(home, "  speed_cap: off\n")
+def test_a_venue_with_the_old_speed_keys_starts_and_the_log_says_it_once(home, caplog):
+    """Issue #776: the venue has no speed limit any more. An old file must not stop the brain, also
+    not with the old speed cap off in a public venue."""
     (home / "venues" / "home.yaml").write_text(
-        (home / "venues" / "home.yaml")
-        .read_text()
-        .replace("one_to_one_max_deg_per_s: 180", "one_to_one_max_deg_per_s: off")
+        "name: home\nactive_devices: [fake-arm]\nmotion_allowed: true\npublic: true\n"
+        "max_speed_scale: 0.3\none_to_one_max_deg_per_s: 180\nlimits:\n  speed_cap: off\n"
     )
-    assert load_venue("home").one_to_one_cap == 0.0  # 1:1 switched off is a mode, not a limit
+    loop = make_loop(loop_args())
+    load_venue("home")
+    said = [r.getMessage() for r in caplog.records if "not used any more" in r.getMessage()]
+    assert len(said) == 1
+    for key in ("max_speed_scale", "one_to_one_max_deg_per_s", "limits.speed_cap"):
+        assert key in said[0]
+    assert loop.speed_scale == 0.5 and loop.set_speed(1.0) == 1.0  # the old cap does nothing
+    assert not load_venue("home").one_to_one and load_venue("home").limits_off == []
 
 
 def test_locked_and_public_venues_refuse(home):
     write_venue(home, "  floor: off\n", "limits_locked: true\n")
     with pytest.raises(config.ConfigError, match="can't be switched off here.*limits.floor"):
         load_venue("home")
-    write_venue(home, "  speed_cap: off\n", "public: true\n")
-    with pytest.raises(config.ConfigError, match="limits.speed_cap is off"):
+    write_venue(home, "  per_move: off\n", "public: true\n")
+    with pytest.raises(config.ConfigError, match="limits.per_move is off"):
         load_venue("home")
     # visit-day was locked until 2026-11-18; the builder then asked for no extra restrictions
     assert not load_venue("visit-day", config.DEFAULT_DIR).limits_fixed
@@ -102,20 +108,24 @@ def test_unknown_limit_is_an_error(home):
 # ---------- teleop ----------
 
 
-def test_teleop_gets_the_cap_and_floor(home):
+def test_teleop_gets_the_limits_and_the_floor(home):
     write_venue(home)
+    LIMITS.load("home")
+    LIMITS.set_max("fake-arm", 0.3)
+    LIMITS.__init__()  # the next start of the brain
     loop = make_loop(loop_args())
-    assert loop.max_speed_scale == 0.3 and loop.speed_scale == 0.3
-    assert loop.one_to_one_deg_per_s == 180 and loop.mapper.config.floor_m == 0.01
+    assert loop.limit == 0.3 and loop.speed_scale == 0.3
+    assert loop.follow_deg_per_s == 180 and loop.one_to_one
+    assert loop.mapper.config.floor_m == 0.01
     assert loop.set_speed(0.9) == 0.3
+    assert make_loop(loop_args(speed=0.8)).speed_scale == 0.3  # --speed: up to the limit
+    assert make_loop(loop_args(speed=0.2)).speed_scale == 0.2
 
 
-def test_teleop_with_the_cap_and_floor_off(home):
-    write_venue(home, "  speed_cap: off\n  floor: off\n")
+def test_teleop_with_the_floor_off(home):
+    write_venue(home, "  floor: off\n")
     loop = make_loop(loop_args())
-    assert loop.speed_scale == 0.3  # starts at the venue's speed...
-    assert loop.set_speed(0.9) == 0.9  # ...but may go up to full speed
-    assert loop.one_to_one_deg_per_s == math.inf
+    assert loop.speed_scale == 0.5 and loop.set_speed(0.9) == 0.9
     assert loop.mapper.config.floor_m == -math.inf
     assert make_loop(loop_args(speed=0.8)).speed_scale == 0.8
 
@@ -169,14 +179,14 @@ def limit_fields():
 def test_settings_switch_each_off_and_on(home):
     write_venue(home)
     fields = limit_fields()
-    assert set(fields) == {"venue:limits.per_move", "venue:limits.speed_cap", "venue:limits.floor"}
+    assert set(fields) == {"venue:limits.per_move", "venue:limits.floor"}
     assert all(f["value"] is True and f["locked"] == "" for f in fields.values())
     for key in fields:
         settings.write(key, False, "home")
-    assert load_venue("home").limits_off == ["per_move", "speed_cap", "floor"]
+    assert load_venue("home").limits_off == ["per_move", "floor"]
     assert not any(f["value"] for f in limit_fields().values())
     settings.write("venue:limits.floor", True, "home")
-    assert load_venue("home").limits_off == ["per_move", "speed_cap"]
+    assert load_venue("home").limits_off == ["per_move"]
 
 
 def test_settings_refuse_on_a_locked_venue(home):
@@ -188,7 +198,7 @@ def test_settings_refuse_on_a_locked_venue(home):
     assert load_venue("home").limits_off == []
     write_venue(home, extra="public: true\n")
     with pytest.raises(settings.SettingError, match="public venue"):
-        settings.write("venue:limits.speed_cap", False, "home")
+        settings.write("venue:limits.per_move", False, "home")
 
 
 def test_the_page_marks_a_limit_thats_off():

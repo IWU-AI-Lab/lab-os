@@ -12,6 +12,9 @@ urdf: models/so101/so101_new_calib.urdf  # the 3D model pose_view draws
 # Where the gripper point reaches on the table, cm from the base axis (so101-white, quick job 117:
 # straight down ~13-24 cm, tilted up to 60° ~4-38 cm). For the AI to read; IK decides each move.
 reach_cm: [4, 38]
+# Arm Control's 1:1 mode, and relative mode where 1:1 is available: the fastest a joint turns at
+# 100 %, °/s (issue #776; 180 is half a turn in a second).
+follow_deg_per_s: 180
 cameras: [stand, wrist]  # the devices called <arm>-cam-stand and <arm>-cam-wrist in devices.yaml
 allowances:
   short_cm: 0.5  # the gripper point ended further than this from the target: "stopped_short"

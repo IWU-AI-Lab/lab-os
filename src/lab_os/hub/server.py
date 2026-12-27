@@ -194,6 +194,7 @@ from lab_os.quest_view import (
     QuestView,
 )
 from lab_os.quest_view import wifi_results as quest_wifi_results
+from lab_os.speeds import LIMITS
 from lab_os.stops import MARKS
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.recording import Recorder
@@ -201,6 +202,7 @@ from lab_os.teleop.server import (
     CONTROL,
     LOOP,
     MOTION_ALLOWED,
+    SPEED_DESK,
     STOP_DESK,
     create_app,
     is_local,
@@ -1020,6 +1022,7 @@ def create_brain_app(
         plugins=plugins,
         motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
     )
+    LIMITS.use_venue(venue.name)
     plugins = app[ROBOT_PLUGINS]
     robots = robots or {}
     calls = CallLog.for_this_run() if mcp_port else CallLog()
@@ -1190,7 +1193,9 @@ def create_brain_app(
     hub_devices_api.add_routes(app)
     # each robot plug-in that is on: its pages, endpoints, tasks and AI tools (issue #477)
     app[ROBOT_TOOLS] = []
-    hosts = {d.name: d.host for d in load_registry().devices.values() if d.host}
+    devices = load_registry().devices.values()
+    hosts = {d.name: d.host for d in devices if d.host}
+    speeds = {d.name: d.speed for d in devices}
     for p in plugins:
         for page in p.pages:
             if page.file and p.web is not None:
@@ -1204,6 +1209,7 @@ def create_brain_app(
             app[ROBOT_TOOLS].append(tools)
         names = _robot_names(app, p, tools)
         app[STOP_DESK].add_robots(p, names, getattr(tools, "desk", None), hosts)
+        app[SPEED_DESK].add_robots(p, names, getattr(tools, "desk", None), speeds)
         if len(names) == 1:  # a STOP of this robot refuses its tools (issue #750)
             server.plugin_tools |= dict.fromkeys(_tool_names(server) - had, names[0])
     if config.simulating():  # the Simulation page: only in the test mode (issue #564)

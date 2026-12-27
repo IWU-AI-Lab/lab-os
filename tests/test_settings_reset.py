@@ -60,7 +60,7 @@ async def test_the_page_resets_several_at_once(aiohttp_client, monkeypatch):
     done = []
     monkeypatch.setattr(settings, "reset", lambda key, venue=None: done.append(key) or 1)
     client = await aiohttp_client(make_app())
-    keys = ["theme:clock", "venue:max_speed_scale"]
+    keys = ["theme:clock", "venue:ai_tools.max_move_cm"]
     r = await client.post("/api/settings/reset", json={"keys": keys})
     out = await r.json()
     assert r.status == 200 and out["ok"] and done == keys and set(out["values"]) == set(keys)

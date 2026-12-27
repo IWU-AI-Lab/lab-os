@@ -12,13 +12,17 @@ like a button pressed on its screen.
 
 import asyncio
 import logging
+from typing import Annotated
 
 from aiohttp import web
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from lab_os.hub.app_state import TOOLS
+from lab_os.speed_desk import SpeedRefused
 from lab_os.stops import AI_WAITS, MARKS
+from lab_os.teleop.server import MOTION_ALLOWED, SPEED_DESK
 from lab_os.tools.mcp_server import LabServer
 
 log = logging.getLogger(__name__)
@@ -30,6 +34,7 @@ ACT = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_h
 STOPS = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 MOVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
 ASKER = "an AI tool (MCP)"
+MaxSpeedPct = Annotated[float, Field(ge=1, le=100, allow_inf_nan=False)]
 
 
 def _out(status_and_answer) -> dict:
@@ -166,17 +171,35 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
             raise ToolError(said[len("Error: ") :])
         return {"ok": True, "message": said}
 
+    # ---------- the speed ----------
+
+    @server.tool(annotations=ACT)
+    def set_max_speed(robot: str, percent: MaxSpeedPct) -> dict:
+        """Lower a robot's Max Speed, the highest that its speed can be, for a person and for an AI.
+        `robot`: its name (so101-white, raspbot1); `percent`: 1 to 100 of its top speed, valid at
+        once, also for a move that runs now. You can only lower it: only a person can raise it, so
+        ask for that in words. "speed_limit_pct" in the answer: the lower of this and the lab's
+        Master Max Speed, which only a person changes."""
+        args = {"robot": robot, "percent": percent}
+        calls = app[TOOLS].calls
+        try:
+            out = app[SPEED_DESK].ai_max_speed(robot, percent, app[MOTION_ALLOWED]())
+        except SpeedRefused as e:
+            calls.write("set_max_speed", args, "refused", str(e))
+            raise ToolError(str(e)) from None
+        return calls.write("set_max_speed", args, "ok", out)["result"]
+
     # ---------- teleop ----------
 
     @server.tool(annotations=ACT)
     def teleop_speed(speed_scale: float) -> dict:
-        """Arm Control's speed, like the slider on the Arm Control page: 0.05 up to the
-        venue's top speed (both arms)."""
+        """Arm Control's speed, like the slider on the Arm Control page: 0.05 up to the arm's
+        limit (both arms; each one stops at its own limit). arm_status gives the limit."""
         try:
             handle_message(app, {"type": "set_speed", "speed_scale": float(speed_scale)})
         except ValueError as e:
             raise ToolError(str(e)) from None
-        return {"ok": True, "speed_scale": app[hub.LOOP].speed_scale}
+        return {"ok": True, "speed_scale": app[hub.LOOP].slider}
 
     @server.tool(annotations=ACT)
     def teleop_mode(mode: str) -> dict:

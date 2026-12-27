@@ -204,7 +204,7 @@ class ClutchMapper:
     ) -> dict[str, float] | None:
         """Return joint targets for this tick, or None when the arm should hold still.
         `arm_frame`: the controller's position is measured from the arm's base (1:1 possible).
-        `one_to_one_deg_per_s`: a 1:1 grab's top joint speed (the venue's; inf = no cap) instead
+        `one_to_one_deg_per_s`: a 1:1 grab's top joint speed (the loop's; inf = no cap) instead
         of `max_deg_per_s` × speed_scale, so the arm keeps up with the hand.
         `relative_deg_per_s`: the same for a relative grab (the loop's follow speed; None = the
         old `max_deg_per_s` × speed_scale).

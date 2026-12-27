@@ -69,7 +69,7 @@
   the text goes to the AI as a reply to that task ("continue": true).
   Stop AI (issue #750) stops everything that an AI does with a robot, until Resume AI beside it: the
   assistant, AI tasks, programs, Claude Code and the other AI tools (/web/stops.js).
-  Max Speed (issue #665): the chosen robot's speed limit, when it has one (the Raspbot).
+  Max Speed (issue #776): the chosen robot's own, the same box as on its page (/web/speed.js).
   Its Finished Tasks list (issue #707): each task's goal, robot, model, result, steps, time and cost
   (/api/ai-task/finished), to compare the models. Closed at first: "What the AI did" needs the space.
   Its Memory list (issue #569): the chosen robot's notes and programs from earlier tasks
@@ -111,9 +111,7 @@
             <label>Model <select id="task-model"></select></label>
             <label>Robot <select id="task-robot"></select></label>
           </div>
-          <div class="task-row" id="task-max" hidden>
-            <label title="The limit for the pages, the Quest and the AI. The AI cannot change it.">Max Speed <input id="task-max-speed" type="number" min="1" max="100" step="1" inputmode="numeric" disabled> %</label>
-          </div>
+          <div class="task-row" id="task-max" hidden></div>
           <div class="task-row">
             <button id="task-start" class="btn primary" type="submit" title="The brain runs the AI's loop until the task is done, a limit is reached, or a STOP">Start</button>
             <button id="task-continue" class="btn" type="button" hidden title="Send the text as a reply to the last task on this robot. The AI gets that task's goal, steps, result and last pictures.">Continue</button>

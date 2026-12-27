@@ -18,7 +18,7 @@ the cube. At the end, the brain shows and says the result on the screen that ask
 cube is held out, or it did not work and why, in one sentence. "Let go" is offered only when the
 arm holds the cube.
 Every move is a robot tool call (lab_os.tools.robot): the same checks as an AI tool's (the soft
-limits, the per-call steps, the floor, the venue's speed, one controller at a time), on the AI
+limits, the per-call steps, the floor, the arm's Speed, one controller at a time), on the AI
 Control page. STOP ends the whole request at any step, also while it waits for a picture: no
 later step moves the arm (issue #625). A named pose is one smooth move, without the per-call
 steps (quick job 118). The moves run in the background: the answer doesn't wait.

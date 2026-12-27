@@ -48,7 +48,7 @@ async def rig(table=PLATE, **ai_tools):
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    venue = Venue("test", ("fake-arm",), True, 1.0, ai_tools={"deg_per_s": 900} | ai_tools)
+    venue = Venue("test", ("fake-arm",), True, ai_tools={"deg_per_s": 900} | ai_tools)
     tools = RobotTools(loop, venue, {"ws": None}, poses={}, table_z_cm=table)
     return tools, asyncio.create_task(loop.run())
 

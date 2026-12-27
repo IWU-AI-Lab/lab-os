@@ -4,6 +4,8 @@ A desk derives from `Desk`, and has no code for STOP except what stops its robot
 - Each method in `Desk.MOVES` that it has (`press`, `look`) asks the marks (`lab_os.stops`) before
   it runs, so no page and no AI moves a stopped robot. These methods get the page (or the AI tool)
   first, and return "" or a sentence that says why not.
+- Its Speed and its limit are the shared ones (`lab_os.speeds.RobotSpeed`, issue #776): the subclass
+  drives at `speed`, and gives its robot's name (`name`) and its Speed at the start.
 - After `stop(by)`, the AI requests that use the robot end, and every page that holds a button must
   let go first. `stop` returns False when the command did not go out: STOP is not confirmed.
 """
@@ -12,6 +14,7 @@ import functools
 import time
 from collections.abc import Awaitable, Callable
 
+from lab_os.speeds import START_SPEED, RobotSpeed
 from lab_os.stops import MARKS, by_ai
 
 LET_GO_S = 0.5  # a look stick that sent nothing for this long was let go (it sends no `release`)
@@ -49,7 +52,7 @@ def _ends_requests(stop: Callable[..., Awaitable]) -> Callable[..., Awaitable[bo
     return stops
 
 
-class Desk:
+class Desk(RobotSpeed):
     """One robot that the pages and the AI tools share: who drives, STOP, and the AI's part."""
 
     MOVES = ("press", "look")
@@ -62,7 +65,8 @@ class Desk:
         if "stop" in cls.__dict__:
             cls.stop = _ends_requests(cls.__dict__["stop"])
 
-    def __init__(self) -> None:
+    def __init__(self, speed: float = START_SPEED) -> None:
+        super().__init__(speed)
         self.driver = None  # the page (or the AI tool) that drives, or None
         self.held: set = set()  # pages whose button or stick is held now, also the refused ones
         self._blocked: set = set()  # pages that held a button at STOP: they must let go first
@@ -70,10 +74,6 @@ class Desk:
         self._look_blocked: set = set()  # pages whose look stick was held at STOP
         self.stop_failed = False  # the last stop command did not go out: it may still move
         self._ai_pages: set = set()  # an AI's: the one that moves the robot, and the last to ask
-
-    @property
-    def name(self) -> str:
-        raise NotImplementedError
 
     @property
     def mover(self) -> object | None:

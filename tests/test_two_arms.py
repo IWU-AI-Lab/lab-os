@@ -8,6 +8,7 @@ import pytest
 
 from lab_os.kinematics import kinematics_for
 from lab_os.robots.fake import FakeArm
+from lab_os.speeds import LIMITS
 from lab_os.teleop import cli as teleop_cli
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.mapping import ClutchMapper, MappingConfig
@@ -43,7 +44,7 @@ def arm_loop(arm, inputs, hand):
         inputs=inputs,
         mapper=ClutchMapper(config=MappingConfig(hand=hand), kinematics=kinematics_for(arm.model)),
         speed_scale=0.5,
-        one_to_one_deg_per_s=180.0,
+        follow_deg_per_s=180.0,
     )
 
 
@@ -193,12 +194,28 @@ def test_jogging_moves_only_the_right_arm():
     assert pan(right) > 1 and pan(left) == 0.0 and left.frozen
 
 
-def test_speed_and_venue_caps_reach_the_left_arm():
+def test_speed_and_the_1to1_switch_reach_the_left_arm():
     right, left = two_arms()
     right.set_speed(0.3)
     assert left.speed_scale == 0.3
-    right.use_caps(0.4, 0.2, 0.0)  # e.g. visitor mode: slower, no 1:1
-    assert (left.max_speed_scale, left.speed_scale, left.one_to_one_deg_per_s) == (0.4, 0.2, 0.0)
+    right.use_one_to_one(False)  # another venue
+    assert not left.one_to_one and left.relative_cap() is None
+
+
+def test_each_arm_stops_at_its_own_limit():
+    """Issue #776: one slider for both arms, up to the higher of the two limits."""
+    right, left = two_arms()
+    LIMITS.set_max(right.arm.name, 0.3)
+    LIMITS.set_max(left.arm.name, 0.8)
+    assert right.set_speed(1.0) == 0.8
+    assert (right.speed_scale, left.speed_scale) == (0.3, 0.8)
+    s = right.status()
+    assert (s["speed_scale"], s["max_speed_scale"]) == (0.8, 0.8)
+    assert s["one_to_one_deg_per_s"] == 54 and s["left_arm"]["one_to_one_deg_per_s"] == 144
+    LIMITS.set_max(right.arm.name, 1.0)  # a higher limit moves no arm faster
+    assert (right.speed_scale, left.speed_scale) == (0.3, 0.8)
+    LIMITS.set_master(0.2)
+    assert (right.speed_scale, left.speed_scale) == (0.2, 0.2)
 
 
 def test_both_arms_have_1_to_1_and_the_mode_reaches_the_left_arm():
@@ -209,7 +226,7 @@ def test_both_arms_have_1_to_1_and_the_mode_reaches_the_left_arm():
     assert left.mapper.config.mode == "one_to_one"
     s = right.status()["left_arm"]
     assert s["mode"] == "one_to_one" and s["one_to_one"] is False and "capture_cm" in s
-    right.use_caps(0.5, 0.5, 0.0)  # a venue without 1:1: both back to relative
+    right.use_one_to_one(False)  # a venue without 1:1: both back to relative
     assert left.mapper.config.mode == "relative"
 
 
@@ -431,5 +448,5 @@ def test_a_venue_switch_reaches_the_left_arm():
     right, left = two_arms()
     app = brain_app(right)
     venue = switch_venue(app, "lab")
-    assert left.max_speed_scale == venue.speed_cap_scale
+    assert left.one_to_one == venue.one_to_one and LIMITS.venue == "lab"
     assert left.mapper.config.floor_m == teleop_cli.teleop_floor_m(venue, "fake-left")
