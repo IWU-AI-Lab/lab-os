@@ -152,13 +152,14 @@ task_order: [sol, claude-code, backup, local]
 # keeps the rest of that answer. Without it, the setup itself speaks.
 # `hear`: Gemini's is a Live API transcription model (the words arrive while you talk);
 # OpenAI's hears the recording after the release. `speaker`: the service's voice name.
-# Prices: US dollars per minute of audio, checked 2026-11-10 (docs/archive/focus-2026-11-13-hub-voice-ai.md, step 7).
+# Prices: US dollars per minute of audio. OpenAI's hearing: checked 2026-12-26; its speaking:
+# 2026-12-23 (docs/dev/voice-models.md).
 voices:
   main:
     where: OpenAI
     service: openai
     base_url: https://api.openai.com/v1
-    hear: gpt-4o-mini-transcribe
+    hear: gpt-transcribe
     # GPT-Live reads the answer aloud, word for word (src/lab_os/ai/gpt_live_voice.py). It costs
     # $0.05 for each minute that its session is open, at least 15 s: a session is open only while
     # it speaks an answer. `style:` is its manner. A model with /audio/speech works here too.
@@ -166,7 +167,7 @@ voices:
     speaker: vesper                    # a British man; willow: an Irish woman; a persona's `speakers:` wins
     style: Brisk and professional.
     key_env: OPENAI_API_KEY
-    price_per_min: {heard: 0.003, spoken: 0.05}
+    price_per_min: {heard: 0.0045, spoken: 0.05}
     fallback: backup           # no OPENAI_API_KEY in .env → Gemini's free key
     speak_order: [local, main, backup]   # Kokoro, then GPT-Live, then Gemini
 

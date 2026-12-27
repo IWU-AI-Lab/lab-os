@@ -5,11 +5,11 @@
 **The goal (the builder):** elegant, streamlined and modular. Simple, but not so simple that it misses the need. The order below is flexible, and independent parts run in parallel.
 
 ## Now
-**Done on 2026-12-23 and 2026-12-24, not tried with the real robots:** the small safety fixes, the STOP overhaul (#750, #751, #772), the voice (#675: the hearing stays open, OpenAI stops `gpt-4o-mini-transcribe` on 2027-02-26), the Helios Core (#755), the live mode's first job (#756) and the downloads at the start (#771). Lab steps: SD.65 to SD.71 and VO.33 to VO.37.
+**Done on 2026-12-23 and 2026-12-24, not tried with the real robots:** the small safety fixes, the STOP overhaul (#750, #751, #772), the voice (#675), the Helios Core (#755), the live mode's first job (#756) and the downloads at the start (#771). Lab steps: SD.65 to SD.71 and VO.33 to VO.37.
 
 **Next** (issues since 2026-12-26; the decisions are in `docs/plan/log.md`):
 1. **One speed system** (#776), then **permissions for each robot** (#777), then **any number of robots of each type** (#781), then **of arms** (#784), all in lane 2. Each one replaces old settings; it does not add a second system beside them.
-2. At the same time: the screen locks (#782) and then the PIN or card for the Command Center (#785), both in lane 1, the hearing (#675, lane 3), the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
+2. At the same time: the screen locks (#782) and then the PIN or card for the Command Center (#785), both in lane 1, the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
 3. **Then no new features until the UI and UX overhaul** (the builder, 2026-12-26). The builder reviews every page with `docs/plan/ui-review.md`. The guest QR code is a part of the overhaul. Lane 5's work without pages can continue.
 
 One cleanup round every 20 to 30 merged issues.
@@ -22,12 +22,12 @@ The Current Project panel reads this list: each step's **bold title** is what th
 
 1. **Small safety fixes.** (done 2026-12-23) #728, #729, #751 to #753.
 2. **The STOP overhaul.** (done 2026-12-23) #750.
-3. **The new voice.** (done 2026-12-23) #675. The hearing stays open, before 2027-02-26.
+3. **The new voice.** (done 2026-12-23) #675.
 4. **The Helios Core.** (done 2026-12-23) #755. Classic stays.
 5. **The live mode, first job.** (done 2026-12-23) #756. The hub's tools, no robot.
 6. **One speed system.** #776.
 7. **Permissions for each robot.** #777. Guests come after it.
-8. **The hearing.** #675, before 2027-02-26.
+8. **The hearing.** (done 2026-12-26) #675. Lab step VO.38.
 9. **The chosen Core everywhere.** #778. The 3D System Map and the headset.
 10. **Smoother AI arm moves.** #779. The simulated arm only.
 11. **Any number of robots of each type.** #781.
