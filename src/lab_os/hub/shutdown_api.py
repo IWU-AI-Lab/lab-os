@@ -10,9 +10,9 @@ from aiohttp import web
 from lab_os.hub.app_state import BRAIN, RESTART
 from lab_os.hub.hub_devices import HUB_DEVICES, DeviceError, clean_name
 from lab_os.hub.live import LIVE_MODE
-from lab_os.teleop.loop import TeleopLoop
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.server import (
-    LOOP,
+    ARMS,
     OFF_TELL_S,
     OFF_TOLD,
     OUTBOX,
@@ -36,18 +36,18 @@ def _shutdown_check(request: web.Request) -> str | None:
     return None
 
 
-def _limp_arms(loop: TeleopLoop) -> list[str]:
+def _limp_arms(arms: Arms) -> list[str]:
     """The arms that go limp when lab-os lets go (an SO-101: its torque switches off)."""
     return [
         each.arm.name
-        for each in (loop, loop.left)
-        if each and each.arm_connected and getattr(each.arm, "limp_on_close", False)
+        for each in arms
+        if each.arm_connected and getattr(each.arm, "limp_on_close", False)
     ]
 
 
-def _shutdown_warning(loop: TeleopLoop) -> str | None:
+def _shutdown_warning(arms: Arms) -> str | None:
     """What happens to the arms, when it matters: an SO-101 goes limp (its torque switches off)."""
-    limp = _limp_arms(loop)
+    limp = _limp_arms(arms)
     if not limp:
         return None
     if len(limp) == 1:
@@ -55,20 +55,20 @@ def _shutdown_warning(loop: TeleopLoop) -> str | None:
             f"{limp[0]} goes limp: if it's lifted, it drops. Put it down (home) or hold it first."
         )
     return (
-        f"{' and '.join(limp)} go limp: if one is lifted, it drops. "
+        f"{', '.join(limp[:-1])} and {limp[-1]} go limp: if one is lifted, it drops. "
         "Put them down (home) or hold them first."
     )
 
 
 async def api_shutdown_get(request: web.Request) -> web.Response:
     why = _shutdown_check(request)
-    loop = request.app[LOOP]
+    arms = request.app[ARMS]
     return web.json_response(
         {
             "allowed": why is None,
             "why_not": why,
-            "warning": _shutdown_warning(loop),
-            "limp": _limp_arms(loop),  # the confirmation names them on its button too
+            "warning": _shutdown_warning(arms),
+            "limp": _limp_arms(arms),  # the confirmation names them on its button too
         }
     )
 
@@ -102,7 +102,7 @@ async def stop_brain(app: web.Application, restart: bool, by: str = "", asker: s
     """Shut down or restart (the hub's buttons, and the MCP tools, quick job 80)."""
     what = "restarting" if restart else "shutting down"
     log.warning("%s: asked %s (%s)", what, asker or "from the hub", by or "no device name")
-    app[LOOP].shut_down(f"lab-os is {what}")  # and nothing moves again (quick job 44)
+    app[ARMS].shut_down(f"lab-os is {what}")  # and nothing moves again (quick job 44)
     app[RESTART]["asked"] = restart
     await _tell_off(app, brain_off_message(by, restart))
     asyncio.get_running_loop().call_later(SHUTDOWN_DELAY_S, app[SHUTDOWN].set)

@@ -25,7 +25,7 @@ from lab_os.hub.live_devices import (
 )
 from lab_os.quest_view import adb_devices, find_adb, find_scrcpy
 from lab_os.teleop.loop import TeleopLoop
-from lab_os.teleop.server import LINKS, LOOP, ROBOT_PLUGINS, json_object
+from lab_os.teleop.server import ARMS, LINKS, ROBOT_PLUGINS, json_object
 
 LIVE_EVERY_S = 2.0  # quick job 109: how often the brain looks at what is plugged in and connected
 
@@ -77,8 +77,7 @@ def live_entries(
     except (config.ConfigError, OSError, ValueError) as e:
         log.warning("live devices: %s", e)
         registry = Registry()
-    loop: TeleopLoop = app[LOOP]
-    driven = {each.arm.name: each for each in (loop, loop.left) if each is not None}
+    driven = {each.arm.name: each for each in app[ARMS]}
     driving = {n for n, each in driven.items() if each.arm_connected}
     plugged = {
         d.name

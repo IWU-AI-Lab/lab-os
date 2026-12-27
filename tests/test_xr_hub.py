@@ -457,11 +457,13 @@ def test_two_arms_on_every_screen():
     page the left arm's joints card is built and styled like the right arm's."""
     mods = (SRC / "hub/web/xr/modules.js").read_text()
     holo = mods.split("export class ArmHologram", 1)[1].split("\n}\n", 1)[0]
-    assert 'getArmFeed(this.link, "left", this.kind)' in holo and 'id === "monitor"' in holo
+    assert "getArmFeed(this.link, side, this.kind)" in holo and 'id === "monitor"' in holo
+    assert "armsOf(s, this.kind).length" in holo  # every open arm (issue #784)
     view = (SRC / "teleop/web/arm/arm-view.js").read_text()
-    assert "setGrid(!!models.left)" in view
+    assert "setGrid(places())" in view
     page = (SRC / "teleop/web/monitor.html").read_text()
-    assert 'class="in gauges" id="joints"' in page and 'class="in gauges" id="joints-left"' in page
+    script = (SRC / "teleop/web/monitor.js").read_text()
+    assert 'class="in gauges" id="joints"' in page and 'class="in gauges" id="joints-$' in script
     css = (SRC / "teleop/web/pages.css").read_text()
     assert "#joints .joint" not in css and ".gauges .joint" in css
 

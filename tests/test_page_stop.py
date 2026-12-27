@@ -26,7 +26,7 @@ from lab_os.hub.server import BRAIN
 from lab_os.plugins.base import Program
 from lab_os.plugins.so101 import lelab, training
 from lab_os.stops import AI, ALL, MARKS
-from lab_os.teleop.server import LOOP, STOP_DESK
+from lab_os.teleop.server import ARMS, STOP_DESK
 
 GREEN = "so101-green"
 WARNING = "STOP makes the green arm go limp: hold it."
@@ -167,7 +167,7 @@ async def test_another_robots_stop_does_not_end_it(aiohttp_client, runners, robo
 async def test_the_stop_tool_of_an_ai_ends_it(aiohttp_client, runners, monkeypatch, api, name, who):
     """Issue #651: an AI's own stop of the green arm. It sets no mark (issue #750)."""
     app = make_app()
-    monkeypatch.setattr(app[LOOP].arm, "name", GREEN)  # the green arm is the brain's arm
+    monkeypatch.setattr(app[ARMS].right.arm, "name", GREEN)  # the green arm is the brain's arm
     client = await aiohttp_client(app)
     runner, tools = runners[api], app[BRAIN].chat.tools
 
@@ -185,7 +185,7 @@ async def test_the_stop_tool_of_an_ai_ends_it(aiohttp_client, runners, monkeypat
     assert answer["result"] == "stopped" and answer["warning"] == WARNING
     said = f"An AI's stop ended {name}. The green follower is limp."
     assert await until(lambda: runner.said == said)
-    assert not runner.running() and app[LOOP].frozen and not MARKS.something
+    assert not runner.running() and app[ARMS].right.frozen and not MARKS.something
     async with asyncio.timeout(8):
         while said not in await activity(client):
             await asyncio.sleep(0.02)
@@ -395,7 +395,7 @@ async def test_no_robot_waits_for_lelab(with_lelab):
     fake.moves = fake.stuck = {"teleoperation"}
     t0 = time.monotonic()
     app[STOP_DESK].stop([ALL], "pi7")
-    assert app[LOOP].stops and time.monotonic() - t0 < 0.1
+    assert app[ARMS].right.stops and time.monotonic() - t0 < 0.1
 
 
 async def test_the_test_mode_asks_no_lelab(with_lelab, monkeypatch):
@@ -474,7 +474,7 @@ async def test_the_phone_remote_says_limp_and_not_confirmed(aiohttp_server, monk
     STOP. The Phone Remote says both; when a second STOP works, it stops saying "not confirmed"."""
     monkeypatch.setattr(training, "programs", lambda app: [Program(GREEN, False, WARNING)])
     app = make_app()
-    arm, broken = app[LOOP].arm, {"on": True}
+    arm, broken = app[ARMS].right.arm, {"on": True}
     works = arm.stop
 
     def stop():

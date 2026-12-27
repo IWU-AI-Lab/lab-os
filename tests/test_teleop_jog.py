@@ -195,7 +195,7 @@ def test_lab_os_serve_has_no_status_line_unless_asked(monkeypatch):
         made.append(args.quiet)
         raise SystemExit("stop")
 
-    monkeypatch.setattr(cli, "make_loop", stop_before_the_arm)
+    monkeypatch.setattr(cli, "make_arms", stop_before_the_arm)
     for argv in (["serve"], ["serve", "--status-line"]):
         with pytest.raises(SystemExit):
             cli.main(argv)

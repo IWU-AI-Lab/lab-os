@@ -22,7 +22,8 @@
 // The buttons are the flat hub's modules (`hub.modules`), less what VR cannot show (quick job 157):
 // Training (LeLab on the desktop) and System Map (a 3D page made for a screen) have no VR version.
 import * as THREE from "three";
-import { getArmFeed } from "/static/arm/arm-feed.js";
+import { armsOf, getArmFeed } from "/static/arm/arm-feed.js";
+import { chosenArms } from "/static/hand-lists.js";
 import { loadArmModel } from "/static/arm/arm-model.js";
 import { KINDS } from "/static/arm/kinds.js";
 import { getLink } from "/static/link.js";
@@ -273,14 +274,20 @@ export class ArmHologram {
     this.id = id;
     this.group = new THREE.Group();
     this.link = getLink("monitor"); // a watcher: it can only stop
-    // one unit per arm (quick job 119): Monitor shows the left arm too while the brain drives two;
-    // AI Control shows the arm the AI tools drive (the first arm), as its desktop page does.
+    // one unit per arm (quick job 119): Monitor shows every open arm (issue #784);
+    // AI Control shows the right hand's arm, as its desktop page does.
     // monitor-<kind> (quick job 147): only the arms of that kind, as /monitor/<kind> does.
     const watch = id === "monitor" || id.startsWith("monitor-");
     this.kind = id.startsWith("monitor-") ? id.slice("monitor-".length) : null;
-    this.units = [new HoloArm(getArmFeed(this.link, "right", this.kind), "right")];
-    if (watch) this.units.push(new HoloArm(getArmFeed(this.link, "left", this.kind), "left"));
-    for (const u of this.units) this.group.add(u.group);
+    this.units = [];
+    const add = (side) => {
+      const u = new HoloArm(getArmFeed(this.link, side, this.kind), this.units.length);
+      this.units.push(u);
+      this.group.add(u.group);
+      return u;
+    };
+    add(watch ? 0 : "right");
+    if (watch) this.link.on("status", (s) => { while (this.units.length < armsOf(s, this.kind).length) add(this.units.length).load(); });
     this.stop = new StopButton();
     this.stop.mesh.position.set(0, -0.14, 0.05);
     this.group.add(this.stop.mesh);
@@ -335,11 +342,11 @@ export class ArmHologram {
   step(dt, now, cameraPos, hits) {
     const k = minimal() ? 1 : arrive((now - this.t0) / 700); // minimal: no growing in (quick job 157)
     this.group.scale.setScalar(0.3 + 0.7 * k);
-    // two arms: the left arm on your left, the right arm on your right, each on its own floor grid
-    const two = this.units.length > 1 && !!this.units[1].feed.status;
+    // several arms: from your right to your left, each on its own floor grid
+    const count = this.units.filter((u) => u.feed.status).length, two = count > 1;
     for (const u of this.units) {
-      u.group.visible = u === this.units[0] || two;
-      u.group.position.x = two ? (u.side === "left" ? -0.8 : 0.8) : 0;
+      u.group.visible = !u.place || !!u.feed.status;
+      u.group.position.x = two ? 0.8 * (count - 1) - 1.6 * u.place : 0;
       if (u.group.visible) u.step(dt, now, cameraPos, this.group, k, two);
     }
     const mine = this.stops();
@@ -429,8 +436,9 @@ function stateLine(g, w, h, one, rows) {
 /** One arm as a hologram: the line-drawn model turning slowly on its floor grid, a callout per joint
  *  and, with two arms, its name and state under it. Each unit has the same look (quick job 119). */
 class HoloArm {
-  constructor(feed, side) {
-    this.feed = feed; this.side = side;
+  /** `place`: 0 = the first arm, on your right; the next ones to its left. */
+  constructor(feed, place) {
+    this.feed = feed; this.place = place;
     this.group = new THREE.Group();
     this.turn = new THREE.Group(); // turns slowly
     this.group.add(this.turn);
@@ -444,7 +452,7 @@ class HoloArm {
   }
   load() {
     const kind = this.feed.modelKind;
-    if (!kind && this.side === "left") return; // no left arm yet: step() loads it when it comes
+    if (!kind && this.place) return; // no arm here yet: step() loads it when it comes
     // no arm yet: the page's own kind (issue #449: the xArm Monitor drew an SO-101 while no xArm was connected)
     const fallback = this.feed.kind ? KINDS[this.feed.kind].models[0] : "so101";
     if (this.loading && this.kind === (kind || fallback)) return;
@@ -499,7 +507,7 @@ class HoloArm {
     this.callouts.forEach((c, i) => {
       c.joint.getWorldPosition(world);
       const p = this.group.worldToLocal(world.clone());
-      const side = two ? (this.side === "left" ? -1 : 1) : i % 2 ? 1 : -1;
+      const side = two ? (this.place ? -1 : 1) : i % 2 ? 1 : -1;
       const row = two ? 0.12 + i * 0.11 : 0.12 + i * 0.13;
       const elbow = p.clone().add(new THREE.Vector3(side * 0.12, 0.05, 0)), end = new THREE.Vector3(side * 0.62, row, p.z);
       c.hex.position.copy(p);
@@ -520,15 +528,15 @@ class HoloArm {
       }, `${v?.toFixed(1)}|${out}|${side}`);
       c.label.opacity = k;
     });
-    // two arms: "RIGHT ARM so101-white   Holding" under each arm, in the same style for both
+    // two arms: "RIGHT HAND so101-white   Holding" under each arm, in the same style for both
     this.name.mesh.visible = two;
     if (!two) return;
-    const word = armWord(s), title = `${this.side === "left" ? "LEFT" : "RIGHT"} ARM`, name = s?.arm?.name || "";
+    const word = armWord(s), title = { right: "RIGHT HAND", left: "LEFT HAND" }[s?.arms?.find((a) => a.name === s.arm?.name)?.hand] || "NO HAND", name = s?.arm?.name || "";
     this.name.paint((g, w, h) => {
       const a = { text: `${title}   `, color: C.primary, title: true };
       const part = (text) => ({ text, color: word === STOP_FAILED ? C.danger : C.dim });
       stateLine(g, w, h, [a, part(`${name}   ${word}`)], [[a, part(name)], [part(word)]]);
-    }, `${name}|${word}`);
+    }, `${title}|${name}|${word}`);
   }
 }
 
@@ -561,7 +569,11 @@ export class TeleopModule {
     const link = getLink("input");
     // its device name, so the other pages say who has control (quick job 76); again after a reconnect
     const hello = () => link.send({ type: "hello", agent: navigator.userAgent, device: deviceName() });
-    if (!this.helloOn) { link.on("open", hello); this.helloOn = true; }
+    if (!this.helloOn) {
+      link.on("open", hello); this.helloOn = true;
+      // the answer to a choice of the arms (issue #784)
+      link.on("arms_chosen", (m) => { this.said = { text: m.ok ? "Let go of the grips, then grab again." : m.message, t: performance.now() }; });
+    }
     hello(); // dropped when the link isn't open yet: then "open" sends it
     // the teleop page's "3D arm in the headset" (or ?xrarm=stick): the light model if frames drop
     this.style = armStyle() || "";
@@ -609,7 +621,8 @@ export class TeleopModule {
     if (!this.tele) return;
     if (what.op === "options") { this.opts.mesh.visible = !this.opts.mesh.visible; return; }
     const s = this.tele.feed.status;
-    const msg = optionMessage(what.key, what.op, what.value, s);
+    const hand = (what.key === "right" || what.key === "left") && what.op === "pick"; // the arm of a hand (issue #784)
+    const msg = hand ? chosenArms(s, what.key, what.value) : optionMessage(what.key, what.op, what.value, s);
     if (msg) this.link.send(msg);
     // Hands, or the switch to hands by itself: this headset's choice (quick job 114)
     const choice = handChoiceAfter(what.key, what.op, what.value, this.tele.handChoice);

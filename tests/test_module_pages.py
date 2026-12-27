@@ -110,8 +110,8 @@ async def test_a_drawing_resolution_per_screen(aiohttp_client):
 async def test_ai_calls_show_what_the_tools_did(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
-    await app[TOOLS].call("arm_status")
-    await app[TOOLS].call("gripper", open_pct=60)
+    await app[TOOLS].right.call("arm_status")
+    await app[TOOLS].right.call("gripper", open_pct=60)
     d = await (await client.get("/api/ai-calls")).json()
     assert [c["tool"] for c in d["calls"]] == ["arm_status", "gripper"]
     assert d["calls"][1]["outcome"] == "ok" and d["control"] == "free"
@@ -246,7 +246,7 @@ async def test_the_brain_runs_on_when_the_ai_tools_port_is_taken(caplog):
     app = make_app()
     sock, port = _taken_port()
     try:
-        mcp = McpHttp(create_mcp_server(app[TOOLS], ProjectTools(config.DEFAULT_DIR)), port)
+        mcp = McpHttp(create_mcp_server(app[TOOLS].right, ProjectTools(config.DEFAULT_DIR)), port)
         await asyncio.wait_for(mcp.serve(), 10)  # returns instead of exiting the program
     finally:
         sock.close()

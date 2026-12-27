@@ -237,14 +237,27 @@ def port_exists(path: str) -> bool:
     return os.path.exists(path)
 
 
+def arm_plugged_in(device: Device) -> bool:
+    """Is this arm there now? Opens nothing."""
+    if config.simulating():  # an arm with no USB entry was never built: nothing to simulate
+        from lab_os import simulation
+
+        return bool(device.ports or device.usb) and device.name not in simulation.unplugged()
+    plugin = plugins.for_kind(device.kind)
+    if plugin is not None and plugin.arm_plugged_in is not None:
+        return plugin.arm_plugged_in(device)
+    return any(port_exists(p) for p in device.ports)
+
+
 def plugged_in_arms(
     registry: Registry, active: list[str] | tuple[str, ...], borrowed: bool = False
 ) -> list[str]:
-    """The arms with a serial port (the SO-101 followers) plugged in now that `lab-os serve` may
-    take without being told
-    (quick job 61), in devices.yaml's order: active in the venue, not off limits, and not
-    borrowed (the green set). `borrowed=True`: only the borrowed ones (the green set as the
-    left arm beside another one, the builder 2026-11-21; never alone)."""
+    """The arms plugged in now that `lab-os serve` may take without being told (quick job 61), in
+    devices.yaml's order: active in the venue, not off limits, and not borrowed (the green set).
+    `borrowed=True`: only the borrowed ones (the green set as the left arm beside another one, the
+    builder 2026-11-21; never alone). Each plug-in says which of its arms are there
+    (`RobotPlugin.arm_plugged_in`; default: a serial port). In the test mode: every arm that is not
+    unplugged on the Simulation page."""
     return [
         d.name
         for d in registry.devices.values()
@@ -252,7 +265,7 @@ def plugged_in_arms(
         and not d.off_limits
         and d.borrowed == borrowed
         and d.name in active
-        and any(port_exists(p) for p in d.ports)
+        and arm_plugged_in(d)
     ]
 
 

@@ -11,8 +11,9 @@ from lab_os.activity import note
 from lab_os.ai.task_loop import TaskRefused
 from lab_os.asker import asked_by
 from lab_os.hub.app_state import AI_TASK, BRAIN, MCP, PROGRAMS, TOOLS
+from lab_os.hub.new_arms import open_for_task
 from lab_os.permissions import MODES, PERMISSIONS, READ_ONLY, AiRequest, ai_request
-from lab_os.teleop.server import STOP_DESK, asker_of, json_object, screen_may_drive
+from lab_os.teleop.server import ARMS, STOP_DESK, asker_of, json_object, screen_may_drive
 
 
 async def api_ai_calls(request: web.Request) -> web.Response:
@@ -31,7 +32,7 @@ async def api_ai_calls(request: web.Request) -> web.Response:
             "mcp": mcp.url if mcp and not mcp.failed else None,
             "motion_allowed": app[BRAIN].venue.motion_allowed,
             "may_drive": screen_may_drive(request),  # this screen (issue #695)
-            "control": tools.who_has_control(),
+            "control": tools.right.who_has_control(),
             "programs": app[PROGRAMS].summary(),
             "may_forget": screen_may_drive(request),
         },
@@ -88,15 +89,16 @@ async def api_ai_task_start(request: web.Request) -> web.Response:
         body = {}
     if not screen_may_drive(request, str(body.get("robot") or "")):
         return web.json_response({"ok": False, "message": MAY_NOT_START}, status=403)
+    task, robot = request.app[AI_TASK], str(body.get("robot") or "")
+    words = (str(body.get("task") or ""), body.get("model") or None, robot)
     try:
         # the task's questions (a higher Max Speed) go to this screen
         with asked_by(asker), ai_request(AiRequest(device=str(body.get("device") or "")[:32])):
-            status = request.app[AI_TASK].start(
-                str(body.get("task") or ""),
-                body.get("model") or None,
-                str(body.get("robot") or ""),
-                continues=body.get("continue") is True,
-            )
+            if robot in request.app[ARMS].waiting:  # a borrowed arm opens for its task (#784)
+                task.check(*words)  # not for a task that can't start
+                if why := await open_for_task(request.app, robot):
+                    raise TaskRefused(why)
+            status = task.start(*words, continues=body.get("continue") is True)
     except TaskRefused as e:
         return web.json_response({"ok": False, "message": str(e)}, status=409)
     return web.json_response({"ok": True} | status, dumps=lambda o: json.dumps(o, default=str))

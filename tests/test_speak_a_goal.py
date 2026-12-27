@@ -22,7 +22,7 @@ from test_voice import SECOND, fake_voice, gemini_setup, key, until  # noqa: F40
 from lab_os import config
 from lab_os.ai.task_loop import NOT_STARTED
 from lab_os.asker import DRIVE_TAKEN
-from lab_os.hub.server import AI_TASK, BRAIN, LOOP, TOOLS, create_brain_app
+from lab_os.hub.server import AI_TASK, ARMS, BRAIN, TOOLS, create_brain_app
 from lab_os.hub.task_desk import GOAL, TASK, result_words, spoken
 from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.personas import Persona
@@ -77,7 +77,7 @@ async def brain(aiohttp_server, aiohttp_client, tmp_path, key):
         goal(robot)
         b.script.append(("words", "I can't."))
         assert await ask() == "I can't."
-        assert not b.task.running and not b.task_seen and b.app[LOOP].last_command is None
+        assert not b.task.running and not b.task_seen and b.app[ARMS].right.last_command is None
         return [m for m in b.seen[-1]["messages"] if m["role"] == "tool"][-1]["content"]
 
     b.drove = lambda: any(sent[0] == "drive" for sent in b.bot.sent)
@@ -147,7 +147,7 @@ async def test_a_new_question_during_the_spoken_goal_moves_nothing(brain):
     out = await ended(brain.task)
     assert out["result"] == "stopped" and out["message"] == NOT_STARTED
     assert not brain.task_seen and not brain.drove()
-    assert brain.app[LOOP].stops == 0  # no STOP: it would end the new question's moves
+    assert brain.app[ARMS].right.stops == 0  # no STOP: it would end the new question's moves
 
 
 async def test_the_result_waits_for_a_person_who_talks(brain):
@@ -206,11 +206,11 @@ async def test_what_is_the_raspbot_doing(brain):
 async def test_stop_ends_the_task_and_the_screen_says_so(brain):
     brain.steps[:] = [call("move_joints", joints={"shoulder_pan": 25}, relative=True)]
     ws = await brain.client.ws_connect("/ws/voice?device=desk")
-    brain.app[LOOP].speed_scale = 0.3
-    brain.goal(robot=brain.app[TOOLS].name, goal="turn to the left")
+    brain.app[ARMS].right.speed_scale = 0.3
+    brain.goal(robot=brain.app[TOOLS].right.name, goal="turn to the left")
     assert "arm" in await brain.ask("turn the arm to the left")
-    await wait_for(lambda: brain.app[LOOP].motion is not None)
-    brain.app[LOOP].stop()
+    await wait_for(lambda: brain.app[ARMS].right.motion is not None)
+    brain.app[ARMS].right.stop()
     assert (await ended(brain.task))["result"] == "stopped"
     told = (await until(ws, "told", []))["text"]
     assert told.endswith("stopped. STOP ended the task.")
@@ -249,7 +249,7 @@ async def test_the_assistant_hears_which_setting_is_missing(brain, another_scree
     said = await brain.refused()
     assert "AI Tasks" not in said and "May drive" in said
     brain.app[srv.DRIVE_FROM].add(HERE)
-    arm = brain.app[TOOLS].name
+    arm = brain.app[TOOLS].right.name
     PERMISSIONS.set_mode(arm, READ_ONLY)  # the arm's AI mode (issue #777)
     assert "is Read-only for an AI" in await brain.refused(arm)
     brain.goal()
@@ -258,7 +258,7 @@ async def test_the_assistant_hears_which_setting_is_missing(brain, another_scree
 
 
 async def test_no_motion_and_a_public_venue(brain):
-    arm = brain.app[TOOLS].name
+    arm = brain.app[TOOLS].right.name
     brain.app[BRAIN].venue = Venue("v", ("fake-arm",), True, public=True)
     assert "public venue" in await brain.refused(arm)
     brain.app[BRAIN].venue = Venue("v", ("fake-arm",), False)

@@ -10,16 +10,16 @@
 // that names only some joints (a jog moves one or two) updates those rows; nothing appears,
 // disappears or wraps, so the 3D view never resizes.
 //
-// Two arms at once (status.left_arm): both models in the one view, the left arm to the left
+// Two arms at once: both models in the one view, each of its own kind, the left arm to the left
 // (arm-view.js), and the readout in two parts, "Right arm" then "Left arm". Each arm has its own
 // ArmFeed, so each model moves with exactly its own driver's commands.
 //
-// A Monitor page of one kind of robot (/monitor/so101, /monitor/xarm; quick job 147): only the arms of
-// that kind, only that kind's 3D models in the list, and a sentence while no such arm is connected.
+// A Monitor page of one kind of robot (/monitor/so101, /monitor/xarm; quick job 147): every arm of
+// that kind, also the ones that no hand drives (issue #784), only that kind's 3D models in the list, and a sentence while no such arm is connected.
 import { createArmView } from "./arm-view.js";
 import { loadArmModel, MODEL_CHOICES } from "./arm-model.js";
 import { getLink } from "../link.js";
-import { getArmFeed } from "./arm-feed.js";
+import { armsOf, getArmFeed } from "./arm-feed.js";
 import { jointFlags } from "./joint-flags.js";
 import { KINDS, kindOf, pageKind } from "./kinds.js";
 import { STOP_FAILED, jointLabel } from "/web/words.js";
@@ -46,10 +46,15 @@ const select = $("arm-model");
 const link = getLink($("arm-panel").dataset.role || "monitor");
 const CHOICES = MODEL_CHOICES.filter((c) => !KIND || kindOf(c.kind) === KIND);
 // each arm: its feed, its model, and its readout's rows (every joint seen, in the arm's order)
-const arms = ["right", "left"].map((side) => ({ side, feed: getArmFeed(link, side, KIND), model: null, loading: null, shown: new Map() }));
+const arms = [];
+const newArm = (side) => {
+  const arm = { side, place: arms.length, feed: getArmFeed(link, side, KIND), model: null, loading: null, shown: new Map() };
+  arms.push(arm);
+  watch(arm);
+};
 let picked = null; // the model the user chose in the list (both arms), or null: each arm's own
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const twoArms = () => !!arms[1].feed.status;
+const twoArms = () => arms.filter((a) => a.feed.status).length > 1;
 
 for (const [i, c] of CHOICES.entries()) select.add(new Option(c.label, String(i)));
 select.onchange = () => {
@@ -66,12 +71,12 @@ async function useModel(arm, choice) {
   const key = `${choice.kind}/${choice.style}`;
   if (arm.loading === key || (arm.model && `${arm.model.kind}/${arm.model.style}` === key)) return;
   arm.loading = key;
-  if (arm.side === "right") select.value = String(CHOICES.indexOf(choice));
+  if (arm.place === 0) select.value = String(CHOICES.indexOf(choice));
   try {
     const next = await loadArmModel(choice.kind, { style: choice.style });
     if (arm.loading !== key) return; // another choice won meanwhile
     arm.model = next;
-    view.setModel(next, arm.side);
+    view.setModel(next, arm.place);
     $("arm-error").textContent = "";
     render();
   } catch (e) {
@@ -118,8 +123,10 @@ function renderArm(arm) {
 }
 
 function render() {
-  const [right, left] = arms;
-  const two = twoArms();
+  const [right] = arms;
+  const two = twoArms(), here = arms.filter((a) => a.feed.status);
+  // on Arm Control the hands name the arms; on a Monitor page their own names do
+  const word = (arm) => (KIND ? arm.feed.status?.arm?.name || "" : arm.place ? "Left arm" : "Right arm");
   const none = KIND && !right.feed.status && right.feed.heard;
   // no arm of this page's kind: one message, in the middle of the view (quick job 155: it said so three times)
   $("arm-empty").hidden = !none;
@@ -127,12 +134,11 @@ function render() {
   $("arm-source").textContent = none
     ? ""
     : two
-      ? `Right arm: ${sourceText(right)}. Left arm: ${sourceText(left)}.`
+      ? `${here.map((a) => `${word(a)}: ${sourceText(a)}`).join(". ")}.`
       : sourceText(right);
-  const rows = renderArm(right);
-  const leftRows = two ? renderArm(left) : "";
-  const head = (word, arm) => `<div class="jhead">${word} <small>${esc(arm.feed.status?.arm?.name || "")}</small></div>`;
-  $("arm-joints").innerHTML = two ? head("Right arm", right) + rows + head("Left arm", left) + leftRows : rows;
+  const rows = new Map((two ? here : [right]).map((a) => [a, renderArm(a)]));
+  const head = (arm) => `<div class="jhead">${esc(word(arm))} <small>${KIND ? "" : esc(arm.feed.status?.arm?.name || "")}</small></div>`;
+  $("arm-joints").innerHTML = [...rows].map(([arm, html]) => (two ? head(arm) + html : html)).join("");
   const frozen = arms.filter((a) => a.model && a.feed.frozen), failed = frozen.some((a) => a.feed.stopFailed);
   const stopped = frozen.map((a) => a.feed.status?.stopped).find(Boolean); // which STOP is on (issue #750)
   const mark = $("arm-held");
@@ -144,14 +150,14 @@ function render() {
   view.requestRender();
 }
 
-for (const arm of arms) {
+function watch(arm) {
   arm.feed.onChange((f, why) => {
     if (why === "arm") {
       arm.shown = new Map(); // another arm (or none): its own joints
-      if (!f.status) { // the brain drives one arm now: the left model goes
+      if (!f.status) { // no arm at this place now: its model goes
         arm.model = null;
         arm.loading = null;
-        view.setModel(null, arm.side);
+        view.setModel(null, arm.place);
       }
     }
     if ((why === "status" || why === "arm") && f.status && !arm.loading) {
@@ -161,3 +167,8 @@ for (const arm of arms) {
     render();
   });
 }
+
+if (KIND) {
+  newArm(0);
+  link.on("status", (raw) => { while (arms.length < armsOf(raw, KIND).length) newArm(arms.length); });
+} else for (const side of ["right", "left"]) newArm(side);

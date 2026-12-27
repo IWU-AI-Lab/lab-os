@@ -36,7 +36,7 @@ def status_errors(status: int | None) -> list[str]:
 
 
 def arm_panel(each, now: float | None = None) -> dict:
-    """An arm the brain drives (a teleop loop): its motors."""
+    """An arm that the brain has open (a teleop loop): its motors."""
     from lab_os.teleop.loop import HOT_C
 
     now = time.monotonic() if now is None else now
@@ -112,10 +112,7 @@ def collect(app: web.Application, keys: dict) -> list[dict]:
     """Every device, each with its panel. `keys`: the app keys (to keep the imports one way)."""
     out: list[dict] = []
     have: set[str] = set()
-    loop = app[keys["loop"]]
-    for each in (loop, getattr(loop, "left", None)):
-        if each is None:
-            continue
+    for each in app[keys["arms"]]:
         name = each.arm.name
         have.add(name)
         panel = arm_panel(each)

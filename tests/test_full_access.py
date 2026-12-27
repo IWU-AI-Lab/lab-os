@@ -17,8 +17,9 @@ from lab_os import config
 from lab_os.ai.assistant import Assistant
 from lab_os.ai.chat import Conversation
 from lab_os.ai.spend import SpendLog
-from lab_os.hub.server import BRAIN, LOOP, TOOLS, create_brain_app
+from lab_os.hub.server import ARMS, BRAIN, TOOLS, create_brain_app
 from lab_os.robots.fake import FakeArm
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import load_venue
 
@@ -95,7 +96,7 @@ async def test_full_access_gives_the_assistant_every_tool(
     assert tools >= MOVES | PICTURES | SYSTEM, (MOVES | PICTURES | SYSTEM) - tools
     assert len(tools) == len(seen[-3]["tools"])  # no name twice (the chat's own tools win)
     assert "Full Access is on" in seen[-3]["messages"][0]["content"]
-    done = [e["tool"] for e in app[TOOLS].calls.entries]
+    done = [e["tool"] for e in app[TOOLS].right.calls.entries]
     assert done[-2:] == ["go_to_pose", "gripper"]  # through the robot tools, logged on AI Control
 
 
@@ -133,7 +134,7 @@ async def test_the_buttons_as_mcp_tools(aiohttp_server, aiohttp_client, tmp_path
             return {"text": text}, r.is_error
 
     out, err = await call("teleop_speed", {"speed_scale": 0.3})
-    assert not err and app[LOOP].speed_scale == 0.3  # the same code as the page's slider
+    assert not err and app[ARMS].right.speed_scale == 0.3  # the same code as the page's slider
     out, err = await call("teleop_mode", {"mode": "warp"})
     assert err
     out, err = await call("hub_screens")
@@ -149,16 +150,17 @@ async def test_the_buttons_as_mcp_tools(aiohttp_server, aiohttp_client, tmp_path
 async def test_ai_tools_reach_the_second_arm_by_its_name(aiohttp_client):
     inputs = InputState()
     right = arm_loop(FakeArm(name="fake-arm"), inputs, "right")
-    right.left = arm_loop(FakeArm(name="fake-left"), inputs, "left")
-    right.left.is_left = True
-    app = create_brain_app(right, VENUE, internet=None)
+    left = arm_loop(FakeArm(name="fake-left"), inputs, "left")
+    app = create_brain_app(Arms(right, left), VENUE, internet=None)
     await aiohttp_client(app)
     server = app[BRAIN].chat.tools.server
-    first = json.loads((await server.call_tool("arm_status", {})).content[0].text)
+    with pytest.raises(ToolError, match="Give the arm's name in `arm`. The arms: fake-arm, fake-"):
+        await server.call_tool("arm_status", {})
+    first = json.loads((await server.call_tool("arm_status", {"arm": "fake-arm"})).content[0].text)
     assert first["arm"] == "fake-arm" and first["other_arms"] == ["fake-left"]
     second = json.loads(
         (await server.call_tool("arm_status", {"arm": "fake-left"})).content[0].text
     )
     assert second["arm"] == "fake-left" and second["other_arms"] == ["fake-arm"]
-    with pytest.raises(ToolError, match="other arms: fake-left"):
+    with pytest.raises(ToolError, match="connected arms are 'fake-arm', 'fake-left'"):
         await server.call_tool("arm_status", {"arm": "nope"})

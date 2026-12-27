@@ -218,7 +218,7 @@ async def test_a_program_drives_the_fake_raspbot():
     assert out["result"] == "done" and out["value"] == "done", out
     assert {"drive", "turn", "look", "approach", "move_to"} <= set(out["functions"])
     assert bot.sent[-1] == ("stop",)
-    tools = [e["tool"] for e in app[TOOLS].calls.entries]
+    tools = [e["tool"] for e in app[TOOLS].right.calls.entries]
     assert tools == ["run_program", "raspbot_turn", "run_program"]
     out = await run(server, "turn('right', 2, robot='no-such-car')")
     assert out["result"] == "error" and "no robot called" in out["error"]
@@ -237,7 +237,7 @@ async def test_stop_ends_a_program_between_two_drives(button):
     code = "print('waits')\nwait(1.5)\nturn('right', 2)"  # STOP comes during the wait
     task = asyncio.create_task(run(server, code))
     async with asyncio.timeout(5):
-        while not app[TOOLS].calls.entries:  # the program started
+        while not app[TOOLS].right.calls.entries:  # the program started
             await asyncio.sleep(0.01)
     await asyncio.sleep(0.2)
     app[STOP_DESK].stop([button], "a page")
@@ -276,7 +276,7 @@ async def test_ai_control_shows_and_forgets_the_sessions(aiohttp_client):
     assert d["programs"][0]["session"] == "main" and d["programs"][0]["variables"] == ["cube"]
     r = await (await client.post("/api/ai-programs/end", json={"session": "main"})).json()
     assert r["ok"] and r["programs"] == []
-    names = app[TOOLS].calls.save_pictures("before", {"cam": b"\xff\xd8 picture"})
+    names = app[TOOLS].right.calls.save_pictures("before", {"cam": b"\xff\xd8 picture"})
     resp = await client.get(f"/api/ai-pictures/{names['cam']}")
     assert resp.status == 200 and await resp.read() == b"\xff\xd8 picture"
     assert (await client.get("/api/ai-pictures/0001-before-nope.jpg")).status == 404

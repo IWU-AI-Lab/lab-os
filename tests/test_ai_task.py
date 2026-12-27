@@ -14,7 +14,7 @@ from lab_os import config
 from lab_os.ai.client import ToolCall
 from lab_os.ai.models import Setup, load_setups
 from lab_os.ai.task_loop import SESSION, TaskRefused, _arguments, _finish
-from lab_os.hub.server import AI_TASK, LOOP, PROGRAMS, TOOLS
+from lab_os.hub.server import AI_TASK, ARMS, PROGRAMS, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.teleop.server import STOP_DESK
 
@@ -104,7 +104,7 @@ async def test_a_task_looks_moves_and_finishes_on_the_fake_arm(aiohttp_server, s
     server = await aiohttp_server(scripted(steps, seen))
     app, task = task_app(setup_for(server))
     await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     task.start("Turn the arm a little to the left", "arm", arm)
     out = await ended(task)
     assert out["result"] == "done" and out["message"] == "Turned a little."
@@ -115,7 +115,7 @@ async def test_a_task_looks_moves_and_finishes_on_the_fake_arm(aiohttp_server, s
     assert not offered & {"stop", "read_doc", "restart_lab_os", "raspbot_drive", "lab_status"}
     assert arm in seen[0]["messages"][0]["content"]  # the robot and its skills are named
     # the steps are in the AI tool log, as AI Control shows them; the arm's name was put in
-    entries = app[TOOLS].calls.entries
+    entries = app[TOOLS].right.calls.entries
     tools = [e["tool"] for e in entries]
     assert tools[0] == "ai_task" and entries[0]["outcome"] == "next"
     assert "ai_says" in tools and tools[-1] == "ai_task" and entries[-1]["outcome"] == "ok"
@@ -133,18 +133,18 @@ async def test_a_task_is_off_by_default_and_checks_what_it_is_given(aiohttp_serv
     task = app[AI_TASK]
     assert config.ai_tasks()["on"] is False  # the repo's place.yaml
     with pytest.raises(TaskRefused, match="off"):
-        task.start("Wave", "arm", app[TOOLS].name)
+        task.start("Wave", "arm", app[TOOLS].right.name)
     app, task = task_app(setup_for(server))
     await started(app)
     with pytest.raises(TaskRefused, match="no robot called"):
         task.start("Wave", "arm", "no-such-robot")
     with pytest.raises(TaskRefused, match="Write the task"):
-        task.start("  ", "arm", app[TOOLS].name)
+        task.start("  ", "arm", app[TOOLS].right.name)
     with pytest.raises(TaskRefused, match="no AI setup"):
-        task.start("Wave", "no-such-setup", app[TOOLS].name)
+        task.start("Wave", "no-such-setup", app[TOOLS].right.name)
     task.spend.budget_usd = 0
     with pytest.raises(TaskRefused, match="budget"):
-        task.start("Wave", "arm", app[TOOLS].name)
+        task.start("Wave", "arm", app[TOOLS].right.name)
 
 
 async def test_stop_on_any_page_ends_the_task_at_once(aiohttp_server, started):
@@ -152,16 +152,16 @@ async def test_stop_on_any_page_ends_the_task_at_once(aiohttp_server, started):
     server = await aiohttp_server(scripted([call("arm_status")], seen, delay=3.0))
     app, task = task_app(setup_for(server))
     await started(app)
-    task.start("Look at the table", "arm", app[TOOLS].name)
+    task.start("Look at the table", "arm", app[TOOLS].right.name)
     with pytest.raises(TaskRefused, match="running"):
-        task.start("Another one", "arm", app[TOOLS].name)
+        task.start("Another one", "arm", app[TOOLS].right.name)
     await asyncio.sleep(0.2)
     t0 = time.monotonic()
-    app[LOOP].stop()  # STOP on any arm page
+    app[ARMS].right.stop()  # STOP on any arm page
     out = await ended(task, within_s=1.0)
     assert time.monotonic() - t0 < 1.0
     assert out["result"] == "stopped" and out["message"]
-    assert app[TOOLS].calls.entries[-1]["outcome"] == "stopped"
+    assert app[TOOLS].right.calls.entries[-1]["outcome"] == "stopped"
     assert task.spend.entries()  # the cut-off request still counts
 
 
@@ -170,12 +170,12 @@ async def test_stop_on_the_raspbot_page_does_not_end_an_arm_task(aiohttp_server,
     server = await aiohttp_server(scripted([call("arm_status")], [], delay=3.0))
     app, task = task_app(setup_for(server))
     await started(app)
-    task.start("Look", "arm", app[TOOLS].name)
+    task.start("Look", "arm", app[TOOLS].right.name)
     await asyncio.sleep(0.2)
     app[STOP_DESK].stop([the_car(app).desk.name], "pi7")
     await asyncio.sleep(0.3)
     assert task.running
-    app[STOP_DESK].stop([app[TOOLS].name], "pi7")
+    app[STOP_DESK].stop([app[TOOLS].right.name], "pi7")
     assert (await ended(task, within_s=1.0))["result"] == "stopped"
 
 
@@ -184,7 +184,7 @@ async def test_the_cost_limit_ends_a_task(aiohttp_server, started):
     # 100,000 tokens at $10 per 1M = $1 a request: over the $0.50 limit after the first
     app, task = task_app(setup_for(server, price_in=10.0), cost_limit_usd=0.5)
     await started(app)
-    task.start("Look", "arm", app[TOOLS].name)
+    task.start("Look", "arm", app[TOOLS].right.name)
     out = await ended(task)
     assert out["result"] == "cost limit" and out["rounds"] == 1 and "$0.50" in out["message"]
 
@@ -193,7 +193,7 @@ async def test_the_time_limit_ends_a_task(aiohttp_server, started):
     server = await aiohttp_server(scripted([call("arm_status")], [], delay=3.0))
     app, task = task_app(setup_for(server), time_limit_min=0.005)  # 0.3 s
     await started(app)
-    task.start("Look", "arm", app[TOOLS].name)
+    task.start("Look", "arm", app[TOOLS].right.name)
     out = await ended(task, within_s=2.0)
     assert out["result"] == "time limit"
 
@@ -215,16 +215,16 @@ async def test_a_task_on_the_fake_raspbot_says_what_it_cannot_do(aiohttp_server,
     assert {"raspbot_status", "raspbot_drive", "raspbot_turn", "run_program", "finish"} <= offered
     assert not offered & {"move_to", "pick_at", "arm_status", "raspbot_stop"}
     assert 'robot="' in seen[0]["messages"][0]["content"]  # a car's programs name it by robot=
-    tools = [e["tool"] for e in app[TOOLS].calls.entries]
+    tools = [e["tool"] for e in app[TOOLS].right.calls.entries]
     assert "raspbot_turn" in tools and tools[-1] == "ai_task"
-    assert app[TOOLS].calls.entries[-1]["outcome"] == "refused"
+    assert app[TOOLS].right.calls.entries[-1]["outcome"] == "refused"
 
 
 async def test_the_model_must_use_tools(aiohttp_server, started):
     server = await aiohttp_server(scripted(["I think it is done."], []))
     app, task = task_app(setup_for(server))
     await started(app)
-    task.start("Look", "arm", app[TOOLS].name)
+    task.start("Look", "arm", app[TOOLS].right.name)
     out = await ended(task)
     assert out["result"] == "failed" and out["rounds"] == 3
 
@@ -248,10 +248,10 @@ async def test_the_task_session_ends_with_the_task(aiohttp_server, started):
     server = await aiohttp_server(scripted(steps, []))
     app, task = task_app(setup_for(server))
     await started(app)
-    task.start("Remember one", "arm", app[TOOLS].name)
+    task.start("Remember one", "arm", app[TOOLS].right.name)
     assert (await ended(task))["result"] == "done"
     assert SESSION not in [s["session"] for s in app[PROGRAMS].summary()]
-    assert "run_program" in [e["tool"] for e in app[TOOLS].calls.entries]
+    assert "run_program" in [e["tool"] for e in app[TOOLS].right.calls.entries]
 
 
 async def test_ai_control_shows_and_starts_a_task(aiohttp_server, started):
@@ -262,11 +262,11 @@ async def test_ai_control_shows_and_starts_a_task(aiohttp_server, started):
     d = await (await client.get("/api/ai-task")).json()
     assert d["on"] and d["may_start"] and not d["running"]
     assert [s["name"] for s in d["setups"]] == ["arm"]
-    assert app[TOOLS].name in [r["name"] for r in d["robots"]]
-    r = await client.post("/api/ai-task/start", json={"task": "", "robot": app[TOOLS].name})
+    assert app[TOOLS].right.name in [r["name"] for r in d["robots"]]
+    r = await client.post("/api/ai-task/start", json={"task": "", "robot": app[TOOLS].right.name})
     assert r.status == 409 and "Write the task" in (await r.json())["message"]
     r = await client.post(
-        "/api/ai-task/start", json={"task": "Wave", "model": "arm", "robot": app[TOOLS].name}
+        "/api/ai-task/start", json={"task": "Wave", "model": "arm", "robot": app[TOOLS].right.name}
     )
     assert r.status == 200 and (await r.json())["running"]
     assert (await ended(task))["result"] == "done"

@@ -14,7 +14,7 @@ from test_voice import SECOND, key, until, voice_app  # noqa: F401 (key: a fixtu
 from lab_os import config
 from lab_os.ai.tools import ANY_SCREEN, BRAIN, DRIVE, DRIVING_SCREEN, MISSING, needs
 from lab_os.hub import chat_api, voice
-from lab_os.hub.server import LOOP, TOOLS
+from lab_os.hub.server import ARMS, TOOLS
 from lab_os.hub.server import PROGRAMS as SESSIONS
 from lab_os.plugins.raspbot import page as raspbot_page
 from lab_os.teleop import server as srv
@@ -56,7 +56,7 @@ async def test_a_screen_that_may_not_drive_gets_no_tool_that_acts(full, another_
         script.extend([("tool", name, args), ("words", "This screen may not do that.")])
         await ask(f"do {name}")
         assert MISSING[need] in tool_result(seen[-1]), name
-    assert not app[TOOLS].calls.entries and app[LOOP].speed_scale != 0.11
+    assert not app[TOOLS].right.calls.entries and app[ARMS].right.speed_scale != 0.11
     tools = offered(seen[0])
     assert not tools & (DRIVES | TRAINING | SETTINGS)
     assert not tools & {"raspbot_drive", "raspbot_turn", "raspbot_look", "raspbot_approach"}
@@ -73,7 +73,7 @@ async def test_a_screen_with_may_drive_moves_but_changes_no_settings(full, anoth
     app[srv.DRIVE_FROM].add(HERE)
     script.extend([("tool", "gripper", {"open_pct": 100}), ("words", "Open.")])
     await ask("open the gripper")
-    assert [e["tool"] for e in app[TOOLS].calls.entries] == ["gripper"]
+    assert [e["tool"] for e in app[TOOLS].right.calls.entries] == ["gripper"]
     tools = offered(seen[0])
     assert tools >= DRIVES and not tools & (TRAINING | SETTINGS)
     system = seen[0]["messages"][0]["content"]
@@ -95,7 +95,7 @@ async def test_may_drive_taken_away_during_the_question(full, another_screen, mo
     script.extend([("tool", "gripper", {"open_pct": 100}), ("words", "I may not.")])
     await ask("open the gripper")
     assert "gripper" in offered(seen[0])
-    assert MISSING[DRIVE] in tool_result(seen[-1]) and not app[TOOLS].calls.entries
+    assert MISSING[DRIVE] in tool_result(seen[-1]) and not app[TOOLS].right.calls.entries
 
 
 async def test_the_brains_computer_keeps_every_tool(full):

@@ -10,6 +10,7 @@
 import { C, CanvasPlane, FONT, icon, rgba, spaced } from "./draw.js";
 import { drawWay, wayAt, wayWidth } from "./way.js";
 import { wrap } from "./panels.js";
+import { handOptions } from "/static/hand-lists.js";
 import { optionRows } from "./teleop-options.js";
 
 const PX = 2600; // canvas pixels per metre: small text, close to you
@@ -86,7 +87,7 @@ export class TeleopOptions {
   /** `s`: the brain's status; `style`: the 3D arm's look here; `input`: controllers or hands here
    * ({hands, auto}); `said`: the last thing a press did. */
   paint(s, style, input, said = "") {
-    const rows = optionRows(s, style, input);
+    const rows = optionRows(s, style, input, handOptions(s));
     const key = JSON.stringify([rows, this.hover, said]);
     this.p.paint((g, cw) => this._draw(g, cw, rows, said), key);
   }
@@ -118,6 +119,19 @@ export class TeleopOptions {
       const y = top + i * rowH, cy = y + 1, ch = 11, cx = R - ctlW;
       if (i) { g.fillStyle = C.line; g.fillRect(L, y - 1, R - L, 0.3); }
       label(r.label, L, cy + ch / 2, 6, C.text);
+      if (r.kind === "arms") { // the arms of one hand: their names need the panel's whole width (issue #784)
+        const n = r.choices.length, bw = (R - L) / n;
+        g.font = `400 4.2px ${FONT.lines}`; g.fillStyle = C.accent; g.textAlign = "right"; g.textBaseline = "middle";
+        if (r.help) wrap(g, r.help, R - L - 42, 2).forEach((l, k) => g.fillText(l, R, cy + 2 + k * 4.6));
+        r.choices.forEach((c, j) => {
+          const x = L + j * bw;
+          box(x, cy + ch, bw - 1, ch, { key: r.key, op: "pick", value: c.value }, c.on, c.enabled && !c.on);
+          g.font = `500 5.2px ${FONT.ui}`;
+          const size = 5.2 * Math.min(1, (bw - 4) / g.measureText(c.label).width); // a long name: smaller, never cut
+          label(c.label, x + (bw - 1) / 2, cy + ch * 1.5, size, c.on ? C.hot : c.enabled ? C.text : C.dim, "center", 500);
+        });
+        return;
+      }
       if (r.help) {
         g.font = `400 4.6px ${FONT.lines}`; g.fillStyle = C.dim; g.textAlign = "left"; g.textBaseline = "middle";
         wrap(g, r.help, R - L, 2).forEach((l, n) => g.fillText(l, L, cy + ch + 5 + n * 5.6));

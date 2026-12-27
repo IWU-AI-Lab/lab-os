@@ -110,7 +110,7 @@ async def test_the_loop_tries_again_a_few_times_then_stops_and_says_why(aiohttp_
     server = await aiohttp_server(scripted(steps, seen))
     app, task = task_app(setup_for(server))
     await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     task.start("Push the cube", "arm", arm)
     out = await ended(task)
     assert out["result"] == "failed" and out["rounds"] == recovery.RETRIES + 1
@@ -122,7 +122,7 @@ async def test_the_loop_tries_again_a_few_times_then_stops_and_says_why(aiohttp_
     offered = {t["function"]["name"] for t in seen[0]["tools"]}
     assert {"check_step", "finish"} <= offered
     # AI Control shows each check; a failed try is no fact about the robot (issue #706)
-    checks = [e for e in app[TOOLS].calls.entries if e["tool"] == "ai_check"]
+    checks = [e for e in app[TOOLS].right.calls.entries if e["tool"] == "ai_check"]
     assert len(checks) == recovery.RETRIES + 1 and checks[0]["outcome"] == "error"
     assert task.memory.entries(arm) == []
 
@@ -142,7 +142,7 @@ async def test_a_refused_move_counts_as_a_failed_step(aiohttp_server, started):
     server = await aiohttp_server(scripted(steps, seen))
     app, task = task_app(setup_for(server))
     await started(app)
-    task.start("Touch the floor", "arm", app[TOOLS].name)
+    task.start("Touch the floor", "arm", app[TOOLS].right.name)
     out = await ended(task)
     assert out["result"] == "failed" and out["retries"] == 1
     tool = next(m["content"] for m in seen[1]["messages"] if m["role"] == "tool")
@@ -160,14 +160,14 @@ async def test_a_program_that_worked_is_kept_and_the_next_task_reads_it(aiohttp_
     server = await aiohttp_server(scripted(steps, seen))
     app, task = task_app(setup_for(server))
     await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     task.start("Pick up the cube", "arm", arm)
     out = await ended(task)
     assert out["result"] == "done" and out["retries"] == 0
     [kept] = task.memory.entries(arm)
     assert kept["kind"] == "program" and kept["code"] == code
     assert kept["text"] == "One program did it." and kept["task"] == "Pick up the cube"
-    assert any(e["tool"] == "ai_memory" for e in app[TOOLS].calls.entries)
+    assert any(e["tool"] == "ai_memory" for e in app[TOOLS].right.calls.entries)
     # the next task on this robot starts with the program in its instructions
     seen.clear()
     task.start("Pick up the cube", "arm", arm)
@@ -187,7 +187,7 @@ async def test_a_stopped_task_keeps_no_note_and_the_raspbot_learns_on_its_own(
     task.start("Look around", "arm", car.name)
     assert (await ended(task))["result"] == "done"
     assert [e["text"] for e in task.memory.entries(car.name)] == ["Drive slower near walls."]
-    assert task.memory.entries(app[TOOLS].name) == []
+    assert task.memory.entries(app[TOOLS].right.name) == []
     task._learn(car.name, "Look", "stopped", "", {"note": "Not kept.", "program": ""})
     assert len(task.memory.entries(car.name)) == 1
 
@@ -196,7 +196,7 @@ async def test_ai_control_shows_and_deletes_a_robots_notes(aiohttp_server, start
     server = await aiohttp_server(scripted(["Hi"], []))
     app, task = task_app(setup_for(server))
     client = await started(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     note = app[AI_TASK].memory.add_note(arm, "The grip needs 1 cm lower.")
     d = await (await client.get(f"/api/ai-memory?robot={arm}")).json()
     assert d["may_delete"] and [e["text"] for e in d["entries"]] == ["The grip needs 1 cm lower."]

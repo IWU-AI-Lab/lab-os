@@ -24,7 +24,7 @@ from lab_os.hub.app_state import TOOLS
 from lab_os.permissions import PERMISSIONS
 from lab_os.speed_desk import SpeedRefused
 from lab_os.stops import AI_WAITS, MARKS
-from lab_os.teleop.server import MOTION_ALLOWED, SPEED_DESK
+from lab_os.teleop.server import ARMS, MOTION_ALLOWED, SPEED_DESK
 from lab_os.tools.mcp_server import LabServer
 
 log = logging.getLogger(__name__)
@@ -210,7 +210,7 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
             handle_message(app, message, changes=asker_drives)
         except ValueError as e:
             raise ToolError(str(e)) from None
-        return {"ok": True, "speed_scale": app[hub.LOOP].slider}
+        return {"ok": True, "speed_scale": app[ARMS].slider}
 
     @server.tool(annotations=ACT)
     def teleop_mode(mode: str) -> dict:
@@ -221,15 +221,19 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
             handle_message(app, {"type": "set_mode", "mode": str(mode)}, changes=asker_drives)
         except ValueError as e:
             raise ToolError(str(e)) from None
-        loop = app[hub.LOOP]
-        return {"ok": True, "mode": loop.mapper.config.mode, "modes": loop.modes()}
+        arms = app[ARMS]
+        note = arms.mode_note()  # an arm that has no 1:1
+        return {"ok": True, "mode": arms.mode, "modes": arms.modes()} | (
+            {"message": note} if note else {}
+        )
 
     @server.tool(annotations=MOVE)
-    async def wave_arm() -> dict:
+    async def wave_arm(arm: str | None = None) -> dict:
         """The arm's fixed, gentle wave, like visitor mode's "Ask me to wave" card. Through the
-        robot tools' checks; STOP ends it."""
+        robot tools' checks; STOP ends it. `arm`: its lab-os name (not needed when one arm is
+        connected)."""
         try:
-            await settings_api._wave(app)
+            await settings_api._wave(app, app[TOOLS].pick(arm))
         except ValueError as e:
             raise ToolError(str(e)) from None
         return {"ok": True, "message": "Waving now."}

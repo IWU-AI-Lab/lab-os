@@ -5,9 +5,10 @@ GET  /api/speed/{robot}   one robot's `state`, and "may_change": this screen may
 POST /api/speed/{robot}   {"max_speed": 0.6} the robot's own Max Speed; {"speed": 0.3} its Speed.
                           Only a screen that may drive the robot, also while an AI drives it
 
-The robots: the arms of the teleop loop, and each robot of a plug-in that says what 100 % means
-(`RobotPlugin.top_speeds`). A plug-in gives nothing else. Its controller (`Desk`) keeps the Speed;
-for a plug-in with no controller, this desk keeps it. The shared page parts: /web/speed.js.
+The robots: every open arm (`lab_os.teleop.arms`), and each robot of a plug-in that says what
+100 % means (`RobotPlugin.top_speeds`). A plug-in gives nothing else. Its controller
+(`Desk`) keeps the Speed; for a plug-in with no controller, this desk keeps it. The
+shared page parts: /web/speed.js.
 """
 
 from collections.abc import Callable, Iterable
@@ -29,10 +30,10 @@ class SpeedRefused(ValueError):
 
 
 class SpeedDesk:
-    def __init__(self, loop, may_drive: Callable[[web.Request, str, bool | None], bool]) -> None:
+    def __init__(self, arms, may_drive: Callable[[web.Request, str, bool | None], bool]) -> None:
         """`may_drive(request, robot, fake)`: may this screen drive the robot? `fake`: a plug-in's
         robot is a fake one; None: an arm."""
-        self.loop, self.may_drive = loop, may_drive
+        self.open_arms, self.may_drive = arms, may_drive
         self._robots: dict[str, tuple[RobotPlugin, RobotSpeed]] = {}
         self._top: dict[str, dict[str, str]] = {}  # what 100 % means for each robot
 
@@ -41,7 +42,7 @@ class SpeedDesk:
     ) -> None:
         """The brain started this plug-in. `desk`: its robot's controller, when it has one.
         `speeds`: the robots' Speed at the start, from devices.yaml."""
-        if not plugin.top_speeds or plugin.live_kind == "arm":  # the arms are the loop's
+        if not plugin.top_speeds or plugin.live_kind == "arm":  # the arms are `open_arms`
             return
         for name in names:
             own = isinstance(desk, RobotSpeed) and desk.name == name
@@ -49,8 +50,7 @@ class SpeedDesk:
             self._robots[name] = (plugin, desk if own else KeptSpeed(name, start))
 
     def _arms(self) -> dict:
-        arms = [x for x in (self.loop, self.loop.left) if x is not None]
-        return {x.arm.name: x for x in arms}
+        return {x.arm.name: x for x in self.open_arms}
 
     def names(self) -> list[str]:
         return list(dict.fromkeys([*self._arms(), *self._robots]))
@@ -83,18 +83,16 @@ class SpeedDesk:
         }
 
     def arms(self) -> list[dict]:
-        return [self.state(name) for name in self._arms()]
+        """The one or two arms that Arm Control drives: its slider and its Max Speed boxes."""
+        return [self.state(x.arm.name) for x in self.open_arms.chosen]
 
     # ---------- the changes ----------
 
-    def set_speed(
-        self, name: str, speed: float, may: Callable[[str], bool] = lambda robot: True
-    ) -> None:
-        """`may(robot)`: who asks may change that robot, for the one slider of two arms."""
-        if name in self._arms():
-            self.loop.set_speed(speed, may)
-        else:
-            self.robot(name).set_speed(speed)
+    def set_speed(self, name: str, speed: float) -> None:
+        """One robot's Speed, by its name. Arm Control's slider is for both hands' arms: it goes
+        through `Arms.set_speed`."""
+        robot = self._arms().get(name) or self.robot(name)
+        robot.set_speed(speed)
 
     async def ai_max_speed(self, name: str, pct: float, may_move: bool) -> dict:
         """An AI's change of Max Speed, only of a robot that it may drive. Down: at once. Up: a
@@ -150,7 +148,7 @@ class SpeedDesk:
             if "max_speed" in body:
                 LIMITS.set_max(name, body["max_speed"])
             else:
-                self.set_speed(name, body["speed"], lambda n: self._may_change(request, n))
+                self.set_speed(name, body["speed"])
         except (ValueError, TypeError, KeyError):
             message = "Give the speed as a number."
             return web.json_response({"ok": False, "message": message}, status=400)

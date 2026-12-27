@@ -40,6 +40,14 @@ A STOP never closes LeLab. LeLab does not know about Resume: it can move the arm
 
 **Test both stops**, the physical one and Stop All, at the start of every session and every demo.
 
+## Which arm moves
+Since issue #784. Every arm that is connected and in `config/devices.yaml` is open and holds still, except a borrowed arm (`so101-green`): it opens at the start beside another arm, or when a person chooses it.
+- **A person** moves only the arms in Arm Control's **Right Hand** and **Left Hand** lists. Only a screen that may drive those arms can change the lists, and only while nobody drives. After a change, nothing moves until a new press or grip. An arm that is not chosen any more holds where it is.
+- **An AI** can move each connected arm that its AI mode permits, also one that is in no hand. It must name the arm.
+- **One at a time:** while a person drives an arm, no AI moves an arm. Two AI requests do not move two arms at the same time.
+- **Warning:** nothing in lab-os keeps two arms apart. They can hit each other. Keep the space around every connected arm clear.
+- Shut Down, Restart and Ctrl+C let go of every arm. Each SO-101 goes limp: hold them first.
+
 ## Dead-man rule
 The arm **freezes** whenever any of these happens: clutch released · hand/controller tracking lost · headset taken off · connection drops · input stops · program crashes. Motion only continues while the operator is actively holding the clutch. After lost tracking, the arm stays still until the operator lets go of the clutch and takes it again, also when tracking comes back with the clutch held. While the Quest only estimates the position of a controller or a hand (its cameras do not see it), the arm holds still. If the real position comes back within 0.5 s, the arm follows again from the new hand position. After a longer time, or in 1:1 with the hand too far from the gripper, the operator must let go of the clutch and take it again (issue #648).
 

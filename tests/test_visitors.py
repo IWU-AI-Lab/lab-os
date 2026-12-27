@@ -26,7 +26,7 @@ from lab_os.kinematics import kinematics_for
 from lab_os.robots.fake import FakeArm
 from lab_os.speeds import LIMITS
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.teleop.server import CONTROL, LOOP
+from lab_os.teleop.server import ARMS, CONTROL
 from lab_os.tools.robot import Refused, RobotTools, load_gestures, load_poses
 from lab_os.venues import Venue, load_venue, visitors_venue_name
 
@@ -52,9 +52,9 @@ def test_only_robots_really_plugged_in_are_named():
     )
     plugged = {"/dev/g", "/dev/l"}
     exists = plugged.__contains__
-    assert robots_here(reg, "so101-white", True, exists) == ["so101-white", "so101-green"]
-    assert robots_here(reg, "so101-white", False, exists) == ["so101-green"]  # unplugged
-    assert robots_here(reg, "fake-arm", True, exists) == ["so101-green"]  # not a robot
+    assert robots_here(reg, {"so101-white"}, exists) == ["so101-white", "so101-green"]
+    assert robots_here(reg, set(), exists) == ["so101-green"]  # unplugged
+    assert robots_here(reg, {"fake-arm"}, exists) == ["so101-green"]  # not a robot
 
 
 def test_the_lab_has_one_venue_for_visitors_without_extra_limits():
@@ -251,7 +251,7 @@ async def test_the_ai_starts_visitor_mode_and_welcomes_them(hub):
     assert s["sections"] == [] and s["visitor_mode"]["on"] and s["visitor_mode"]["back_to"] == "lab"
     r = await client.post("/api/settings", json={"key": "theme:clock", "value": "12h"})
     assert r.status == 403
-    loop, tools = app[LOOP], app[TOOLS]
+    loop, tools = app[ARMS].right, app[TOOLS].right
     assert tools.venue.name == "visit-day" and loop.one_to_one  # 1:1 stays
 
     script.extend([("tool", EXIT), ("words", "Visitor mode is off.")])
@@ -271,7 +271,7 @@ async def test_the_ai_waves_only_in_visitor_mode(hub):
     script.extend([("tool", WAVE), ("words", "Hello!")])
     events = await ask(client, "Can the robot say hi to us?")
     assert {"type": "wave"} in events and answer(events) == "Hello!"
-    tools = app[TOOLS]
+    tools = app[TOOLS].right
     for _ in range(100):
         if tools.who_has_control() == "ai":
             break

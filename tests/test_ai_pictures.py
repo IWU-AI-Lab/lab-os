@@ -265,9 +265,9 @@ async def test_an_arms_label_has_the_time_and_the_cameras_name(
     async def camera_snapshot(camera, **_):
         return {"camera": camera, "width_px": 64, "image_jpeg": jpeg(1)}
 
-    monkeypatch.setattr(app[TOOLS], "camera_snapshot", camera_snapshot)
+    monkeypatch.setattr(app[TOOLS].right, "camera_snapshot", camera_snapshot)
     await aiohttp_client(app)
-    task.start("Look at the table", "arm", app[TOOLS].name)
+    task.start("Look at the table", "arm", app[TOOLS].right.name)
     assert (await ended(task))["result"] == "done"
     [one] = labels(requests[1]["messages"])
     assert re.fullmatch(r"From camera_snapshot, \d s ago, the camera so101-white-cam-stand", one)

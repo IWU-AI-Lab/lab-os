@@ -118,7 +118,7 @@ An AI task then goes on with the next AI: OpenAI (`sol`) → Claude Code → Gem
 | `run_program` | move | One short Python program that calls the robot functions ("One program") |
 | `stop` | always | Stop now and hold, for any controller. It also ends LeRobot Control and the trained policy: the green arm then goes limp, and the answer says so |
 
-Each move gives back where the arm **really** stopped, and a `clipped` list of what the brain limited. With two arms, give a tool's `arm` (for example `"so101-green"`); `arm_status` lists the others in `other_arms`.
+Each move gives back where the arm **really** stopped, and a `clipped` list of what the brain limited. With more than one arm connected, give a tool's `arm` (for example `"xarm1"`), also for an arm that no hand drives on Arm Control. A call without the name is refused, and the answer names the arms. `arm_status` lists the others in `other_arms`. **One arm moves at a time:** a move is refused while an AI moves another arm, or while a person drives one.
 
 **Project tools** (read; the hub's chat uses them too): `project_status` (the current focus), `list_docs`, `read_doc`, `search_docs` (also `docs/design/`), `git_status`, `git_log`, `list_devices`, and `lab_status` (the lab in one call). For example: "Use the lab-os tools: what's next? Then make a plan for the next step."
 
@@ -179,7 +179,7 @@ Do this only with the builder at the arm, with a hand near STOP. In a coding ses
 `so101-green` is the training set's follower. Its rules are in `AGENTS.md` → "Hard rules". It has the same tools and limits as the white arm: `uv run --extra so101 lab-os serve --arm so101-green --speed 0.3`.
 - **Close LeLab first,** and stop any recording or training run. If another program has the green port open, the brain refuses with a sentence that names it, and opens nothing.
 - **The calibration:** lab-os drives with its own copy of the training calibration (`calibration/so101-green/`, `calibration/so101-green-leader/`). It refuses if the copy is different from the training file (the sentence gives the `cp` command), or if the motors hold a different calibration.
-- **Name it:** the green arm is never the default arm. With two arms, the tools drive it when they name it. To only read it: `uv run --extra so101 python -m lab_os.plugins.so101.driver so101-green --watch`.
+- **A person opens it:** the brain opens the green arm by itself only beside another arm at the start, as the left hand's arm. Else, select it on Arm Control, or give it to an AI task. An AI tool cannot open it. When it is open, the tools name it. To only read it: `uv run --extra so101 python -m lab_os.plugins.so101.driver so101-green --watch`.
 - When the brain connects, it writes LeRobot's usual settings (PID gains, acceleration, the gripper's current limit) to the motors, as LeLab does. Never IDs, baud rate, firmware or calibration.
 
 ## Looking through a camera

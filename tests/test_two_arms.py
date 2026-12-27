@@ -10,6 +10,7 @@ from lab_os.kinematics import kinematics_for
 from lab_os.robots.fake import FakeArm
 from lab_os.speeds import LIMITS
 from lab_os.teleop import cli as teleop_cli
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.mapping import ClutchMapper, MappingConfig
 from lab_os.teleop.messages import parse_frame, parse_joint_frame
@@ -49,18 +50,17 @@ def arm_loop(arm, inputs, hand):
 
 
 def two_arms():
-    """As `lab-os serve --left-arm` builds them: one input, the left loop inside the right."""
+    """As `lab-os serve --left-arm` builds them (`lab_os.teleop.arms.Arms`): one input."""
     inputs = InputState()
     right = arm_loop(FakeArm(name="fake-arm"), inputs, "right")
-    right.left = arm_loop(FakeArm(name="fake-left"), inputs, "left")
-    right.left.is_left = True
-    return right, right.left
+    arms = Arms(right, arm_loop(FakeArm(name="fake-left"), inputs, "left"))
+    return arms.right, arms.left
 
 
 def feed(right, raw, now):
     right.inputs.update(parse_frame(raw), now=now)
-    right.step(now, DT)
-    right.left.step(now, DT)
+    for loop in right.group:
+        loop.step(now, DT)
 
 
 def pan(loop):
@@ -163,8 +163,7 @@ def test_an_estimated_position_holds_only_its_own_arm(side):
     for _ in range(40):
         now += DT
         feed(right, frame(**gap), now)
-    s = right.status()
-    arm = s if side == "right" else s["left_arm"]
+    arm = (right if side == "right" else left).status()
     assert arm["frozen"] and arm["needs_release"]
     assert not other.frozen and other.mapper.engaged
 
@@ -196,9 +195,9 @@ def test_jogging_moves_only_the_right_arm():
 
 def test_speed_and_the_1to1_switch_reach_the_left_arm():
     right, left = two_arms()
-    right.set_speed(0.3)
+    right.group.set_speed(0.3)
     assert left.speed_scale == 0.3
-    right.use_one_to_one(False)  # another venue
+    right.group.use_one_to_one(False)  # another venue
     assert not left.one_to_one and left.relative_cap() is None
 
 
@@ -207,11 +206,11 @@ def test_each_arm_stops_at_its_own_limit():
     right, left = two_arms()
     LIMITS.set_max(right.arm.name, 0.3)
     LIMITS.set_max(left.arm.name, 0.8)
-    assert right.set_speed(1.0) == 0.8
+    assert right.group.set_speed(1.0) == 0.8
     assert (right.speed_scale, left.speed_scale) == (0.3, 0.8)
-    s = right.status()
+    s = right.group.status()
     assert (s["speed_scale"], s["max_speed_scale"]) == (0.8, 0.8)
-    assert s["one_to_one_deg_per_s"] == 54 and s["left_arm"]["one_to_one_deg_per_s"] == 144
+    assert s["one_to_one_deg_per_s"] == 54 and left.part()["one_to_one_deg_per_s"] == 144
     LIMITS.set_max(right.arm.name, 1.0)  # a higher limit moves no arm faster
     assert (right.speed_scale, left.speed_scale) == (0.3, 0.8)
     LIMITS.set_master(0.2)
@@ -222,11 +221,11 @@ def test_both_arms_have_1_to_1_and_the_mode_reaches_the_left_arm():
     right, left = two_arms()
     assert right.modes() == left.modes() == ["relative", "one_to_one"]
     assert left.relative_cap() == right.relative_cap() is not None
-    right.set_mode("one_to_one")
+    right.group.set_mode("one_to_one")
     assert left.mapper.config.mode == "one_to_one"
-    s = right.status()["left_arm"]
+    s = left.part()
     assert s["mode"] == "one_to_one" and s["one_to_one"] is False and "capture_cm" in s
-    right.use_one_to_one(False)  # a venue without 1:1: both back to relative
+    right.group.use_one_to_one(False)  # a venue without 1:1: both back to relative
     assert left.mapper.config.mode == "relative"
 
 
@@ -234,7 +233,7 @@ def test_the_left_hand_grabs_the_left_gripper_in_1_to_1():
     """1:1: the left clutch engages only with the left hand at the left gripper (positions from
     the left 3D arm's base), and the gripper then goes where the hand goes."""
     right, left = two_arms()
-    right.set_mode("one_to_one")
+    right.group.set_mode("one_to_one")
     kin = left.mapper.kinematics
     tip = kin.fk(left.arm.read_joints())[0]  # arm axes: x forward, y left, z up
 
@@ -263,12 +262,13 @@ def test_the_left_hand_grabs_the_left_gripper_in_1_to_1():
 
 def test_status_has_the_left_arm():
     right, left = two_arms()
-    s = right.status()
-    assert s["left_arm"]["name"] == "fake-left"
-    assert s["left_arm"]["frozen"] is False and s["left_arm"]["connected"] is True
-    assert set(s["left_arm"]) >= {"clutch", "needs_release", "joints", "limits", "problem"}
-    alone = arm_loop(FakeArm(), InputState(), "right")
-    assert alone.status()["left_arm"] is None
+    first, second = right.group.status()["arms"]
+    assert (first["name"], first["hand"]) == ("fake-arm", "right")
+    assert (second["name"], second["hand"]) == ("fake-left", "left")
+    assert second["frozen"] is False and second["connected"] is True
+    assert set(second) >= {"clutch", "needs_release", "joints", "limits", "problem"}
+    alone = Arms(arm_loop(FakeArm(), InputState(), "right"))
+    assert [a["hand"] for a in alone.status()["arms"]] == ["right"] and alone.left is None
 
 
 def test_a_failed_stop_of_the_left_arm_is_not_confirmed_until_a_second_stop_works():
@@ -285,10 +285,10 @@ def test_a_failed_stop_of_the_left_arm_is_not_confirmed_until_a_second_stop_work
     left.stop()
     s = right.status()
     assert s["frozen"] and not s["stop_failed"] and right.arm.stopped
-    assert s["left_arm"]["frozen"] and s["left_arm"]["stop_failed"]
+    assert left.status()["frozen"] and left.status()["stop_failed"]
     left.arm.stop = works
     left.stop()
-    assert not right.status()["left_arm"]["stop_failed"] and left.arm.stopped
+    assert not left.status()["stop_failed"] and left.arm.stopped
 
 
 def test_close_arms_lets_go_of_both_even_if_the_first_fails():
@@ -302,7 +302,7 @@ def test_close_arms_lets_go_of_both_even_if_the_first_fails():
 
     right.arm.stop = broken
     with pytest.raises(OSError):
-        teleop_cli.close_arms(right)
+        teleop_cli.close_arms(right.group)
     assert closed == ["right", "left"]
 
 
@@ -353,19 +353,19 @@ def args(**kw):
 
 
 def test_left_arm_fake_is_a_second_software_arm():
-    loop = teleop_cli.make_loop(args(left_arm="fake"))
+    arms = teleop_cli.make_arms(args(left_arm="fake"))
     try:
-        assert loop.arm.name == "fake-arm" and loop.left.arm.name == "fake-left"
-        assert loop.mapper.config.hand == "right" and loop.left.mapper.config.hand == "left"
-        assert loop.left.is_left and loop.left.inputs is loop.inputs
+        assert arms.names() == ["fake-arm", "fake-left"]
+        assert (arms.right.hand, arms.left.hand) == ("right", "left")
+        assert arms.left.inputs is arms.right.inputs is arms.inputs
     finally:
-        teleop_cli.close_arms(loop)
-    assert teleop_cli.make_loop(args()).left is None
+        teleop_cli.close_arms(arms)
+    assert teleop_cli.make_arms(args()).left is None
 
 
 def test_the_same_arm_twice_is_refused():
     with pytest.raises(SystemExit, match="that's --arm too"):
-        teleop_cli.make_loop(args(arm="so101-white", left_arm="so101-white"))
+        teleop_cli.make_arms(args(arm="so101-white", left_arm="so101-white"))
 
 
 def test_the_left_arm_gets_the_same_checks_as_the_first(monkeypatch):
@@ -382,7 +382,7 @@ def test_the_left_arm_gets_the_same_checks_as_the_first(monkeypatch):
 
     monkeypatch.setattr(teleop_cli, "_open_arm", watched)
     with pytest.raises(SystemExit, match="not an arm lab-os can drive here"):
-        teleop_cli.make_loop(args(left_arm="so101-green-leader"))
+        teleop_cli.make_arms(args(left_arm="so101-green-leader"))
     assert closed == ["fake-arm"]
 
 
@@ -418,9 +418,8 @@ def brain_app(right):
 async def test_the_shutdown_warning_names_both_arms(aiohttp_client):
     inputs = InputState()
     right = arm_loop(LimpArm(name="so101-white"), inputs, "right")
-    right.left = arm_loop(LimpArm(name="so101-green"), inputs, "left")
-    right.left.is_left = True
-    client = await aiohttp_client(brain_app(right))
+    left = arm_loop(LimpArm(name="so101-green"), inputs, "left")
+    client = await aiohttp_client(brain_app(Arms(right, left)))
     r = await (await client.get("/api/shutdown")).json()
     assert "so101-white and so101-green go limp" in r["warning"]
 
@@ -432,14 +431,15 @@ async def test_the_status_report_and_api_have_the_left_arm(aiohttp_client):
     right, left = two_arms()
     app = brain_app(right)
     r = lab_status(app)
-    assert r["arm"]["left_arm"] == {"name": "fake-left", "connected": True, "held_still": False}
+    other = {"name": "fake-left", "connected": True, "hand": "left", "held_still": False}
+    assert r["arm"]["other_arms"] == [other]
     left.arm_connected, left.arm_problem = False, "its USB was unplugged"
     assert any(w.startswith("fake-left is disconnected") for w in lab_status(app)["warnings"])
     client = await aiohttp_client(app)
     s = await (await client.get("/api/status")).json()
-    assert s["left_arm"] == {"name": "fake-left", "connected": False}
+    assert s["arms"][1] == {"name": "fake-left", "connected": False, "hand": "left"}
     alone = brain_app(arm_loop(FakeArm(), InputState(), "right"))
-    assert "left_arm" not in lab_status(alone)["arm"]
+    assert "other_arms" not in lab_status(alone)["arm"]
 
 
 def test_a_venue_switch_reaches_the_left_arm():

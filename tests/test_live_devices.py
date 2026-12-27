@@ -263,7 +263,6 @@ def test_a_quest_by_its_teleop_page_and_an_arm_in_use(monkeypatch):
     monkeypatch.setattr(live_devices_api, "users_of", lambda port: ["lelab (pid 42)"])
 
     class Loop:
-        left = None
         arm = Device("fake-arm", "fake")
         arm_connected = True
 
@@ -273,7 +272,7 @@ def test_a_quest_by_its_teleop_page_and_an_arm_in_use(monkeypatch):
 
     quest_ua = "Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/157"
     app = {
-        server.LOOP: Loop(),
+        server.ARMS: [Loop()],
         server.HUB_DEVICES: Hub(),
         LINKS: {
             1: {"remote": "192.168.8.180", "agent": quest_ua, "device": ""},

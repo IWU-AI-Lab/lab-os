@@ -23,7 +23,7 @@ from lab_os.hub.room import set_up
 from lab_os.hub.screen_locks import FULL, VISITOR
 from lab_os.hub.screens import ScreensDesk
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
-from lab_os.teleop.server import LOOP
+from lab_os.teleop.server import ARMS
 
 VIEWS = {
     "teleop": "Arm Control",
@@ -201,7 +201,7 @@ async def opens(hub, ws, page="cameras") -> str:
 
 async def test_arm_control_open_is_not_driving_and_a_held_grip_is(aiohttp_client):
     app, client, ws = await arm_client(aiohttp_client)
-    hub, name = app[HUB_DEVICES], app[LOOP].arm.name
+    hub, name = app[HUB_DEVICES], app[ARMS].right.arm.name
     arm = await client.ws_connect("/ws", headers=at(QUEST))
     await arm.send_json(FRAME)  # Arm Control is open: it has control, and nobody drives
     await settle(client)

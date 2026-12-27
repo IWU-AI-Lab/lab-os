@@ -11,7 +11,7 @@ import pytest
 from lab_os import REPO_ROOT, config, settings
 from lab_os.robots.fake import FakeArm
 from lab_os.speeds import LIMITS
-from lab_os.teleop.cli import make_loop
+from lab_os.teleop.cli import make_arms
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools.robot import AiLimits, Refused, RobotTools
 from lab_os.venues import load_venue
@@ -78,7 +78,7 @@ def test_a_venue_with_the_old_speed_keys_starts_and_the_log_says_it_once(home, c
         "name: home\nactive_devices: [fake-arm]\nmotion_allowed: true\npublic: true\n"
         "max_speed_scale: 0.3\none_to_one_max_deg_per_s: 180\nlimits:\n  speed_cap: off\n"
     )
-    loop = make_loop(loop_args())
+    loop = make_arms(loop_args()).right
     load_venue("home")
     said = [r.getMessage() for r in caplog.records if "not used any more" in r.getMessage()]
     assert len(said) == 1
@@ -113,21 +113,21 @@ def test_teleop_gets_the_limits_and_the_floor(home):
     LIMITS.load("home")
     LIMITS.set_max("fake-arm", 0.3)
     LIMITS.__init__()  # the next start of the brain
-    loop = make_loop(loop_args())
+    loop = make_arms(loop_args()).right
     assert loop.limit == 0.3 and loop.speed_scale == 0.3
     assert loop.follow_deg_per_s == 180 and loop.one_to_one
     assert loop.mapper.config.floor_m == 0.01
     assert loop.set_speed(0.9) == 0.3
-    assert make_loop(loop_args(speed=0.8)).speed_scale == 0.3  # --speed: up to the limit
-    assert make_loop(loop_args(speed=0.2)).speed_scale == 0.2
+    assert make_arms(loop_args(speed=0.8)).right.speed_scale == 0.3  # --speed: up to the limit
+    assert make_arms(loop_args(speed=0.2)).right.speed_scale == 0.2
 
 
 def test_teleop_with_the_floor_off(home):
     write_venue(home, "  floor: off\n")
-    loop = make_loop(loop_args())
+    loop = make_arms(loop_args()).right
     assert loop.speed_scale == 0.5 and loop.set_speed(0.9) == 0.9
     assert loop.mapper.config.floor_m == -math.inf
-    assert make_loop(loop_args(speed=0.8)).speed_scale == 0.8
+    assert make_arms(loop_args(speed=0.8)).right.speed_scale == 0.8
 
 
 # ---------- the AI tools ----------
@@ -215,5 +215,5 @@ def test_the_floor_is_the_same_for_the_ai_tools_and_teleop(monkeypatch):
     for name in ("lab", "visit-day"):
         v = load_venue(name, config.DEFAULT_DIR)
         assert v.floor_cm == 0.8 and AiLimits.from_venue(v).min_z_cm == 0.8
-    loop = make_loop(loop_args(venue="lab"))  # the fake arm stands on the table
+    loop = make_arms(loop_args(venue="lab")).right  # the fake arm stands on the table
     assert loop.mapper.config.floor_m == pytest.approx(0.008)

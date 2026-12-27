@@ -4,6 +4,8 @@
 /* the arm big on the left, the controls in a column on the right (it scrolls by itself, so the bar
    with STOP stays in view); stacked on a narrow or upright screen */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 25rem); gap: 1rem; min-height: 0; }
+/* Arm Control's hand lists take their own row over the two columns (issue #784) */
+.split:has(> .hand-lists:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
 .side { display: flex; flex-direction: column; gap: 1rem; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .side > .card { flex: none; }
 .side > .grow-card { flex: 1 0 8rem; }

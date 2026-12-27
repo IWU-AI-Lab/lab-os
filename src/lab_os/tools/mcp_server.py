@@ -30,6 +30,7 @@ from lab_os.permissions import PERMISSIONS, REQUEST, AiRequest, ai_request
 from lab_os.plugins.base import WhichRobot, which_robot
 from lab_os.robots.profiles import ARM_SKILLS
 from lab_os.stops import MARKS, STOP_ENDED
+from lab_os.tools.arm_tools import ArmTools
 from lab_os.tools.calllog import PROGRAM, CallLog
 from lab_os.tools.program import (
     DEFAULT_LIMIT_S,
@@ -123,10 +124,13 @@ check the pictures, then pick it in the next with the same variables. preview_mo
 or a path with nothing moved (also inside a program): use it before a long or near-the-table path.
 Each move's before and after camera pictures are in the result's "pictures" (files).
 
-Two arms at once: arm_status lists "other_arms"; give a tool's `arm` to drive another one (the
-first arm is the default). A program does not guess: when more than one connected robot can do a
-call, name the robot in it (arm= or robot=), else the program ends and lists the names. An AI task
-moves only its own robot. The hub's buttons are tools too: hub_screens and open_on_device ("Open
+Several arms: arm_status lists "other_arms". When more than one arm is connected, give the arm's
+name in `arm` in each call: a call without it is refused, and the answer names the arms. Only one
+arm moves at a time: a move is refused while an AI moves another arm, or while a person drives one.
+Nothing keeps two arms apart: look where the other arms are before you move near them. In a program
+too, when more than one connected robot can do a call, name the robot in it (arm= or robot=), else
+the program ends and lists the names. An AI task moves only its own robot.
+The hub's buttons are tools too: hub_screens and open_on_device ("Open
 on…"), bring_back, set_up_the_room, list_settings and change_setting, change_device_setting,
 visitor_mode, quest_view, say_aloud, teleop_speed and teleop_mode, wave_arm, restart_lab_os and
 shut_down_lab_os (only when asked). set_max_speed changes a robot's Max Speed, the limit of its
@@ -266,31 +270,24 @@ class LabServer(MCPServer):
 
 
 def create_mcp_server(
-    tools: RobotTools,
+    tools: ArmTools | RobotTools,
     project: ProjectTools | None = None,
-    other_arms: Callable[[], list[RobotTools]] = list,
     more_robots: Callable[[], list[ProgramRobot]] = list,
     sessions: ProgramSessions | None = None,
     more_instructions: list[str] | tuple[str, ...] = (),
 ) -> LabServer:
-    """`tools`: the first arm's (the default); `other_arms`: the tools of every other connected
-    arm (two arms at once), reached by naming the arm (quick job 80). `more_robots`: the other
+    """`tools`: every open arm's, reached by the arm's name (issue #784). `more_robots`: the other
     robots a program may drive (the robot plug-ins', the Raspbot's); `sessions`: the program
     sessions (the AI Control page shows them and ends them). `more_instructions`: the robot
     plug-ins' lines in the instructions."""
     # each robot plug-in that is on adds its lines (`RobotPlugin.instructions`, issue #477)
+    tools = ArmTools.of(tools)
     text = "\n\n".join([INSTRUCTIONS.rstrip(), *more_instructions]) + "\n"
     server = LabServer(name="lab-os", instructions=text, calls=tools.calls)
     server.mcp_sessions = tools.mcp_sessions  # they hear about an arm plugged in later (issue #728)
     if project:
         add_project_tools(server, project, tools.calls)
     sessions = sessions if sessions is not None else ProgramSessions()
-
-    def pick(arm: str | None) -> RobotTools:
-        for t in other_arms():
-            if arm and t.arm.name == arm:
-                return t
-        return tools
 
     def robot_of(tool: str, args: dict) -> str:
         """The one robot that a move tool is for: an arm's by its name, a plug-in's by its
@@ -299,28 +296,31 @@ def create_mcp_server(
             title, names = server.plugin_tools[tool]
             return which_robot(names, args.get("robot"), title)
         arm = tool in ARM_SKILLS or tool in (SEARCH, WAVE)
-        return pick(args.get("arm")).name if arm else ""
+        return tools.pick(args.get("arm")).name if arm else ""
 
     server.robot_of = robot_of
 
     def robots() -> list[ProgramRobot]:
-        """What a program may drive: the arms (the default first), then the other robots."""
-        return [tools, *other_arms(), *more_robots()]
+        """What a program may drive: the arms, then the other robots."""
+        return [*tools, *more_robots()]
+
+    def _moving(tool: str) -> str | None:
+        """`stop` without a name is for the arm that an AI moves now."""
+        return tools.arms.moves_another("") or None if tool == "stop" else None
 
     async def run(tool: str, **args) -> dict:
         args = {k: v for k, v in args.items() if v is not None}
         try:
-            result = await pick(args.get("arm")).call(tool, **args)
+            mine = tools.pick(args.get("arm") or _moving(tool), args.get("camera"))
+        except WhichRobot as e:
+            tools.calls.write(tool, args, "refused", str(e))
+            raise ToolError(f"Refused: {e}") from e
+        try:
+            result = await mine.call(tool, **args)
         except Refused as e:
-            others = [t.arm.name for t in other_arms()]
-            more = f" (other arms: {', '.join(others)})" if others else ""
-            raise ToolError(f"Refused: {e}{more}") from e
+            raise ToolError(f"Refused: {e}") from e
         if tool == "arm_status":
-            result["other_arms"] = [
-                t.arm.name for t in other_arms() if t is not pick(args.get("arm"))
-            ]
-            if pick(args.get("arm")) is not tools:
-                result["other_arms"].append(tools.arm.name)
+            result["other_arms"] = [t.name for t in tools if t is not mine]
         return result
 
     @server.tool(annotations=READ)
@@ -329,7 +329,7 @@ def create_mcp_server(
         position (cm) and tool angle, joint limits, who has control (free / teleop / ai), whether
         it's held still, whether this venue allows motion, the per-call limits, and the robot's
         profile: "robot", "skills" (the move tools it has; others are refused), "reach_cm"
-        and "cameras". `arm`: the lab-os name (default: the connected arm)."""
+        and "cameras". `arm`: its lab-os name (not needed when one arm is connected)."""
         return await run("arm_status", arm=arm)
 
     @server.tool(annotations=READ)

@@ -9,6 +9,7 @@
 // and a slower device showed the empty frame while it decoded (a flicker, a few times a second).
 //   initCams(link)        the teleop page; does nothing where the brain has no cameras API (lab-os-teleop)
 //   pauseCams(true|false) the page's VR or AR session starts or ends
+import { armNames } from "/web/stops.js";
 
 const EVERY_MS = 250, WATCH_MS = 500, AFTER_ERROR_MS = 3000, PAUSED_MS = 500;
 let paused = false;
@@ -82,7 +83,7 @@ export function initCams(link, tries = 50) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) start(); else running++; });
   link.on("status", (s) => {
     drives = s.control === "you";
-    const name = s.arm?.name ?? null;
+    const name = armNames(s).join(" "); // the arm of each hand
     if (name !== arm) { arm = name; load(); } // another arm (one plugged in later): its cameras
   });
   load();

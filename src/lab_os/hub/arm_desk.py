@@ -18,6 +18,8 @@ The assistant says only what is true (issue #693): at the start, that the arm be
 the cube. At the end, the brain shows and says the result on the screen that asked (`tell`): the
 cube is held out, or it did not work and why, in one sentence. "Let go" is offered only when the
 arm holds the cube.
+With more than one arm connected, the assistant names the arm (issue #784): a call without a name is
+refused, and the answer names the arms. "Let go" is for the arm that holds the cube.
 Every move is a robot tool call (lab_os.tools.robot): the same checks as an AI tool's (the soft
 limits, the per-call steps, the floor, the arm's Speed, one controller at a time), on the AI
 Control page. STOP ends the whole request at any step, also while it waits for a picture: no
@@ -39,8 +41,10 @@ from lab_os import config
 from lab_os.ai.tools import REPLACED, STOPPED
 from lab_os.new_arm import NEW_ARM
 from lab_os.permissions import PERMISSIONS, no_question
+from lab_os.plugins.base import WhichRobot
 from lab_os.stops import MARKS
 from lab_os.tools import colour_search
+from lab_os.tools.arm_tools import ArmTools
 from lab_os.tools.robot import ENDED, Refused, RobotTools
 
 log = logging.getLogger(__name__)
@@ -114,7 +118,7 @@ def _cameras(names: list[str]) -> str:
 
 
 class ArmDesk:
-    """The assistant's arm tools. `robot`: the brain's robot tools; `setup()`:
+    """The assistant's arm tools. `robot`: every open arm's robot tools (or one arm's); `setup()`:
     config/handover.yaml; `say(text)`: say a sentence aloud, for a STOP that comes after the answer;
     `tell(text, screen)`: show and say a sentence on the screen that asked (the hand-over's result,
     issue #693)."""
@@ -124,17 +128,19 @@ class ArmDesk:
 
     def __init__(
         self,
-        robot: RobotTools,
+        robot: ArmTools | RobotTools,
         setup: Callable[[], HandOver] = load,
         say: Callable[[str], Awaitable[object]] | None = None,
         tell: Callable[[str, object], Awaitable[object]] | None = None,
     ):
-        self.robot, self.setup, self.say = robot, setup, say
+        self.arms = ArmTools.of(robot)
+        self.robot = self.arms.right  # the arm of the request that runs, or of the last one
+        self.setup, self.say = setup, say
         self.tell = tell
         self.screen = None  # the screen that asked for the running request
         self.task: asyncio.Task | None = None
         self.doing = ""  # what the running move is doing, for "still busy"
-        self.holding = False  # holding the cube out at the hand-over pose
+        self.holding = False  # `robot` holds the cube out at the hand-over pose
         self._handed: dict[str, int] | None = (
             None  # the STOPs when a person permitted the hand-over
         )
@@ -147,11 +153,16 @@ class ArmDesk:
     def tools(self, local: bool) -> list[dict]:
         if not self.allowed(local):
             return []
-        poses = sorted(self.robot.poses)
+        poses = sorted({p for r in self.arms for p in r.poses})
+        # with one arm connected, there is no name to give
+        names = [r.name for r in self.arms if r.connected]
+        named = {"type": "string", "enum": names, "description": "the arm's name"}
+        which = {"arm": named} if len(names) > 1 else {}
+        any_arm = {"type": "object", "properties": which, "required": list(which)}
         pose = {
             "type": "object",
-            "properties": {"pose": {"type": "string", "enum": poses}},
-            "required": ["pose"],
+            "properties": {"pose": {"type": "string", "enum": poses}} | which,
+            "required": ["pose", *which],
         }
         return [
             _tool(
@@ -170,6 +181,7 @@ class ArmDesk:
                 "can't, the result says why: "
                 "tell the person. Use it when someone asks you to hand them, give them or fetch "
                 "the cube. The brain tells the person the result when the arm is done.",
+                any_arm,
             ),
             _tool(
                 LET_GO,
@@ -188,6 +200,10 @@ class ArmDesk:
         if self.task and not self.task.done():
             return f"Error: the arm is still {self.doing}. Wait, or press STOP.", []
         try:
+            self.robot = self._which(name, arguments)
+        except WhichRobot as e:
+            return f"Error: {e} Ask the person which arm.", []
+        try:
             self.robot._check_can_move(None, asked=False)
         except Refused as e:
             return f"Error: the arm can't move now: {e}. Say so kindly.", []
@@ -203,6 +219,19 @@ class ArmDesk:
                     return REPLACED, []
                 self.last = "stopped by STOP"
                 return STOPPED, []
+
+    def _which(self, name: str, arguments: str) -> RobotTools:
+        """The arm that this call is for. Raises WhichRobot."""
+        if name == LET_GO:
+            return self.robot  # the one that holds the cube
+        try:
+            asked = json.loads(arguments or "{}").get("arm")
+        except (ValueError, AttributeError):
+            asked = None
+        robot = self.arms.pick(str(asked) if asked else None)
+        if self.holding and robot is not self.robot:
+            raise WhichRobot(f"{self.robot.name} holds the cube out now: let go of it first.")
+        return robot
 
     async def _permitted(self, name: str, arguments: str) -> str:
         """Run it when the arm's AI mode permits it: in Ask, after a person's yes."""

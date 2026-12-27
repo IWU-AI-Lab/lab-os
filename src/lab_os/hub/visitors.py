@@ -59,16 +59,16 @@ def spoken_name(name: str, kind: str) -> str:
 
 
 def robots_here(
-    registry: Registry, driven: str, driven_connected: bool, exists=lambda p: Path(p).exists()
+    registry: Registry, open_arms: set[str], exists=lambda p: Path(p).exists()
 ) -> list[str]:
-    """The robot arms really plugged in now, by device-list name: the one the brain drives (while
-    it's connected) and any other arm whose serial port is there. Leaders, cameras and the
-    software arm aren't robots here."""
+    """The robot arms really plugged in now, by device-list name: those that the
+    brain has open (`open_arms`, connected) and any other arm whose serial port is there. Leaders,
+    cameras and the software arm aren't robots here."""
     out = []
     for d in registry.devices.values():
         if d.kind not in plugins.arm_kinds():
             continue
-        if (d.name == driven and driven_connected) or any(exists(p) for p in d.ports):
+        if d.name in open_arms or any(exists(p) for p in d.ports):
             out.append(d.name)
     return out
 

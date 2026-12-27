@@ -26,7 +26,7 @@ from lab_os.ai.chat import Conversation
 from lab_os.ai.spend import SpendLog
 from lab_os.devices import Device, Registry
 from lab_os.hub import arm_desk, chat_api
-from lab_os.hub.server import AI_TASK, BRAIN, LOOP, TOOLS, create_brain_app
+from lab_os.hub.server import AI_TASK, ARMS, BRAIN, TOOLS, create_brain_app
 from lab_os.permissions import (
     ALL_ROBOTS,
     ASK,
@@ -73,7 +73,7 @@ async def lab(aiohttp_client):
     app = make_app(robots={"raspbot": [car]}, plugins=on, local_control_only=True)
     client = await aiohttp_client(app)
     server = app[BRAIN].chat.tools.server
-    return SimpleNamespace(app=app, client=client, car=car, loop=app[LOOP], server=server)
+    return SimpleNamespace(app=app, client=client, car=car, loop=app[ARMS].right, server=server)
 
 
 class ClientContext(Context):
@@ -209,18 +209,18 @@ async def test_a_task_ends_only_when_its_own_robot_is_taken_away(
     steps = [call("move_joints", joints={"shoulder_pan": 25}, relative=True)]
     app, task = task_app(setup_for(await aiohttp_server(scripted(steps, []))))
     client = await aiohttp_client(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     app[srv.DRIVE_FROM].add(HERE, [arm, CAR])
-    app[LOOP].speed_scale = 0.1
+    app[ARMS].right.speed_scale = 0.1
     body = {"task": "Turn", "model": "arm", "robot": arm}
     assert (await client.post("/api/ai-task/start", json=body)).status == 200
-    await until(lambda: app[LOOP].motion is not None)
+    await until(lambda: app[ARMS].right.motion is not None)
     await drive(client, CAR, False)
     await asyncio.sleep(0.2)
-    assert task.running and app[LOOP].motion is not None
+    assert task.running and app[ARMS].right.motion is not None
     await drive(client, arm, False)
     assert (await ended(task, within_s=2))["message"].startswith("May drive was taken away")
-    assert app[LOOP].motion is None and app[LOOP].stops == 0
+    assert app[ARMS].right.motion is None and app[ARMS].right.stops == 0
 
 
 def test_with_one_of_two_arms_a_page_drives_only_that_one():
@@ -348,7 +348,7 @@ async def test_nobody_answers(lab, ai_modes, monkeypatch):
     move = asyncio.create_task(as_client(lab.server, "s1")("move_joints", **TURN))
     await until(lambda: ai_modes.questions)
     # nothing is reserved while the question waits: a person can drive
-    assert lab.app[TOOLS].who_has_control() == "free" and lab.loop.motion is None
+    assert lab.app[TOOLS].right.who_has_control() == "free" and lab.loop.motion is None
     with pytest.raises(Exception, match=NO_ANSWER):
         await move
     assert not ai_modes.questions and lab.loop.last_command is None
@@ -578,9 +578,9 @@ async def assistant(aiohttp_server, aiohttp_client, tmp_path, key):
     script, seen = deque(), []
     setup = setup_for(await aiohttp_server(ai_service(script, seen)))
     chat = Conversation(Assistant(), SpendLog(tmp_path / "spend"), setups=lambda: {"main": setup})
-    arm = make_app()[LOOP].arm
+    arm = make_app()[ARMS].right.arm
     app = create_brain_app(
-        srv.TeleopLoop(arm=arm, inputs=make_app()[LOOP].inputs),
+        srv.TeleopLoop(arm=arm, inputs=make_app()[ARMS].right.inputs),
         Venue("v", (ARM,), True),
         chat=chat,
         robots={"raspbot": [RaspbotDesk(FakeRaspbot(distance_mm=1000))]},
@@ -640,13 +640,13 @@ async def test_the_task_panels_start_is_the_yes_and_read_only_starts_nothing(
     ]
     app, task = task_app(setup_for(await aiohttp_server(scripted(steps, []))))
     client = await aiohttp_client(app)
-    arm = app[TOOLS].name
+    arm = app[TOOLS].right.name
     body = {"task": "Turn", "model": "arm", "robot": arm}
     async with answering(ai_modes) as asked:
         assert (await client.post("/api/ai-task/start", json=body)).status == 200
         assert (await ended(task))["result"] == "done"
         assert asked == []
-        moves = [e["tool"] for e in app[TOOLS].calls.entries if e["outcome"] == "ok"]
+        moves = [e["tool"] for e in app[TOOLS].right.calls.entries if e["outcome"] == "ok"]
         assert {"move_joints", "gripper"} <= set(moves)
     ai_modes.set_mode(arm, READ_ONLY)
     r = await client.post("/api/ai-task/start", json=body)
@@ -654,7 +654,7 @@ async def test_the_task_panels_start_is_the_yes_and_read_only_starts_nothing(
 
 
 async def test_the_arm_tools_ask_once_and_let_go_is_the_same_task(ai_modes, lab, monkeypatch):
-    desk = arm_desk.ArmDesk(lab.app[TOOLS])
+    desk = arm_desk.ArmDesk(lab.app[TOOLS].right)
 
     async def hand_over():
         desk.holding = True

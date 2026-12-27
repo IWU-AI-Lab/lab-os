@@ -94,6 +94,11 @@ async function loadXarm(style) {
   roll.rotation.z = Math.PI / 2;
   robot.links.xarm_2_link.add(roll);
   const fingers = addGripper(roll);
+  // the gripper point (lab_os/kinematics.py: `tool` = roll 45 mm + 100 mm): the headset draws 1:1's ball there
+  const point = new THREE.Object3D();
+  point.name = "gripper_frame_link";
+  point.position.z = 0.1;
+  roll.add(point);
 
   const joints = {};
   for (const [name, [urdfName, sign, zero]] of Object.entries(XARM_JOINTS)) {

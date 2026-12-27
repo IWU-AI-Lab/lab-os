@@ -54,7 +54,7 @@ def moved(app) -> list[tuple[str, str]]:
     """The arm and the outcome of each move that the brain logged."""
     return [
         (e["args"].get("arm"), e["outcome"])
-        for e in app[TOOLS].calls.entries
+        for e in app[TOOLS].right.calls.entries
         if e["tool"] == "move_joints"
     ]
 
@@ -66,7 +66,7 @@ def pans(app) -> list[float]:
 def program_errors(app) -> list[str]:
     return [
         e["result"]["error"]
-        for e in app[TOOLS].calls.entries
+        for e in app[TOOLS].right.calls.entries
         if e["tool"] == "run_program" and e["outcome"] == "error"
     ]
 

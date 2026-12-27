@@ -1,7 +1,7 @@
 // Desktop 3D view: scene, camera, orbit controls, lights, floor grid. Holds one ArmModel for each arm:
-// the "right" one (the brain's first arm) where it always was, and with two arms at once the "left"
-// one LEFT_OFFSET_M to its left (a fixed spot: the desktop doesn't know where the real arms stand),
-// on a floor grid that is under both arms.
+// place 0 (the right hand's arm) where it always was, and each next one (the left hand's, then the
+// others) LEFT_OFFSET_M further to the left (fixed spots: the desktop doesn't know where the real arms
+// stand), on a floor grid that is under all of them.
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { drawRes } from "/web/screen.js";
@@ -20,20 +20,20 @@ export function createArmView(container, { fromFront = false } = {}) {
   const sun = new THREE.DirectionalLight(color("arm3d.sun"), 1.6);
   sun.position.set(0.6, 1.2, 0.8);
   scene.add(sun);
-  // the floor grid: 0.6 m under one arm; with two arms a wider one under both (quick job 119), 5 cm cells
+  // the floor grid: 0.6 m under one arm, wider under several (quick job 119), 5 cm cells
   let grid = null;
-  function setGrid(two) {
-    if (grid && grid.userData.two === two) return;
+  function setGrid(places) {
+    if (grid && grid.userData.places === places) return;
     if (grid) scene.remove(grid);
-    const size = two ? 1.2 : 0.6;
+    const size = places < 2 ? 0.6 : 0.4 * (places + 1);
     grid = new THREE.GridHelper(size, size / 0.05, color("arm3d.grid_center"), color("arm3d.grid"));
     grid.material.transparent = true;
     grid.material.opacity = 0.6;
-    grid.position.z = two ? -LEFT_OFFSET_M / 2 : 0; // the middle between the two arms
-    grid.userData.two = two;
+    grid.position.z = (-LEFT_OFFSET_M * (places - 1)) / 2; // the middle of the arms
+    grid.userData.places = places;
     scene.add(grid);
   }
-  setGrid(false);
+  setGrid(1);
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 10);
   // The arm faces +x. Show the gripper from the front on the SO-101 Monitor.
@@ -56,7 +56,8 @@ export function createArmView(container, { fromFront = false } = {}) {
   new ResizeObserver(resize).observe(container);
   resize();
 
-  const models = {}; // slot ("right" / "left") → ArmModel
+  const models = {}; // place (0, 1, 2, …) → ArmModel
+  const places = () => Math.max(1, ...Object.keys(models).map((n) => Number(n) + 1));
   renderer.setAnimationLoop(() => {
     controls.update(); // fires "change" while damping settles
     if (!dirty) return;
@@ -72,7 +73,7 @@ export function createArmView(container, { fromFront = false } = {}) {
     const size = box.getSize(new THREE.Vector3());
     const reach = Math.max(size.x, size.y, size.z, 0.25);
     const middle = box.getCenter(new THREE.Vector3());
-    const target = new THREE.Vector3(0.08, Math.min(size.y, reach) * 0.4, models.left ? middle.z : 0);
+    const target = new THREE.Vector3(0.08, Math.min(size.y, reach) * 0.4, places() > 1 ? middle.z : 0);
     const dir = camera.position.clone().sub(controls.target).normalize();
     const dist = (reach * 0.75) / Math.sin((camera.fov * DEG) / 2);
     controls.target.copy(target);
@@ -82,18 +83,18 @@ export function createArmView(container, { fromFront = false } = {}) {
 
   return {
     scene,
-    /** Show `model` for the arm in `slot` ("right", or "left" with two arms); null removes it. */
-    setModel(model, slot = "right") {
-      const old = models[slot];
+    /** Show `model` for the arm at `place` (0, 1, 2, … from right to left); null removes it. */
+    setModel(model, place = 0) {
+      const old = models[place];
       // frame again only when an arm type changes or an arm comes or goes, so user orbiting is kept
       const reframe = !old !== !model || (old && model && old.kind !== model.kind);
       if (old) scene.remove(old.object);
       if (model) {
-        models[slot] = model;
-        model.object.position.z = slot === "left" ? -LEFT_OFFSET_M : 0; // the robot's left is −z here
+        models[place] = model;
+        model.object.position.z = -LEFT_OFFSET_M * place; // the robot's left is −z here
         scene.add(model.object);
-      } else delete models[slot];
-      setGrid(!!models.left);
+      } else delete models[place];
+      setGrid(places());
       if (reframe) frame();
       dirty = true;
     },

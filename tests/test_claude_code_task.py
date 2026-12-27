@@ -22,7 +22,7 @@ from lab_os.ai.models import NoSetup, load_setups, load_task_order, pick, task_q
 from lab_os.ai.spend import SpendLog
 from lab_os.ai.task_loop import TaskRefused
 from lab_os.asker import DRIVE_TAKEN, Asker, AskingScreen, asked_by
-from lab_os.hub.server import BRAIN, LOOP, TOOLS
+from lab_os.hub.server import ARMS, BRAIN, TOOLS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.stops import AI, MARKS
 from lab_os.teleop.server import DRIVE_FROM
@@ -68,7 +68,7 @@ def brain(aiohttp_server, started, monkeypatch, tmp_path):  # noqa: F811
         b.app, b.task = task_app(CODE, raspbot, **limits)
         b.task.setups, b.task.order = lambda: b.setups, lambda: [*(chats or {}), "code"]
         b.client = await started(b.app)
-        b.arm, b.calls = b.app[TOOLS].name, b.app[TOOLS].calls
+        b.arm, b.calls = b.app[TOOLS].right.name, b.app[TOOLS].right.calls
         b.runs = lambda: fake_claude.runs(b.folder)
         b.did = lambda tool: [e for e in b.calls.entries if e["tool"] == tool]
         return b
@@ -145,7 +145,7 @@ async def test_another_key_and_an_unknown_tool_are_refused(brain):
     async with aiohttp.ClientSession() as s:
         for headers in ({}, {"Authorization": "Bearer another"}):
             assert (await s.post(run["server"]["url"], json=body, headers=headers)).status == 403
-    b.app[LOOP].stop()
+    b.app[ARMS].right.stop()
     await ended(b.task)
 
 
@@ -179,7 +179,7 @@ async def test_stop_ends_the_program_between_two_calls(brain):
     b = await brain([call("arm_status"), "hang"])
     b.task.start("Look", "code", b.arm)
     await until(lambda: b.runs() and b.runs()[0]["answers"])
-    b.app[LOOP].stop()
+    b.app[ARMS].right.stop()
     out = await ended(b.task, 1.0)
     assert out["result"] == "stopped" and not alive(b.runs()[0]["pid"])
 
@@ -192,7 +192,7 @@ async def test_a_call_right_after_stop_moves_nothing(brain):
     params = {"name": TURN["tool"], "arguments": TURN["args"]}
     body = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": params}
     async with aiohttp.ClientSession(headers=server["headers"]) as s:
-        b.app[LOOP].stop()
+        b.app[ARMS].right.stop()
         try:
             answer = await (await s.post(server["url"], json=body)).text()
         except aiohttp.ClientError:
@@ -206,7 +206,7 @@ async def test_stop_during_a_program_of_the_robot(brain):
     b = await brain([call("run_program", code=code), "hang"])
     b.task.start("Swing", "code", b.arm)
     await until(lambda: b.did("move_joints"))
-    b.app[LOOP].stop()
+    b.app[ARMS].right.stop()
     assert (await ended(b.task, 2.0))["result"] == "stopped"
     moves = len(b.did("move_joints"))
     await asyncio.sleep(0.5)
@@ -327,7 +327,7 @@ async def test_a_failed_robot_task_and_stop_do_not_go_to_the_next_one(brain):
     fake_claude.install(b.folder, ["hang"])
     b.task.start("Pick", "code", b.arm)
     await until(lambda: len(b.runs()) == 2)
-    b.app[LOOP].stop()
+    b.app[ARMS].right.stop()
     assert (await ended(b.task))["result"] == "stopped" and not b.seen["one"]
 
 

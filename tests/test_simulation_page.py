@@ -14,6 +14,7 @@ from lab_os.hub.hub_devices import HUB_DEVICES, HubDevices, NoPage
 from lab_os.hub.live_devices import SeenStore
 from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.robots.fake import FakeArm
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.venues import load_venue
 
@@ -43,9 +44,9 @@ def brain(sim_folder):
     white.connect()
     green.connect()
     loop = TeleopLoop(arm=white, inputs=InputState())
-    loop.left = TeleopLoop(arm=green, inputs=InputState())
+    arms = Arms(loop, TeleopLoop(arm=green, inputs=InputState()))
     return server.create_brain_app(
-        loop,
+        arms,
         load_venue(),
         internet=None,
         seen_devices=SeenStore(lambda: sim_folder / "seen.yaml"),
@@ -216,8 +217,8 @@ async def test_unplug_a_robot_and_a_camera(sim, aiohttp_client):
     for name in ("so101-green", "so101-white-cam-stand", "raspbot1"):
         r = await client.post("/api/simulation/plug", json={"name": name, "plugged": False})
         assert (await r.json())["ok"]
-    loop = app[server.LOOP]
-    assert loop.left.arm.plugged is False and loop.arm.plugged is True
+    arms = app[server.ARMS]
+    assert arms.left.arm.plugged is False and arms.right.arm.plugged is True
     assert the_car(app).desk.bot.connected is False
     with pytest.raises(LookupError, match="plugged in"):
         devices.camera_device("so101-white-cam-stand")
@@ -225,7 +226,7 @@ async def test_unplug_a_robot_and_a_camera(sim, aiohttp_client):
     got = {d["id"] for d in live_devices_api.live_entries(app, [], [], [], {})}
     assert "so101-white-cam-stand" not in got and "raspbot1" not in got
     await client.post("/api/simulation/plug", json={"name": "so101-green", "plugged": True})
-    assert loop.left.arm.plugged is True
+    assert arms.left.arm.plugged is True
     r = await client.post("/api/simulation/plug", json={"name": "no-such-robot", "plugged": False})
     assert r.status == 400
 
@@ -249,7 +250,7 @@ async def test_reset_clears_the_test_folder_and_starts_again(sim, aiohttp_client
     assert (folder / "hub-devices.yaml").read_text() == "devices: {}\n"  # copied again
     assert (sim / "local" / "hub-devices.yaml").read_text() == "devices: {}\n"
     assert {d["name"] for d in r["devices"]} >= {"newline"}  # the room's devices again
-    assert app[server.LOOP].left.arm.plugged is True
+    assert app[server.ARMS].left.arm.plugged is True
 
 
 def test_reset_never_clears_the_real_folder(lab):

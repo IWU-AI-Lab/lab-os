@@ -20,7 +20,8 @@ from lab_os.ai.tools import TAKEN
 from lab_os.asker import ASKER, DRIVE_TAKEN, Asker, asked_by
 from lab_os.devices import Device, Registry
 from lab_os.hub import chat_api, settings_api, voice
-from lab_os.hub.server import AI_TASK, BRAIN, LOOP, ROBOT_TOOLS, TOOLS, WAVES, take_new_arm
+from lab_os.hub.new_arms import take_new_arms
+from lab_os.hub.server import AI_TASK, ARMS, BRAIN, ROBOT_TOOLS, TOOLS, WAVES
 from lab_os.permissions import PERMISSIONS
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.teleop import server as srv
@@ -46,10 +47,10 @@ def slow_task(aiohttp_server, aiohttp_client):
         app, task = task_app(setup_for(await aiohttp_server(scripted(steps, seen))))
         client = await aiohttp_client(app)
         app[srv.DRIVE_FROM].update({HERE, OTHER})
-        app[LOOP].speed_scale = 0.3
-        body = {"task": "Turn", "model": "arm", "robot": app[TOOLS].name}
+        app[ARMS].right.speed_scale = 0.3
+        body = {"task": "Turn", "model": "arm", "robot": app[TOOLS].right.name}
         assert (await (await client.post("/api/ai-task/start", json=body)).json())["ok"]
-        await until(lambda: app[LOOP].motion is not None)
+        await until(lambda: app[ARMS].right.motion is not None)
         return app, client, task, seen
 
     return go
@@ -62,13 +63,13 @@ async def take_from(client, address: str) -> None:
 
 async def test_the_screens_task_ends_in_its_move(slow_task, another_screen):
     app, client, task, seen = await slow_task()
-    loop = app[LOOP]
+    loop = app[ARMS].right
     await may_drive(client, False)
     out = await ended(task, within_s=2)
     assert out["result"] == "stopped" and out["message"] == DRIVE_TAKEN  # its Task panel
     assert loop.frozen and loop.motion is None
     assert loop.stops == 0  # no STOP: that would end the other screens' requests
-    entries = app[TOOLS].calls.entries  # AI Control
+    entries = app[TOOLS].right.calls.entries  # AI Control
     move = next(e for e in entries if e["tool"] == "move_joints")
     assert move["outcome"] == "stopped" and DRIVE_TAKEN in move["result"]["message"]
     assert entries[-1]["tool"] == "ai_task" and entries[-1]["outcome"] == "stopped"
@@ -86,19 +87,19 @@ async def test_a_task_that_waits_for_the_ai_ends_too(
     app, task = task_app(setup_for(server))
     client = await aiohttp_client(app)
     app[srv.DRIVE_FROM].add(HERE)
-    body = {"task": "Turn", "model": "arm", "robot": app[TOOLS].name}
+    body = {"task": "Turn", "model": "arm", "robot": app[TOOLS].right.name}
     assert (await (await client.post("/api/ai-task/start", json=body)).json())["ok"]
     await may_drive(client, False)
     await may_drive(client, True)  # off and on between two looks: it ended all the same
     out = await ended(task, within_s=2)
-    assert out["message"] == DRIVE_TAKEN and app[LOOP].last_command is None
+    assert out["message"] == DRIVE_TAKEN and app[ARMS].right.last_command is None
 
 
 async def test_another_screens_task_goes_on(slow_task, another_screen):
     app, client, task, _ = await slow_task()
     srv.asker_of(type("Request", (), {"remote": OTHER, "app": app})())  # it asked something too
     await take_from(client, OTHER)
-    assert not app[srv.DRIVE_LOST][HERE] and app[srv.DRIVE_LOST][OTHER][app[TOOLS].name] == 1
+    assert not app[srv.DRIVE_LOST][HERE] and app[srv.DRIVE_LOST][OTHER][app[TOOLS].right.name] == 1
     assert (await ended(task))["result"] == "done"
 
 
@@ -117,7 +118,7 @@ async def test_the_screens_program_ends_and_an_ai_tools_program_goes_on(full, an
     question = asyncio.create_task(ask("run it"))
 
     def programs() -> list[dict]:
-        return [e for e in app[TOOLS].calls.entries if e["tool"] == "run_program"]
+        return [e for e in app[TOOLS].right.calls.entries if e["tool"] == "run_program"]
 
     await until(lambda: len(programs()) == 1)
     others = {"code": "wait(0.5)\ngripper(40)\nresult = 'ok'", "session": "other"}
@@ -136,25 +137,25 @@ async def test_the_screens_program_ends_and_an_ai_tools_program_goes_on(full, an
 async def test_a_programs_move_ends(full, another_screen):
     app, ask, script, seen = full
     app[srv.DRIVE_FROM].add(HERE)
-    app[LOOP].speed_scale = 0.3
+    app[ARMS].right.speed_scale = 0.3
     code = "move_joints({'shoulder_pan': 25}, relative=True)\ngripper(0)"
     script.extend([("tool", "run_program", {"code": code}), ("words", "It ended.")])
     question = asyncio.create_task(ask("run it"))
-    await until(lambda: app[LOOP].motion is not None)
+    await until(lambda: app[ARMS].right.motion is not None)
     app[srv.DRIVE_FROM].discard(HERE)
     await srv.check_drivers(app)
-    await until(lambda: app[LOOP].frozen and app[LOOP].motion is None)
+    await until(lambda: app[ARMS].right.frozen and app[ARMS].right.motion is None)
     await asyncio.wait_for(question, 5)
     assert DRIVE_TAKEN in tool_result(seen[-1])
 
     def moves() -> list[dict]:
-        return [e for e in app[TOOLS].calls.entries if e["tool"] != "run_program"]
+        return [e for e in app[TOOLS].right.calls.entries if e["tool"] != "run_program"]
 
     # on a busy computer, the program ends before its move writes its line in the log
     await until(moves)
     await asyncio.sleep(0.2)  # and no gripper move comes after it
     assert [(e["tool"], e["outcome"]) for e in moves()] == [("move_joints", "stopped")]
-    assert app[LOOP].frozen and app[LOOP].motion is None
+    assert app[ARMS].right.frozen and app[ARMS].right.motion is None
 
 
 async def test_a_questions_next_move_does_not_start(full, another_screen, monkeypatch):
@@ -177,13 +178,13 @@ async def test_a_questions_next_move_does_not_start(full, another_screen, monkey
         [("tool", "arm_status", {}), ("tool", "gripper", {"open_pct": 100}), ("words", "It ended.")]
     )
     await ask("open the gripper")
-    assert tool_result(seen[-1]) == TAKEN and app[LOOP].last_command is None
-    last = app[TOOLS].calls.entries[-1]  # AI Control says it too
+    assert tool_result(seen[-1]) == TAKEN and app[ARMS].right.last_command is None
+    last = app[TOOLS].right.calls.entries[-1]  # AI Control says it too
     assert (last["tool"], last["outcome"], last["result"]) == ("gripper", "stopped", DRIVE_TAKEN)
     monkeypatch.setattr(tools, "call", run)
     script.extend([("tool", "gripper", {"open_pct": 100}), ("words", "Open.")])
     await ask("open the gripper")  # a new question may move again
-    assert app[TOOLS].calls.entries[-1]["outcome"] == "ok"
+    assert app[TOOLS].right.calls.entries[-1]["outcome"] == "ok"
 
 
 async def test_the_wave_ends_and_the_screen_says_why(aiohttp_client, monkeypatch):
@@ -198,10 +199,10 @@ async def test_the_wave_ends_and_the_screen_says_why(aiohttp_client, monkeypatch
     monkeypatch.setattr(app[BRAIN].voice, "say_text", say_text)
     with asked_by(Asker(OTHER, lambda: lost)):
         await settings_api._wave(app)
-    await until(lambda: app[LOOP].motion is not None)
-    lost[app[TOOLS].name] = 1
+    await until(lambda: app[ARMS].right.motion is not None)
+    lost[app[TOOLS].right.name] = 1
     await until(lambda: not app[WAVES])
-    assert app[LOOP].frozen and said == [(DRIVE_TAKEN, OTHER)]
+    assert app[ARMS].right.frozen and said == [(DRIVE_TAKEN, OTHER)]
 
 
 async def test_a_spoken_question_has_its_screen(
@@ -267,12 +268,14 @@ async def test_a_real_arm_that_replaces_the_fake_one_takes_no_ai_permission(
     aiohttp_client, another_screen, monkeypatch
 ):
     """An AI request needs May drive with the fake arm too, so no screen loses it then."""
-    monkeypatch.setattr("lab_os.hub.server.NEW_ARM_EVERY_S", 3600)
+    monkeypatch.setattr("lab_os.hub.new_arms.EVERY_S", 3600)
     app, _, _ = _app_with_a_new_arm()
     client = await aiohttp_client(app)
-    r = await client.post("/api/ai-task/start", json={"task": "Turn", "robot": app[TOOLS].name})
+    r = await client.post(
+        "/api/ai-task/start", json={"task": "Turn", "robot": app[TOOLS].right.name}
+    )
     assert r.status == 403 and not app[AI_TASK].running
     app[srv.DRIVE_FROM].add(HERE)
     asker = srv.asker_of(type("Request", (), {"remote": HERE, "app": app})())
-    assert await take_new_arm(app)
+    assert await take_new_arms(app)
     assert not asker.lost()

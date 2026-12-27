@@ -33,16 +33,10 @@ def status(right_model, left_model=None):
     """A brain's status with the right arm (and a left arm) of these models."""
     s = {"type": "status", "frozen": False, "joints": {"elbow_flex": 1.0}, "limits": {}}
     s["arm"] = {"name": f"r-{right_model}", "model": right_model, "connected": True}
-    s["left_arm"] = None
+    s["arms"] = [s["arm"] | {"hand": "right"}]
     if left_model:
-        s["left_arm"] = {
-            "name": f"l-{left_model}",
-            "model": left_model,
-            "connected": True,
-            "frozen": True,
-            "joints": {"elbow_flex": 2.0},
-            "limits": {},
-        }
+        left = {"name": f"l-{left_model}", "model": left_model, "connected": True, "hand": "left"}
+        s["arms"].append(left | {"frozen": True, "joints": {"elbow_flex": 2.0}, "limits": {}})
     return s
 
 
@@ -61,8 +55,11 @@ def test_a_kind_shows_only_its_own_arms():
     mixed = status("so101", "xarm1s")
     assert view(mixed, "right", "xarm") == "l-xarm1s" and view(mixed, "left", "xarm") is None
     assert view(mixed, "right", "so101") == "r-so101" and view(mixed, "left", "so101") is None
-    got = run(FEED, f"m.armView({json.dumps(mixed)}, 'right', 'so101').left_arm")
-    assert got is None  # the SO-101 page doesn't see the xArm as its left arm
+    # an arm that no hand drives is on its kind's page too (issue #784), and on no hand's feed
+    three = status("so101", "xarm1s")
+    three["arms"].append(three["arms"][0] | {"name": "third", "hand": ""})
+    assert view(three, 1, "so101") == "third" and view(three, 2, None) == "third"
+    assert view(three, "left", None) == "l-xarm1s"
     # no kind (Arm Control, AI Control, the VR Monitor): as before
     assert view(mixed, "right", None) == "r-so101" and view(mixed, "left", None) == "l-xarm1s"
 

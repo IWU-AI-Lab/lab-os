@@ -15,6 +15,7 @@ from lab_os.plugins.base import Program
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.so101 import training
 from lab_os.robots.fake import FakeArm
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
 
 FAILED = "STOP not confirmed: press STOP again"
@@ -58,15 +59,15 @@ def stop_app(names, model="so101", stop_failed=True):
     inputs = InputState()
     loop = loop_of(names[0], model, inputs, stop_failed)
     if len(names) > 1:
-        loop.left = loop_of(names[1], model, inputs, stop_failed)
-        loop.left.is_left = True
-    for each in (loop, loop.left):
-        if each:
-            each._freeze()
-            assert each.stop_failed == stop_failed
+        arms = Arms(loop, loop_of(names[1], model, inputs, stop_failed))
+    else:
+        arms = Arms(loop)
+    for each in arms:
+        each._freeze()
+        assert each.stop_failed == stop_failed
     on = robot_plugins.active(Registry(), ["so101", "xarm", "raspbot"])
     robots = {"raspbot": [RaspbotDesk(FakeRaspbot())]}
-    return create_brain_app(loop, VENUE, internet=None, plugins=on, robots=robots)
+    return create_brain_app(arms, VENUE, internet=None, plugins=on, robots=robots)
 
 
 async def open_window(browser, port, module, size=(320, 240)):

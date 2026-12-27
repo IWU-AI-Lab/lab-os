@@ -11,6 +11,8 @@ import { armNames, stopButton } from "/web/stops.js";
 import { maxSpeedBoxes, speedSlider } from "/web/speed.js";
 import { heldState } from "/web/words.js";
 import { setPill } from "./pill.js";
+import { leftArm } from "./arm/arm-feed.js";
+import { handLists } from "./hand-lists.js";
 
 const $ = (id) => document.getElementById(id);
 const link = getLink("input");
@@ -34,6 +36,7 @@ const barred = (s, arm) => !!s.may_drive_arms && !s.may_drive_arms.includes(arm)
 const slider = speedSlider($("speed-set"), $("speed-out"), (speed) => link.send({ type: "set_speed", speed_scale: speed }));
 const maxSpeed = maxSpeedBoxes($("max-speed"), (text) => { $("speed-msg").textContent = text; });
 link.on("error", (m) => ($("xr-msg").textContent = m.message));
+if ($("hands")) handLists($("hands"), link); // which arm each hand drives (issue #784)
 let status = null;
 link.on("status", (s) => { status = s; });
 const stop = stopButton($("stop"), () => armNames(status)); // two arms: one button stops both
@@ -62,17 +65,18 @@ link.on("status", (s) => {
   slider.show(s.speeds, s.may_drive !== false);
   maxSpeed.show(s.speeds, s.may_drive !== false, s.may_drive_arms);
 });
-// Two arms at once (preview 3): the left controller's arm, next to the right one's state.
+// Two arms at once: the left hand's arm, next to the right one's state.
 link.on("status", (s) => {
-  const l = s.left_arm;
+  const l = leftArm(s);
   if (!$("left-chip")) return; // a page without the left-arm chip
   $("left-chip").hidden = !l;
   $("two-arms-hint").hidden = !l;
   $("arm-label").textContent = l ? "Right arm" : "Arm";
   if (!l) return;
+  if (s.arm?.connected === false) setPill($("state"), "Not connected", "warn");
   // a screen that may drive only one of the two arms (issue #777)
-  if (s.may_drive !== false && barred(s, s.arm.name)) setPill($("state"), "View only", "warn");
-  if (l.connected === false) setPill($("left-state"), "Disconnected (USB)", "warn");
+  else if (s.may_drive !== false && barred(s, s.arm.name)) setPill($("state"), "View only", "warn");
+  if (l.connected === false) setPill($("left-state"), "Not connected", "warn");
   else if (s.may_drive !== false && barred(s, l.name)) setPill($("left-state"), "View only", "warn");
   else if (l.frozen) { const h = heldState(l); setPill($("left-state"), h.text, h.cls, h.why); }
   else if (l.clutch) setPill($("left-state"), "Following (clutch)", "on");
@@ -84,16 +88,18 @@ link.on("status", (s) => {
   if (!sel || !s.mode) return;
   sel.disabled = false;
   for (const o of sel.options) o.disabled = !(s.modes || ["relative"]).includes(o.value);
-  if (document.activeElement !== sel) sel.value = s.mode;
+  const mode = s.hand_mode ?? s.mode, l = leftArm(s);
+  if (document.activeElement !== sel) sel.value = mode;
   const off = !(s.modes || []).includes("one_to_one");
-  const left = s.left_arm && s.left_arm.one_to_one_deg_per_s !== s.one_to_one_deg_per_s ? ` (the left arm: ${s.left_arm.one_to_one_deg_per_s}°/s)` : "";
+  const left = l?.one_to_one_deg_per_s && l.one_to_one_deg_per_s !== s.one_to_one_deg_per_s ? ` (the left arm: ${l.one_to_one_deg_per_s}°/s)` : "";
   const top = `${s.one_to_one_deg_per_s}°/s${left}`;
   const warm = s.servos?.hot ? ` Servos warm (${Math.round(s.servos.max_temp_c)} °C): slowed to relative speed.` : "";
-  const both = s.left_arm ? " Both arms use it." : "";
+  // a mode that only one of the two arms has (issue #784)
+  const both = s.mode_note ? ` ${s.mode_note}` : l ? " Both arms use it." : "";
   $("mode-speed").textContent = off
     ? "1:1 is off in this venue (⚙ Settings → Robots → Arm Control 1:1)."
     : `1:1 follows as fast as ${top}. It follows Max Speed; the Speed slider applies to relative only.${both}${warm}`;
-  $("mode-hint").hidden = s.mode !== "one_to_one";
+  $("mode-hint").hidden = mode !== "one_to_one";
 });
 if ($("mode-set")) $("mode-set").onchange = (e) => link.send({ type: "set_mode", mode: e.target.value });
 

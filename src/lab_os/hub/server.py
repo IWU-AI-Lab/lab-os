@@ -136,6 +136,7 @@ from lab_os.hub import (
     launch,
     live,
     live_devices_api,
+    new_arms,
     quest_view_api,
     settings_api,
     shutdown_api,
@@ -153,6 +154,7 @@ from lab_os.hub.app_state import (
     LIVE,
     LIVE_SCAN,
     MCP,
+    OPENING,
     PROGRAMS,
     QUEST_VIEW,
     QUEST_WIFI,
@@ -160,7 +162,6 @@ from lab_os.hub.app_state import (
     ROBOT_PLUGINS,
     ROBOT_TOOLS,
     TOOLS,
-    TOOLS_LEFT,
     TOOLS_PROJECT,
     WAVES,
     Brain,
@@ -205,20 +206,22 @@ from lab_os.quest_view import (
 from lab_os.quest_view import wifi_results as quest_wifi_results
 from lab_os.speeds import LIMITS
 from lab_os.stops import MARKS
+from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.recording import Recorder
 from lab_os.teleop.server import (
+    ARMS,
     CONTROL,
-    LOOP,
     MOTION_ALLOWED,
+    OPEN_ARM,
     SPEED_DESK,
     STOP_DESK,
     create_app,
     driven_from,
     is_local,
-    only_listed_drive,
 )
 from lab_os.theme import load_theme
+from lab_os.tools.arm_tools import ArmTools
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import McpHttp, add_lab_status, create_mcp_server
 from lab_os.tools.program import ProgramSessions
@@ -347,8 +350,6 @@ AI_CHECK_EVERY_S = (60.0, 20.0)  # while connected / while not
 OLD_PICTURES_EVERY_S = 60.0
 # quick job 73: started on the fake arm with no --arm, the brain looks this often for an SO-101
 # plugged in since, and takes it once the fake arm has been still this long
-NEW_ARM_EVERY_S = 2.0
-NEW_ARM_QUIET_S = 5.0
 ADB_EVERY_S = 3.0  # quick job 73: how often the brain looks for a newly connected Quest
 
 log = logging.getLogger(__name__)
@@ -388,7 +389,7 @@ def in_use(app: web.Application) -> list[str]:
     used = []
     if app[CONTROL].get("ws") is not None:
         used.append("teleop")
-    if app[LOOP].motion_active:
+    if app[ARMS].motion_active:
         used.append("ai")
     if app[BRAIN].chat.busy:
         used.append("chat")
@@ -523,7 +524,7 @@ async def diagnostics_page(request: web.Request) -> web.FileResponse:
 async def api_diagnostics(request: web.Request) -> web.Response:
     """Every device with its diagnostics panel (quick job 135). Only reads."""
     keys = {
-        "loop": LOOP,
+        "arms": ARMS,
         "plugins": ROBOT_PLUGINS,
         "hub_devices": HUB_DEVICES,
         "feeds": FEEDS,
@@ -602,7 +603,7 @@ async def api_window_state(request: web.Request) -> web.Response:
 async def api_status(request: web.Request) -> web.Response:
     app = request.app
     brain = app[BRAIN]
-    loop: TeleopLoop = app[LOOP]
+    arms, loop = app[ARMS], app[ARMS].right
     return web.json_response(
         {
             "venue": brain.venue.name,
@@ -623,15 +624,15 @@ async def api_status(request: web.Request) -> web.Response:
                 "name": loop.arm.name,
                 "connected": loop.arm_connected,  # False: its USB was unplugged (quick job 27)
                 "control": "ai"
-                if loop.motion_active
+                if arms.motion_active
                 else "taken"
                 if app[CONTROL].get("ws") is not None
                 else "free",
             },
-            # two arms at once (teleop only): the left controller's arm, or None
-            "left_arm": None
-            if loop.left is None
-            else {"name": loop.left.arm.name, "connected": loop.left.arm_connected},
+            # every open arm, and the hand that drives it ("" for none; issue #784)
+            "arms": [
+                {"name": x.arm.name, "connected": x.arm_connected, "hand": x.hand} for x in arms
+            ],
             "in_use": in_use(app),
             "simulated": config.simulating(),  # the test mode: the Status Strip says so (#563)
             "time_ms": int(time.time() * 1000),
@@ -643,9 +644,9 @@ def lab_status(app: web.Application) -> dict:
     """The lab in one report (quick job 16): only what the brain knows right now; nothing is
     guessed, and what isn't known is left out. For the hub's assistant ("give me a status report")
     and any AI tool (the `lab_status` MCP tool)."""
-    brain, loop = app[BRAIN], app[LOOP]
+    brain, arms, loop = app[BRAIN], app[ARMS], app[ARMS].right
     control = (
-        "ai" if loop.motion_active else "teleop" if app[CONTROL].get("ws") is not None else "free"
+        "ai" if arms.motion_active else "teleop" if app[CONTROL].get("ws") is not None else "free"
     )
     arm = {
         "name": loop.arm.name,
@@ -655,24 +656,20 @@ def lab_status(app: web.Application) -> dict:
         "motion_allowed": brain.venue.motion_allowed,
     }
     warnings = []
-    if not loop.arm_connected:
-        warnings.append(
-            f"{loop.arm.name} is disconnected ({loop.arm_problem}); the brain reconnects when "
-            "it's back"
-        )
-    if loop.left:  # two arms at once: the left controller's arm, teleop only
-        left = loop.left
-        out_left = {"name": left.arm.name, "connected": left.arm_connected}
-        out_left["held_still"] = left.frozen and not left.stop_failed
-        arm["left_arm"] = out_left
-        if not left.arm_connected:
+    others = []  # the left hand's arm, and each one that no hand drives (issue #784)
+    for each in arms:
+        name, hand = each.arm.name, each.hand
+        if each is not loop:
+            state = {"name": name, "connected": each.arm_connected, "hand": hand or "none"}
+            others.append(state | {"held_still": each.frozen and not each.stop_failed})
+        if not each.arm_connected:
             warnings.append(
-                f"{left.arm.name} is disconnected ({left.arm_problem}); the brain reconnects "
-                "when it's back"
+                f"{name} is disconnected ({each.arm_problem}); the brain reconnects when it's back"
             )
-    for each in (loop, loop.left):
-        if each and each.arm_connected and each.stop_failed:
-            warnings.append(f"STOP not confirmed on {each.arm.name}: press STOP again")
+        elif each.stop_failed:
+            warnings.append(f"STOP not confirmed on {name}: press STOP again")
+    if others:
+        arm["other_arms"] = others
     if loop.health:
         hottest = max(h["temp_c"] for h in loop.health.values())
         arm["hottest_servo_c"] = hottest
@@ -744,7 +741,7 @@ def side_view_cm(kin, joints: dict[str, float]) -> list[dict] | None:
 async def api_pose_view(request: web.Request) -> web.Response:
     """The same picture the AI tool pose_view returns (no marks), for people to check it."""
     try:
-        r = await request.app[TOOLS].pose_view()
+        r = await request.app[TOOLS].right.pose_view()
     except Refused as e:
         return web.Response(status=404, text=str(e))
     except Exception as e:  # the arm stopped answering
@@ -755,23 +752,23 @@ async def api_pose_view(request: web.Request) -> web.Response:
 
 
 async def api_arm(request: web.Request) -> web.Response:
-    """The arm's joints for the hub's readouts (the driver rate-limits real reads)."""
+    """The right hand's arm: its joints for the hub's readouts (the driver limits real reads)."""
     app = request.app
-    loop: TeleopLoop = app[LOOP]
+    arms, loop, tools = app[ARMS], app[ARMS].right, app[TOOLS].right
     out = {"name": loop.arm.name, "model": getattr(loop.arm, "model", "unknown")}
     if not loop.arm_connected:  # its USB was unplugged (quick job 27)
         return web.json_response(out | {"connected": False, "problem": loop.arm_problem})
     try:
         joints = {j: round(v, 1) for j, v in loop.arm.read_joints().items()}
-        where = app[TOOLS].position()  # the gripper point (cm) where the arm has kinematics
+        where = tools.position()  # the gripper point (cm) where the arm has kinematics
     except Exception as e:  # the arm stopped answering: say so, don't fail the page
         return web.json_response(out | {"connected": False, "problem": str(e)})
     out |= {k: where[k] for k in ("gripper_point_cm", "gripper_open_pct") if k in where}
-    side = side_view_cm(app[TOOLS].kin, joints)
+    side = side_view_cm(tools.kin, joints)
     if side:
         out["side_cm"] = side
     control = (
-        "ai" if loop.motion_active else "teleop" if app[CONTROL].get("ws") is not None else "free"
+        "ai" if arms.motion_active else "teleop" if app[CONTROL].get("ws") is not None else "free"
     )
     return web.json_response(
         out
@@ -780,8 +777,8 @@ async def api_arm(request: web.Request) -> web.Response:
             "joints": joints,
             "held": loop.frozen,
             "stopped": MARKS.stopped(loop.arm.name),  # a STOP is on (issue #750)
-            # issue #623: this arm's STOP, or the left arm's (two arms), is not confirmed
-            "stop_failed": loop.stop_failed or bool(loop.left and loop.left.stop_failed),
+            # issue #623: this arm's STOP, or another arm's, is not confirmed
+            "stop_failed": any(x.stop_failed for x in arms),
             "control": control,
         }
     )
@@ -789,21 +786,23 @@ async def api_arm(request: web.Request) -> web.Response:
 
 async def api_devices(request: web.Request) -> web.Response:
     """The place's devices, from config only: whether one is switched on isn't known until the
-    roll call (lab router). `linked` = the arm this brain drives. Off-limits ones are listed,
+    roll call (lab router). `linked` = the brain has this arm open. Off-limits ones are listed,
     never opened."""
     brain = request.app[BRAIN]
-    arm = request.app[LOOP].arm.name
+    arm, open_arms = request.app[ARMS].right.arm.name, request.app[ARMS].names()
     try:
         devices = brain.project.list_devices()["devices"]
     except (config.ConfigError, OSError) as e:
         log.warning("devices: %s", e)
         devices = []
     for d in devices:
-        d["linked"] = d["name"] == arm
-    if not any(d["linked"] for d in devices):
-        devices.append(
-            {"name": arm, "kind": "arm", "off_limits": False, "linked": True, "notes": ""}
-        )
+        d["linked"] = d["name"] in open_arms
+    listed = {d["name"] for d in devices}
+    devices += [
+        {"name": name, "kind": "arm", "off_limits": False, "linked": True, "notes": ""}
+        for name in open_arms
+        if name not in listed
+    ]
     return web.json_response({"devices": devices, "arm": arm})
 
 
@@ -900,70 +899,6 @@ async def _old_pictures_task(app: web.Application):
     task.cancel()
 
 
-def _fake_arm_in_use(app: web.Application) -> bool:
-    """Someone drives the fake arm, or did a moment ago (a wave between two steps)."""
-    loop = app[LOOP]
-    return (
-        app[CONTROL].get("ws") is not None
-        or loop.motion_active
-        or loop.inputs.connected
-        or time.monotonic() - loop.last_command_t < NEW_ARM_QUIET_S
-    )
-
-
-def _ai_on(app: web.Application, arm: str) -> str:
-    """What an AI does on this arm now, for the sentence that it ended; or ""."""
-    task = app[AI_TASK]
-    if task.running and task.state["robot"] == arm:
-        return "the AI task"
-    if app[PROGRAMS].running_on(arm):
-        return "the AI's program"
-    return "the AI's move" if app[TOOLS].moving else ""
-
-
-async def take_new_arm(app: web.Application) -> bool:
-    """One look for an SO-101 plugged in since the start (quick job 73). Taken only while
-    nobody drives the fake arm; the pages show the new arm by its status. True: taken. What an
-    AI does on the fake arm (a task, a program, a pick between two moves) ends then, and never
-    moves the real arm (lab_os.new_arm, issue #728)."""
-    loop, find = app[LOOP], app[FIND_ARM]
-    if loop.shutting_down or _fake_arm_in_use(app):
-        return False
-    new = await asyncio.to_thread(find, loop, app[BRAIN].venue)
-    if new is None:
-        return False
-    if loop.shutting_down or _fake_arm_in_use(app):  # someone started driving meanwhile
-        await asyncio.to_thread(new.arm.close)
-        return False
-    only_listed_drive(app)  # before the real arm: every screen may drive the fake one
-    ended = _ai_on(app, loop.arm.name)
-    old = loop.adopt(new)
-    app[TOOLS].use_arm()
-    old.close()
-    print(f"\n{loop.arm.name} was plugged in: lab-os drives it now, instead of {old.name}.")
-    if ended:
-        why = f"{loop.arm.name} was plugged in, so {ended} on {old.name} ended"
-        print(f"{why}. Start it again to use the real arm.")
-        note(app, why)
-    return True
-
-
-async def _new_arm_task(app: web.Application):
-    async def run():
-        while True:
-            await asyncio.sleep(NEW_ARM_EVERY_S)  # first: the start has just looked
-            try:
-                if await take_new_arm(app):
-                    return
-            except Exception:  # a failed look must not end the looking
-                log.exception("looking for an arm plugged in since the start")
-
-    task = asyncio.create_task(run()) if app[FIND_ARM] else None
-    yield
-    if task:
-        task.cancel()
-
-
 async def _adb_reverse_task(app: web.Application):
     rev = app[ADB_REVERSE]
 
@@ -1046,7 +981,7 @@ def _port_there(ports: dict[str, tuple[str, ...]]) -> Callable[[str], bool]:
 
 
 def create_brain_app(
-    loop: TeleopLoop,
+    arms: Arms | TeleopLoop,
     venue: Venue,
     internet: InternetCheck | None = None,
     focus_file: Path = FOCUS_FILE,
@@ -1076,9 +1011,10 @@ def create_brain_app(
     computer may drive the arm (a real arm served to the network). `recorder`: save the teleop
     input (`lab-os serve --record`). `voices`: the voice setups (default: models.yaml's).
     `device_settings`: where each device's own settings are kept (default: the place's
-    local/hub-devices.yaml). `find_arm`: started on the fake arm with no --arm, take an SO-101
-    plugged in later (`lab_os.teleop.cli.arm_finder`, quick job 73). `adb_reverse`: run `adb
-    reverse` for each Quest connected by USB, also after the cable is plugged in again.
+    local/hub-devices.yaml). `arms`: the open arms (one loop alone: one arm). `find_arm`: opens the
+    other arms that are plugged in, now or later (`lab_os.teleop.cli.ArmFinder`, issue #784).
+    `adb_reverse`: run `adb reverse` for each Quest connected by USB, also after the cable is
+    plugged in again.
     `downloads`: the files that this computer needs (`lab_os.downloads.needed`); the missing ones
     come in the background (default: none). `plugins`: the robot plug-ins that are on (default:
     devices.yaml's; issue #477). `robots`:
@@ -1086,8 +1022,9 @@ def create_brain_app(
     as "raspbot"; default: the plug-in's fake one). `live_scan`: what the computer sees, for the
     live device list (default: `scan_system`); `seen_devices`: where its seen devices are
     kept (default: the place's local/seen-devices.yaml)."""
+    arms = Arms.of(arms)
     app = create_app(
-        loop,
+        arms,
         recorder,
         root_page=False,
         local_control_only=local_control_only,
@@ -1100,10 +1037,16 @@ def create_brain_app(
     plugins = app[ROBOT_PLUGINS]
     robots = robots or {}
     calls = CallLog.for_this_run() if mcp_port else CallLog()
-    app[TOOLS] = RobotTools(loop, venue, app[CONTROL], calls=calls)
-    app[TOOLS_LEFT] = RobotTools(loop.left, venue, app[CONTROL], calls=calls) if loop.left else None
-    for tools in filter(None, (app[TOOLS], app[TOOLS_LEFT])):
+
+    def tools_of(loop: TeleopLoop) -> RobotTools:
+        now = app[BRAIN].venue if BRAIN in app else venue
+        tools = RobotTools(loop, now, app[CONTROL], calls=calls)
         tools.end_programs = lambda name: app[STOP_DESK].end_programs(name)
+        return tools
+
+    app[TOOLS] = ArmTools(arms, tools_of, calls)
+    app[OPENING] = asyncio.Lock()
+    app[OPEN_ARM] = lambda name: new_arms.open_arm(app, name)
     # one MCP server: offered to AI tools over HTTP (with mcp_port), and its read tools to the
     # hub's own chat (always, in-process; every tool with Full Access, quick job 80)
     project = ProjectTools(repo, venue)
@@ -1112,7 +1055,6 @@ def create_brain_app(
     server = create_mcp_server(
         app[TOOLS],
         project,
-        other_arms=lambda: [t for t in (app[TOOLS_LEFT],) if t],
         more_robots=lambda: app[ROBOT_TOOLS],  # the plug-ins' robots (a program's car)
         sessions=app[PROGRAMS],
         more_instructions=[p.instructions for p in plugins if p.instructions],
@@ -1156,7 +1098,8 @@ def create_brain_app(
         RoomDesk(lambda: app[HUB_DEVICES]),
         ScreensDesk(lambda: app[HUB_DEVICES]),
     )
-    chat.arm_now = lambda: StartArm(app[TOOLS])  # a real arm in its place too (issue #728)
+    # a real arm in its place too (issue #728)
+    chat.arm_now = lambda: StartArm(app[TOOLS].replaceable)
     # AI Control says it too when a question's move does not run (issue #653)
     chat.on_drive_taken = lambda tool: calls.write(tool, {}, "stopped", DRIVE_TAKEN)
     # a goal in words starts an AI task (issue #659)
@@ -1165,6 +1108,7 @@ def create_brain_app(
         lambda: app[BRAIN].voice,
         motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
         public=lambda: app[BRAIN].venue.public,
+        open_arm=lambda name: new_arms.open_for_task(app, name),
     )
     # what each screen shows, in every turn's instructions (issue #542)
     chat.screens = lambda device: app[HUB_DEVICES].summary(device)
@@ -1304,7 +1248,7 @@ def create_brain_app(
     # AI Control's Task panel (issue #567): its own tool list (the chat's ChatTools has its own)
     app[AI_TASK] = TaskLoop(
         ChatTools(server),
-        robots=lambda: [t for t in (app[TOOLS], app[TOOLS_LEFT], *app[ROBOT_TOOLS]) if t],
+        robots=lambda: [*app[TOOLS], *new_arms.waiting_arms(app), *app[ROBOT_TOOLS]],
         spend=chat.spend,
         calls=calls,
         sessions=app[PROGRAMS],
@@ -1317,7 +1261,7 @@ def create_brain_app(
     app.cleanup_ctx.append(_ai_task)
     app.cleanup_ctx.append(_old_pictures_task)
     app.cleanup_ctx.append(_quest_view_task)
-    app.cleanup_ctx.append(_new_arm_task)
+    app.cleanup_ctx.append(new_arms.looking_task)
     app.cleanup_ctx.append(_adb_reverse_task)
     if downloads:
         app.cleanup_ctx.append(_downloads_task(downloads))

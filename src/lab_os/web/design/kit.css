@@ -119,6 +119,11 @@ input[type="range"] { accent-color: var(--c); }
 /* the Robot list at the top of a page with several robots (/web/robot-list.js) */
 .robot-list { display: flex; align-items: center; gap: 0.6rem; grid-column: 1 / -1; margin-bottom: 0.5rem; font: 600 0.9rem/1.2 var(--f-ui); }
 .robot-list[hidden] { display: none; }
+/* Arm Control's Right Hand and Left Hand lists (/static/hand-lists.js) */
+.hand-lists { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.6rem; }
+.hand-lists[hidden] { display: none; }
+.hand-lists .robot-list { margin-bottom: 0; }
+.hand-lists .hint { flex: 1 1 100%; margin: 0; }
 .speed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
 .speed input { width: 100%; min-height: 2.6rem; margin: 0; }
 .speed output { font-variant-numeric: tabular-nums; color: var(--c); }

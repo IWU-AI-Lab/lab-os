@@ -124,18 +124,30 @@ After Enter VR (or Enter AR), the startup plays around you. Pull the trigger (or
 - Headless Chrome draws at about 7 frames a second, so the dead-man stop freezes the arm right after the clutch engages. The arm follows only with the headset.
 
 ## 6. Two arms at once
-The right controller drives one arm, and the left controller drives a second arm at the same time. With both SO-101s plugged in, `lab-os serve` with no arm names drives both (the white arm right, the green arm left).
+The right controller drives one arm, and the left controller drives a second arm at the same time. The two arms can be of different models (an SO-101 and an xArm).
+
+**Choose the arms.** With two or more arms connected, **Arm Control** has two lists at the top: **Right Hand** and **Left Hand**. In the headset, the same lists are in **Options**.
+1. Release the grips and the keys.
+2. Select an arm in **Right Hand**. The keys, the mouse, the Virtual Hand and the webcam drive this arm too.
+3. Select another arm in **Left Hand**, or select **None**.
+4. Hold a grip or press a key to drive. Nothing moves before that.
+
+An arm that you do not choose any more stays where it is, and holds. An arm that you plug in later comes into the lists in a few seconds. **so101-green** opens only when you select it. If LeLab uses it, the page says so, and you cannot select it.
+
+At the start, the brain chooses the arms itself: with both SO-101s plugged in, the white arm is in the right hand and the green arm in the left hand. To choose at the start:
 ```bash
 uv run lab-os serve --left-arm fake        # two software arms: fake-arm (right hand), fake-left (left hand)
 uv run --extra so101 lab-os serve --arm so101-white --left-arm so101-green --speed 0.3   # the lab's arms
 ```
+**Warning:** nothing in lab-os keeps two arms apart. They can hit each other.
+
 - **Each grip** is the clutch of its hand's arm. **Each trigger** is that arm's gripper.
 - **A or X**, and the page's STOP, stop both arms. The thumbstick and the Speed slider set the speed of both.
 - **Y** (hold) **and a grip** move and turn that hand's 3D arm; the real arms hold still. After you release Y, release the grip and hold it again to drive. A short tap on **Y** puts both 3D arms in front of you, side by side.
-- **Hand → arm** sets the mode of both arms. In 1:1, each 3D arm has its own green ball.
-- Bare hands, desktop control and the AI tools drive only the right arm. While an AI tool moves the right arm, the left arm holds.
+- **Hand → arm** sets the mode of both arms. In 1:1, each 3D arm has its own green ball. If one arm has no 1:1, it stays in relative mode, and the page says so.
+- Bare hands and desktop control drive only the right hand's arm. While an AI tool moves an arm, no person can drive one.
 - The status panel shows two labels, the left arm on the left. The pages show "Right arm" and "Left arm", the left one 40 cm to the left.
-- If one arm's USB cable is disconnected, the other arm continues. Ctrl+C makes both SO-101s go limp: hold both arms first.
+- If one arm's USB cable is disconnected, its hand says "Not connected", and the other arm continues. Ctrl+C makes every connected SO-101 go limp: hold them first.
 - Put the arms next to each other, both facing away from you, with the right-hand arm on the right. Stand behind them.
 - `--left-arm so101-green` has the same checks as `--arm so101-green` (`docs/guides/ai-control.md` → "The green arm").
 

@@ -31,6 +31,23 @@ def _make_arm(name: str, _device):
     return XArm(name=name, device_name=name, allow_motion=True)
 
 
+def _plugged_in(device) -> bool:
+    """Its USB is there: a HID device, not a serial port. Opens nothing."""
+    from lab_os import devices
+
+    if not device.usb:
+        return False
+    try:
+        return bool(devices.find_usb_device(device.name, None, devices.hid_enumerate))
+    except (
+        LookupError,
+        devices.PortNotAllowed,
+        ImportError,
+        OSError,
+    ):  # ImportError: no hidapi here
+        return False
+
+
 def _setup(registry, extras: bool = True) -> list:
     from lab_os.plugins.xarm.checks import check_hidapi, check_xarm_rule
 
@@ -61,6 +78,7 @@ PLUGIN = RobotPlugin(
     setup=_setup,
     arm_kinds={"xarm1s": "xArm"},
     make_arm=_make_arm,
+    arm_plugged_in=_plugged_in,
     simulated_arm=_fake,
     fake_arms={"fake-xarm1": _fake},
     fake_arm="fake-xarm1",
