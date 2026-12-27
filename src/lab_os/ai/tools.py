@@ -87,6 +87,26 @@ def needs(tool, brain_only: frozenset[str] = frozenset()) -> str:
     return BRAIN
 
 
+# The tools that change what a screen shows: none of them works for a question from a locked
+# screen (issue #782). The first is the chat's own, the next two are the hub's desks'.
+SCREEN_TOOLS = {
+    "open_page",
+    "show_on_screens",
+    "set_up_room",
+    "open_on_device",
+    "bring_back",
+    "set_up_the_room",
+}
+
+
+def locked_result(why: str) -> str:
+    """What such a tool returns there. `why`: "This screen is locked to Arm Control."."""
+    return (
+        f"Error: {why} Nothing opened or closed, here or on another screen. Tell the person that "
+        "this screen is locked. Every other request works."
+    )
+
+
 MAX_RESULT_CHARS = 14_000
 # A move tool's result after a STOP in the same question (issue #625)
 STOPPED = (

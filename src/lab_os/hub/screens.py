@@ -95,6 +95,9 @@ class ScreensDesk:
             where, wins = self._windows(screen)  # DeviceError: a Phone Remote
             if not wins:
                 raise DeviceError("its hub isn't open")
+            why = d.may_change(None, wins[0])  # Fully Locked (issue #782)
+            if why:
+                raise DeviceError(why.rstrip("."))
             if page == HUB:
                 for w in wins:
                     if w.showing:

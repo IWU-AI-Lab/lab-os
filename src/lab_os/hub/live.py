@@ -42,7 +42,7 @@ from lab_os.ai.live import (
     load_live,
     service_class,
 )
-from lab_os.ai.tools import DRIVE, ChatTools, _stops_a_robot
+from lab_os.ai.tools import DRIVE, SCREEN_TOOLS, ChatTools, _stops_a_robot, locked_result
 from lab_os.asker import Asker, asked_by
 from lab_os.teleop.server import asker_of, is_local, screen_may_drive
 
@@ -142,7 +142,9 @@ class LiveCall:
         pages: dict[str, str],
         has: Callable[[str], bool] = lambda need: True,
         asker: Asker | None = None,
+        address: str = "",
     ):
+        self.address = address
         self.desk, self.ws, self.setup, self.device = desk, ws, setup, device
         self.pages, self.has, self.asker = pages, has, asker
         self.tools = ChatTools(desk.server)  # its own list: the chat's ChatTools has its own
@@ -353,7 +355,10 @@ class LiveCall:
         await self.send({"type": "tool", "id": request.id, "name": name, "state": "on"})
         try:
             async with self._order.setdefault(request.kind, asyncio.Lock()):
-                if name == OPEN_PAGE and self.pages:
+                locked = name in SCREEN_TOOLS and self.desk.chat.locked(self.address, self.device)
+                if locked:  # a screen lock (issue #782)
+                    text = locked_result(locked)
+                elif name == OPEN_PAGE and self.pages:
                     text = await self._open_page(arguments)
                 elif name in self.tools._names:
                     text = await self.tools.call(name, arguments)
@@ -555,7 +560,13 @@ class LiveDesk:
         self._keep(call.close_service())
 
     async def begin(
-        self, ws, data: dict, device: str, has: Callable[[str], bool], asker: Asker | None
+        self,
+        ws,
+        data: dict,
+        device: str,
+        has: Callable[[str], bool],
+        asker: Asker | None,
+        address: str = "",
     ) -> LiveCall | None:
         """The page's `start`. None + a `refused` message when Live cannot start."""
 
@@ -577,7 +588,7 @@ class LiveDesk:
             await refuse(why)
             return None
         pages = clean_pages(data.get("pages"), MAX_PAGES)
-        call = self.on = LiveCall(self, ws, setup, device, pages, has, asker)
+        call = self.on = LiveCall(self, ws, setup, device, pages, has, asker, address)
         try:
             await call.start(str(data.get("offer") or ""), (data.get("lang") or {}).get("answer"))
         except BaseException as e:  # also the page that went away during the start
@@ -631,7 +642,9 @@ async def live_ws(request: web.Request) -> web.WebSocketResponse:
                     continue
                 if data.get("type") == "start":
                     if call is None or call.ended:
-                        call = await desk.begin(ws, data, device, has, asker_of(request))
+                        call = await desk.begin(
+                            ws, data, device, has, asker_of(request), request.remote or ""
+                        )
                 elif call and not call.ended:
                     await call.on_page(data)
     finally:

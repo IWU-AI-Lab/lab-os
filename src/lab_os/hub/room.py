@@ -7,7 +7,7 @@ import json
 import logging
 
 from lab_os import config
-from lab_os.hub.hub_devices import DeviceError, HubDevices, clean_name
+from lab_os.hub.hub_devices import DeviceError, HubDevices, Screen, clean_name
 
 log = logging.getLogger(__name__)
 
@@ -36,9 +36,12 @@ def load_layout() -> list[tuple[str, str]]:
     return [(str(d), str(p or CORE).strip().lower()) for d, p in layout.items()]
 
 
-async def set_up(devices: HubDevices) -> dict:
-    """Open each page of the layout on its device. Returns what opened and what was skipped (why),
-    with a sentence for the page and the assistant."""
+async def set_up(devices: HubDevices, asker: Screen | None = None) -> dict:
+    """Open each page of the layout on its device. Returns what opened and what was skipped (why;
+    also a Fully Locked device, issue #782), with a sentence for the page and the assistant."""
+    locked = devices.may_change(asker)
+    if locked:
+        return {"ok": False, "opened": [], "skipped": [], "message": locked}
     try:
         layout = load_layout()
     except config.ConfigError as e:
@@ -58,6 +61,9 @@ async def set_up(devices: HubDevices) -> dict:
             wins = devices.pages_of(device)  # not the Phone Remote (issue #542)
             if not wins:
                 raise DeviceError("not connected (its hub isn't open)")
+            why = devices.may_change(None, wins[0])
+            if why:
+                raise DeviceError(why.rstrip("."))
             if page == CORE:
                 for w in wins:
                     if w.showing:

@@ -135,6 +135,8 @@ async function screenInfo() {
  * h.onCard(): the brain read a card swipe on its own computer's card reader (quick job 113);
  * h.onStart(how, from): another device started (how: "tap" | "card"; from: its name): start here too (quick job 139);
  * h.onIdle(from): back to the start screen, asked from the Command Center (quick job 168);
+ * h.onLock(lock, how): the screen lock (issue #782): null, or {mode, id, title}: keep this window on the activity
+ * `id`. how: "lock": go there now; else the message that it came with ("open", "close", "start", "idle") does it;
  * h.onOff(): lab-os was shut down (the page is covered; close the microphone).
  * h.kind: "remote" for the Phone Remote (issue #542): the brain lists it with its sound and microphone, but
  * never opens a page on it or starts it. "page": a page that a phone opened by its own address (/web/design/kit.js),
@@ -184,7 +186,9 @@ export function connectDevice(h) {
     ws.onmessage = async (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
+      if (m.lock !== undefined) h.onLock?.(m.lock, m.type);
       if (m.type === "welcome") {
+        if (!m.locked) h.onLock?.(null, "welcome");  // unlocked while this page was away
         backOn();
         wid = m.window;
         addressKey = m.key || "";
