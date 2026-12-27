@@ -7,7 +7,7 @@ hidapi and the USB rule), its 3D model (web/model.js, from models/xarm/), its so
 
 from pathlib import Path
 
-from lab_os.plugins.base import MonitorKind, Requirements, RobotPlugin, stop_arms
+from lab_os.plugins.base import MonitorKind, Requirements, RobotPlugin, arm_top_speeds, stop_arms
 
 
 async def _stop(app) -> None:
@@ -43,6 +43,7 @@ PLUGIN = RobotPlugin(
     kinds=("xarm1s",),
     stop=_stop,
     live_kind="arm",
+    top_speeds=lambda _name: arm_top_speeds("xarm1s"),
     monitor=MonitorKind(
         "xarm",
         "xArm Monitor",

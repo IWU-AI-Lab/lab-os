@@ -3,8 +3,8 @@
 The Raspbot Control page (`/raspbot`) drives raspbot1, a Yahboom Raspbot v2, through the brain.
 - Hold an arrow under **Drive** to move straight, sideways or diagonally. Hold a curved arrow to turn in place. Let go to stop.
 - Hold an arrow under **Pan and Tilt** to turn the camera. The centre button between the arrows turns the camera straight ahead.
-- **Speed** sets the speed from 0 % to 100 % of the top speed. It cannot go past **Max Speed**.
-- **Max Speed** is the speed limit for the pages, the Quest and the AI. It is 50 % until you change it. The brain keeps it after a restart. If you set it below **Speed**, the slider jumps to it.
+- **Speed** sets the speed from 0 % to 100 % of the top speed. The slider ends at the car's limit: its **Max Speed**, or the **Master Max Speed** (⚙ → Robots) if that is lower.
+- **Max Speed** is the speed limit for the pages, the Quest and the AI. It is 100 % until you change it. The brain keeps it after a restart, for each venue. ROS 2 Control shows the same number for this car. If you set it below **Speed**, the slider jumps to it.
 - The status strip shows the connection, control, motion and the ultrasonic distance.
 - On a phone, hold the screen sideways. Full screen locks the phone in landscape when the browser allows it.
 
@@ -135,7 +135,7 @@ For single moves, tell the AI to turn by degrees, to drive forward or back by ce
 - The AI starts at 25 % (or at **Max Speed**, if that is lower). It can choose its speed up to **Max Speed**. The **Speed** slider on each open page moves with it.
 - To slow the AI down, move the **Speed** slider. You can do this during a move, and you do not need control of the car. The AI then cannot go faster than your value, until you move the slider again or a new AI task starts.
 - At 0 %, the AI's move ends and the car stands still. The AI's answer says why.
-- The AI cannot change **Max Speed**. If it needs more speed, it asks you. **Max Speed** is also in AI Control's Task panel when the robot is the Raspbot.
+- The AI can lower **Max Speed**, but it cannot raise it. If it needs more speed, it asks you. **Max Speed** is also in AI Control's Task panel.
 
 ## Give the Raspbot a goal
 The car drives by itself to do a task. **Warning:** the car has no distance sensor at its sides or its back, and the front sensor does not see stairs, table edges, cables or thin legs. Use the floor only. Close the way to stairs.

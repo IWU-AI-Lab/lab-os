@@ -1,7 +1,7 @@
 """A robot with a ROS 2 driver, from the brain's side (issue #478), through rosbridge.
 
 devices.yaml gives the robot's rosbridge address (`host`, `port`) and its `ros2:` settings
-(`Settings`): the topics, the URDF and the speed caps. The brain publishes
+(`Settings`): the topics, the URDF and the top speeds. The brain publishes
 `geometry_msgs/msg/Twist` on the drive topic (`cmd_vel`) and reads the camera
 (`sensor_msgs/msg/CompressedImage`), the range (`sensor_msgs/msg/Range`), the battery
 (`sensor_msgs/msg/BatteryState` or `std_msgs/msg/Float32`) and the odometry
@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from lab_os import logparts
 from lab_os.plugins.desk import Desk
 from lab_os.plugins.ros2.rosbridge import Rosbridge
+from lab_os.speeds import percent
 
 log = logging.getLogger(__name__)
 
@@ -45,9 +46,8 @@ RANGE_THROTTLE_MS = 100
 BATTERY_THROTTLE_MS = 1000
 ODOM_THROTTLE_MS = 50
 FRESH_S = 1.5  # a reading older than this counts as no reading
-AI_SPEED_LIMIT = 0.5  # the AI drives at most at half of the caps, whatever the Speed slider says
 # the stop check: a slow pulse (this part of the caps), then no command
-CHECK_SPEED = 0.2
+CHECK_SPEED = 0.2  # not faster than the robot's speed limit (issue #776)
 CHECK_PULSE_S = 0.4
 CHECK_DEFAULT_TIMEOUT_S = 1.0
 CHECK_MARGIN_S = 0.5
@@ -110,6 +110,8 @@ class Ros2Robot:
         self.odom_at = 0.0
         # the stop check: "" not done yet, "ok", or why the robot may not drive
         self.stop_check = ""
+        # it failed because the robot's speed limit made the pulse too slow: a new limit clears it
+        self.check_too_slow = False
         self._was_connected = False
         s = settings
         if s.camera:
@@ -208,10 +210,11 @@ class Ros2Robot:
     async def stop(self) -> bool:
         return await self.drive(0.0, 0.0)
 
-    async def check_stops(self, direction: str = "forward") -> str:
-        """The stop check (see the module's text), with a slow pulse in the pressed direction.
-        Sets and returns `stop_check`."""
-        s = self.settings
+    async def check_stops(self, direction: str = "forward", limit: float = 1.0) -> str:
+        """The stop check (see the module's text), with a slow pulse in the pressed direction, never
+        above the robot's speed limit (`limit`). Sets and returns `stop_check`."""
+        s, pulse = self.settings, min(CHECK_SPEED, limit)
+        self.check_too_slow = False
         if not s.odom:
             self.stop_check = (
                 "ok"
@@ -223,7 +226,7 @@ class Ros2Robot:
                 )
             )
             return self.stop_check
-        limit = (s.cmd_vel_timeout_s or CHECK_DEFAULT_TIMEOUT_S) + CHECK_MARGIN_S
+        wait_s = (s.cmd_vel_timeout_s or CHECK_DEFAULT_TIMEOUT_S) + CHECK_MARGIN_S
         try:
             start = time.monotonic()
             while not self.fresh(self.odom_at) and time.monotonic() - start < 1.0:
@@ -235,13 +238,11 @@ class Ros2Robot:
             moved = False
             end = time.monotonic() + CHECK_PULSE_S
             while time.monotonic() < end:  # the pulse: slow, sent again and again
-                await self.drive(
-                    lin * CHECK_SPEED * s.max_linear, ang * CHECK_SPEED * s.max_angular
-                )
+                await self.drive(lin * pulse * s.max_linear, ang * pulse * s.max_angular)
                 await asyncio.sleep(0.1)
                 moved = moved or max(map(abs, self.odom)) > MOVING
             # no command now: the robot's driver must stop by itself
-            end = time.monotonic() + limit
+            end = time.monotonic() + wait_s
             stopped = False
             while time.monotonic() < end:
                 await asyncio.sleep(0.05)
@@ -253,6 +254,11 @@ class Ros2Robot:
                 self.stop_check = (
                     f"The odometry on {s.odom} showed no motion: lab-os cannot check the stop."
                 )
+                if pulse < CHECK_SPEED:
+                    self.check_too_slow = True
+                    self.stop_check += (
+                        f" The speed limit of {percent(limit)} % can be too low for the check."
+                    )
             elif not stopped:
                 self.stop_check = (
                     f"{self.name}'s ROS 2 driver did not stop when the commands stopped. "
@@ -274,20 +280,18 @@ class Ros2Robot:
 
 class Ros2Desk(Desk):
     """Drives one ROS 2 robot for the pages and AI tools: control, STOP, the freeze and the Speed
-    slider (0 … 1 of the caps). The same rules as the Raspbot's desk: the first page to drive has
-    control until it lets go or closes; a held button sends again every 100 ms; when the input
-    stops for INPUT_TIMEOUT_S, the brain sends a zero velocity; after STOP, every page that holds
-    a button then, also one that was refused, must let go before it drives or starts the stop check
-    (issue #647)."""
+    slider (0 … its limit, a fraction of the top speeds), also for an AI. The same rules as the
+    Raspbot's desk: the first page to drive has control until it lets go or closes; a held
+    button sends again every 100 ms; when the input stops for INPUT_TIMEOUT_S, the brain sends a
+    zero velocity; after STOP, every page that holds a button then, also one that was refused,
+    must let go before it drives or starts the stop check (issue #647)."""
 
     INPUT_TIMEOUT_S = 0.3
     TICK_S = 0.1
 
     def __init__(self, robot: Ros2Robot, speed: float = 0.5) -> None:
-        super().__init__()
         self.robot = robot
-        self.speed = 0.5
-        self.set_speed(speed)
+        super().__init__(speed)
         self.moving = ""
         self._last_input = 0.0
         self._check: asyncio.Task | None = None
@@ -299,6 +303,10 @@ class Ros2Desk(Desk):
     @property
     def name(self) -> str:
         return self.robot.name
+
+    @property
+    def is_fake(self) -> bool:
+        return self.robot.is_fake
 
     @property
     def mover(self) -> object | None:
@@ -339,9 +347,10 @@ class Ros2Desk(Desk):
             msg["message"] = r.stop_check
         return msg
 
-    def set_speed(self, speed: float) -> float:
-        self.speed = round(max(0.0, min(float(speed), 1.0)), 3)
-        return self.speed
+    def _limit_changed(self) -> None:
+        super()._limit_changed()
+        if self.robot.check_too_slow:  # the next press checks again, with the new limit
+            self.robot.stop_check, self.robot.check_too_slow = "", False
 
     async def press(self, page, direction: str, *, ai: bool = False) -> str:
         """Drive from a held button. Returns "" when it sent the command, else why not."""
@@ -359,10 +368,10 @@ class Ros2Desk(Desk):
             if self._check is None or self._check.done():
                 if r.stop_check:  # failed before: it stays failed until a reconnect
                     return r.stop_check
-                self._check = asyncio.create_task(r.check_stops(direction))
+                self._check = asyncio.create_task(r.check_stops(direction, self.limit))
                 self._check_by = page
             return f"Checking that {r.name} stops when the commands stop…"
-        speed = min(self.speed, AI_SPEED_LIMIT) if ai else self.speed
+        speed = self.speed
         if speed == 0:
             return f"Set the {r.name} Speed above zero."
         if self.driver is None:

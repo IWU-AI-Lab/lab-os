@@ -4,6 +4,7 @@ import pytest
 
 from lab_os import REPO_ROOT
 from lab_os.robots.fake import FakeArm
+from lab_os.speeds import LIMITS
 from lab_os.stops import ALL, MARKS
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import (
@@ -393,9 +394,9 @@ def test_what_counts_as_this_computer():
         assert is_local(SimpleNamespace(remote=addr)) is local, addr
 
 
-async def test_speed_control_stays_within_the_venue_cap(aiohttp_client):
+async def test_speed_control_stays_within_the_arms_limit(aiohttp_client):
     app, loop = make_app()
-    loop.max_speed_scale = 0.5
+    LIMITS.set_max(loop.arm.name, 0.5)
     client = await aiohttp_client(app)
     ws = await client.ws_connect("/ws")
     await ws.send_json({"type": "set_speed", "speed_scale": 0.2})
@@ -416,7 +417,7 @@ async def test_the_teleop_page_switches_relative_and_one_to_one(aiohttp_client):
 
     app, loop = make_app()
     loop.mapper.kinematics = so101_kinematics()
-    loop.one_to_one_deg_per_s = 180.0  # the lab venue's
+    loop.follow_deg_per_s = 180.0  # the SO-101's
     client = await aiohttp_client(app)
     ws = await client.ws_connect("/ws")
     await ws.send_json({"type": "set_mode", "mode": "one_to_one"})

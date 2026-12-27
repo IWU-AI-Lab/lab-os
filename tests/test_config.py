@@ -135,11 +135,11 @@ def test_a_new_field_in_the_repo_reaches_a_place_with_its_own_changes(home, tmp_
 def test_local_changes_win_in_place_yaml_and_the_venue(home):
     (home / "local" / "venues").mkdir(parents=True)
     (home / "local" / "place.yaml").write_text("chat_keep_minutes: 45\n")
-    (home / "local" / "venues" / "home.yaml").write_text("limits:\n  speed_cap: off\n")
+    (home / "local" / "venues" / "home.yaml").write_text("limits:\n  floor: off\n")
     place = config.load_place()
     assert place.chat_keep_minutes == 45 and place.name == "My lab"  # the rest: the place's file
     venue = load_venue("home")
-    assert venue.limits_off == ["speed_cap"] and venue.motion_allowed  # the rest: the venue's file
+    assert venue.limits_off == ["floor"] and venue.motion_allowed  # the rest: the venue's file
     assert venue_names() == ["home"]  # a local file is no venue of its own
 
 
@@ -300,17 +300,13 @@ async def test_the_hub_title_is_the_place_name(aiohttp_client, home):
     assert 'S.title = hub?.title || "Hub"' in page and "hubCfg.title" not in page
 
 
-def test_one_to_one_speed_per_venue():
-    from lab_os.venues import one_to_one_speed
-
-    assert one_to_one_speed(180) == 180.0
-    assert one_to_one_speed("240") == 240.0
-    assert one_to_one_speed(None) == one_to_one_speed("off") == one_to_one_speed(0) == 0.0
-    assert one_to_one_speed("none") == float("inf")
-    with pytest.raises(config.ConfigError):
-        one_to_one_speed(-5)
-    assert load_venue("lab", config.DEFAULT_DIR).one_to_one_deg_per_s == 180.0
-    assert load_venue("visit-day", config.DEFAULT_DIR).one_to_one_deg_per_s == 180.0  # 2026-11-18
+def test_one_to_one_is_a_choice_of_the_venue(home):
+    assert not load_venue("home").one_to_one
+    (home / "local" / "venues").mkdir(parents=True)
+    (home / "local" / "venues" / "home.yaml").write_text("one_to_one: on\n")
+    assert load_venue("home").one_to_one
+    assert load_venue("lab", config.DEFAULT_DIR).one_to_one
+    assert load_venue("visit-day", config.DEFAULT_DIR).one_to_one  # 2026-11-18
 
 
 def test_a_port_in_use_stops_serve_with_a_sentence(no_run, monkeypatch):

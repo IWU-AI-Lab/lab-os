@@ -20,6 +20,7 @@ from lab_os.asker import DRIVE_TAKEN, drive_taken
 from lab_os.plugins.base import NO_MOTION
 from lab_os.plugins.ros2.driver import Ros2Desk
 from lab_os.robots.profiles import profile_for
+from lab_os.speeds import LIMITS
 from lab_os.stops import MARKS
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import MOVE, READ, STOP
@@ -73,7 +74,7 @@ class Ros2Tools:
             raise Refused(f"Refused: {why}")
 
     async def status(self) -> dict:
-        status = self.desk.status() | self.profile.summary()
+        status = self.desk.status() | self.profile.summary() | LIMITS.for_ai(self.name)
         return self.calls.write("ros2_status", {}, "ok", status)["result"]
 
     async def camera(self) -> dict:

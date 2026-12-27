@@ -11,6 +11,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 **Fix:** `teleop/executor.py` gives Ruckig only two simple tasks: a brake to rest, and the way along one smooth curve. A new target or a new speed limit adds the two. The gripper stays within 0.1 cm of the line.
 **Also:** the same Python work takes 5 times as long on a Mac when the processor rested 0.3 s before it. Measure a plan's time between pauses, not in a loop.
 
+### 2026-12-26 — A Quest on a USB cable counts as the brain's own computer (issue #782)
+**What:** found by reading the code, not seen in the lab. Over `adb reverse`, the Quest opens the hub at `localhost`, so its address is `127.0.0.1`. The brain's own computer has no screen lock, so the Command Center cannot lock the Quest while it uses the cable's address.
+**Also:** the hub in VR and AR (`/xr`) was not a device in the Command Center before. It now connects to `/ws/hub-device` with `kind=xr`, so it is listed and can be locked.
+**Fix:** open the hub over Wi-Fi in a Quest that you want to lock.
+
 ### 2026-12-24 — A browser keeps a dead WebSocket open for some seconds, and `send` says nothing (issue #772)
 **What:** found by reading the code, not seen in the lab. When the Wi-Fi drops, `readyState` stays `OPEN`. `send()` puts the message in a buffer and gives no error. `close()` on this connection does not help at once: its `onclose` can come much later.
 **Fix:** the brain answers each STOP (`stop_received`). With no answer in 0.5 s, `link.js` (`renew`) leaves the old connection, ignores its later events, and opens a new one. The network can still deliver the first copy late, so each STOP has a number, and the brain counts it once.
@@ -29,6 +34,10 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 **What:** for the live mode (issue #756, `docs/dev/live-mode.md`). (1) Gemini Live said "Right, opening the Command Center" 2 times in 10 and called no tool. (2) GPT-Live takes a camera only over WebRTC, with H.264: not over a WebSocket through the brain. (3) A Gemini session with pictures ends after 2 minutes. (4) GPT-Live's transcript can send only spaces while the person talks, and a space before a comma.
 **Why:** (1) the instructions let it speak first ("say a few words while it runs"). (3) that is the limit without `contextWindowCompression`.
 **Fix:** (1) the instructions say "call the tool first, then speak. Words do nothing": then 10 of 10. (2) the page has its own connection to OpenAI, and the brain makes it, so the key stays on the brain. (3) the setup message has `contextWindowCompression`. (4) `hub/live.py` skips the spaces (`tidy`).
+
+### 2026-12-26 — Light that adds up in a three.js scene has no last pass for its tone (issue #778)
+**What:** for Helios in the 3D System Map and the headset. On the hub, Helios adds all its light in a picture with large numbers, and a last pass makes the colors (`1 - exp(-light)`). A scene that draws straight to the screen or the headset has no such pass: plain additive light becomes flat white where many lines cross.
+**Fix:** each point makes its own final color, and `screen` blending (`OneFactor`, `OneMinusSrcColorFactor`) adds them. The result is the same formula for the sum of the light. The picture's opacity stays as it is (`GLOW` in `xr/draw.js`), or the light covers the room in AR. three.js reports a shader's error only at the first picture, not when the object is made: `renderer.debug.onShaderError` catches it (`cores/helios-3d.js`).
 
 ### 2026-12-23 — A large turn angle in a shader steps, and a small copy of a WebGL picture looks brighter (issue #755)
 **What:** for the Helios Core. (1) A turn that only grows loses its precision in a shader after hours: the Core would move in steps. (2) A line is never thinner than one pixel, and neither is a point. So the docked Core, a fifth of the size, would get about five times the light in its lines and be a white spot.

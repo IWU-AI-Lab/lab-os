@@ -2,7 +2,7 @@
 
 Plain logic with no MCP in it; lab_os.tools.mcp_server offers these as MCP tools. Every move runs
 through the teleop loop (`Motion`), so it takes the same path to the arm as teleop: the driver's
-limits, the venue's speed scale, a capped speed per tick. On top of that the brain clips and
+limits, the arm's Speed and its limit, a capped speed per tick. On top of that the brain clips and
 refuses; it never trusts the numbers it's given:
 
 - **refused** (nothing moves, the message says why): the venue doesn't allow motion; the arm is
@@ -78,6 +78,7 @@ from lab_os.object_labels import shared_detector
 from lab_os.robots.base import JointLimit
 from lab_os.robots.profiles import ARM_SKILLS, Gripper, profile_for
 from lab_os.robots.simulated import SimulatedArm
+from lab_os.speeds import LIMITS
 from lab_os.stops import MARKS
 from lab_os.teleop.executor import BelowFloor, Goal, can_use
 from lab_os.teleop.loop import RAMP_S, Motion, TeleopLoop
@@ -125,6 +126,7 @@ from lab_os.venues import Venue
 
 log = logging.getLogger(__name__)
 
+WAIT_STEP_S = 0.25  # a move's time limit follows the arm's Speed this often
 STILL_DEG = 0.5  # a joint that turned more during a wrist picture: the arm moved
 SEARCH = "search_for_object"  # it moves too: pictures before and after (issue #692)
 STOPPED_NOTE = "STOP was pressed. Don't move again until the user says so."
@@ -359,6 +361,9 @@ class RobotTools(PickTools, FindTools):
                 "motion_allowed": self.venue.motion_allowed,
                 "speed_scale": self.loop.speed_scale,
                 "per_call": self.limits.per_call(),
+            }
+            | LIMITS.for_ai(self.arm.name)
+            | {
                 "frame": "cm from the arm's base: x forward, y left, z up from the table "
                 "(0 = the table" + self._plate() + "); "
                 "tool angle 0 = up, 90 = forward, 180 = straight down",
@@ -699,14 +704,11 @@ class RobotTools(PickTools, FindTools):
             pendulum=pendulum,
             asker=ASKER.get(),
         )
-        speed = self.limits.deg_per_s * max(self.loop.speed_scale, 0.01)
         self.loop.start_motion(motion)
         ramps = RAMP_S if smooth else 0.0  # a smooth move takes RAMP_S longer
         swing = math.pi / 2 if pendulum else 1.0  # a pendulum move takes π/2 times as long
         try:
-            await asyncio.wait_for(
-                motion.done.wait(), swing * motion.travel_deg / speed + ramps + 5.0
-            )
+            await self._until_done(motion, swing * motion.travel_deg, ramps + 5.0)
         except TimeoutError:
             self.loop.stop()
             notes.append("took far longer than expected, so it was stopped")
@@ -775,17 +777,12 @@ class RobotTools(PickTools, FindTools):
                 f"{self.limits.min_z_cm:g} cm floor; nothing moved"
             ) from None
         self._last_goal = (goal.mover, number)
-        began, speed = time.monotonic(), max(self.loop.speed_scale, 0.01)
-        slowest = speed  # a lower Speed during the move makes it longer
+        way_deg = goal.planned_s * goal.deg_per_s * self.loop.speed_scale
         try:
-            while not goal.done.is_set():
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(goal.done.wait(), 1.0)
-                slowest = min(slowest, max(self.loop.speed_scale, 0.01))
-                longest = goal.planned_s * speed / slowest + 5.0
-                if not goal.done.is_set() and time.monotonic() - began > longest:
-                    self.loop.stop()
-                    notes.append("took far longer than expected, so it was stopped")
+            await self._until_done(goal, way_deg, 5.0)
+        except TimeoutError:
+            self.loop.stop()
+            notes.append("took far longer than expected, so it was stopped")
         except asyncio.CancelledError:
             if goal.result is None:  # the AI tool went away mid-move: freeze (dead-man)
                 self.loop.stop()
@@ -809,6 +806,22 @@ class RobotTools(PickTools, FindTools):
             if before and all(abs(now[j] - before[j]) < STILL_MOVED_DEG for j in now):
                 return
             before = now
+
+    async def _until_done(self, motion: Motion | Goal, travel_deg: float, spare_s: float) -> None:
+        """Wait for the move's end. TimeoutError when it takes `spare_s` longer than its way needs
+        at the arm's Speed, which can go down during the move (issue #776)."""
+        before = time.monotonic()
+        while not motion.done.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(motion.done.wait(), WAIT_STEP_S)
+            now = time.monotonic()
+            if travel_deg > 0:
+                travel_deg -= motion.deg_per_s * max(self.loop.speed_scale, 0.01) * (now - before)
+            else:
+                spare_s -= now - before
+            before = now
+            if spare_s <= 0 and not motion.done.is_set():
+                raise TimeoutError
 
     async def _trim(self, target: dict, joints: dict, aim: tuple | None) -> dict | None:
         """One small correction when the arm stands still off target (issue #693; the profile's

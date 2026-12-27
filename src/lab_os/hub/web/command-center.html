@@ -240,6 +240,28 @@
     .btn.perm.on .sw > span { left: calc(100% - 0.85rem); background: var(--bg); }
     .btn.perm:disabled { opacity: 0.85; cursor: default; }
     .drv { color: var(--ok); white-space: nowrap; }
+    /* the screen lock (issue #782): its choice beside the two switches, and a locked device's mark */
+    .lockf { display: flex; align-items: center; gap: 0.45rem; flex: 1 1 100%; font: 500 0.85rem/1.2 var(--f-ui); }
+    .lockf > span { flex: none; }
+    .lockf select { flex: 1; min-width: 0; }
+    .lck { flex: none; display: inline-flex; align-items: center; gap: 0.3rem; color: var(--accent); white-space: nowrap; font: 500 0.75rem/1 var(--f-ui); }
+    /* its card reader (issue #785): words and a switch, and under them how to open the secure address */
+    .rdr { flex: 1 1 100%; display: grid; gap: 0.35rem; }
+    .rdr .btn.perm { justify-content: space-between; text-align: left; height: auto; }
+    .rdr .hint { margin: 0; overflow-wrap: anywhere; max-width: 22rem; }
+    /* the Access window (issue #785) */
+    .modal.access { width: min(34rem, 94vw); }
+    .access .part { display: grid; gap: 0.6rem; padding-top: 0.8rem; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+    .access h3, .access p { margin: 0; }
+    .access .line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+    .access .line input[type="text"] { flex: 1 1 9rem; min-width: 0; }
+    .access input.pin { -webkit-text-security: disc; }
+    .access .crd { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.5rem; }
+    .access label.opens { display: inline-flex; align-items: center; gap: 0.45rem; font: 500 0.85rem/1.2 var(--f-ui); }
+    .access label.opens input { appearance: none; position: relative; flex: none; width: 2.1rem; height: 1.1rem; margin: 0; border: 1px solid currentColor; border-radius: 0.55rem; color: var(--text-dim); cursor: pointer; }
+    .access label.opens input::before { content: ""; position: absolute; top: 50%; left: 0.15rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: currentColor; translate: 0 -50%; transition: left 0.15s; }
+    .access label.opens input:checked { color: var(--ok); background: var(--ok); }
+    .access label.opens input:checked::before { left: calc(100% - 0.85rem); background: var(--bg); }
     .node .head .drv { display: inline-flex; }
     .node .head .drv.off { visibility: hidden; }
     .cc-tabs, .side .multi { display: none; }
@@ -274,7 +296,8 @@
   /api/command-center/activity: what happened) and changes real devices
   through the endpoints that exist (Open on…, back to the hub, each device's settings) and the teleop
   permission (/api/command-center/drive). The layout of the workspace is only a picture: it is kept by the
-  brain (/api/command-center/layout) and never changes a device. Script: /hub/command-center.js.
+  brain (/api/command-center/layout) and never changes a device. With a PIN set, the brain gives this page only
+  after the unlock (command-center-unlock.html, issue #785). Script: /hub/command-center.js.
 -->
 <body class="settings">
 <div class="page">
@@ -309,6 +332,8 @@
         <button class="btn small virtual" id="fit" type="button" title="Show every item in the workspace">Fit</button>
         <button class="btn small" id="start-all" type="button" hidden title="Start the start screen on every device that shows it"><svg class="ico"><use href="/web/design/icons.svg#i-cast"/></svg>Start All</button>
         <button class="btn small" id="all-idle" type="button" hidden title="Every screen goes back to the start screen, except the screens that show Arm Control, Webcam Control, Raspbot Control, AI Control, Training or this Command Center"><svg class="ico"><use href="/web/design/icons.svg#i-cast"/></svg>All to the Start Screen</button>
+        <button class="btn small" id="access" type="button" title="The PIN and the cards that open the Command Center"><svg class="ico"><use href="/web/design/icons.svg#i-key"/></svg>Access</button>
+        <button class="btn small" id="lock-now" type="button" hidden title="Lock the Command Center in every window"><svg class="ico"><use href="/web/design/icons.svg#i-lock"/></svg>Lock Now</button>
         <span class="legend">
           <span><svg class="ico"><use href="/web/design/icons.svg#i-cast"/></svg>Changes the device</span>
           <span><i class="v"></i>Only this workspace</span>

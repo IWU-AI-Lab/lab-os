@@ -1,4 +1,4 @@
-"""The hub's Cores (issue #755): the list, the setting, the interface and the fallback."""
+"""The Cores (issues #755, #778): the list, the setting, the interfaces, the fallback, and 3D."""
 
 import json
 import re
@@ -14,6 +14,7 @@ WEB = Path(__file__).resolve().parents[1] / "src/lab_os/hub/web"
 CORES = WEB / "cores"
 LIST = json.loads((CORES / "cores.json").read_text())
 METHODS = ("start", "state", "loudness", "size", "level", "frame", "stop")
+METHODS_3D = ("setRingsOn", "lockRing", "lockOn", "ignite", "step", "persona", "face")
 node = pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 
 
@@ -96,3 +97,123 @@ def test_the_setting_knows_why_a_core_cannot_show(tmp_path):
         ' (await startCore({}, "gone", () => ({}))).id]));',
     )
     assert json.loads(out) == ["", "Two cannot start: no graphics. This device shows One.", "one"]
+
+
+# ---------- in 3D: the 3D System Map and the headset (issue #778) ----------
+
+
+def test_each_3d_version_has_the_interface():
+    for c in LIST:
+        code = (WEB / c["in_3d"].removeprefix("/hub/")).read_text()
+        assert "export default" in code
+        for m in METHODS_3D:
+            assert re.search(rf"^  {m}\(", code, re.M), f"{c['id']} has no {m}() in 3D"
+
+
+def test_the_map_and_the_headset_show_the_chosen_core_and_name_none():
+    scene = (WEB / "system-map-scene.js").read_text()
+    main = (WEB / "xr-hub.js").read_text()
+    for code in (scene, main):
+        assert "new ChosenCore(" in code and "prefs().core" in code and "loadPrefs()" in code
+        assert "helios" not in code.lower()
+    assert "chosen.want(coreNow, quality)" in scene  # read again while the map is open
+    assert 'addEventListener("storage", again)' in scene  # also on minimal, where nothing draws
+    assert "this.chosen.want(prefs().core, look.q)" in main  # changed in the headset's ⚙
+
+
+def test_the_headsets_settings_have_the_core_from_the_one_list():
+    code = (WEB / "xr/settings.js").read_text()
+    row = code[code.index('key: "core"') :].split("key: ", 2)[1]
+    assert "CORES.map(" in row and 'setPref("core"' in row and "why3d(" in row
+    assert "why3d(" in (WEB / "settings.js").read_text()
+
+
+def test_helios_in_3d_uses_the_hubs_shapes_shaders_and_movements():
+    code = (CORES / "helios-3d.js").read_text()
+    used = re.search(r"import \{([^}]+)\} from \"\./helios\.js\"", code).group(1)
+    for name in ("ORBITAL", "GRAINS", "RIBBON", "GAS", "STAR", "LEVELS", "Motion", "heliosShape"):
+        assert re.search(rf"\b{name}\b", used), name
+
+
+def _node_3d(tmp_path, script: str) -> dict:
+    """Run a script with a ChosenCore and four small Cores: the second starts, the third
+    cannot start, the fourth has no 3D version. `shown` lists each Core that the page got."""
+    (tmp_path / "package.json").write_text('{"type": "module"}')
+    for name in ("cores.js", "cores-3d.js"):
+        shutil.copy(CORES / name, tmp_path / name)
+    group = "this.group = { removeFromParent() { freed.push(id); }, traverse() {} };"
+    for name in ("one", "two"):
+        (tmp_path / f"{name}.js").write_text(
+            f"const id = '{name}'; export default class {{ constructor(unit, quality, o) {{"
+            f" this.id = id; this.quality = quality; this.fail = o.fail; {group} }} }}"
+        )
+    (tmp_path / "three.js").write_text(
+        "export default class { constructor() { throw new Error('no graphics'); } }"
+    )
+    cores = [
+        {"id": "one", "title": "One", "in_3d": "./one.js"},
+        {"id": "two", "title": "Two", "in_3d": "./two.js"},
+        {"id": "three", "title": "Three", "in_3d": "./three.js"},
+        {"id": "four", "title": "Four"},
+    ]
+    (tmp_path / "run.js").write_text(
+        f"globalThis.fetch = async () => ({{ json: async () => {json.dumps(cores)} }});\n"
+        "console.warn = () => {}; globalThis.freed = []; const kept = {};\n"
+        "globalThis.localStorage = { getItem: (k) => kept[k] ?? null,"
+        " setItem: (k, v) => { kept[k] = v; }, removeItem: (k) => { delete kept[k]; } };\n"
+        'const { ChosenCore, why3d } = await import("./cores-3d.js");\n'
+        "const shown = [], chosen = new ChosenCore(1, (c) => shown.push(c.id));\n"
+        + script
+        + "\nconsole.log(JSON.stringify({ shown, freed, why: why3d(ask) }));"
+    )
+    run = subprocess.run(
+        ["node", "run.js"], cwd=tmp_path, capture_output=True, text=True, timeout=30
+    )
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+@node
+def test_a_change_of_the_choice_changes_the_3d_core_once(tmp_path):
+    out = _node_3d(
+        tmp_path,
+        'const ask = "two"; await chosen.want("", "full"); await chosen.want("two", "full");\n'
+        'await chosen.want("two", "full"); await chosen.want("one", "full");',
+    )
+    assert out == {"shown": ["one", "two", "one"], "freed": ["one", "two"], "why": ""}
+
+
+@node
+def test_only_the_last_of_two_fast_choices_shows(tmp_path):
+    out = _node_3d(
+        tmp_path,
+        'const ask = "two";\n'
+        'await Promise.all([chosen.want("two", "full"), chosen.want("one", "full")]);',
+    )
+    assert out["shown"] == ["one"]
+
+
+@node
+def test_a_core_that_cannot_start_in_3d_gives_the_first_one_and_says_why(tmp_path):
+    out = _node_3d(tmp_path, 'const ask = "three"; await chosen.want("three", "full");')
+    assert out["shown"] == ["one"]
+    assert out["why"] == (
+        "Three cannot start in 3D: no graphics. The 3D System Map and the headset show One."
+    )
+
+
+@node
+def test_a_3d_core_that_stops_later_gives_the_first_one(tmp_path):
+    out = _node_3d(
+        tmp_path,
+        'const ask = "two"; await chosen.want("two", "full"); chosen.core.fail("it stopped");\n'
+        "await new Promise((r) => setTimeout(r, 50));",
+    )
+    assert out["shown"] == ["two", "one"] and out["freed"] == ["two"]
+    assert "it stopped" in out["why"]
+
+
+@node
+def test_a_core_with_no_3d_version_shows_the_first_one(tmp_path):
+    out = _node_3d(tmp_path, 'const ask = "four"; await chosen.want("four", "full");')
+    assert out == {"shown": ["one"], "freed": [], "why": ""}

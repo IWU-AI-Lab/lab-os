@@ -28,6 +28,7 @@ import { KEEP_OPEN, PAGE_GROUPS, VIEW_ICON } from "./page-groups.js";
 import { PLUGINS } from "/plugins.js";
 import { screenPreview, screenTitle as shows } from "/hub/screen-preview.js";
 import { getLink } from "/static/link.js";
+import { swipeKeys } from "./card-keys.js";
 
 // "lab-os is off" (issue 441): on its own (not inside the hub, which says it for the page in it), the page
 // watches the brain's link, as Arm Control and AI Control do. Shut down and Ctrl+C then cover it, and it
@@ -63,12 +64,21 @@ const S = {
   hub: [], live: [], views: [], drive: new Set(), startOff: new Set(), events: [], seenEvent: 0, wasOff: new Set(),
   layout: { places: {}, hidden: [], groups: {} },
   sel: new Set(), search: "", pageSearch: "", group: "",
+  access: { pin: false, lock_after: 0, cards: [], readers: [], plain: {} },  // the lock (issue #785)
   view: { x: 40, y: 40, z: 1 }, autoFit: true, fitKey: "", drag: null, msg: "", msgBad: false, last: "",
 };
 
 // ---------- the brain ----------
+// locked (issue #785: Lock Now in another window, Lock After, or the brain started again): this address gives the
+// unlock view now
+let leaving = false;
+function toUnlock() {
+  if (!leaving) location.replace(`/command-center${location.search}`);
+  leaving = true;
+}
 async function getJSON(url) {
   const r = await fetch(url, { cache: "no-store" });
+  if (r.status === 403 && url.startsWith("/api/command-center") && (await r.json().catch(() => ({}))).locked) toUnlock();
   if (!r.ok) throw new Error(`${r.status}`);
   return r.json();
 }
@@ -76,7 +86,9 @@ async function postJSON(url, body) {
   try {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const ct = r.headers.get("Content-Type") || "";
-    return ct.includes("json") ? r.json() : { ok: false, message: await r.text() };
+    const out = ct.includes("json") ? await r.json() : { ok: false, message: await r.text() };
+    if (r.status === 403 && out.locked === true) toUnlock();
+    return out;
   } catch (e) {
     return { ok: false, message: `The brain didn't answer (${e.message}).` };
   }
@@ -166,6 +178,25 @@ const mayDrive = (d) => d.here || (d.address && S.drive.has(d.address));
 const mayStart = (d) => d.here || !(d.address && S.startOff.has(d.address));
 // the words of the two switches: each is only an icon and a switch, so its tooltip and screen reader label say it
 const DRIVE_LABEL = "May drive a real robot", START_LABEL = "May start lab-os";
+
+// ---------- the screen lock (issue #782) ----------
+// Unlocked, Visitor Lock or Fully Locked, for the whole device. A lock is only about where the screen can go. The
+// brain's own computer has none: its menu does not show it.
+const LOCKS = [["unlocked", "Unlocked"], ["visitor", "Visitor Lock"], ["full", "Fully Locked"]];
+const lockMode = (d) => d.hub?.lock?.mode || "unlocked";
+const lockName = (d) => LOCKS.find(([id]) => id === lockMode(d))[1];
+/** A locked device's mark: a lock and the mode; the tooltip says the activity. `word`: with the mode's name. */
+function lockMark(d, word) {
+  if (d.kind !== "hub" || d.gone || !d.hub?.lock) return "";
+  const title = `${lockName(d)}, to ${d.hub.lock.title}`;
+  return `<span class="lck" title="${esc(title)}" role="img" aria-label="${esc(title)}">${ico("i-lock")}${word ? esc(lockName(d)) : ""}</span>`;
+}
+async function setScreenLock(hubs, mode) {
+  const devs = hubs.filter((d) => !d.here), left = hubs.length > devs.length;
+  const r = await postJSON("/api/command-center/lock", { devices: devs.map((d) => d.hub.name), mode });
+  await refresh();
+  say(`${r.message}${r.ok && left ? " The brain's own computer has no screen lock, so it is left out." : ""}`, !r.ok);
+}
 
 // ---------- where each device's sounds play (issue #457; it replaces mute, solo and cover) ----------
 // Each card and each row of the list has a microphone button and a speaker button. The speaker button opens the
@@ -328,7 +359,7 @@ function devRow(d) {
   const drive = d.kind === "hub" && !d.gone && mayDrive(d) ? `<span class="drv" title="${DRIVE_LABEL}" role="img" aria-label="${DRIVE_LABEL}">${ico("i-pad")}</span>` : "";
   // one line (quick job 166): the device name after a display name; ⤢ is on the card in the workspace
   r.title = KIND_WORD[d.kind];
-  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b class="dn" title="${esc(d.title)}">${drive}<span class="nm">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}</span></b>`
+  r.innerHTML = `<span class="k">${ico(KIND_ICON[d.kind])}</span><b class="dn" title="${esc(d.title)}">${drive}${lockMark(d)}<span class="nm">${esc(d.title)}${d.sub ? `<span class="sub"> ${esc(d.sub)}</span>` : ""}</span></b>`
     + soundButtons(d) + eye(d.key);
   return r;
 }
@@ -600,7 +631,7 @@ function renderWorkspace(devs, scr) {
     // the game controller keeps its space when it may not drive, so the card keeps one size (issues #445, #531)
     const may = !d.gone && mayDrive(d);
     const drive = d.kind === "hub" ? `<span class="drv${may ? "" : " off"}"${may ? ` title="${DRIVE_LABEL}" role="img" aria-label="${DRIVE_LABEL}"` : ' aria-hidden="true"'}>${ico("i-pad")}</span>` : "";
-    el.innerHTML = `<div class="head"><span class="k">${ico(KIND_ICON[d.kind])}</span><span class="nm"><b>${esc(d.title)}</b>${d.sub ? `<small>${esc(d.sub)}</small>` : ""}</span>${drive}<span class="grow"></span>`
+    el.innerHTML = `<div class="head"><span class="k">${ico(KIND_ICON[d.kind])}</span><span class="nm"><b>${esc(d.title)}</b>${d.sub ? `<small>${esc(d.sub)}</small>` : ""}</span>${drive}${lockMark(d, true)}<span class="grow"></span>`
       + soundButtons(d)
       + (d.gone ? "" : `<button class="iconbtn more" type="button" title="Settings and actions">⋯</button>`
         + `<button class="iconbtn foc" type="button" title="Focus: its screens, actions and modules">${ico("i-open")}</button>`) + `</div>`
@@ -913,6 +944,25 @@ async function setStart(hubs, allowed) {
   render(true);
 }
 
+// issue #785: may this device's card reader open the Command Center (off at first)? The number comes only from the
+// hub's secure address, so a device at the plain one gets the steps to open it.
+const READER_LABEL = "Its Card Reader Opens the Command Center";
+const mayRead = (d) => S.access.readers.includes(d.address);
+async function setReader(hubs, allowed) {
+  const addresses = [...new Set(hubs.map((d) => d.address))];
+  const r = await postJSON("/api/command-center/access/reader", { addresses, allowed });
+  if (!r.ok) return say(r.message, true);
+  S.access = r;
+  say(allowed ? `A card swiped on ${plural(hubs.length, "device")} can open the Command Center now.` : `A card swiped on ${plural(hubs.length, "device")} cannot open the Command Center now.`);
+  render(true);
+}
+function readerHint(d) {
+  if (!(d.address in S.access.plain)) return "";
+  const url = S.access.plain[d.address];
+  return url ? `The card reader needs the secure address. On this device, open ${url}. If the browser shows a warning, select Advanced, then Proceed.`
+    : "The card reader needs a secure page. The brain has no secure address now. Start it with --host 0.0.0.0.";
+}
+
 // ---------- the actions for some items: only the ones that apply to every item ----------
 function actionsFor(keys, devs, scr) {
   const acts = [];
@@ -944,6 +994,16 @@ function actionsFor(keys, devs, scr) {
       const all = hubs.every(may), some = hubs.some(may);
       acts.push({ kind, perm: true, real: true, state: all ? "on" : some ? "some" : "off", fixed, icon, label, run: () => set(hubs, !all) });
     }
+  }
+  // the screen lock, beside them; the brain's own computer has none and is left out
+  if (hubs.length && hubs.every((d) => d && !d.gone) && hubs.some((d) => !d.here)) {
+    const modes = new Set(hubs.filter((d) => !d.here).map(lockMode));
+    acts.push({ kind: "lock", perm: true, real: true, mode: modes.size === 1 ? [...modes][0] : "", run: (mode) => setScreenLock(hubs, mode) });
+  }
+  // its card reader (issue #785): another computer that shows the hub
+  if (hubs.length && hubs.every((d) => d && !d.gone && !d.here && d.address && d.hub.windows.some((w) => !w.remote))) {
+    const all = hubs.every(mayRead), some = hubs.some(mayRead);
+    acts.push({ kind: "reader", perm: true, real: true, state: all ? "on" : some ? "some" : "off", hint: hubs.length === 1 ? readerHint(hubs[0]) : "", run: () => setReader(hubs, !all) });
   }
   if (keys.every((k) => k.startsWith("s:"))) {
     acts.push({ kind: "group", label: "Group under", run: (target) => { groupUnder(keys, target); saveLayout(); render(true); } });
@@ -989,6 +1049,25 @@ function actButtons(box, acts, devs, after = () => {}) {
       sel.title = a.title;
       sel.addEventListener("change", () => { if (sel.value) { a.run(sel.value); after(); } });
       box.append(wrap);
+      continue;
+    }
+    if (a.kind === "lock") {
+      const field = document.createElement("label");
+      field.className = "lockf";
+      field.title = "Keep the device on what it shows now. Everything there works as before.";
+      const mixed = a.mode ? "" : `<option value="" selected disabled>Different locks</option>`;
+      field.innerHTML = `${ico("i-lock")}<span>Screen Lock</span><select aria-label="Screen Lock">${mixed}${LOCKS.map(([id, name]) => `<option value="${id}"${id === a.mode ? " selected" : ""}>${name}</option>`).join("")}</select>`;
+      const sel = field.querySelector("select");
+      sel.addEventListener("change", () => { const mode = sel.value; sel.blur(); a.run(mode); after(); });
+      box.append(field);
+      continue;
+    }
+    if (a.kind === "reader") {
+      const field = document.createElement("div");
+      field.className = "rdr";
+      field.innerHTML = `<button type="button" class="btn small perm ${a.state}" aria-pressed="${a.state === "on" ? "true" : a.state === "some" ? "mixed" : "false"}"><span>${READER_LABEL}</span><span class="sw" aria-hidden="true"><span></span></span></button>${a.hint ? `<p class="hint">${esc(a.hint)}</p>` : ""}`;
+      field.querySelector("button").addEventListener("click", () => { a.run(); after(); });
+      box.append(field);
       continue;
     }
     if (a.perm) {  // an icon and an on/off switch, no words (issue #531): one size in every state
@@ -1153,6 +1232,7 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".menu, 
 let focused = "", focusOrigin = null;
 function closeFocus() {
   document.querySelector(".veil")?.remove();
+  stopAdding();  // the Access window closed (issue #785)
   focused = "";
   if (focusOrigin?.isConnected) focusOrigin.focus();
   focusOrigin = null;
@@ -1244,6 +1324,131 @@ function drawSettings(box, d, values) {
   box.querySelector("h3").insertAdjacentHTML("beforeend", ` <svg class="ico" aria-label="Changes the device"><use href="/web/design/icons.svg#i-cast"/></svg>`);
 }
 
+// ---------- access (issue #785): the PIN, Lock After and the cards ----------
+const ACCESS = "/api/command-center/access";
+const LOCK_AFTER = [[0, "Never"], [5, "5 minutes"], [10, "10 minutes"], [30, "30 minutes"], [60, "60 minutes"]];
+let adding = null;  // Add a Card: {id, swiped, message}
+const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("");
+function showLock() { $("#lock-now").hidden = !S.access.pin; }
+const accessBox = () => $(".veil .modal.access > .in");
+function openAccess() {
+  closeMenu();
+  closeFocus();
+  focusOrigin = document.activeElement;
+  const veil = document.createElement("div");
+  veil.className = "veil";
+  veil.innerHTML = `<div class="card modal access" role="dialog" aria-label="Access"><div class="in"></div></div>`;
+  veil.addEventListener("pointerdown", (e) => { if (e.target === veil) closeFocus(); });
+  document.body.append(veil);
+  adding = null;
+  drawAccess();
+  accessBox().querySelector("[data-close]").focus();
+}
+/** `form`: "pin" = the fields for a new PIN are open. */
+function drawAccess({ form = "", message = "" } = {}) {
+  const box = accessBox(), a = S.access;
+  if (!box) return;
+  const cards = a.cards.map((c) => `<div class="crd" data-card="${esc(c.id)}"><input type="text" maxlength="40" value="${esc(c.name)}" aria-label="Name of the card">
+      <label class="opens"><input type="checkbox" role="switch"${c.opens ? " checked" : ""}>Opens the Command Center</label>
+      <button class="btn small" type="button" data-remove>Remove</button></div>`).join("");
+  const add = !adding ? `<div class="line"><button class="btn small" type="button" id="a-add"${a.pin ? "" : " disabled"}>Add a Card</button>${a.pin ? "" : `<span class="hint">Set a PIN first.</span>`}</div>`
+    : adding.swiped ? `<form class="line" id="a-name"><input type="text" maxlength="40" placeholder="Name of the card" aria-label="Name of the new card"><label class="opens"><input type="checkbox" role="switch" checked>Opens the Command Center</label>
+        <button class="btn small primary" type="submit">Save</button><button class="btn small" type="button" id="a-stop">Cancel</button></form>`
+      : `<div class="line"><span>Swipe the card now.</span><button class="btn small" type="button" id="a-stop">Cancel</button></div>`;
+  box.innerHTML = `<div class="top"><h2>${ico("i-key")}Access</h2><button class="btn small" type="button" data-close aria-label="Close the Access window">×</button></div>
+    <p class="msg" id="a-msg" role="status">${esc(message || adding?.message || "")}</p>
+    <div class="part"><h3>PIN</h3>${form === "pin" ? `<form class="line" id="a-pin"><input class="pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="New PIN (4 to 8 digits)" aria-label="New PIN">
+        <input class="pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="The same PIN again" aria-label="The same PIN again">
+        <button class="btn small primary" type="submit">Save</button><button class="btn small" type="button" id="a-nopin">Cancel</button></form>`
+      : `<div class="line"><button class="btn small" type="button" id="a-set">${a.pin ? "Change PIN" : "Set PIN"}</button>${a.pin ? `<button class="btn small" type="button" id="a-rem">Remove PIN</button>` : ""}</div>`}
+      <p class="hint">${a.pin ? "The Command Center opens with the PIN or a card." : "With no PIN, the Command Center opens for each person at this computer."}</p></div>
+    <div class="part"><label class="lockf"><span>Lock After</span><select id="a-after"${a.pin ? "" : " disabled"}>${LOCK_AFTER.map(([v, t]) => `<option value="${v}"${v === a.lock_after ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+      <p class="hint">With no input in the Command Center for this time, it locks.</p></div>
+    <div class="part"><h3>Cards</h3>${cards || `<p class="hint">No cards.</p>`}${add}</div>`;
+  const on = (sel, ev, f) => box.querySelector(sel)?.addEventListener(ev, f);
+  on("[data-close]", "click", closeFocus);
+  on("#a-set", "click", () => { stopAdding(); drawAccess({ form: "pin" }); box.querySelector("#a-pin input").focus(); });
+  on("#a-nopin", "click", () => drawAccess());
+  on("#a-pin", "submit", (e) => {
+    e.preventDefault();
+    const [one, two] = [...e.target.querySelectorAll("input")].map((i) => i.value);
+    if (!/^[0-9]{4,8}$/.test(one)) return tellAccess("A PIN has 4 to 8 digits.");
+    if (one !== two) return tellAccess("The two PINs are not the same.");
+    changeAccess("pin", { pin: one });
+  });
+  on("#a-rem", "click", () => changeAccess("pin", { pin: "" }));
+  on("#a-after", "change", (e) => changeAccess("lock-after", { minutes: Number(e.target.value) }));
+  on("#a-add", "click", () => { adding = { id: newId(), swiped: false, message: "" }; drawAccess(); askCard(adding); });
+  on("#a-stop", "click", () => { stopAdding(); drawAccess(); });
+  on("#a-name", "submit", async (e) => {
+    e.preventDefault();
+    const [name, opens] = e.target.querySelectorAll("input"), mine = adding;
+    const r = await postJSON(`${ACCESS}/add`, { id: mine.id, name: name.value, opens: opens.checked });
+    if (!r.ok) return tellAccess(r.message);
+    if (adding === mine) adding = null;
+    S.access = r;
+    drawAccess();
+  });
+  for (const row of box.querySelectorAll(".crd")) {
+    const cid = row.dataset.card, [name, opens] = row.querySelectorAll("input");
+    name.addEventListener("change", () => changeAccess("card", { id: cid, name: name.value }));
+    opens.addEventListener("change", () => changeAccess("card", { id: cid, opens: opens.checked }));
+    row.querySelector("[data-remove]").addEventListener("click", () => changeAccess("card", { id: cid, remove: true }));
+  }
+}
+function tellAccess(text) { const m = $("#a-msg"); if (m) m.textContent = text; }
+async function changeAccess(what, body) {
+  const r = await postJSON(`${ACCESS}/${what}`, body);
+  if (!r.ok) return what === "card" ? drawAccess({ message: r.message }) : tellAccess(r.message);
+  S.access = r;
+  showLock();
+  if (!r.pin) stopAdding();
+  if (!adding?.swiped) drawAccess();  // a person who types a card's name keeps it
+}
+// Add a Card: the question every second says that this window waits (as the unlock view does)
+async function askCard(mine, card = "") {
+  if (adding !== mine) return;
+  if (!accessBox()) return stopAdding();  // the window closed
+  const seen = document.visibilityState === "visible";
+  const r = seen || mine.swiped ? await postJSON(`${ACCESS}/add`, card ? { id: mine.id, card } : { id: mine.id }) : { ok: true, message: mine.message };
+  if (adding !== mine) return;
+  if (!r.ok) { adding = null; return drawAccess({ message: r.message }); }
+  if ((r.swiped && !mine.swiped) || (r.message || "") !== mine.message) {
+    mine.swiped = !!r.swiped;
+    mine.message = r.message || "";
+    drawAccess();
+    $("#a-name input")?.focus();
+  }
+  if (!card && !mine.swiped) setTimeout(() => askCard(mine), 1000);
+}
+function stopAdding() {
+  if (!adding) return;
+  const { id } = adding;
+  adding = null;
+  postJSON(`${ACCESS}/add`, { id, on: false });
+}
+addEventListener("keydown", swipeKeys({ active: () => !!adding && !adding.swiped && !!accessBox(), onSwipe: (number) => askCard(adding, number) }), true);
+$("#access").addEventListener("click", openAccess);
+$("#lock-now").addEventListener("click", async () => {
+  const r = await postJSON(`${ACCESS}/lock-now`, {});
+  if (r.ok) toUnlock(); else say(r.message, true);
+});
+// Lock After counts from the last input here, also in a page that is open inside this one
+const INPUT_MS = 10_000;
+let inputTimer = 0, inputAgain = false;
+function sawInput() {
+  if (!S.access.pin || leaving) return;
+  if (inputTimer) { inputAgain = true; return; }
+  inputAgain = false;
+  postJSON(`${ACCESS}/input`, {});
+  inputTimer = setTimeout(() => { inputTimer = 0; if (inputAgain) sawInput(); }, INPUT_MS);
+}
+function hearInput(win) {
+  for (const ev of ["pointerdown", "pointermove", "keydown", "wheel"]) win.addEventListener(ev, sawInput, { capture: true, passive: true });
+}
+hearInput(window);
+$("#module-frame").addEventListener("load", () => { try { hearInput($("#module-frame").contentWindow); } catch { /* another origin */ } });
+
 // ---------- a module: in a modal here, or in its own window ----------
 function openModule(v) {
   $("#module-title").textContent = v.title;
@@ -1319,7 +1524,7 @@ for (const g of document.querySelectorAll(".gut")) {
 // ---------- the loop ----------
 function render(force = false) {
   const devs = devices(), scr = screens(devs);
-  const now = JSON.stringify([S.hub, S.live.map((d) => [d.id, d.connected, d.name, d.what, d.problem]), [...S.drive], [...S.startOff]]);
+  const now = JSON.stringify([S.hub, S.live.map((d) => [d.id, d.connected, d.name, d.what, d.problem]), [...S.drive], [...S.startOff], S.access.readers, S.access.plain]);
   if (!force && now === S.last) return;
   S.last = now;
   for (const k of [...S.sel]) if (!devs.some((d) => d.key === k) && !scr.some((s) => s.key === k)) S.sel.delete(k);
@@ -1348,7 +1553,9 @@ function renderActivity() {
 }
 async function refresh() {
   try {
-    const [hub, live, act] = await Promise.all([getJSON("/api/hub-devices"), getJSON("/api/live-devices"), getJSON("/api/command-center/activity")]);
+    const [hub, live, act, access] = await Promise.all([getJSON("/api/hub-devices"), getJSON("/api/live-devices"), getJSON("/api/command-center/activity"), getJSON(ACCESS)]);
+    S.access = access;
+    showLock();
     S.hub = hub.devices || []; S.live = live.devices || [];
     render();
     if (JSON.stringify(act.events?.[0] || null) !== JSON.stringify(S.events[0] || null) || !$("#activity").children.length) {

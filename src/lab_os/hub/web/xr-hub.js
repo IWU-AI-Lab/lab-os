@@ -24,7 +24,8 @@
 import * as THREE from "three";
 import { theme } from "/web/theme.js";
 import { Checks, Greeting, Title } from "./xr/boottext.js";
-import { Core, RING_ORDER } from "./xr/core.js";
+import { RING_ORDER } from "./xr/core.js";
+import { ChosenCore } from "./cores/cores-3d.js";
 import { C, PASS, arrive, clamp, loadFonts, loadIcons } from "./xr/draw.js";
 import { Ignition } from "./xr/ignition.js";
 import { Network } from "./xr/network.js";
@@ -34,9 +35,10 @@ import { Sfx } from "./xr/sfx.js";
 import { HubView, venueName } from "./xr/hub.js";
 import { Pointer } from "./xr/pointer.js";
 import { FAR, Sky, Stars } from "./xr/stars.js";
-import { loadLook, minimal } from "./xr/look.js";
+import { loadLook, look, minimal } from "./xr/look.js";
 import { getLink } from "/static/link.js";
-import { deviceName } from "/web/device.js";
+import { connectDevice, deviceName, loadPrefs, prefs } from "/web/device.js";
+import { setLock } from "/web/lock.js";
 import { HeadsetStops } from "/web/stops-xr.js";
 
 const $ = (s) => document.querySelector(s);
@@ -73,8 +75,11 @@ const settle = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3.4);
 const LOST_MS = 3500, LOST_READS = 2;
 
 class Show {
-  constructor(ar) {
+  /** @param {boolean} ar  @param {ChosenCore} chosen the Core of this headset (issue #778), already started */
+  constructor(ar, chosen) {
     this.ar = ar;
+    this.chosen = chosen;
+    this.coreAt = 0; // when the choice was last read
     PASS.ar = ar; // a stronger panel fill over the room (quick job 157)
     this.scene = new THREE.Scene();
     if (!ar) this.scene.background = BG;
@@ -84,7 +89,7 @@ class Show {
     this.stars = new Stars(N_STARS);
     this.net = new Network();
     this.net.core.set(0, 0, -D);
-    this.core = new Core();
+    this.core = chosen.core;
     this.core.group.position.set(0, 0, -D);
     this.ign = new Ignition();
     this.ign.group.position.set(0, 0, -D);
@@ -131,6 +136,16 @@ class Show {
     this.stage.rotation.set(0, Math.atan2(-fwd.x, -fwd.z), 0);
   }
 
+  /** The choice changed in ⚙, or the chosen Core stopped: the new one takes the place of the one before. */
+  setCore(core) {
+    const was = this.core.group, g = core.group;
+    this.core = this.hub.core = core;
+    core.persona(this.facts.status?.persona?.id || "");
+    g.position.copy(was.position); g.quaternion.copy(was.quaternion); g.scale.copy(was.scale); g.visible = was.visible;
+    this.place.add(g);
+    if (this.hub.mode === "settings") this.hub.settings.load(); // the row says why, if it is not the chosen one
+  }
+
   toIgnite() {
     this.run++; this.skip = true; // the start in flight (its startup, its greeting) stops where it is
     this.hub.ask.stop();
@@ -150,7 +165,10 @@ class Show {
 
   /** The trigger or a pinch (or a click on a screen); `hit`: what that pointer is on. */
   press(now, hit) {
-    if (hit?.what.kind === "exit") return this.leave(); // Exit: back to the browser, from any page
+    if (hit?.what.kind === "exit") { // Exit: back to the browser, from any page (not from a locked one, issue #782)
+      if (this.off || !this.hub.refuse(now)) this.leave();
+      return;
+    }
     if (this.off) return; // lab-os is off: nothing else to press
     if (this.asking) return; // still asking the brain (below)
     if (this.unsure()) { // a shutdown this page didn't hear about? Ask the brain before anything starts
@@ -195,7 +213,7 @@ class Show {
     ask.greet();
   }
   /** Left VR or AR (this Show is done; entering again makes a new one): its steps stop, its voice closes. */
-  dispose() { this.run++; this.skip = true; this.hub.ask.V?.off(); }
+  dispose() { this.run++; this.skip = true; this.hub.ask.V?.off(); this.chosen.stop(); }
   /** The brain answered a status read. */
   heard() { this.seenAt = Date.now(); this.misses = 0; }
   /** No recent answer from the brain (a read failed, or none for a while): ask before a press acts. */
@@ -332,6 +350,10 @@ class Show {
       arriveK = e;
       coreScale = BOOT_SCALE * (2.8 / 1.3 - (2.8 / 1.3 - 1) * settle(b));
     }
+    if (P === "hub" && now - this.coreAt > 500) {
+      this.coreAt = now;
+      this.chosen.want(prefs().core, look.q).catch((e) => console.error(`hub: no Core (${e.message})`));
+    }
     if (P === "hub") this.toPlaces(dt, now);
     this.stars.impact = impact;
     this.stars.step(dt, now, { v, trail, bright: bright * starShow, k, jump: P === "jump" || P === "boot", frozen: impact });
@@ -358,7 +380,11 @@ class Show {
     this.exit.close = this.hub.mode === "details" || this.hub.mode === "settings";
     this.exit.hover = this.pointer.all().find((h) => h.obj === this.exit.mesh)?.what || null;
     if (this.exit.mesh.visible) this.exit.paint();
-    this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh] : []);
+    this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh].concat(this.hub.lock ? this.hub.lockLine.mesh : []) : []);
+    this.hub.lock = screenLock;
+    if (P === "hub") this.hub.keepOnActivity(now);
+    this.hub.paintLock(now, this.pointer.all());
+    tellShowing(P === "hub" ? this.hub.showing : null);
     const head = camera.getWorldPosition(new THREE.Vector3());
     this.hub.cameraPos = this.place.worldToLocal(head.clone());
     // the head's turn in the hub's space: the docked core follows it in Arm Control (issue #458)
@@ -408,6 +434,23 @@ class Show {
   }
 }
 
+/* ---------- the screen lock (issue #782) ---------- */
+// The headset's page is a device in the Command Center, so a person can lock it: it tells the brain which window is
+// open in VR or AR, and gets its lock. No page opens on it from another device. Only in a headset: the preview on a
+// computer is a page of that computer.
+let screenLock = null, showing = null, device = null;
+function tellShowing(id) {
+  if (id === showing) return;
+  showing = id;
+  device?.update();
+}
+function joinDevices() {
+  device = connectDevice({
+    kind: "xr", state: () => ({ stage: "hub", showing }),
+    onLock: (lock) => { screenLock = lock; setLock(lock); },
+  });
+}
+
 /* ---------- the brain's facts ---------- */
 async function getJSON(url, ms = 6000) {
   // a time limit, so a read can't hang (quick job 78). Generous: a busy headset's first reads take ~2.5 s,
@@ -446,7 +489,7 @@ async function poll(show) {
   if (st) show.facts.status = st; else if (show.facts.status) show.facts.status = { ...show.facts.status, assistant: { state: "offline" } };
   if (arm) show.facts.arm = arm;
   show.hub.facts.status = show.facts.status;
-  if (show.facts.status?.persona?.id) show.core.gyro.setPersona(show.facts.status.persona.id); // its own ring set (quick job 159)
+  if (show.facts.status?.persona?.id) show.core.persona(show.facts.status.persona.id); // its own ring set (quick job 159)
   show.hub.ask.setStatus(show.facts.status);
 }
 
@@ -494,8 +537,15 @@ function makeRenderer(ar) {
   return renderer;
 }
 async function start(mode) {
-  await loadLook(); // this headset's Level of Detail, before the scene is made (quick job 157)
-  const ar = mode === "immersive-ar" || params.has("passthrough"), show = new Show(ar); // ?preview&passthrough: the AR way, see-through (quick job 10)
+  // this headset's Level of Detail (quick job 157) and its Core (issue #778), before the scene is made
+  const own = loadPrefs();
+  await loadLook();
+  await own;
+  let show = null;
+  const chosen = new ChosenCore(0.005, (core) => show?.setCore(core));
+  await chosen.want(prefs().core, look.q);
+  const ar = mode === "immersive-ar" || params.has("passthrough"); // ?preview&passthrough: the AR way, see-through (quick job 10)
+  show = new Show(ar, chosen);
   window.__xrShow?.dispose(); // entered again after leaving: the old Show is done
   timers.length = 0; // and its startup's waits never end
   window.__xrShow = show; // for tests and the console
@@ -505,13 +555,14 @@ async function start(mode) {
   show.title.text = show.facts.title;
   await pollPanels(show);
   show.hub.facts.status = show.facts.status;
-  if (show.facts.status?.persona?.id) show.core.gyro.setPersona(show.facts.status.persona.id); // its own ring set (quick job 159)
+  if (show.facts.status?.persona?.id) show.core.persona(show.facts.status.persona.id); // its own ring set (quick job 159)
   const link = getLink("monitor"); // a watcher's link: it drives nothing
   link.on("brain_off", (m) => show.turnOff(m));
   if (!show.facts.status) show.turnOff({ lost: true }); // entered VR or AR with no brain to answer
   const timer = setInterval(() => poll(show), 1500), timer2 = setInterval(() => pollPanels(show), 20000);
   const r = makeRenderer(ar);
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
+  r.compile(show.core.group, camera, show.scene); // before its first picture: no stop in the arrival
   lastFrame = performance.now();
   vnow = 0;
   const frame = (time, xrFrame) => {
@@ -602,6 +653,7 @@ async function start(mode) {
   session.addEventListener("end", () => {
     r.setAnimationLoop(null); clearInterval(timer); clearInterval(timer2);
     show.hub.closeModule(clockNow()); // Arm Control open (Exit, or the headset taken off): the arm freezes
+    tellShowing(null);
     show.dispose(); // its startup and greeting stop, its voice closes (issue #505)
     $("#msg").textContent = `Left ${ar ? "AR" : "VR"}. Press a button to go back in.`;
   });
@@ -620,6 +672,7 @@ async function init() {
   vr.querySelector(".label").textContent = hasVR ? "Enter VR" : "No VR here";
   ar.hidden = !hasAR;
   const headset = /OculusBrowser/.test(navigator.userAgent);
+  if (headset) joinDevices();
   if (!hasVR && !hasAR && headset && !window.isSecureContext) {
     // over Wi-Fi the address isn't "secure", and the browser offers no VR there (GOTCHAS 2026-10-24)
     $("#msg").textContent = `VR needs a secure address. In the Quest's browser, open chrome://flags, find "Insecure origins treated as secure", add ${location.origin}, select Enabled, then Relaunch. Over a USB cable, http://localhost:8080 works as it is.`;

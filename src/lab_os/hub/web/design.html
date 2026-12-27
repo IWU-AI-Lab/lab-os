@@ -895,6 +895,10 @@ body[data-mod="page"] #module .send, body[data-mod="detail"] #module .send, body
 /* Stop All, in the same corner on the hub, the start screen and over an open window: in the free space at the top,
    its words beside it. On a small screen that space is not there: the place's name and the window's title are
    beside the button (--stop-all-w: its width with Resume All), and the words are under it */
+/* a screen lock (issue #782): the ways out of the activity are not active; a press on one says why (/web/lock.js) */
+body.screen-locked :is(#mods .mod[data-module], #settings-btn, #pages-btn, #xr-btn, #sleep-btn, #cc-launch, #devsys, #mod-send, .side .panel .open) { opacity: 0.35; cursor: not-allowed; }
+body.screen-locked:not(.lock-on-hub) #mod-back, body.screen-locked .side .panel[data-detail] { cursor: not-allowed; }
+body.screen-locked:not(.lock-on-hub) #mod-back { opacity: 0.35; }
 #stop-all { position: fixed; z-index: 11; left: max(2.6rem, env(safe-area-inset-left, 0px)); top: calc(0.8rem + env(safe-area-inset-top, 0px)); }
 #stop-all .stop-all-line { left: calc(100% + 0.5rem); top: 50%; transform: translateY(-50%); max-width: 62vw; }
 #module .mod-warn { flex: 0 1 auto; min-width: 0; font: 600 max(12px, 0.9rem)/1.2 var(--f-ui); color: var(--accent); }
@@ -3055,7 +3059,7 @@ function flipOrb(orb, from) {
 function openModule(btn) {
   if (S.moduleOpen) return;
   const [title, ico, kind] = btn.dataset.module ? MODULES[btn.dataset.module] : btn.dataset.detail ? DETAILS[btn.dataset.detail] : CHAT;
-  S.moduleOpen = kind; S.moduleId = btn.dataset.module || null;
+  S.moduleOpen = kind; S.moduleId = btn.dataset.module || null; S.goingTo = "";
   S.showing = kind === "chat" ? "chat" : btn.dataset.module || btn.dataset.detail || null;  // (the assistant's showPage)
   if (kind !== "chat") { $("#dock-say").appendChild($("#reply")); $("#orb-dock").classList.toggle("talk", !!V?.can().ok); }
   closeOpenOn();
@@ -3142,6 +3146,7 @@ function pagesHere() {
   return out;
 }
 function showPage(id, device = "") {
+  if (S.lock && !(id === "chat" && lockedOnHub()) && S.showing !== id) { LK?.sayLocked(); return; }  // (the brain refused it already)
   if (id === "xr" && !$("#xr-btn").hidden) { location.href = "/xr"; return; }
   if (!S.booted || (S.showing === id && !device) || (id === "hub" && !S.moduleOpen)) return;
   const target = id === "hub" ? null : id === "chat" ? $(".core") : id === "settings" ? $("#settings-btn") : id === "pages" ? $("#pages-btn")
@@ -3172,6 +3177,33 @@ $(".core").addEventListener("click", (e) => {
   SFX.blip(); openChat();
 });
 $("#mod-back").addEventListener("click", closeModule);
+// a screen lock (issue #782): a press on a way out of the activity says "This screen is locked to …". Everything in the
+// activity works. On the locked hub that is the Core with its conversation, the Ask Line, the voice and Live.
+const lockedOnHub = () => ["hub", "start"].includes(S.lock?.id);
+const mayClose = () => !S.lock || (lockedOnHub() && S.showing === "chat");
+const WAYS_OUT = "#mods .mod[data-module], #settings-btn, #pages-btn, #xr-btn, #sleep-btn, #cc-launch, #devsys, #mod-send, .side .panel[data-detail]";
+const IN_PANELS = ".range, .devmore:not(#devsys), #devlist, #devgraph .node";
+addEventListener("click", (e) => {
+  if (!S.lock || !e.target.closest) return;
+  const out = e.target.closest(WAYS_OUT) && !e.target.closest(IN_PANELS);
+  const close = !mayClose() && (e.target.closest("#mod-back") || (e.target === $("#module") && modDownOutside));
+  if (out || close) LK?.refuse(e);
+}, true);
+function setScreenLock(lock, how) {
+  S.lock = lock;
+  LK?.setLock(lock);
+  body.classList.toggle("screen-locked", !!lock); body.classList.toggle("lock-on-hub", lockedOnHub());
+  if (lock) { closeOpenOn(); closePower(); }
+  if (lock && how === "lock") S.readyP.then(toActivity);
+}
+// a reload, a restart, another page's address: back to the activity, with no startup (a start screen stays)
+function toActivity() {
+  const id = S.lock?.id;
+  if (!id || id === "start") return;
+  if (id === "hub") {
+    if (!S.started) showHubNow(); else if (S.moduleOpen && !S.closing && S.showing !== "chat") closeModule();
+  } else if (!(S.moduleOpen && !S.closing && S.showing === id) && S.goingTo !== id) openHere(id, null);
+}
 // a tap or click outside the module's frame closes it, like Back (quick job 129); the press and the release
 // must both be outside, so a drag that ends there (a slider, a text selection) keeps it open
 let modDownOutside = false;
@@ -3831,8 +3863,9 @@ $("#ignite").addEventListener("click", () => ignite());
 // key, then Enter. On the start screen a key waits SWIPE.gap ms for the next one: a person's key then starts
 // the hub as before, and a fast run of keys ending with Enter is a swipe. Only a plain number (a student ID,
 // with or without the stripe's ; and ? marks) starts it; anything else (a bank card's data has ^ or =) does
-// nothing. The data is only tested here: never stored, logged or sent. A reader on the brain's own computer
-// needs no focus: the brain reads it and sends "card" (onCard below, quick job 113).
+// nothing. The data is only tested here: never stored, logged or sent. One exception (issue #785): the Command Center
+// waits for a card, and it lets this device's reader open it: the number then goes to the brain, and the hub does
+// not start. A reader on the brain's own computer needs no focus: the brain reads it and sends "card" (onCard below, quick job 113).
 const SWIPE = { gap: 50, min: 4 };
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "AltGraph"]);
 let burst = null;
@@ -3845,9 +3878,10 @@ function startKey(e) {
   if (!burst) burst = { data: "", n: 0, last: t, timer: 0 };
   clearTimeout(burst.timer);
   if (e.key === "Enter") {
-    const swipe = burst.n >= SWIPE.min, ok = swipe && plainNumber(burst.data);
+    const data = burst.data, swipe = burst.n >= SWIPE.min, ok = swipe && plainNumber(data);
     burst = null;
     if (!swipe) ignite();
+    else if (ok && S.cardWait) D?.card(data.replace(/\D/g, ""));
     else if (ok) ignite("card");
     else console.info("hub: a card swipe that isn't a plain number was ignored");
     return;
@@ -3870,7 +3904,7 @@ addEventListener("keydown", (e) => {
   // Esc closes the innermost thing first (quick job 154): "Open on…", the device card, then the module
   if (e.key === "Escape" && !$("#open-on").hidden) { closeOpenOn(); return; }
   if (e.key === "Escape" && !$("#devcard").hidden) { hideDevice(); return; }
-  if (e.key === "Escape" && S.moduleOpen) { backByEsc(); closeModule(); return; }
+  if (e.key === "Escape" && S.moduleOpen) { backByEsc(); if (mayClose()) closeModule(); else LK?.sayLocked(); return; }
   if (e.key === "Escape" && V?.conversing) { V.converse(false); }  // Esc ends a conversation too
   if (e.key === "Escape" && V && (V.pressed || V.wakeTurn || V.speaking())) { if (V.pressed || V.wakeTurn) { VW?.cancel(); VW = null; V.cancel(); endVoice(); } else V.stopSpeaking(); return; }
   // hold Space to talk (where there's a mic button), unless you're typing something
@@ -4251,7 +4285,7 @@ import("/web/stops.js").then(({ stopAll }) => {
   new ResizeObserver(() => document.documentElement.style.setProperty("--stop-all-w", `${Math.ceil(box.getBoundingClientRect().width)}px`)).observe(box);
 }).catch((e) => console.warn(`hub: no Stop All (${e.message})`));
 let pageBack = null;  // the open page's Back button (issue #446): hidden there, Back closes the page as × does
-$("#mod-pback").addEventListener("click", (e) => { e.stopPropagation(); if (pageBack && !pageBack.hidden) pageBack.click(); else closeModule(); });
+$("#mod-pback").addEventListener("click", (e) => { e.stopPropagation(); if (pageBack && !pageBack.hidden) pageBack.click(); else if (mayClose()) closeModule(); else LK?.sayLocked(); });
 function openPage(id) {
   watchPageStop(null);
   $("#mod-pback").hidden = true; pageBack = null;
@@ -4281,7 +4315,8 @@ function watchFrame(frame) {
       if (w.document.pointerLockElement) { w.document.exitPointerLock(); return; }
       if (!$("#open-on").hidden) { closeOpenOn(); return; }  // the innermost thing first (quick job 154)
       if (e.defaultPrevented) return;  // the page closed something of its own (the Command Center's focus window)
-      e.preventDefault(); backByEsc(); closeModule();
+      e.preventDefault(); backByEsc();
+      if (mayClose()) closeModule(); else LK?.sayLocked();
     });
   } catch (e) {
     console.warn(`hub: can't watch the module page (${e.message}); use the Back button`);
@@ -4539,6 +4574,7 @@ $("#open-on").addEventListener("click", (e) => e.stopPropagation());
 addEventListener("message", (e) => {
   if (e.origin !== location.origin || e.data?.type !== "lab-os-open-view") return;
   if (!$("#mod-slot iframe") || e.source !== $("#mod-slot iframe").contentWindow) return;
+  if (S.lock) { LK?.sayLocked(); return; }  // issue #782
   SFX.blip();
   if (e.data.id === "hub") closeModule(); else openHere(e.data.id, null);
 });
@@ -4546,6 +4582,12 @@ addEventListener("message", (e) => {
 addEventListener("pointerdown", (e) => { if (!$("#open-on").hidden && !e.target.closest("#open-on, #mod-send")) closeOpenOn(); });
 // a module sent from another device: shown at once, even from the start screen (that device has the hub open,
 // so it's there for this; no startup, no new conversation); a module already open here gives way
+function showHubNow() {
+  $("#ignite")?.remove(); body.classList.remove("waiting"); coreLight(S.igniteAt || 1); S.reveal = 1e9;
+  document.querySelectorAll(".panel").forEach((p) => p.classList.add("hold"));
+  S.greetP = Promise.resolve(null); S.greet = null;
+  finishBoot();
+}
 function openHere(id, sentFrom) {
   if (id === "xr") {  // only a headset's browser shows the VR hub
     if (!$("#xr-btn").hidden) location.href = "/xr";
@@ -4553,13 +4595,9 @@ function openHere(id, sentFrom) {
     return D?.update();
   }
   if (!(S.page[id] && MODULES[id]) && !DETAILS[id] && id !== "chat") return D?.update();
-  if (!S.booted) {
-    $("#ignite")?.remove(); body.classList.remove("waiting"); coreLight(S.igniteAt || 1); S.reveal = 1e9;
-    document.querySelectorAll(".panel").forEach((p) => p.classList.add("hold"));
-    S.greetP = Promise.resolve(null); S.greet = null;
-    finishBoot();
-  }
+  if (!S.booted) showHubNow();
   if (S.sleeping) wake();
+  S.goingTo = id;
   const go = () => {
     if (S.moduleOpen) return setTimeout(go, 120);
     S.sentFrom = sentFrom; hideDevice();
@@ -4569,8 +4607,11 @@ function openHere(id, sentFrom) {
   if (S.moduleOpen) closeModule();
   setTimeout(go, Math.max(0, (S.closingUntil || 0) - performance.now()));
 }
-import("/web/device.js").then((m) => {
-  DM = m;
+let LK = null;  // /web/lock.js, the screen lock's words and its mark (issue #782)
+Promise.all([import("/web/device.js"), import("/web/lock.js"), import("/hub/card-keys.js")]).then(([m, lock, cards]) => {
+  DM = m; LK = lock;
+  // a card swiped here while the Command Center waits for it (issue #785); the start screen has its own rule (startKey)
+  addEventListener("keydown", cards.swipeKeys({ active: () => S.cardWait && !$("#ignite"), onSwipe: (number) => D?.card(number) }), true);
   D = m.connectDevice({
     state: () => ({
       stage: S.started ? "hub" : "start",  // what this screen really shows: the unlock and the startup count as the hub
@@ -4584,10 +4625,12 @@ import("/web/device.js").then((m) => {
     // a start or Back that this screen can't follow now still tells the brain what the screen shows, so the
     // Command Center's list stays right (issue #498; before, the brain changed the list anyway)
     onCard: () => { if (atStart()) ignite("card", null, false); else D?.update(); },  // the brain read the swipe (quick job 113)
+    onCardWait: (on) => { S.cardWait = on; },
     onStart: (how, from) => { if (atStart()) ignite(how, from); else D?.update(); },  // started on another device (quick job 139)
     onIdle: (from) => { if (S.started) toStart(from || "the Command Center"); else D?.update(); },  // quick job 168
     onDevices: () => { if (DM.shouldRefill($("#open-on .in")) && S.moduleId) fillMenu(); if (S.showing === "system") drawSystem(); },
     onSettings: () => reapply(),
+    onLock: setScreenLock,
     onOff: () => V?.off(),
   });
 }).catch((e) => console.warn(`hub: no devices (${e.message})`));
@@ -4595,6 +4638,7 @@ import("/web/device.js").then((m) => {
 // fresh conversation for the next visitor (the last one is kept for a while: "Bring back")
 const IGNITE_HTML = $("#ignite").outerHTML;
 async function checkReset() {
+  if (S.lock) return;  // a locked device stays on its activity (issue #782)
   if (!S.booted || S.resetting || performance.now() - S.lastInput < S.resetAfterMs) return;
   S.resetting = true;
   const st = await pollStatus();
@@ -4672,7 +4716,7 @@ S.readyP = init().then(() => {
   S.ready = true; prepareVideo();
   // ?view=<id>: a window that shows one view (Open on… → "Another monitor of this computer", quick job 101)
   const view = params.get("view");
-  if (view) openHere(view, null);
+  if (view && !S.lock) openHere(view, null);
 });
 // the browser plays a page's sound only after a press on it (issue #442: a page started from another screen);
 // any click or key on the page lets it play again

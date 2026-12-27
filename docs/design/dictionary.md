@@ -66,6 +66,9 @@ Page            has an address (/command-center); its name is in All Pages
 | **Workspace** | The middle of the Command Center: a card for each device, with its screens. | canvas, stage, wall |
 | **Inspector** | The Command Center's right panel, under Pages: the selected items' details and actions. | sidebar, details panel |
 | **Focus window** | The Command Center's window for one device: its screens, modules, facts and actions. The ⤢ on a card opens it. | focus modal, focus view, device modal, device popup |
+| **Screen Lock** | The Command Center's choice for one device: **Unlocked**, **Visitor Lock** or **Fully Locked**. It keeps the device on its **activity**: what it shows at that moment (a page, a window on the hub, or the hub). | kiosk mode, pin, freeze |
+| **Unlock view** | What `/command-center` shows while the Command Center is locked: the PIN field, the number buttons and Stop All. | login page, lock screen |
+| **Access window** | The Command Center's window for its own lock: the PIN, Lock After and the cards. The **Access** button opens it. | security settings, PIN dialog |
 
 ## The STOP buttons
 
@@ -89,7 +92,9 @@ One rule: a STOP stops exactly what its name says (issue #750, `SAFETY.md` → "
 | **Hub** | The page at `/`. | the brain, lab-os |
 | **Brain** | The lab-os program that runs on one computer. | the hub |
 | **Live mode** | One open call with the assistant: it hears all the time, sees the camera when it is on, and speaks. The hub's Live button starts and ends it. | conversation mode (it waits for each question), the live device list |
-| **Max Speed** | The Raspbot's speed limit for the pages, the Quest and the AI, in percent: a box on Raspbot Control and in AI Control's Task panel. Only a person changes it. | the Speed slider (the speed now), the arms' Top Speed (the venue's limit) |
+| **Speed** | How fast a robot goes now, in percent of its own top speed: the Speed slider on its page. | Max Speed |
+| **Max Speed** | The highest that one robot's Speed can be, for a person and for an AI, in percent: a box on the robot's page and in AI Control's Task panel. Each robot has its own, for each venue. | the Speed slider, Top Speed (the venue's old limit) |
+| **Master Max Speed** | One number for the whole lab, in percent: no robot goes above it. A row in ⚙ → Robots. A robot's limit is the lower of its Max Speed and this. | Default Max Speed (there is none) |
 
 ## Names in the code
 

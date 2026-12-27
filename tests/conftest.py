@@ -39,6 +39,7 @@ def _no_env_file_and_default_place(monkeypatch, tmp_path_factory):
     for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(key, raising=False)  # a key in the shell never reaches a test
     monkeypatch.setenv("LAB_OS_RASPBOT_KEY", "")  # a key that a test makes ends with the test
+    monkeypatch.setenv("LAB_OS_COMMAND_CENTER_KEY", "")
 
 
 @pytest.fixture(autouse=True)
@@ -90,6 +91,17 @@ def _nothing_stopped_and_no_lelab(monkeypatch):
     MARKS.__init__()
     yield
     MARKS.__init__()
+
+
+@pytest.fixture(autouse=True)
+def _every_robot_at_100_percent(_no_env_file_and_default_place):
+    """No speed limit of an earlier test stays on (`lab_os.speeds.LIMITS` is for the whole process),
+    and each test reads its own place's files (issue #776)."""
+    from lab_os.speeds import LIMITS
+
+    LIMITS.__init__()
+    yield
+    LIMITS.__init__()
 
 
 @pytest.fixture

@@ -60,6 +60,7 @@ from lab_os import REPO_ROOT
 from lab_os import plugins as robot_plugins
 from lab_os.asker import Asker
 from lab_os.plugins.base import NO_MOTION
+from lab_os.speed_desk import SpeedDesk
 from lab_os.stop_desk import StopDesk
 from lab_os.stops import ALL
 from lab_os.teleop.loop import TeleopLoop
@@ -91,6 +92,7 @@ PAGES = web.AppKey("pages", dict)  # page's WebSocket → its PageQueue (quick j
 INPUTS = web.AppKey("inputs", set)
 OUTBOX = web.AppKey("outbox", asyncio.Queue)
 STOP_DESK = web.AppKey("stop_desk", StopDesk)  # the STOP and Resume buttons (issue #750)
+SPEED_DESK = web.AppKey("speed_desk", SpeedDesk)  # each robot's Speed and Max Speed (issue #776)
 STOP_HELD = web.AppKey("stop_held", dict)  # page → (its hands with A or X down now, their number)
 ANSWERS = web.AppKey("stop_answers", set)  # the answers to a STOP that a slow page did not take yet
 # The one input WebSocket that currently drives the arm, or None. A dict so handlers can mutate it.
@@ -144,6 +146,14 @@ def is_local(request: web.Request) -> bool:
 def screen_may_drive(request: web.Request) -> bool:
     """The page's screen may drive a real robot now: this computer, or one with May drive."""
     return is_local(request) or (request.remote or "") in request.app[DRIVE_FROM]
+
+
+def robot_may_drive(request: web.Request, fake: bool | None) -> bool:
+    """The page's screen may drive this robot now. `fake`: a plug-in's robot is a fake one, which
+    every screen may drive; None: the arms, with Arm Control's rule."""
+    if fake is None:
+        fake = not request.app[LOCAL_CONTROL_ONLY]["on"]
+    return fake or screen_may_drive(request)
 
 
 def asker_of(request: web.Request) -> Asker | None:
@@ -590,7 +600,7 @@ async def _broadcaster(app: web.Application) -> None:
         except TimeoutError:
             next_status = time.monotonic() + period
             try:
-                msg = app[LOOP].status()
+                msg = app[LOOP].status() | {"speeds": app[SPEED_DESK].arms()}
             except Exception:  # a failing arm read must not end status for every page
                 log.exception("status failed")
                 continue
@@ -678,6 +688,8 @@ def create_app(
     app[DRIVE_LOST] = {}
     app[ROBOT_PLUGINS] = list(robot_plugins.active() if plugins is None else plugins)
     app[STOP_DESK] = StopDesk(app, loop)
+    app[SPEED_DESK] = SpeedDesk(loop, robot_may_drive)
+    app[SPEED_DESK].add_routes(app)
     if root_page:
         app.router.add_get("/", index)
     app.router.add_get(ARM_CONTROL_PAGE, index)

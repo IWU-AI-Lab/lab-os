@@ -38,6 +38,10 @@ after it closes: when the brain restarts, the pages reconnect and the list fills
   shows the hub as that screen in a tab: the tab's page connects with the window's id and takes
   the window over until it closes. With no tab, a started window goes back to its start screen
   after the hub's reset time, as a hub nobody touches does.
+- **Screen locks** (issue #782, `hub/screen_locks.py`): a locked device stays on its activity.
+  `may_change` answers "may this device change that device's screen?"; each change here asks it.
+- **The headset in VR or AR** connects with `&kind=xr`, so that it can be locked: it is listed as
+  showing the VR Hub or the window open there. No page opens on it from another device.
 - **Each device's settings** ("This device": level of detail, drawing resolution, sound, full
   screen, the way in to voice) are kept by the brain under the name, in the place's
   `local/hub-devices.yaml`, so every window of the device (and the next browser under that
@@ -64,6 +68,8 @@ from aiohttp import WSMsgType, web
 
 from lab_os import config
 from lab_os.activity import Activity
+from lab_os.hub import screen_locks
+from lab_os.hub.screen_locks import FULL, UNLOCKED, Lock, ScreenLocks
 from lab_os.term import ROUTINE
 
 log = logging.getLogger(__name__)
@@ -82,6 +88,9 @@ UNNAMED_SETTINGS = ("sound", "plays_on", "mic")
 UNNAMED = "Unnamed device"  # a page with no device name, as people see it (quick jobs 153, 167)
 REMOTE = "remote"  # the Phone Remote's view id: what a remote window always shows (issue #542)
 PAGE = "page"  # the kind of a page that a phone opened by its own address
+XR = "xr"  # the kind (and the view id) of the hub in VR or AR
+START, HUB, CHAT = "start", "hub", "chat"  # what a hub window shows with no page (issue #782)
+HOLD_S = 3.0  # a locked window that shows something else this long is sent back
 
 # the hub's Cores (issue #755): the assistant's picture; the first one is the default
 CORES = tuple(
@@ -311,6 +320,8 @@ class Window:
     screen: dict = field(default_factory=dict)  # label, left, top, width, height (as the page saw)
     since: float = field(default_factory=time.time)
     here: bool = False  # open on the brain's own computer (the card reader there starts it)
+    secure: bool = False  # open at the hub's https address (a card's number comes only so, #785)
+    host: str = ""  # the brain's name or address, as this page reached it
     reported: str | None = None  # what the page itself said it shows, for the activity list
     back_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
     hub_since: float = 0.0  # when it last left its start screen (time.monotonic(); issue #443)
@@ -318,9 +329,16 @@ class Window:
     hidden_panels: list[str] = field(default_factory=list)
     # the Phone Remote (issue #542), or a page a phone opened by its address: nothing opens on it
     remote: bool = False
+    kind: str = HUB  # hub, remote, page or xr (`remote` is true for all but the hub)
     simulated: bool = False  # a screen of the Simulation page (issue #564): kept by the brain
     tab: bool = False  # a simulated screen's tab is open: its page has the window now
     idle_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
+    hold_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
+
+    @property
+    def view(self) -> str:
+        """What it shows, for a screen lock: a page's or a window's id, "hub" or "start"."""
+        return self.showing or (START if self.stage == "start" else HUB)
 
     def set_stage(self, stage: str) -> None:
         if stage == "hub" and self.stage != "hub":
@@ -331,6 +349,14 @@ class Window:
     def key(self) -> str:
         """The name it is listed and opened under: its device name, else one from its address."""
         return self.device or address_key(self.address)
+
+
+@dataclass(frozen=True)
+class Screen:
+    """The device that asks for a change of a screen (issue #782)."""
+
+    address: str = ""
+    device: str = ""  # the name that its page gave
 
 
 class NoPage:
@@ -363,6 +389,7 @@ class HubDevices:
         start_off: set[str] | None = None,
         idle_after_s: Callable[[], float] | None = None,
         page_ids: Callable[[], dict[str, str]] | None = None,
+        locks: ScreenLocks | None = None,
     ):
         self.windows: dict[str, Window] = {}
         # a simulated screen with no tab: back to its start screen after this (the hub's reset)
@@ -372,7 +399,10 @@ class HubDevices:
         self.modules = modules
         self.page_ids = page_ids or dict  # a page's address → its view id (a phone's own page)
         self.settings = store or DeviceSettings()
+        self.locks = locks or ScreenLocks()  # the screen locks (issue #782)
         self.activity = activity  # the Command Center's activity list (quick job 149)
+        # the Command Center's lock (issue #785, `CenterLock`): a card swiped on another computer
+        self.center_lock = None
 
     def _note(self, w: Window, text: str) -> None:
         if self.activity is not None:
@@ -385,6 +415,192 @@ class HubDevices:
         if w.showing == REMOTE:
             return "the Phone Remote"
         return self.modules().get(w.showing, w.showing)
+
+    # ---------- the screen locks (issue #782) ----------
+    def lock_of(self, w: Window) -> Lock | None:
+        """The window's lock. The brain's own computer has none."""
+        return None if w.here else self.locks.find(w.key, w.address)
+
+    def lock_at(self, asker: Screen) -> Lock | None:
+        """The lock of the device that asks: by its address, so another name does not help; else
+        by its name (a simulated screen has no address)."""
+        lock = self.locks.find("", asker.address)
+        if lock or not any(not w.here for w in self.of(asker.device)):
+            return lock
+        return self.locks.find(asker.device)
+
+    def activity_title(self, view: str) -> str:
+        if view in (START, HUB):
+            return "the hub"
+        return "the Phone Remote" if view == REMOTE else self.modules().get(view, view)
+
+    def locked_to(self, lock: Lock) -> str:
+        """What the device is locked to, in words: each window's activity, once."""
+        names = [self.activity_title(a.view) for a in lock.shown] or ["the hub"]
+        return " and ".join(dict.fromkeys(names))
+
+    def may_change(self, asker: Screen | None, target: Window | None = None) -> str:
+        """May the device `asker` (None: the brain itself, an AI tool) change what `target` shows?
+        "" when it may, else the sentence that says why not. No `target`: may it change screens
+        at all? Every change of a screen asks here."""
+        mine = self.lock_at(asker) if asker else None
+        if mine:
+            return f"This screen is locked to {self.locked_to(mine)}."
+        lock = self.lock_of(target) if target else None
+        if lock and lock.mode == FULL:
+            return (
+                f"{self.shown(target.key)} is Fully Locked to {self.locked_to(lock)}. "
+                "Unlock it in the Command Center first."
+            )
+        return ""
+
+    def _check(self, asker: Screen | None, target: Window | None = None) -> None:
+        why = self.may_change(asker, target)
+        if why:
+            raise DeviceError(why)
+
+    def left_out(self, stage: str, windows: list[str] | None = None) -> str:
+        """The sentence that names the devices which `start` ("start") or `to_start` ("hub") leaves
+        out, for the windows with this stage; "" when there is none."""
+        out = {
+            self.shown(w.key)
+            for w in self.windows.values()
+            if w.stage == stage
+            and not w.remote
+            and (windows is None or w.id in windows)
+            and self.may_change(None, w)
+        }
+        return f" Left out, because they are Fully Locked: {', '.join(sorted(out))}." if out else ""
+
+    def _activity(self, w: Window, lock: Lock) -> screen_locks.Activity:
+        """The window's activity. A window with a new id (the browser started again) takes the one
+        of a window that is gone: the one on the same monitor first. One more window gets the
+        device's activity."""
+        found = next((a for a in lock.shown if a.window == w.id), None)
+        if found:
+            return found
+        at = (w.screen.get("left", 0.0), w.screen.get("top", 0.0))
+        free = [a for a in lock.shown if a.kind == w.kind and a.window not in self.windows]
+        found = next((a for a in free if (a.left, a.top) == at), free[0] if free else None)
+        if found is None:
+            like = next((a for a in lock.shown if a.kind == w.kind), None)
+            found = screen_locks.Activity(w.id, w.kind, like.view if like else w.view, *at)
+            lock.shown = [*lock.shown, found][-screen_locks.MAX_SHOWN :]
+        found.window, found.left, found.top = w.id, *at
+        self.locks.keep()
+        return found
+
+    def _moved_to(self, w: Window, view: str) -> dict:
+        """A permitted change of a window: a locked one is locked to `view` from now on. Returns
+        what the message to its page says about the lock."""
+        lock = self.lock_of(w)
+        if lock is None:
+            return {}
+        activity = self._activity(w, lock)
+        if activity.view != view:
+            activity.view = view
+            self.locks.keep()
+        return {"lock": self.lock_message(w)}
+
+    def lock_message(self, w: Window) -> dict | None:
+        """The window's lock as its page gets it; None: not locked."""
+        lock = self.lock_of(w)
+        if lock is None:
+            return None
+        view = self._activity(w, lock).view
+        return {"mode": lock.mode, "id": view, "title": self.activity_title(view)}
+
+    def _on_its_activity(self, w: Window, lock: Lock) -> bool:
+        if w.kind in (REMOTE, PAGE):  # its address is its activity (`sent_back`)
+            return True
+        view = self._activity(w, lock).view
+        return w.view == view or (view == HUB and w.view == CHAT)  # the conversation is on the hub
+
+    async def _hold(self, w: Window, at_once: bool = False) -> None:
+        """A locked window tells what it shows: when that is not its activity, send it back. A page
+        that changes shows nothing for a moment, so this waits HOLD_S (not at its hello)."""
+        if w.hold_timer is not None:
+            w.hold_timer.cancel()
+            w.hold_timer = None
+        lock = self.lock_of(w)
+        if lock is None:
+            return
+        if at_once:
+            activity = self._activity(w, lock)
+            if activity.view == START and w.view in (HUB, CHAT):  # a person started the hub there
+                activity.view = HUB
+                self.locks.keep()
+            await self._send(w, {"type": "lock", "lock": self.lock_message(w)})
+        elif not self._on_its_activity(w, lock):
+
+            def back() -> None:
+                w.hold_timer = None
+                asyncio.get_running_loop().create_task(self._hold(w, at_once=True))
+
+            w.hold_timer = asyncio.get_running_loop().call_later(HOLD_S, back)
+
+    async def set_lock(self, device: str, mode: str) -> None:
+        """Lock a device to what each of its windows shows now, or unlock it. Only the Command
+        Center calls this (`command_center.api_lock`): no page, voice or AI tool does. DeviceError:
+        it has no screen lock; OSError: not saved, so nothing changed."""
+        wins = self.of(device)
+        if any(w.here for w in wins):
+            raise DeviceError("The brain's own computer has no screen lock.")
+        address = next((w.address for w in wins if w.address), "")
+        old = self.locks.find(device, address)
+        if not wins and not old:
+            raise DeviceError(f"{self.shown(device)} isn't connected.")
+
+        def do(locks: dict[str, Lock]) -> None:
+            if mode == UNLOCKED:
+                if old:
+                    locks.pop(old.key)
+            elif old:
+                old.mode = mode
+            else:
+                shown = [
+                    screen_locks.Activity(
+                        w.id, w.kind, w.view, w.screen.get("left", 0.0), w.screen.get("top", 0.0)
+                    )
+                    for w in wins
+                ]
+                locks[device] = Lock(device, mode, address, shown)
+
+        self.locks.change(do)
+        name = screen_locks.MODES[mode]
+        log.info("screen lock: %s: %s", device, name)
+        if self.activity is not None:
+            self.activity.add(f"{self.shown(device)}: {name}", "page")
+        await asyncio.gather(
+            *(
+                self._send(w, {"type": "lock", "lock": self.lock_message(w)})
+                for w in list(self.windows.values())
+                if w.key == device or (address and w.address == address)
+            )
+        )
+        await self.broadcast()
+
+    def sent_back(self, path: str, address: str, root: str, home_query: str = "") -> str:
+        """A device asks for the page at `path`: "" when it may have it, else the address of its
+        activity (a locked device, and another page's address typed in its browser). `root`: the
+        kind of page that "/" is on this device, with its query; `home_query`: what makes "/" the
+        hub there (a phone, a headset)."""
+        lock = self.locks.find("", address)
+        if lock is None or not lock.shown:
+            return ""
+        path_of = {view: p for p, view in self.page_ids().items()}
+
+        def home(a: screen_locks.Activity) -> str:
+            if a.kind == HUB:
+                return f"/{home_query}"
+            return path_of.get(a.view, a.view) if a.kind == PAGE else path_of.get(a.kind, "/")
+
+        for a in lock.shown:
+            # the hub opens its activity's page in a frame, so that address is open too
+            own = path_of.get(a.view) if a.kind == HUB else home(a)
+            if path == own or (path == "/" and root == a.kind):
+                return ""
+        return home(lock.shown[0])
 
     # ---------- the list ----------
     def of(self, device: str) -> list[Window]:
@@ -451,6 +667,7 @@ class HubDevices:
             wins = self.of(name)
             named = bool(wins[0].device)
             display = shown.get(name, "") if named else ""
+            lock = self.lock_of(wins[0])
             out.append(
                 {
                     "name": name,
@@ -466,6 +683,8 @@ class HubDevices:
                     "mic": sounds.get(name, {}).get("mic") is not False,  # quick job 174
                     "remote": all(w.remote for w in wins),  # only the Phone Remote (issue #542)
                     "simulated": all(w.simulated for w in wins),  # the Simulation page (#564)
+                    # its screen lock (issue #782), or None: the mode, and what it is locked to
+                    "lock": {"mode": lock.mode, "title": self.locked_to(lock)} if lock else None,
                     "windows": [
                         {
                             "id": w.id,
@@ -498,12 +717,17 @@ class HubDevices:
                 name = f'{name} ("{d["display_name"]}")'
             elif not d["named"]:
                 name = f"{name} (an {UNNAMED.lower()} at {d['address'] or 'an unknown address'})"
+            if d["lock"]:  # issue #782: the assistant can say it, and cannot change it
+                mode = screen_locks.MODES[d["lock"]["mode"]]
+                name += f" [{mode}, to {d['lock']['title']}]"
             if d["remote"]:
                 what = " and ".join(
                     "the Phone Remote" if w["showing"]["id"] == REMOTE else w["showing"]["title"]
                     for w in d["windows"]
                 )
-                lines.append(f"- {name}: {what} (a phone; no page can be opened on it)")
+                headset = any(w.kind == XR for w in self.of(d["name"]))
+                kind = "a headset" if headset else "a phone"
+                lines.append(f"- {name}: {what} ({kind}; no page can be opened on it)")
                 continue
             shows = []
             for w in d["windows"]:
@@ -579,10 +803,12 @@ class HubDevices:
         sender_window: str = "",
         windows: list[str] | None = None,
         skip_here: bool = False,
+        asker: Screen | None = None,
     ) -> int:
         """Start the start screen on every window that shows it (only `windows`, when given),
-        except the sender's own window. A window that has already started does not change.
-        Returns how many windows got the start."""
+        except the sender's own window. A window that has already started does not change, and a
+        Fully Locked device is left out (`left_out`). Returns how many windows got the start."""
+        self._check(asker)
         how = how if how in ("tap", "card") else "tap"
         msg = {"type": "start", "how": how, "from": sender}
         targets = [
@@ -593,8 +819,9 @@ class HubDevices:
             and w.id != sender_window
             and (windows is None or w.id in windows)
             and not (skip_here and w.here)
+            and not self.may_change(asker, w)
         ]
-        sent = await asyncio.gather(*(self._send(w, msg) for w in targets))
+        sent = await asyncio.gather(*(self._send(w, msg | self._moved_to(w, HUB)) for w in targets))
         for w, ok in zip(targets, sent, strict=True):
             if ok:  # the page confirms when its startup ends; set here too, so the list is right
                 w.set_stage("hub")
@@ -621,13 +848,23 @@ class HubDevices:
             w.stage == "hub" and not w.remote and w.id != besides for w in self.windows.values()
         )
 
-    async def to_start(self, windows: list[str], sender: str = "the Command Center") -> int:
+    async def to_start(
+        self,
+        windows: list[str],
+        sender: str = "the Command Center",
+        asker: Screen | None = None,
+    ) -> int:
         """Put these windows back on their start screen (quick job 168): a window that has
-        started gets `idle`; one on its start screen already does not change. Returns how many."""
+        started gets `idle`; one on its start screen already does not change, and a Fully Locked
+        device is left out (`left_out`). Returns how many."""
+        self._check(asker)
         targets = [
             w
             for w in self.windows.values()
-            if w.id in windows and w.stage != "start" and not w.remote
+            if w.id in windows
+            and w.stage != "start"
+            and not w.remote
+            and not self.may_change(asker, w)
         ]
         msg = {"type": "idle", "from": sender}
         # set before the message goes (issue #498): each page asks to clear the conversation at
@@ -636,7 +873,9 @@ class HubDevices:
         for w in targets:
             w.set_stage("start")
             w.showing, w.sent_from, w.sent_from_window = None, "", ""
-        sent = await asyncio.gather(*(self._send(w, msg) for w in targets))
+        sent = await asyncio.gather(
+            *(self._send(w, msg | self._moved_to(w, START)) for w in targets)
+        )
         if targets:
             log.info("to the start screen: %d screen(s) from %s", sum(sent), sender)
             await self.broadcast()
@@ -652,9 +891,17 @@ class HubDevices:
         """Give a device another device name (⚙ → This device): its settings move along, and
         every window of it opens again under the new name."""
         values = self.settings.rename(old, new)
-        new = clean_name(new)
+        old, new = clean_name(old), clean_name(new)
+        lock = self.locks.locks.pop(old, None)
+        held = self.locks.locks.get(new)
+        if lock and held and held.mode == FULL:  # a new name takes no Fully Locked off (#785)
+            self.locks.keep()
+        elif lock:  # the lock moves along (issue #782)
+            lock.key = new
+            self.locks.locks[new] = lock
+            self.locks.keep()
         msg = {"type": "renamed", "device": new}
-        await asyncio.gather(*(self._send(w, msg) for w in self.of(clean_name(old))))
+        await asyncio.gather(*(self._send(w, msg) for w in self.of(old)))
         return values
 
     async def push_settings(self, device: str, values: dict) -> None:
@@ -666,10 +913,18 @@ class HubDevices:
         return next((d["windows"] for d in self.listing() if d["name"] == device), [])
 
     async def open_on(
-        self, module: str, device: str, window: str = "", sender: str = "", sender_window: str = ""
+        self,
+        module: str,
+        device: str,
+        window: str = "",
+        sender: str = "",
+        sender_window: str = "",
+        asker: Screen | None = None,
     ) -> dict:
         """Open a module on a device's hub. Returns {"ok": True, …}, or {"ok": False, "ask": […]}
-        when the sender has to pick a monitor; raises DeviceError when it can't."""
+        when the sender has to pick a monitor; raises DeviceError when it can't (also when
+        `may_change` says no to `asker`)."""
+        self._check(asker)
         titles = self.modules()
         if module not in titles:
             raise DeviceError(
@@ -678,15 +933,14 @@ class HubDevices:
         device = self.resolve(device)
         wins = [w for w in self.of(device) if w.id != sender_window]
         if wins and all(w.remote for w in wins):
-            raise DeviceError(
-                f"{self.shown(device)} is a phone (Phone Remote): no page opens on it"
-            )
+            raise DeviceError(self._no_pages(wins[0]))
         wins = [w for w in wins if not w.remote]
         if not wins:
             raise DeviceError(
                 f"{self.shown(device)} doesn't have the hub open (only devices with the hub "
                 "open can show a page: open it there first)"
             )
+        self._check(asker, wins[0])  # a lock is for the whole device
         if window:
             target = next((w for w in wins if w.id == window), None)
             if target is None:
@@ -707,7 +961,7 @@ class HubDevices:
                 return {"ok": False, "ask": ask, "message": why, "device": device}
             target = free[0]
         msg = {"type": "open", "module": module, "from": sender, "from_window": sender_window}
-        if not await self._send(target, msg):
+        if not await self._send(target, msg | self._moved_to(target, module)):
             raise DeviceError(f"{device} didn't answer: it may have just closed")
         # what it shows now (the page confirms with a state message; set here too, so the list
         # is right at once)
@@ -726,18 +980,22 @@ class HubDevices:
             "message": f"{titles[module]} is open on {where}.",
         }
 
-    async def close_on(self, device: str, window: str) -> dict:
+    def _no_pages(self, w: Window) -> str:
+        what = "a headset in the VR hub" if w.kind == XR else "a phone (Phone Remote)"
+        return f"{self.shown(w.key)} is {what}: no page opens on it"
+
+    async def close_on(self, device: str, window: str, asker: Screen | None = None) -> dict:
         """Close the module on a device's window."""
+        self._check(asker)
         device = self.resolve(device)
         target = next((w for w in self.of(device) if w.id == window), None)
         if target is None:
             raise DeviceError(f"that window of {device} isn't open any more")
         if target.remote:
-            raise DeviceError(
-                f"{self.shown(device)} is a phone (Phone Remote): no page opens on it"
-            )
+            raise DeviceError(self._no_pages(target))
+        self._check(asker, target)
         module = target.showing
-        await self._send(target, {"type": "close"})
+        await self._send(target, {"type": "close"} | self._moved_to(target, HUB))
         target.showing, target.sent_from, target.sent_from_window = None, "", ""
         await self.broadcast()
         return {"ok": True, "device": device, "module": module}
@@ -765,6 +1023,11 @@ class HubDevices:
             if w is None or not w.simulated:
                 w = Window(wid, name, NoPage(), "", simulated=True)
                 self.windows[wid] = w
+                lock = self.lock_of(w)
+                if lock:  # the brain started again: it comes back to its activity (issue #782)
+                    view = self._activity(w, lock).view
+                    w.set_stage("start" if view == START else "hub")
+                    w.showing = None if view in (START, HUB) else view
             w.screen = {"label": "", "left": float(left), "top": 0.0, "width": float(width)}
             w.screen |= {"height": float(height), "ratio": 1.0}
 
@@ -779,7 +1042,7 @@ class HubDevices:
 
         def back() -> None:
             w.idle_timer = None
-            if w.tab or self.windows.get(w.id) is not w:
+            if w.tab or self.windows.get(w.id) is not w or self.lock_of(w):
                 return
             w.set_stage("start")
             w.showing, w.sent_from, w.sent_from_window = None, "", ""
@@ -800,7 +1063,11 @@ class HubDevices:
 
     # ---------- the page's connection ----------
     def apply_state(self, w: Window, msg: dict) -> None:
-        if w.remote:  # it always shows its one page (issue #542): only its monitor's size changes
+        if w.kind == XR:  # the VR hub, or the window open in it (issue #782)
+            msg = {k: v for k, v in msg.items() if k in ("screen", "showing")}
+            if "showing" in msg:
+                msg["showing"] = msg["showing"] or XR
+        elif w.remote:  # it always shows its one page (issue #542): only its monitor's size changes
             msg = {k: v for k, v in msg.items() if k == "screen"}
         if msg.get("stage") in STAGES:
             w.set_stage(msg["stage"])
@@ -878,15 +1145,21 @@ class HubDevices:
                 w.idle_timer = None
             shown_before = (w.showing, w.sent_from, w.sent_from_window, w.stage)
         else:
-            w = Window(wid, name, ws, address, here=here)
-            if request.query.get("kind") == REMOTE:  # the Phone Remote (issue #542)
-                w.remote, w.stage, w.showing = True, "hub", REMOTE
+            w = Window(wid, name, ws, address, here=here, secure=request.secure)
+            w.host = request.url.host or ""
+            if request.query.get("kind") in (REMOTE, XR):  # the Phone Remote (issue #542), VR
+                w.kind = w.showing = request.query["kind"]
+                w.remote, w.stage = True, "hub"
             elif request.query.get("kind") == PAGE:  # a page a phone opened by its address
                 path = request.query.get("page", "")[:80]
-                w.remote, w.stage = True, "hub"
+                w.remote, w.stage, w.kind = True, "hub", PAGE
                 w.showing = self.page_ids().get(path) or path or PAGE
             first = not self.of(w.key)
         self.windows[wid] = w
+        lock = None if here else self.locks.locks.get(w.key)
+        if lock and address and lock.address != address:  # the router gave it another address
+            lock.address = address
+            self.locks.keep()
         log.info(  # a page connecting: the log file only (issue #593)
             "device %s connected (%s, window %s)",
             name or "(no name)",
@@ -912,11 +1185,15 @@ class HubDevices:
                 "display_name": self.shown(name) if name else "",
                 "window": wid,
                 "may_start": self.may_start(w),  # issue #531
+                # issue #782; what it is locked to comes after its hello, which says its monitor
+                "locked": self.lock_of(w) is not None,
                 "settings": settings,
                 "devices": self.listing(),
                 "why_no_name": "" if name or not raw_name else clean_name_error(raw_name),
             },
         )
+        if self.center_lock is not None and self.center_lock.waiting:
+            await self.center_lock.greet(w)
         try:
             async for m in ws:
                 if m.type != WSMsgType.TEXT:
@@ -927,18 +1204,26 @@ class HubDevices:
                     continue
                 if isinstance(msg, dict) and msg.get("type") in ("hello", "state"):
                     self.apply_state(w, msg)
+                    hello = msg.get("type") == "hello"
+                    await self._hold(w, at_once=hello)
                     await self.broadcast()
-                    if shown_before is not None and msg.get("type") == "hello":
-                        await self._show_again(w, *shown_before)
+                    if shown_before is not None and hello:
+                        if not self.lock_of(w):  # a locked one goes to its activity by itself
+                            await self._show_again(w, *shown_before)
                         shown_before = None
                 elif isinstance(msg, dict) and msg.get("type") == "start":
                     if not self.may_start(w):  # issue #531: a page cannot get around it
                         log.info("start refused: %s may not start lab-os", w.address)
                         await self._send(w, {"type": "may_start", "on": False})
                         continue
+                    if self.may_change(Screen(w.address, w.key)):
+                        continue  # a locked screen starts itself, and no other (issue #782)
                     # a person started this window: every other start screen starts too
                     who = self.shown(w.key) if w.device else w.address or "another device"
                     await self.start(str(msg.get("how", "tap")), sender=who, sender_window=wid)
+                elif isinstance(msg, dict) and msg.get("type") == "card":
+                    if self.center_lock is not None:  # it refuses a page that is not permitted
+                        await self.center_lock.from_page(w, msg.get("number"))
         finally:
             if not w.simulated:
                 self.windows.pop(wid, None)
@@ -948,6 +1233,9 @@ class HubDevices:
                     self._idle_later(w)
             if w.back_timer is not None:
                 w.back_timer.cancel()
+            if w.hold_timer is not None:
+                w.hold_timer.cancel()
+                w.hold_timer = None
             log.info("device %s left (window %s)", name or "(no name)", wid, extra=ROUTINE)
             if not self.of(w.key):
                 self._note(w, f"closed {self._opened(w)}")
@@ -956,6 +1244,11 @@ class HubDevices:
 
 
 HUB_DEVICES = web.AppKey("hub_devices", HubDevices)
+
+
+def screen_of(request: web.Request, device: str = "") -> Screen:
+    """The device that sent this request. `device`: the name that its page gave."""
+    return Screen(request.remote or "", device)
 
 
 def on_this_computer(request: web.Request) -> bool:

@@ -164,14 +164,16 @@ def test_a_local_file_keeps_its_comments(home):
 
 
 def test_values_are_checked(home):
-    with pytest.raises(settings.SettingError, match="between 0.05 and 1"):
-        settings.write("venue:max_speed_scale", 3)
+    with pytest.raises(settings.SettingError, match="between 1 and 100%"):
+        settings.write("place:master_max_speed", 101)
     with pytest.raises(settings.SettingError, match="one of"):
         settings.write("theme:quality.default", "ultra")
     with pytest.raises(settings.SettingError, match="no setting"):
         settings.write("theme:nope", 1)
-    assert settings.write("venue:max_speed_scale", "0.35") == 0.35
-    assert load_venue("home").max_speed_scale == 0.35
+    assert settings.write("place:master_max_speed", "35") == 35
+    assert config.load_yaml("place.yaml")["master_max_speed"] == 35
+    assert settings.write("venue:one_to_one", True) is True
+    assert load_venue("home").one_to_one
     assert settings.write("place:name", "  Home Lab ") == "Home Lab"
     assert config.load_place().name == "Home Lab"
 

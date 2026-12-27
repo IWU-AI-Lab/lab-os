@@ -9,7 +9,13 @@ from aiohttp import web
 
 from lab_os import simulation
 from lab_os.hub.app_state import BRAIN
-from lab_os.hub.hub_devices import ADDRESS_PREFIX, HUB_DEVICES, UNNAMED_SETTINGS, DeviceError
+from lab_os.hub.hub_devices import (
+    ADDRESS_PREFIX,
+    HUB_DEVICES,
+    UNNAMED_SETTINGS,
+    DeviceError,
+    screen_of,
+)
 from lab_os.hub.room import set_up as set_up_room
 from lab_os.teleop.server import json_object
 
@@ -47,8 +53,9 @@ def _refused(e: DeviceError) -> web.Response:
 
 
 async def api_hub_devices_open(request: web.Request) -> web.Response:
-    """Open a module on another device's hub ("open on…"). Any hub page may: it only changes
-    what that screen shows, and only on a device that has the hub open."""
+    """Open a module on another device's hub ("open on…"). Any hub page may, unless a screen lock
+    says no (issue #782): it only changes what that screen shows, and only on a device that has
+    the hub open."""
     b = await json_object(request)
     try:
         r = await request.app[HUB_DEVICES].open_on(
@@ -57,6 +64,7 @@ async def api_hub_devices_open(request: web.Request) -> web.Response:
             window=str(b.get("window") or ""),
             sender=str(b.get("from") or "")[:32],
             sender_window=str(b.get("from_window") or ""),
+            asker=screen_of(request, str(b.get("from") or "")),
         )
     except DeviceError as e:
         return _refused(e)
@@ -68,7 +76,7 @@ async def api_hub_devices_open(request: web.Request) -> web.Response:
 async def api_room_setup(request: web.Request) -> web.Response:
     """Set up the room (quick job 71): each page of `room.yaml` on its device, as "Open on…"
     does; any page may ask (it only changes what the screens show)."""
-    return web.json_response(await set_up_room(request.app[HUB_DEVICES]))
+    return web.json_response(await set_up_room(request.app[HUB_DEVICES], screen_of(request)))
 
 
 async def api_hub_devices_start(request: web.Request) -> web.Response:
@@ -78,11 +86,20 @@ async def api_hub_devices_start(request: web.Request) -> web.Response:
     b = await json_object(request)
     windows = b.get("windows")
     windows = [str(w) for w in windows] if isinstance(windows, list) else None
-    n = await request.app[HUB_DEVICES].start(sender="the Command Center", windows=windows)
+    hub = request.app[HUB_DEVICES]
+    left_out = hub.left_out("start", windows)
+    try:
+        n = await hub.start(sender="the Command Center", windows=windows, asker=screen_of(request))
+    except DeviceError as e:
+        return _refused(e)
     message = (
-        f"Started {n} screen{'' if n == 1 else 's'}." if n else "No screen shows the start screen."
+        f"Started {n} screen{'' if n == 1 else 's'}."
+        if n
+        else "No screen started."
+        if left_out
+        else "No screen shows the start screen."
     )
-    return web.json_response({"ok": True, "started": n, "message": message})
+    return web.json_response({"ok": True, "started": n, "message": message + left_out})
 
 
 async def api_hub_devices_idle(request: web.Request) -> web.Response:
@@ -91,20 +108,27 @@ async def api_hub_devices_idle(request: web.Request) -> web.Response:
     windows = b.get("windows")
     if not isinstance(windows, list) or not windows:
         return web.json_response({"ok": False, "message": "Name the screens."}, status=400)
-    n = await request.app[HUB_DEVICES].to_start([str(w) for w in windows])
+    hub, windows = request.app[HUB_DEVICES], [str(w) for w in windows]
+    left_out = hub.left_out("hub", windows)
+    try:
+        n = await hub.to_start(windows, asker=screen_of(request))
+    except DeviceError as e:
+        return _refused(e)
     message = (
         f"{n} screen{'' if n == 1 else 's'} on the start screen."
         if n
+        else "No screen changed."
+        if left_out
         else "Those screens already show the start screen."
     )
-    return web.json_response({"ok": True, "idle": n, "message": message})
+    return web.json_response({"ok": True, "idle": n, "message": message + left_out})
 
 
 async def api_hub_devices_close(request: web.Request) -> web.Response:
     b = await json_object(request)
     try:
         r = await request.app[HUB_DEVICES].close_on(
-            str(b.get("device", "")), str(b.get("window", ""))
+            str(b.get("device", "")), str(b.get("window", "")), asker=screen_of(request)
         )
     except DeviceError as e:
         return _refused(e)

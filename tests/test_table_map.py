@@ -133,7 +133,7 @@ def tools(tmp_path, monkeypatch):
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    return RobotTools(loop, Venue("lab", (), True, 0.5), {"ws": None}, poses={})
+    return RobotTools(loop, Venue("lab", (), True), {"ws": None}, poses={})
 
 
 async def test_table_point_needs_a_map_and_gives_cm(tools):

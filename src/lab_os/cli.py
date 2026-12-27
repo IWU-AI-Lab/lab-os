@@ -330,6 +330,13 @@ def main(argv: list[str] | None = None) -> None:
         "docs/guides/plug-in.md)",
     )
     us.add_argument("--config", help="the place's config folder (docs/dev/places.md)")
+    cc = sub.add_parser(
+        "command-center",
+        help="reset-pin: remove the Command Center's PIN when it is forgotten; it then opens "
+        "without a lock until there is a new PIN, and its cards stay in the list",
+    )
+    cc.add_argument("action", choices=["reset-pin"])
+    cc.add_argument("--config", help="the place's config folder (docs/dev/places.md)")
     ma = sub.add_parser(
         "measure-arm",
         help="measure an SO-101's height error by hand, read only (jaw tips on the table), and "
@@ -374,6 +381,15 @@ def main(argv: list[str] | None = None) -> None:
 
         use_config(args)
         print(usb_map.report())
+        return
+    if args.command == "command-center":
+        from lab_os.hub import center_lock
+
+        use_config(args)
+        try:
+            print(center_lock.reset_pin())
+        except center_lock.LockError as e:
+            raise SystemExit(str(e)) from None
         return
     if args.command == "labels":
         from lab_os.object_labels import build

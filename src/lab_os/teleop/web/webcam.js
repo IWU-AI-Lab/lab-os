@@ -8,6 +8,7 @@
 import { getLink } from "./link.js";
 import { gate } from "./control-gate.js";
 import { deviceName } from "/web/device.js";
+import { speedSlider } from "/web/speed.js";
 import { armNames, pressStop, stopButton } from "/web/stops.js";
 import { heldState } from "/web/words.js";
 import { setPill } from "./pill.js";
@@ -83,15 +84,11 @@ link.on("status", (s) => {
   else if (s.frozen) { const h = heldState(s, "the clutch"); setPill($("state"), h.text, h.cls, h.why); }
   else if (s.clutch) setPill($("state"), "Following (clutch)", "on");
   else setPill($("state"), "Holding", "off");
-  $("speed").textContent = `${Math.round(s.speed_scale * 100)}%`;
-  const sp = $("speed-set");
-  sp.disabled = false;
-  sp.max = Math.round((s.max_speed_scale ?? 1) * 100);
-  if (document.activeElement !== sp) sp.value = Math.round(s.speed_scale * 100);
+  slider.show(s.speeds, s.may_drive !== false);
   // the webcam drives relative only (the page doesn't know where the real arm is)
   if (s.mode && s.mode !== "relative" && running) link.send({ type: "set_mode", mode: "relative" });
 });
-$("speed-set").oninput = (e) => link.send({ type: "set_speed", speed_scale: e.target.value / 100 });
+const slider = speedSlider($("speed-set"), $("speed"), (speed) => link.send({ type: "set_speed", speed_scale: speed }));
 let status = null;
 link.on("status", (s) => { status = s; });
 const stop = stopButton($("stop"), () => armNames(status));

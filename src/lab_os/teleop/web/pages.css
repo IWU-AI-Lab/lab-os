@@ -141,3 +141,7 @@ details.card > .in { padding-top: 0.2rem; }
 .monitor.two-arms .gauges .joint { margin-top: 0.45rem; gap: 0.2rem 1rem; }
 .monitor.two-arms .gauges .joint .value { font-size: 1.05rem; }
 .monitor .side { overflow-y: auto; scrollbar-width: thin; }
+/* the Speed slider's row and the Max Speed boxes under it (/web/speed.js) */
+.row.speed { display: grid; }
+.max-speed { margin-top: 0.4rem; font: var(--w-lines) 0.85rem/1.4 var(--f-lines); color: var(--text-dim); }
+.task-row .max-speed { margin-top: 0; }

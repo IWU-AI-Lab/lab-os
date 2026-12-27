@@ -12,6 +12,8 @@ from lab_os.asker import ASKER, DRIVE_TAKEN, drive_taken
 from lab_os.devices import load_registry
 from lab_os.hub.app_state import BRAIN, TOOLS, TOOLS_LEFT, TOOLS_PROJECT, WAVES, Brain
 from lab_os.hub.visitors import robots_here, spoken_name
+from lab_os.speed_desk import MASTER_ONLY_A_PERSON
+from lab_os.speeds import LIMITS
 from lab_os.teleop.cli import LEFT_FAKE, teleop_floor_m
 from lab_os.teleop.server import LOOP, is_local, json_object
 from lab_os.tools.robot import Refused
@@ -94,6 +96,8 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
     brain = app[BRAIN]
     if brain.venue.visitors:
         return 403, {"ok": False, "message": VISITORS_SETTINGS}
+    if by and key == settings.MASTER_MAX_SPEED:  # an AI's tool (issue #776)
+        return 403, {"ok": False, "message": MASTER_ONLY_A_PERSON}
     venue = brain.venue.name
     try:
         running = await asyncio.to_thread(brain.running_values, venue)  # before the change
@@ -108,6 +112,7 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
         return 500, {"ok": False, "message": msg}
     field = settings.find(key)
     log.info("setting %s = %r (from %s)", key, value, by or "the settings page")
+    _use_master(key, value)
     needed = _note_restart(brain, field, value, running)
     return 200, {
         "ok": True,
@@ -117,6 +122,12 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
         "restart_needed": list(needed.values()),
         "restart_keys": list(needed),
     }
+
+
+def _use_master(key: str, value) -> None:
+    """The Master Max Speed is valid at once, for every robot."""
+    if key == settings.MASTER_MAX_SPEED:
+        LIMITS.set_master(value / 100)
 
 
 def _note_restart(brain: "Brain", field: settings.Field, value, running: dict) -> dict:
@@ -150,6 +161,7 @@ async def api_settings_reset(request: web.Request) -> web.Response:
             field = settings.find(key)
             out[key] = await asyncio.to_thread(settings.reset, key, venue)
             _note_restart(brain, field, out[key], running)
+            _use_master(key, out[key])
             log.info("setting %s back to its default %r (from the settings page)", key, out[key])
     except settings.SettingError as e:
         return web.json_response({"ok": False, "message": str(e), "values": out}, status=400)
@@ -174,7 +186,7 @@ async def api_settings_reset(request: web.Request) -> web.Response:
 
 def switch_venue(app: web.Application, name: str | None) -> Venue:
     """Put the running brain in another venue (None = the one it started with): its limits for
-    the robot tools and teleop (top speed, starting speed, 1:1, the floor), what the hub hides,
+    the robot tools and teleop (each robot's Max Speed, 1:1, the floor), what the hub hides,
     its cards. Read from the venue file now; lasts until the next switch or a restart. Raises
     ValueError (a sentence) when the arm it drives isn't one of that venue's devices."""
     brain, loop = app[BRAIN], app[LOOP]
@@ -194,9 +206,10 @@ def switch_venue(app: web.Application, name: str | None) -> Venue:
     if app[TOOLS_LEFT]:
         app[TOOLS_LEFT].use_venue(venue)
     app[TOOLS_PROJECT].venue = venue
-    loop.use_caps(venue.speed_cap_scale, venue.max_speed_scale, venue.one_to_one_cap)
+    LIMITS.use_venue(venue.name)  # each robot's Max Speed there
+    loop.use_one_to_one(venue.one_to_one)
     loop.mapper.config.floor_m = teleop_floor_m(venue, loop.arm.name)
-    if loop.left:  # two arms at once: the caps came with use_caps, the floor is per arm
+    if loop.left:  # two arms at once: 1:1 came with use_one_to_one, the floor is per arm
         loop.left.mapper.config.floor_m = teleop_floor_m(venue, loop.left.arm.name)
     log.info("venue: now %s (visitor mode %s)", venue.name, "on" if venue.visitors else "off")
     return venue

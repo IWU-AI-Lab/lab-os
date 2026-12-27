@@ -9,6 +9,9 @@ GET /remote              the phone's remote (quick job 124): talk or type to the
                          phone opening / gets it (`?hub=1`: the whole hub)
 GET /lab-os-ca.crt       the place's certificate authority, for a phone to trust the https hub
 GET /api/remote          {"https_port"}: where the hub is over https (0 = not)
+GET /api/screen-lock     the screen lock of the device that asks (issue #782), or null
+/api/command-center/...  only on the brain's own computer; with a PIN set, only after the unlock
+                         (hub/center_lock.py, issue #785)
 GET /api/activity        the newest 20 activity events, for any computer, no addresses (job 173)
 GET /plugins.js          the robot plug-ins that are on, for the pages (teleop server; issue #477)
 GET /api/shutdown        may this page shut lab-os down, and what to warn about first
@@ -124,6 +127,7 @@ from lab_os.downloads import start as start_downloads
 from lab_os.hub import (
     ai_control_api,
     cameras_api,
+    center_lock,
     chat_api,
     command_center,
     diagnostics,
@@ -168,7 +172,9 @@ from lab_os.hub.hub_devices import (
     HUB_DEVICES,
     DeviceSettings,
     HubDevices,
+    Screen,
     on_this_computer,
+    screen_of,
 )
 from lab_os.hub.internet import InternetCheck
 from lab_os.hub.live_devices import (
@@ -194,6 +200,7 @@ from lab_os.quest_view import (
     QuestView,
 )
 from lab_os.quest_view import wifi_results as quest_wifi_results
+from lab_os.speeds import LIMITS
 from lab_os.stops import MARKS
 from lab_os.teleop.loop import TeleopLoop
 from lab_os.teleop.recording import Recorder
@@ -201,6 +208,7 @@ from lab_os.teleop.server import (
     CONTROL,
     LOOP,
     MOTION_ALLOWED,
+    SPEED_DESK,
     STOP_DESK,
     create_app,
     is_local,
@@ -215,6 +223,7 @@ from lab_os.tools.robot import Refused, RobotTools
 from lab_os.venues import Venue, visitors_venue_name
 
 HUB_WEB_DIR = Path(__file__).parent / "web"
+OLD_ADDRESSES = {"/teleop": "/arm-control"}  # a page's address from before
 HUB_PAGE = "design.html"  # the hub at / (the plain hub is archived: quick job 131)
 
 # Every shared module the hub knows: id → (button title, page). The theme's hub.modules picks
@@ -386,8 +395,8 @@ def in_use(app: web.Application) -> list[str]:
     return used
 
 
-async def _file(request: web.Request, name: str) -> web.FileResponse:
-    return web.FileResponse(HUB_WEB_DIR / name)
+async def _file(request: web.Request, name: str, **headers: str) -> web.FileResponse:
+    return web.FileResponse(HUB_WEB_DIR / name, headers=headers or None)
 
 
 def _headset_start(request: web.Request) -> bool:
@@ -410,6 +419,53 @@ async def hub_page(request: web.Request) -> web.FileResponse:
     if _phone(request):
         return await _file(request, "remote.html")
     return await _file(request, HUB_PAGE)
+
+
+def _root(request: web.Request) -> str:
+    """The kind of page that "/" is for this request, as `hub_page` gives it."""
+    return "xr" if _headset_start(request) else "remote" if _phone(request) else "hub"
+
+
+def _sent_back(request: web.Request, path: str) -> str:
+    """The address of the activity that this device is locked to, when `path` is another page
+    (issue #782); "" when it may have the page."""
+    if on_this_computer(request):
+        return ""
+    agent = request.headers.get("User-Agent", "")
+    # what makes "/" the hub there, not the start page of VR or the Phone Remote
+    query = "?flat=1" if "OculusBrowser" in agent else "?hub=1" if "Mobile" in agent else ""
+    path = OLD_ADDRESSES.get(path, path)
+    return request.app[HUB_DEVICES].sent_back(path, request.remote or "", _root(request), query)
+
+
+@web.middleware
+async def _stay_on_activity(request: web.Request, handler):
+    """Another page's address, typed on a locked device: back to its activity (issue #782)."""
+    pages = {p for p, _, _ in pages_now(request.app[ROBOT_PLUGINS])} | set(OLD_ADDRESSES)
+    if request.method == "GET" and request.path in pages:
+        to = _sent_back(request, request.path)
+        if to:
+            log.info("screen lock: %s asked for %s: back to %s", request.remote, request.path, to)
+            raise web.HTTPFound(to)
+    return await handler(request)
+
+
+async def api_screen_lock(request: web.Request) -> web.Response:
+    """The screen lock of the device that asks (issue #782), for a page with no link to the
+    brain's device list: {"lock": null, or {"mode", "id", "title"}, "back": the address to go to
+    when `?path=` is not its activity (a page from the browser's own copy), else ""}."""
+    hub = request.app[HUB_DEVICES]
+    lock = None if on_this_computer(request) else hub.lock_at(screen_of(request))
+    path = request.query.get("path", "")
+    view = hub.page_ids().get(path, "")
+    here = lock and any(a.view == view for a in lock.shown)
+    title = lock and (hub.activity_title(view) if here else hub.locked_to(lock))
+    return web.json_response(
+        {
+            "lock": {"mode": lock.mode, "id": view, "title": title} if lock else None,
+            "back": _sent_back(request, path) if lock and path else "",
+        }
+    )
 
 
 async def web_manifest(request: web.Request) -> web.Response:
@@ -473,12 +529,15 @@ async def api_diagnostics(request: web.Request) -> web.Response:
 
 
 async def command_center_page(request: web.Request) -> web.StreamResponse:
-    """The Command Center (quick job 134): only on the brain's own computer for now."""
+    """The Command Center (quick job 134): only on the brain's own computer for now. Locked
+    (issue #785): the unlock view, at the same address."""
     if not on_this_computer(request):
         return web.Response(
             text=OTHER_COMPUTER.format(address=request.host), content_type="text/html", status=403
         )
-    return await _file(request, "command-center.html")
+    page = "command-center-unlock" if center_lock.is_locked(request) else "command-center"
+    # the browser's own copy could be the other one of the two
+    return await _file(request, f"{page}.html", **{"Cache-Control": "no-store"})
 
 
 OTHER_COMPUTER = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -1020,6 +1079,7 @@ def create_brain_app(
         plugins=plugins,
         motion_allowed=lambda: app[BRAIN].venue.motion_allowed,
     )
+    LIMITS.use_venue(venue.name)
     plugins = app[ROBOT_PLUGINS]
     robots = robots or {}
     calls = CallLog.for_this_run() if mcp_port else CallLog()
@@ -1091,6 +1151,8 @@ def create_brain_app(
     )
     # what each screen shows, in every turn's instructions (issue #542)
     chat.screens = lambda device: app[HUB_DEVICES].summary(device)
+    # a question from a locked screen changes no screen (issue #782)
+    chat.locked = lambda address, device: app[HUB_DEVICES].may_change(Screen(address, device))
     voice = VoiceDesk(
         chat,
         assistant,
@@ -1138,6 +1200,7 @@ def create_brain_app(
         idle_after_s=lambda: reset_after_s(load_theme(), app[BRAIN].venue),
         page_ids=lambda: {page: vid for vid, (_, page) in device_views(plugins).items() if page},
     )
+    center_lock.add_to(app)  # the Command Center's PIN and cards (issue #785)
     app[QUEST_VIEW] = quest_view or QuestView()
     app[QUEST_WIFI] = quest_wifi_results
     app[RESTART] = {"asked": False}
@@ -1150,6 +1213,8 @@ def create_brain_app(
     app[LIVE_SCAN] = live_scan or (
         (lambda: ([], [], [])) if config.simulating() else (lambda: live_devices_api.scan_system())
     )
+    app.middlewares.append(_stay_on_activity)
+    app.router.add_get("/api/screen-lock", api_screen_lock)
     app.router.add_get("/", hub_page)
     app.router.add_get("/design", design_page)
     app.router.add_get("/ai", ai_page)
@@ -1190,12 +1255,15 @@ def create_brain_app(
     hub_devices_api.add_routes(app)
     # each robot plug-in that is on: its pages, endpoints, tasks and AI tools (issue #477)
     app[ROBOT_TOOLS] = []
-    hosts = {d.name: d.host for d in load_registry().devices.values() if d.host}
+    devices = load_registry().devices.values()
+    hosts = {d.name: d.host for d in devices if d.host}
+    speeds = {d.name: d.speed for d in devices}
     for p in plugins:
         for page in p.pages:
             if page.file and p.web is not None:
                 app.router.add_get(page.path, _plugin_page(p.web / page.file))
         if p.start is None:
+            app[SPEED_DESK].add_robots(p, _robot_names(app, p, None), None, speeds)
             continue
         parts = Parts(server, calls, app[MOTION_ALLOWED], robots.get(p.name))
         had = _tool_names(server)
@@ -1204,6 +1272,7 @@ def create_brain_app(
             app[ROBOT_TOOLS].append(tools)
         names = _robot_names(app, p, tools)
         app[STOP_DESK].add_robots(p, names, getattr(tools, "desk", None), hosts)
+        app[SPEED_DESK].add_robots(p, names, getattr(tools, "desk", None), speeds)
         if len(names) == 1:  # a STOP of this robot refuses its tools (issue #750)
             server.plugin_tools |= dict.fromkeys(_tool_names(server) - had, names[0])
     if config.simulating():  # the Simulation page: only in the test mode (issue #564)

@@ -10,6 +10,7 @@ a new robot is a driver plus a profile (docs/dev/robot-profiles.md).
 import functools
 import importlib
 import logging
+import math
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -98,6 +99,9 @@ class Profile:
     short_deg: float = 4.0
     gripper: Gripper | None = None
     trim: Trim | None = None  # None: no correction after a move
+    # Arm Control's follow speed at 100 %: the fastest a joint turns in 1:1 mode, and in relative
+    # mode where 1:1 is available (°/s; issue #776). 0: the robot has no 1:1 mode
+    follow_deg_per_s: float = 0.0
     skills: tuple[str, ...] = ()
 
     def has(self, skill: str) -> bool:
@@ -133,6 +137,16 @@ def _kinematics(name: str, spec: tuple):
 
 def _pair(v) -> tuple[float, float] | None:
     return None if v is None else (float(v[0]), float(v[1]))
+
+
+def _speed(v, where: str) -> float:
+    try:
+        speed = float(v or 0)
+    except (TypeError, ValueError):
+        speed = math.nan
+    if not math.isfinite(speed) or speed < 0:
+        raise ProfileError(f"{where}: follow_deg_per_s must be a number of 0 or more, not {v!r}")
+    return speed
 
 
 def parse(name: str, raw: dict, source: str = "") -> Profile:
@@ -188,6 +202,7 @@ def parse(name: str, raw: dict, source: str = "") -> Profile:
         short_deg=float(allow.get("short_deg", 4.0)),
         gripper=gripper,
         trim=trim,
+        follow_deg_per_s=_speed(raw.get("follow_deg_per_s"), where),
         skills=tuple(raw.get("skills") or ()),
     )
     for skill in profile.skills:

@@ -9,7 +9,7 @@
 
 **Next** (issues since 2026-12-26; the decisions are in `docs/plan/log.md`):
 1. **One speed system** (#776), then **permissions for each robot** (#777), then **any number of robots of each type** (#781), then **of arms** (#784), all in lane 2. Each one replaces old settings; it does not add a second system beside them.
-2. At the same time: the screen locks (#782) and then the PIN or card for the Command Center (#785), both in lane 1, the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
+2. At the same time: the screen locks (#782) and then the PIN or card for the Command Center (#785) and pages on a headset (#795), all in lane 1, the chosen Core in the 3D System Map and the headset (#778, lane 4), and an arm move that can change its target, on the simulated arm only (#779, lane 5).
 3. **Then no new features until the UI and UX overhaul** (the builder, 2026-12-26). The builder reviews every page with `docs/plan/ui-review.md`. The guest QR code is a part of the overhaul. Lane 5's work without pages can continue.
 
 One cleanup round every 20 to 30 merged issues.
@@ -31,10 +31,11 @@ The Current Project panel reads this list: each step's **bold title** is what th
 9. **The chosen Core everywhere.** #778. The 3D System Map and the headset.
 10. **Smoother AI arm moves.** (done 2026-12-26) #779. The simulated arm only: `docs/dev/motion-executor.md` says what `so101-white` needs.
 11. **Any number of robots of each type.** #781.
-12. **Screen locks.** #782.
-13. **A PIN or a card for the Command Center.** #785.
+12. **Screen locks.** (done 2026-12-26) #782. Lab step SD.72.
+13. **A PIN or a card for the Command Center.** (done 2026-12-26) #785. Lab step SD.73.
 14. **Any number of arms.** #784.
-15. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
+15. **Pages on a headset from the Command Center.** #795.
+16. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
 
 ## Waiting on others
 - **The 7-port powered USB hub** (shopping list in the log): the white arm and its cameras without unplugging the green ones.

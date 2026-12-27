@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Command Center</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/web/design/kit.css">
+  <style>
+    /* the unlock view (issue #785): one column in the middle, buttons for a finger */
+    main { display: grid; place-items: center; min-height: 0; overflow-y: auto; }
+    .unlock { width: min(20rem, 100%); }
+    .unlock > .in { display: grid; gap: 0.8rem; padding: 1.2rem 1.3rem 1.3rem; }
+    .unlock h1 { margin: 0; display: flex; align-items: center; justify-content: center; gap: 0.6rem; font: 500 1.05rem/1.2 var(--f-ui); color: var(--c); }
+    #pin { display: flex; align-items: center; justify-content: center; gap: 0.7rem; height: 3rem; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 70%, transparent); outline: none; }
+    #pin:focus-visible { border-color: var(--c); }
+    #pin i { width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--hot); }
+    .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+    .keys .btn { min-height: max(3.2rem, 48px); padding: 0; font-size: 1.25rem; }
+    /* the lines keep their room, so the buttons do not move under a finger */
+    #say { min-height: 2.8em; margin: 0; text-align: center; display: grid; place-items: center; }
+    #say:empty { display: grid; }
+    #swipe { min-height: 1.5em; margin: 0; text-align: center; }
+    @media (max-height: 640px) { .unlock > .in { gap: 0.45rem; padding: 0.7rem 1rem; } #pin { height: 2.4rem; } .keys { gap: 0.35rem; } #say { min-height: 1.5em; } }
+  </style>
+</head>
+<!--
+  The Command Center's unlock view (issue #785): the brain gives it at /command-center while the Command Center is
+  locked (hub/center_lock.py). Stop All is in the bar (/web/design/kit.js). Script: /hub/command-center-unlock.js.
+-->
+<body class="settings">
+<div class="page">
+  <header class="bar">
+    <div class="title"><svg class="ico"><use href="/web/design/icons.svg#i-target"/></svg><span>Command Center</span></div>
+    <span class="place"></span>
+    <span class="grow"></span>
+    <span class="clock"></span>
+  </header>
+  <main>
+    <div class="card unlock"><div class="in">
+      <h1><svg class="ico" aria-hidden="true"><use href="/web/design/icons.svg#i-lock"/></svg>Enter the PIN</h1>
+      <div id="pin" tabindex="0" role="textbox" aria-label="PIN"></div>
+      <div class="keys">
+        <button class="btn" type="button">1</button><button class="btn" type="button">2</button><button class="btn" type="button">3</button>
+        <button class="btn" type="button">4</button><button class="btn" type="button">5</button><button class="btn" type="button">6</button>
+        <button class="btn" type="button">7</button><button class="btn" type="button">8</button><button class="btn" type="button">9</button>
+        <button class="btn" type="button" id="del" aria-label="Delete the last digit" title="Delete the last digit"><svg class="ico"><use href="/web/design/icons.svg#i-back"/></svg></button>
+        <button class="btn" type="button">0</button>
+        <button class="btn primary" type="button" id="ok">OK</button>
+      </div>
+      <p class="hint" id="swipe"></p>
+      <p class="msg" id="say" role="status"></p>
+    </div></div>
+  </main>
+</div>
+<script type="module" src="/web/design/kit.js"></script>
+<script type="module" src="/hub/command-center-unlock.js"></script>
+</body>
+</html>

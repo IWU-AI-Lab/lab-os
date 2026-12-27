@@ -1,7 +1,7 @@
 // What the Arm Control options panel in the hub's VR and AR Arm Control shows and sends (quick job 102): the Arm Control
 // page's options for the headset (/arm-control → Controls), from the brain's status. No imports, so the tests
 // run it with node; xr/teleop-panel.js draws it.
-//   speed    − and +, 5 % a step, up to the venue's cap (the page's slider)        → set_speed
+//   speed    − and +, 5 % a step, up to the arm's limit (the page's slider)        → set_speed
 //   mode     Relative, 1:1 (only where the brain offers it) or Hands              → set_mode
 //            (Hands: the bare hands drive, relative; kept in this browser, quick job 114)
 //   auto     Switch to Hands by Itself: off (the default) = the controllers put down, the arm holds
@@ -22,11 +22,11 @@ export function optionRows(s, style = "", input = { hands: false, auto: false })
   const max = Math.round((s?.max_speed_scale ?? 1) * 100);
   const modes = s?.modes || ["relative"];
   const oneToOne = modes.includes("one_to_one");
-  const top = s?.one_to_one_deg_per_s == null ? "the servos' own top speed" : `${s.one_to_one_deg_per_s}°/s`;
+  const top = `${s?.one_to_one_deg_per_s}°/s`;
   const modeHelp = hands
     ? "Hands: hold a left pinch to move, a right pinch = gripper. Controllers do nothing."
     : !oneToOne
-    ? "1:1 is off in this venue (Settings → Robots → Arm Control 1:1 Top Joint Speed)."
+    ? "1:1 is off in this venue (Settings → Robots → Arm Control 1:1)."
     : s?.mode === "one_to_one"
       ? `1:1 follows as fast as ${top}. Line the 3D arm up on the real one first.`
       : "Relative: half scale. Grab again to recenter.";
@@ -34,7 +34,7 @@ export function optionRows(s, style = "", input = { hands: false, auto: false })
     {
       key: "speed", label: "Speed", kind: "number", value: pct == null ? "—" : `${pct}%`,
       can: { minus: pct != null && pct > 5, plus: pct != null && pct < max },
-      help: s?.mode === "one_to_one" ? "For relative only. 1:1 has its own top speed." : "",
+      help: s?.mode === "one_to_one" ? "For relative only. 1:1 follows Max Speed." : "",
     },
     {
       key: "mode", label: "Hand → Arm", kind: "choice", value: hands ? "hands" : s?.mode || "relative",

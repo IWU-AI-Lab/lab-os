@@ -43,6 +43,16 @@ def start(app: web.Application, parts: Parts) -> Ros2Tools:
     return add_ros2_tools(parts.server, app[ROS2], parts.calls, parts.motion_allowed)
 
 
+def top_speeds(name: str) -> dict[str, str]:
+    """What Speed 100 % means: `max_linear` and `max_angular` of the device."""
+    from lab_os.devices import load_registry
+    from lab_os.plugins.ros2.driver import FAKE_SETTINGS, Settings
+
+    device = load_registry().devices.get(name)
+    s = Settings.from_pairs(device.ros2) if device is not None else FAKE_SETTINGS
+    return {"Drive": f"{s.max_linear:g} m/s", "Turn": f"{s.max_angular:g} rad/s"}
+
+
 def connect(registry) -> Ros2Desk | None:
     """The robot of devices.yaml (`lab-os serve`); None in the test mode (then the fake)."""
     return from_registry(registry)

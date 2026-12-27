@@ -20,7 +20,7 @@ With the controllers:
 - **Grip** (hold): the clutch. The arm follows, relative to where it is.
 - **Trigger:** the gripper. Released = open. Fully pressed = closed.
 - **A or X:** stop, also while an AI tool moves the arm.
-- **Right thumbstick** up or down: the speed, in 5 % steps, up to the venue's top speed. The Speed slider on the page does the same.
+- **Right thumbstick** up or down: the speed, in 5 % steps, up to the arm's limit. The Speed slider on the page does the same.
 - **Left grip** (hold): move and turn the 3D arm onto the real arm. **Y** puts it in front of you, a little below your eyes, turned the way you look. The real arm does not move. The Quest's browser keeps the position. Then a hand move toward the front of the arm moves the gripper forward, from any side.
 
 The arm freezes when you release the grip, when tracking stops, when the connection drops, or when the session ends. After a freeze, release the grip and press it again. When the Quest's cameras do not see the controller for less than 0.5 s, the arm holds still, then follows again.
@@ -74,10 +74,10 @@ Each time:
 2. In the headset, open **Quest Browser** → `http://localhost:8080/arm-control` → **Enter AR**.
 3. Hold the grip and move the controller. On the desktop, `/monitor/so101` must follow.
 
-Without `--speed`, the arm uses the venue's top speed (`max_speed_scale`: 0.5 in the lab and in visitor mode). Close all desktop-control tabs first: one page has control at a time. Ctrl+C switches the torque off and the arm goes limp: hold it, or put it down low first.
+Without `--speed`, **Speed** starts at 50 %. It never goes above the arm's limit: the lower of its **Max Speed** (Arm Control) and the **Master Max Speed** (⚙ → Robots). Close all desktop-control tabs first: one page has control at a time. Ctrl+C switches the torque off and the arm goes limp: hold it, or put it down low first.
 
 ### The relative mode (the default)
-10 cm of hand moves the gripper 10 cm. The arm follows at up to the 1:1 top speed (180°/s), scaled by the Speed slider. With `--speed 0.2` in the lab, it is 72°/s: push the right thumbstick up for more. Hot servos (60 °C) slow it down.
+10 cm of hand moves the gripper 10 cm. The arm follows at up to 180°/s × **Speed**: 90°/s at 50 %. With `--speed 0.2`, it is 36°/s: push the right thumbstick up for more. Hot servos (60 °C) slow it down.
 
 ### The 1:1 mode
 The gripper stays with your hand. On the Arm Control page, select **Hand → arm → 1:1** (the brain keeps it until it restarts). Then, in the headset:
@@ -85,7 +85,7 @@ The gripper stays with your hand. On the Arm Control page, select **Hand → arm
 2. Put your right hand in the **green ball** at the 3D gripper and hold **Grip**. The panel says "Reach the gripper: 14 cm" until you are within 8 cm.
 3. Move. The gripper goes where your hand goes. Out of reach or below the table, the arm waits as close as it can. Release to pause.
 
-- **Speed:** the Speed slider does not slow 1:1. Each joint turns as fast as the hand needs, up to the venue's `one_to_one_max_deg_per_s` (180°/s in the lab and in visitor mode). To change it, select ⚙ → Robots → **Arm Control 1:1 Top Joint Speed** (Off, 90, 120, 180, 240, None), then restart the brain. None means the servos' own top speed (about 270 to 310°/s).
+- **Speed:** the Speed slider does not slow 1:1. Each joint turns as fast as the hand needs, up to 180°/s × the arm's limit. To make it slower, set a lower **Max Speed** on Arm Control: 50 % is 90°/s. To switch 1:1 off in a venue, use ⚙ → Robots → **Arm Control 1:1**, then restart the brain.
 - **Scale:** nothing scales the hand. If 1:1 feels wrong on the real arm, the cause is the arm (sag, the height offset) or the delay.
 - **The servos' health:** with a real SO-101, the brain logs each servo's temperature, load and voltage every 5 s to `logs/servo-health/<date>_<arm>.jsonl`. A servo at **60 °C** slows 1:1 to the relative speed ("1:1 slowed: servos warm"). The servos switch off at 70 °C.
 - Tilt and roll stay relative. Desktop control and old recordings stay relative. To replay a recording in 1:1, add `--mode one_to_one`.

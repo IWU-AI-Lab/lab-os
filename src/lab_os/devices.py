@@ -112,8 +112,8 @@ class Device:
     host: str = ""  # network robots (the Raspbot): its name or address; "" = the device's name.
     # Headsets: the address on the router's Wi-Fi, for Quest view without the cable (quick job 103)
     port: int = 0  # network robots: the port its program listens on; 0 = the robot's default
-    speed: float = 0.5  # the Raspbot: the Speed slider at start, 0 … 1 of its program's speed cap
-    # a ROS 2 robot (issue #478): its `ros2:` settings (topics, URDF, speed caps) as (key, value)
+    speed: float = 0.5  # its Speed slider at the start, 0 … 1 of its top speed (not the arms')
+    # a ROS 2 robot (issue #478): its `ros2:` settings (topics, URDF, top speeds) as (key, value)
     # pairs, so the frozen Device stays hashable. lab_os.plugins.ros2.driver reads them.
     ros2: tuple[tuple[str, str], ...] = ()
 

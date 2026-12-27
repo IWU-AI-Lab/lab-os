@@ -100,7 +100,7 @@ function oneArmText(feed, noController, source) {
   }
   const oneToOne = s?.mode === "one_to_one";
   const speed = !s ? null
-    : oneToOne ? { label: "Speed 1:1", value: s.one_to_one_deg_per_s == null ? null : Math.round(s.one_to_one_deg_per_s), unit: s.one_to_one_deg_per_s == null ? "servo max" : "°/s top" }
+    : oneToOne ? { label: "Speed 1:1", value: Math.round(s.one_to_one_deg_per_s), unit: "°/s top" }
     : { label: "Speed", value: Math.round(s.speed_scale * 100), unit: "%" };
   // stopped, and it waits for the grip (or the pinch) to be let go: say what to do (quick job 66; it
   // said "frozen: release grip", which didn't say either)

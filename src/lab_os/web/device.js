@@ -10,6 +10,7 @@
 //   displayName()      the name that is easy to read ("Windows desktop 3"), else the device name
 //   renameDevice(to)   add or change this device's name: its settings move along; the hub reloads
 //   prefs()            this device's settings (a copy kept in this browser, filled from the brain)
+//   loadPrefs()        the same, read from the brain first (for a page that does not connect to it)
 //   setPref(k, v)      change one: kept by the brain under the name (in this browser only without one)
 //   connectDevice({…}) the hub page's connection: the device list and "open on…"
 //
@@ -85,6 +86,19 @@ export function prefs(name) {
   try { return JSON.parse(store.get(prefsKey(name))) || {}; } catch { return {}; }
 }
 
+/** This device's settings from the brain, kept in this browser too. With no name or no answer: this browser's copy. */
+export async function loadPrefs() {
+  const name = deviceName();
+  if (!name) return prefs(name);
+  try {
+    const r = await fetch(`/api/hub-devices/${encodeURIComponent(name)}/settings`, { cache: "no-store", signal: AbortSignal.timeout(3000) });
+    const settings = r.ok ? (await r.json()).settings : null;
+    // an empty answer to a browser with no copy: the hub may still have older settings to move (connectDevice)
+    if (settings && (Object.keys(settings).length || store.get(prefsKey(name)))) store.set(prefsKey(name), JSON.stringify(settings));
+  } catch { /* this browser's copy */ }
+  return prefs(name);
+}
+
 async function postJSON(url, body) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const ct = res.headers.get("Content-Type") || "";
@@ -135,6 +149,10 @@ async function screenInfo() {
  * h.onCard(): the brain read a card swipe on its own computer's card reader (quick job 113);
  * h.onStart(how, from): another device started (how: "tap" | "card"; from: its name): start here too (quick job 139);
  * h.onIdle(from): back to the start screen, asked from the Command Center (quick job 168);
+ * h.onLock(lock, how): the screen lock (issue #782): null, or {mode, id, title}: keep this window on the activity
+ * `id`. how: "lock": go there now; else the message that it came with ("open", "close", "start", "idle") does it;
+ * h.onCardWait(on): the Command Center waits for a card, and this device's card reader may open it (issue #785): send
+ * the next card's number with card(number), and only then;
  * h.onOff(): lab-os was shut down (the page is covered; close the microphone).
  * h.kind: "remote" for the Phone Remote (issue #542): the brain lists it with its sound and microphone, but
  * never opens a page on it or starts it. "page": a page that a phone opened by its own address (/web/design/kit.js),
@@ -184,7 +202,9 @@ export function connectDevice(h) {
     ws.onmessage = async (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
+      if (m.lock !== undefined) h.onLock?.(m.lock, m.type);
       if (m.type === "welcome") {
+        if (!m.locked) h.onLock?.(null, "welcome");  // unlocked while this page was away
         backOn();
         wid = m.window;
         addressKey = m.key || "";
@@ -210,6 +230,7 @@ export function connectDevice(h) {
       else if (m.type === "open") h.onOpen?.(m.module, m.from || "", m.from_window || "");
       else if (m.type === "close") h.onClose?.();
       else if (m.type === "card") h.onCard?.();
+      else if (m.type === "card_wait") h.onCardWait?.(m.on === true);
       else if (m.type === "start") h.onStart?.(m.how === "card" ? "card" : "tap", m.from || "");
       else if (m.type === "may_start") mayStart = m.on !== false;  // the Command Center's key switch (issue #531)
       else if (m.type === "idle") h.onIdle?.(m.from || "");
@@ -222,6 +243,7 @@ export function connectDevice(h) {
     ws.onclose = () => {
       if (up) console.info("device: the brain went away; reconnecting");
       up = false;
+      h.onCardWait?.(false);
       h.onLink?.(false);
       setTimeout(open, retry);
       retry = Math.min(retry * 2, 5000);
@@ -240,6 +262,8 @@ export function connectDevice(h) {
     update: () => send({ type: "state", ...h.state() }),
     /** A person started this window's start screen: the brain starts every other one (quick job 139). */
     started: (how = "tap") => send({ type: "start", how }),
+    /** A card's number, for the Command Center that waits for it (issue #785). The brain refuses it at any other time. */
+    card: (number) => send({ type: "card", number }),
     /** Open a module on another device (window: a monitor the brain asked about). */
     openOn: (module, device, window = "") =>
       postJSON("/api/hub-devices/open", { module, device, window, from: name, from_window: wid })

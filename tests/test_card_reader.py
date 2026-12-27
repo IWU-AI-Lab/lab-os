@@ -13,8 +13,8 @@ from lab_os.hub import card_reader as cr
 KEYS = {str((i + 1) % 10): 2 + i for i in range(10)} | {";": 39, "=": 13, "^": 7}
 
 
-def _press(s: cr.Swipe, text: str, t: float = 0.0, step: float = 0.005) -> bool:
-    out = False
+def _press(s: cr.Swipe, text: str, t: float = 0.0, step: float = 0.005) -> str:
+    out = ""
     for ch in text:
         if ch == "?":
             s.key(42, 1, t)
@@ -30,7 +30,7 @@ def _press(s: cr.Swipe, text: str, t: float = 0.0, step: float = 0.005) -> bool:
 
 def test_a_student_id_is_a_swipe():
     assert _press(cr.Swipe(), ";1234567890?")
-    assert _press(cr.Swipe(), "123456")
+    assert _press(cr.Swipe(), "123456") == "123456"
 
 
 def test_other_data_is_not():
@@ -68,12 +68,14 @@ async def test_run_reads_a_swipe_from_the_device(tmp_path):
     dev.mkdir()
     _input(sys_root, "event5", "USB Card Reader", "0c45", "7403")
     os.mkfifo(dev / "event5")  # stands in for /dev/input/event5
-    swiped = asyncio.Event()
+    swiped, got = asyncio.Event(), []
+    readers = cr.Readers()
 
-    async def on_swipe() -> None:
+    async def on_swipe(number: str) -> None:
+        got.append(number)
         swiped.set()
 
-    task = asyncio.create_task(cr.run(Registry({}), on_swipe, sys_root, dev))
+    task = asyncio.create_task(cr.run(Registry({}), on_swipe, sys_root, dev, readers))
     fd = await asyncio.to_thread(os.open, dev / "event5", os.O_WRONLY)
     data = b"".join(
         cr.EVENT.pack(1, i * 1000, cr.EV_KEY, code, v)
@@ -82,6 +84,7 @@ async def test_run_reads_a_swipe_from_the_device(tmp_path):
     )
     os.write(fd, data)
     await asyncio.wait_for(swiped.wait(), 3)
+    assert got == ["12345"] and readers.reading == {"event5"} and not readers.refused
     os.close(fd)
     task.cancel()
 

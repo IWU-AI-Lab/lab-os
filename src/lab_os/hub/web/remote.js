@@ -9,6 +9,7 @@
 
 import { connectDevice, deviceName } from "/web/device.js";
 import { fsElement, goFullscreen, isFull } from "/web/fullscreen.js";
+import { onLock, refuse, setLock } from "/web/lock.js";
 import { WAKE_QUIET_MS, assistantLanguage, createVoice, silenceWatch } from "/web/voice.js";
 import { createCore } from "/hub/remote-core.js";
 import { ALL, stopButton, stopState } from "/web/stops.js";
@@ -452,7 +453,8 @@ function showConverse(ev) {
 }
 $("#m-acts").addEventListener("click", () => { openMenu(false); openWin("acts"); });
 // the other pages (issue #695): a phone that opens the hub's address gets this page, so the menu has the way there
-$("#m-pages").addEventListener("click", () => { openMenu(false); location.href = "/pages"; });
+$("#m-pages").addEventListener("click", (e) => { openMenu(false); if (!refuse(e)) location.href = "/pages"; });
+onLock((lock) => $("#m-pages").setAttribute("aria-disabled", String(!!lock))); // a screen lock (issue #782)
 
 /* ---------- the windows: the conversation (tap the core) and Recent Actions ---------- */
 let openId = "";
@@ -594,7 +596,7 @@ async function secureLinks() {
   }
 }
 // a device in the Command Center (issue #542): always the Phone Remote, never a page or a start screen
-connectDevice({ kind: "remote", state: () => ({ stage: "hub", showing: "remote" }) });
+connectDevice({ kind: "remote", state: () => ({ stage: "hub", showing: "remote" }), onLock: setLock });
 render();
 show("");
 poll();

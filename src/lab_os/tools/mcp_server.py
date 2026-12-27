@@ -120,7 +120,8 @@ call, name the robot in it (arm= or robot=), else the program ends and lists the
 moves only its own robot. The hub's buttons are tools too: hub_screens and open_on_device ("Open
 on…"), bring_back, set_up_the_room, list_settings and change_setting, change_device_setting,
 visitor_mode, quest_view, say_aloud, teleop_speed and teleop_mode, wave_arm, restart_lab_os and
-shut_down_lab_os (only when asked).
+shut_down_lab_os (only when asked). set_max_speed lowers a robot's Max Speed, the limit of its
+speed. Only a person can raise it, and only a person can change the Master Max Speed.
 
 Project tools (read only): project_status (the current focus and its steps), list_docs, read_doc
 (one doc, or one section of it), search_docs, git_status, git_log, list_devices. Use them instead

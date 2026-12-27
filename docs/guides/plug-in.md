@@ -35,6 +35,23 @@ With the card reader in a socket of the lab desktop, a swipe starts the hub on t
 
 If the log says "no permission to read it", do step 1 and step 2 again. If the brain does not find the card reader, run `uv run lab-os usb`, and add the reader's USB ids to `config/devices.yaml` as `kind: card-reader` (see the comment at the top of the file).
 
+## Open the Command Center with a card
+Do this on the brain's computer. Issue #785.
+1. Open the **Command Center**. Click **Access**.
+2. Click **Set PIN**. Type a PIN of 4 to 8 digits two times. Click **Save**.
+3. If the card reader is on another computer, do "The card reader is on another computer" first.
+4. Click **Add a Card**. Swipe the card. Type a name. Click **Save**.
+5. Click **Lock Now**. Swipe the card. The Command Center opens.
+
+**The card reader is on another computer** (for example `win-76359`):
+1. On that computer, open `https://192.168.8.130:8443/?device=<its name>`. If the browser shows a warning, select **Advanced**, then **Proceed**.
+2. In the Command Center, select that computer. Turn on **Its Card Reader Opens the Command Center**.
+3. Before each swipe, click the hub on that computer. The hub page must have the focus.
+
+On a Mac or Windows brain with its own card reader, the unlock view must have the focus.
+
+If you forget the PIN, run `uv run lab-os command-center reset-pin` in a terminal on the brain's computer. The Command Center then opens without a lock until you set a new PIN.
+
 ## Open the hub on another computer
 Open `http://192.168.8.130:8080/?device=<its name>`. Type `http://` at the start: Chrome can change an address without it to `https://`. The computer must be on the router: its Wi-Fi, or a cable to the big switch.
 

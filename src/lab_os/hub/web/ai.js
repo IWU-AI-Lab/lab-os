@@ -4,7 +4,7 @@ import { getLink } from "/static/link.js";
 import { AI, stopButton, stopState } from "/web/stops.js";
 import { drawRes } from "/web/screen.js";
 import { STOP_FAILED_PILL, cap, jointLabel } from "/web/words.js";
-import { numberBox } from "/web/number-box.js";
+import { maxSpeedBoxes } from "/web/speed.js";
 import { movesStatus } from "/hub/moves-status.js";
 import { PLUGINS } from "/plugins.js";
 
@@ -17,7 +17,7 @@ const TOOL = {
   move_to: "Move to", go_to_pose: "Go to pose", stop: "Stop", pick_at: "Pick", place_at: "Put down",
   find_object: "Found an object", search_for_object: "Searched for an object",
   camera_snapshot: "Took a picture", table_point: "Pixel → table", pose_view: "Drew the pose",
-  run_program: "Program", preview_move: "Checked a move",
+  run_program: "Program", preview_move: "Checked a move", set_max_speed: "Max Speed",
   ai_task: "Task", ai_says: "The AI said", ai_takeover: "Another AI", // the brain's own loop (issue #567)
   ai_check: "Checked the step", ai_memory: "Kept in memory", // its recovery and memory (issue #569)
   list_pictures: "Listed older pictures", get_pictures: "Looked at older pictures", // issue #674
@@ -189,7 +189,6 @@ async function pollTask() {
   // a task ended here or on another page, or the page just opened
   const key = d.running ? finishedKey : `${t.started || 0} ${t.result || ""}`;
   if (key !== finishedKey) pollFinished(key);
-  maxSpeedApi = Object.fromEntries(d.robots.map((r) => [r.name, r.max_speed_api]));
   pollMaxSpeed();
   pollNotes();
 }
@@ -215,30 +214,20 @@ async function pollFinished(key) {
   } catch {}
 }
 
-/* ---------- the chosen robot's Max Speed (issue #665): the same number as on its own page ---------- */
-let maxSpeedApi = {}; // each robot's address for it ("" = it has none)
-const maxSpeed = $("#task-max-speed");
-const maxBox = numberBox(maxSpeed, async (pct) => {
-  const api = maxSpeedApi[$("#task-robot").value];
-  if (!api) return;
-  taskNote = "";
-  try {
-    const r = await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ max_speed: pct / 100 }) });
-    if (!r.ok) taskNote = (await r.json()).message || "Max Speed did not change.";
-  } catch {
-    taskNote = "The brain is not reachable.";
-  }
-});
+/* ---------- the chosen robot's Max Speed (issue #776): the same box as on its own page ---------- */
+const maxSpeed = maxSpeedBoxes($("#task-max"), (text) => { taskNote = text; });
 async function pollMaxSpeed() {
-  const api = maxSpeedApi[$("#task-robot").value];
-  $("#task-max").hidden = !api;
-  if (!api) return;
+  const robot = $("#task-robot").value;
+  $("#task-max").hidden = !robot;
+  if (!robot) return;
   try {
-    const d = await (await fetch(api, { cache: "no-store" })).json();
-    maxSpeed.disabled = !d.may_change;
-    maxBox.show(Math.round(d.max_speed * 100));
+    const r = await fetch(`/api/speed/${encodeURIComponent(robot)}`, { cache: "no-store" });
+    $("#task-max").hidden = !r.ok; // a robot that has no speed
+    if (!r.ok) return;
+    const s = await r.json();
+    if ($("#task-robot").value === robot) maxSpeed.show([s], s.may_change); // not one chosen before
   } catch {
-    maxSpeed.disabled = true;
+    maxSpeed.show(null);
   }
 }
 $("#task-robot").addEventListener("change", pollMaxSpeed);

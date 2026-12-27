@@ -26,12 +26,17 @@ meantime is refused, and tried again later). The clutch must be released and gra
 
 Two arms at once (preview 3, 2026-11-19): `left` is a second loop for a second arm, driven by the
 left controller (its mapper's `hand`), while this one follows the right. Both read the same
-`InputState`, so the dead-man rule, one input page at a time and A/X freeze both. The speed
-and a venue's caps and the mode (relative or 1:1) are passed on to it. `stop()` stops one arm. The
+`InputState`, so the dead-man rule, one input page at a time and A/X freeze both. The Speed slider,
+the venue's 1:1 switch and the mode (relative or 1:1) are passed on to it; each arm's Speed ends at
+its own limit. `stop()` stops one arm. The
 left arm is pose input only (the Quest page measures the left hand from the left 3D arm, so 1:1
 works for it too); jogging and the AI tools drive only this loop's arm. Its `arm_*` messages carry
 its own `device` (the pages' ArmFeed tells the two arms apart by it); its state is the `left_arm`
 part of `status`.
+
+The speed (issue #776): `speed_scale` is this arm's Speed, up to its limit (`lab_os.speeds`: the
+lower of its Max Speed and the Master Max Speed). Keys, AI moves and relative mode follow Speed; 1:1
+follows the limit. A lower limit takes Speed down at once, also during a move.
 
 STOP not confirmed (issue #623): when the arm's stop command fails, nothing drives the arm (it is
 `frozen`), but it may still move. `stop_failed` says so in `status`, and no `arm_stop` goes out.
@@ -61,6 +66,7 @@ from pathlib import Path
 
 from lab_os.asker import Asker
 from lab_os.robots.base import Arm
+from lab_os.speeds import LIMITS, START_SPEED, finite
 from lab_os.stops import MARKS
 from lab_os.teleop.executor import Executor, Goal
 from lab_os.teleop.jog import JogMapper
@@ -167,8 +173,7 @@ class TeleopLoop:
     inputs: InputState
     mapper: ClutchMapper = field(default_factory=ClutchMapper)
     jog: JogMapper = field(default_factory=JogMapper)
-    speed_scale: float = 0.5
-    max_speed_scale: float = 1.0  # the venue's cap: set_speed never goes above it
+    speed_scale: float = START_SPEED  # this arm's Speed, never above its limit
     rate_hz: float = 50.0
     stale_after: float = 0.25  # seconds without input → freeze (dead-man)
     frozen: bool = False
@@ -180,9 +185,10 @@ class TeleopLoop:
     input_kind: str | None = None  # "pose" / "joints": which mapper the latest input used
     motion: Motion | None = None  # the AI tools' move in progress, if any
     executor: Executor | None = None  # a simulated arm's AI moves (start_goal)
-    # teleop's 1:1 mode: the venue's top joint speed (°/s; 0 = no 1:1 here, inf = no cap). Not
-    # scaled by speed_scale: 1:1 is about keeping up with the hand.
-    one_to_one_deg_per_s: float = 0.0
+    # 1:1 mode, and relative mode where 1:1 is available: the arm's top joint speed at 100 % (°/s,
+    # its robot profile's `follow_deg_per_s`; 0 = no 1:1 mode)
+    follow_deg_per_s: float = 0.0
+    one_to_one: bool = True  # the venue has 1:1 on
     # Servo health (drivers with read_health: temperature, load, voltage), read every few seconds
     # and logged, to see what 1:1 does to the motors. Hot servos slow 1:1 down to relative speed.
     health: dict | None = None
@@ -214,6 +220,26 @@ class TeleopLoop:
     # The last AI move's target while the arm still holds it (issue #693, see above), or None
     held_goal: dict[str, float] | None = None
     _arrived: dict[str, float] | None = None  # an AI move just arrived here: the next freeze holds
+
+    LOWEST_SPEED = 0.05  # the slider's lowest value (no annotation: not a field)
+
+    def __post_init__(self) -> None:
+        LIMITS.watch(self._limit_changed)
+        self._limit_changed()
+
+    @property
+    def limit(self) -> float:
+        """The highest that this arm's Speed can be now."""
+        return LIMITS.limit(self.arm.name)
+
+    def _limit_changed(self) -> None:
+        """Speed goes down to a lower limit at once. A higher one leaves it."""
+        self.speed_scale = min(self.speed_scale, self.limit)
+
+    @property
+    def slider(self) -> float:
+        """The Speed slider's value: with two arms, the faster arm's Speed."""
+        return max(self.speed_scale, self.left.speed_scale) if self.left else self.speed_scale
 
     def _emit(self, msg: dict) -> None:
         self.command_seq += 1
@@ -359,28 +385,24 @@ class TeleopLoop:
         self.jog.reset(require_release=True)
 
     def set_speed(self, scale: float) -> float:
-        """The teleop page's speed control: 5 % up to the venue's cap. Returns what was set.
-        The left arm (two arms at once) gets the same speed."""
-        self.speed_scale = round(min(max(scale, 0.05), self.max_speed_scale), 3)
+        """The Speed slider: 5 % up to the arm's limit. With two arms, both get it, and each one
+        stops at its own limit. Returns the slider's new value."""
+        self.speed_scale = round(min(max(finite(scale), self.LOWEST_SPEED), self.limit), 3)
         if self.left:
             self.left.set_speed(scale)
-        return self.speed_scale
+        return self.slider
 
-    def use_caps(
-        self, max_speed_scale: float, speed_scale: float, one_to_one_deg_per_s: float
-    ) -> None:
-        """Another venue's caps while running (the hub's visitor mode, quick job 35): its top
-        speed, its starting speed and 1:1's top speed (0 = no 1:1: back to relative). The
-        clutch drops, so the next grab starts under the new caps."""
-        self.max_speed_scale = max_speed_scale
-        self.speed_scale = round(min(max(speed_scale, 0.05), max_speed_scale), 3)
-        self.one_to_one_deg_per_s = one_to_one_deg_per_s
+    def use_one_to_one(self, on: bool) -> None:
+        """Another venue's 1:1 switch while running (the hub's visitor mode, quick job 35; off:
+        back to relative). Its Max Speeds come through `LIMITS`. The clutch drops, so the next grab
+        starts under the new limits."""
+        self.one_to_one = on
         if self.mapper.config.mode not in self.modes():
             self.mapper.config.mode = "relative"
         self.mapper.reset(require_release=True)
         self.jog.reset(require_release=True)
         if self.left:
-            self.left.use_caps(max_speed_scale, speed_scale, one_to_one_deg_per_s)
+            self.left.use_one_to_one(on)
 
     def set_mode(self, mode: str) -> str:
         """The teleop page's mode: "relative" or "one_to_one" (1:1). A change drops the clutch:
@@ -397,8 +419,8 @@ class TeleopLoop:
         return mode
 
     def _follows_fast(self) -> bool:
-        """The venue's follow speed applies: kinematics and 1:1 not switched off."""
-        return self.mapper.kinematics is not None and self.one_to_one_deg_per_s > 0
+        """The arm's follow speed applies: kinematics, a 1:1 mode, and 1:1 on in the venue."""
+        return self.mapper.kinematics is not None and self.one_to_one and self.follow_deg_per_s > 0
 
     def modes(self) -> list[str]:
         """1:1 where the venue and kinematics allow it."""
@@ -408,21 +430,22 @@ class TeleopLoop:
     def servos_hot(self) -> bool:
         return bool(self.health) and max(h["temp_c"] for h in self.health.values()) >= HOT_C
 
-    def one_to_one_cap(self) -> float:
-        """The top joint speed for a 1:1 grab now: the venue's, or relative speed when hot."""
+    def _follow_top(self) -> float:
+        """The follow speed at 100 % now: the arm's, or the slower `max_deg_per_s` when hot."""
         if self.servos_hot:
-            return min(self.one_to_one_deg_per_s, self.mapper.config.max_deg_per_s)
-        return self.one_to_one_deg_per_s
+            return min(self.follow_deg_per_s, self.mapper.config.max_deg_per_s)
+        return self.follow_deg_per_s
+
+    def one_to_one_cap(self) -> float:
+        """The top joint speed for a 1:1 grab now. It follows the arm's limit, not its Speed: 1:1
+        is about keeping up with the hand."""
+        return self._follow_top() * self.limit
 
     def relative_cap(self) -> float | None:
-        """The top joint speed for a relative grab: the 1:1 follow speed scaled by the speed
-        control (its top = the follow speed; half way = half). None where 1:1 isn't available
-        (visit days, no kinematics): then the old `max_deg_per_s` × speed (decision 2026-11-16:
-        the old 45°/s left the arm far behind the hand)."""
-        if not self._follows_fast():
-            return None
-        share = self.speed_scale / self.max_speed_scale if self.max_speed_scale > 0 else 1.0
-        return self.one_to_one_cap() * min(max(share, 0.0), 1.0)
+        """The top joint speed for a relative grab: the follow speed × Speed (50 % = 90°/s; before
+        issue #776, the share of the venue's cap). None where 1:1 isn't available (the venue has
+        it off, no kinematics): then `max_deg_per_s` × Speed."""
+        return self._follow_top() * self.speed_scale if self._follows_fast() else None
 
     def check_health(self, now: float) -> None:
         """Every health_every_s: read the servos (if the driver can) and log it."""
@@ -556,6 +579,8 @@ class TeleopLoop:
         self._freeze("stopped")
         self.arm, self.mapper, self.health_log = other.arm, other.mapper, other.health_log
         self.executor = None  # it was the old arm's
+        self.follow_deg_per_s = other.follow_deg_per_s
+        self._limit_changed()  # the new arm has its own Max Speed
         self.arm_connected, self.arm_problem, self.health = True, None, None
         self.health_ok, self.held_goal = None, None
         self.frozen, self._stop_failed = True, False
@@ -762,15 +787,14 @@ class TeleopLoop:
             "input_kind": self.input_kind,
             "ai_motion": self.motion_active,
             "shutting_down": self.shutting_down is not None,
-            "speed_scale": self.speed_scale,
-            "max_speed_scale": self.max_speed_scale,
+            # the Speed slider: its value, and where it ends (with two arms, the higher limit)
+            "speed_scale": self.slider,
+            "max_speed_scale": max(self.limit, self.left.limit) if self.left else self.limit,
             # hand → arm: "relative" or "one_to_one"; 1:1 only with kinematics (and a Quest page
             # that says where the arm is); while 1:1 waits for a grab: how far the hand is
             "mode": self.mapper.config.mode,
             "modes": self.modes(),
-            "one_to_one_deg_per_s": None
-            if math.isinf(self.one_to_one_deg_per_s)
-            else self.one_to_one_deg_per_s,
+            "one_to_one_deg_per_s": self._one_to_one_top(),
             "servos": None
             if not self.health
             else {
@@ -796,6 +820,10 @@ class TeleopLoop:
             "left_arm": self.left.left_status() if self.left else None,
         }
 
+    def _one_to_one_top(self) -> float:
+        """1:1's top joint speed for the pages (°/s; 0 = no 1:1 here). `servos` says it when hot."""
+        return round(self.follow_deg_per_s * self.limit, 1) if self._follows_fast() else 0
+
     def left_status(self) -> dict:
         """The left arm's part of the right arm's `status` (two arms at once)."""
         if self.arm_connected:
@@ -812,6 +840,7 @@ class TeleopLoop:
             "clutch": self.mapper.engaged,
             "needs_release": self.mapper.needs_release,
             "mode": self.mapper.config.mode,
+            "one_to_one_deg_per_s": self._one_to_one_top(),
             "one_to_one": self.mapper.absolute and self.mapper.engaged,
             "hand_gap_cm": None
             if self.mapper.hand_gap_m is None

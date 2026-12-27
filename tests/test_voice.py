@@ -404,7 +404,7 @@ async def voice_app(
     arm.connect()
     app = create_brain_app(
         TeleopLoop(arm=arm, inputs=InputState()),
-        Venue("v", ("fake-arm",), True, 0.5),
+        Venue("v", ("fake-arm",), True),
         chat=conv,
         persona=persona
         or (lambda: Persona(id="p", display_name="P", voice="test", wake_word="hey_jarvis")),

@@ -6,11 +6,11 @@ The repo's own `config/` is the **lab's** place. Another place gets its own fold
 
 ## The place's own changes: `local/`
 The files in a config folder are the **defaults**. What a place changes itself goes into its **`local/`** folder: `config/local/` in the lab, `~/my-lab-os/local/` at another place. Git ignores `config/local/`.
-- **The settings page writes there, and only the value that changed.** For example, the persona changed to Jarvis gives `local/place.yaml` with `persona: jarvis`, and the lab's speed cap switched off gives `local/venues/lab.yaml` with `limits: {speed_cap: false}`.
+- **The settings page writes there, and only the value that changed.** For example, the persona changed to Jarvis gives `local/place.yaml` with `persona: jarvis`, and the lab's floor switched off gives `local/venues/lab.yaml` with `limits: {floor: false}`.
 - **The brain merges the files, value by value:** first the repo's `config/` (for a shared file), then the place's own file, then `local/`. The later file wins. A section (`hub:`, `limits:`) merges key by key. A single value or a list (`hub.modules`) is replaced as a whole.
 - **So a new field in the repo reaches every place.** A place that changed other values in the same file keeps its changes.
 - **To go back to the default,** delete the line in the `local/` file (or delete the file). A `local/` file keeps its comments when the page changes a value.
-- **Also in `local/`:** `hub-devices.yaml` (each device's settings, "Devices" below) and `table-maps/` and `arm-cameras/` (`docs/guides/ai-control.md` → "Table map").
+- **Also in `local/`:** `hub-devices.yaml` (each device's settings, "Devices" below), `screen-locks.yaml` (the Command Center's screen locks, issue #782), `command-center-lock.yaml` (hashes of the Command Center's PIN and cards, issue #785; the test mode has its own) and `table-maps/` and `arm-cameras/` (`docs/guides/ai-control.md` → "Table map").
 
 ## The test mode: `simulation/`
 `uv run lab-os serve --simulate` (issue #563) is the test mode: test every page with a laptop and a phone, as if the lab's devices were connected.
@@ -43,14 +43,15 @@ The starter has:
 |---|---|
 | `place.yaml` | `name` (the hub's title and the startup title), `venue` (the default venue), `persona` (who the assistant is, `docs/dev/personas.md`), `ai_budget_usd_month`, `claude_code_usd_month` (Claude Code's monthly limit as an API equivalent: `docs/guides/ai-control.md`), `chat_keep_minutes` (`docs/dev/chat.md`), `assistant_moves_arm` (the hub's assistant may move the arm, off by default: `docs/archive/guides-2026-11-25/hub.md`), `drive_from` (other devices that may drive a real arm, by name or address: `docs/archive/guides-2026-11-25/hub.md`), `domain` (not used yet: the secure address is deferred, `docs/archive/focus-2026-12-04-hub-voice-ai-demo.md` → step 7) |
 | `devices.yaml` | the devices here; starts with the software arm only |
-| `venues/home.yaml` | how cautious to be here (speed, motion allowed, active devices) |
+| `venues/home.yaml` | how cautious to be here (motion allowed, 1:1, the limits, active devices). It has no speed limit: that is `master_max_speed`, and each robot's Max Speed |
 | `.env.example` | copy to `.env` in the same folder (your place's folder, not lab-os's `src/lab_os/place_template/`) and put your own API keys in it |
 
 `place.yaml` may also say what the place is, in a few words (`about: "a lab where students build robots"`): the visitors' welcome uses it ("Welcome to the AI Comp Lab, a lab where …"; `docs/archive/guides-2026-11-25/hub.md` → "Visitor mode"). A venue with `visitors: true` is the one visitor mode switches to ("hey Jarvis, it's demo time", or ⚙ → Visitor mode); its `try_this:` lists the hub's cards then. A fixed move like the wave is in `gestures.yaml` (shared, like `poses.yaml`).
 
 ## Which file comes from where
 - **Place files** are only ever read from the place's own folder (and its `local/`): `place.yaml`, `devices.yaml`, `venues/`, `room.yaml` (which device shows which page, quick job 71; a place without one gets "the room's layout is empty"). A home brain never borrows the lab's name, devices or venues. If one is missing, lab-os stops and says so.
-- **`local/raspbot.yaml`** (issue #665) is written by the brain: the Raspbot's Max Speed. A place without one has 50 %.
+- **`local/speed.yaml`** (issue #776) is written by the brain: each robot's Max Speed in each venue, in percent. A robot that is not in it has 100 %. The Master Max Speed is one number for the place: `master_max_speed` in `place.yaml`, 100 when it is not there. If a value is not a number, the brain does not start, and says which value. The first start moves the old `local/raspbot.yaml` (issue #665) into this file.
+- **Old speed keys in a venue file** (`max_speed_scale`, `one_to_one_max_deg_per_s`, `limits.speed_cap`) do nothing since issue #776. The brain starts, and its log says so once. For 1:1, write `one_to_one: true`.
 - **`local/raspbot-calibration.yaml`** (issue #657) is written by the brain: the calibration of each Raspbot, by the car's name. A car without one uses estimates.
 - **`local/ai-pictures/`** (issue #674) is written by the brain: the pictures that an AI task's model got. The brain deletes each one after 1 hour.
 - **`local/hub-devices.yaml`** (since step 8) is written by the hub itself: each device's own settings by name (⚙ → This device; `docs/archive/guides-2026-11-25/hub.md` → "Devices"). It appears on the first change; a place without one starts with every device at the defaults.

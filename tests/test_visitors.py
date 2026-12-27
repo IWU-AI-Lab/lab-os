@@ -24,6 +24,7 @@ from lab_os.hub.server import TOOLS, create_brain_app
 from lab_os.hub.visitors import EXIT, START, WAVE, robots_here, spoken_name
 from lab_os.kinematics import kinematics_for
 from lab_os.robots.fake import FakeArm
+from lab_os.speeds import LIMITS
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import CONTROL, LOOP
 from lab_os.tools.robot import Refused, RobotTools, load_gestures, load_poses
@@ -62,7 +63,7 @@ def test_the_lab_has_one_venue_for_visitors_without_extra_limits():
     assert v.visitors and v.hides_spend and not lab.visitors and not lab.hides_spend
     # the builder (2026-11-18): no extra restrictions for visitors: the lab's robots, speed and 1:1
     assert set(v.active_devices) == set(lab.active_devices) and "so101-green" in v.active_devices
-    assert (v.max_speed_scale, v.one_to_one_deg_per_s) == (lab.max_speed_scale, 180)
+    assert v.one_to_one and lab.one_to_one
     assert not v.limits_fixed  # the limits can be switched off, as in the lab
     assert [c["say"] for c in v.cards] == ["Ask me to wave", "Open the VR hub"]
     assert v.cards[0]["ask"] and "ask" not in v.cards[1]
@@ -77,7 +78,7 @@ async def rig():
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
     task = asyncio.create_task(loop.run())
-    v = Venue("test", ("fake-arm",), True, 1.0, ai_tools=FAST, visitors=True)
+    v = Venue("test", ("fake-arm",), True, ai_tools=FAST, visitors=True)
     yield RobotTools(loop, v, {"ws": None})
     task.cancel()
 
@@ -145,12 +146,17 @@ def test_every_gesture_stays_inside_the_limits_and_above_the_floor():
 
 
 def test_a_venue_switch_moves_the_loops_caps():
-    loop = TeleopLoop(arm=FakeArm(), inputs=InputState(), speed_scale=0.5, max_speed_scale=0.5)
+    loop = TeleopLoop(arm=FakeArm(), inputs=InputState(), speed_scale=0.5)
     loop.mapper.kinematics = object()
-    loop.one_to_one_deg_per_s = 180
+    loop.follow_deg_per_s = 180
     loop.set_mode("one_to_one")
-    loop.use_caps(0.3, 0.3, 0.0)  # visit-day: slower, no 1:1
-    assert (loop.max_speed_scale, loop.speed_scale) == (0.3, 0.3)
+    LIMITS.use_venue("visit-day")
+    LIMITS.set_max(loop.arm.name, 0.3)
+    LIMITS.use_venue("lab")
+    loop.set_speed(0.5)
+    LIMITS.use_venue("visit-day")  # slower there, and no 1:1
+    loop.use_one_to_one(False)
+    assert (loop.limit, loop.speed_scale) == (0.3, 0.3)
     assert loop.mapper.config.mode == "relative" and loop.modes() == ["relative"]
     assert math.isclose(loop.set_speed(1.0), 0.3)
 
@@ -246,7 +252,7 @@ async def test_the_ai_starts_visitor_mode_and_welcomes_them(hub):
     r = await client.post("/api/settings", json={"key": "theme:clock", "value": "12h"})
     assert r.status == 403
     loop, tools = app[LOOP], app[TOOLS]
-    assert tools.venue.name == "visit-day" and loop.one_to_one_deg_per_s == 180  # 1:1 stays
+    assert tools.venue.name == "visit-day" and loop.one_to_one  # 1:1 stays
 
     script.extend([("tool", EXIT), ("words", "Visitor mode is off.")])
     events = await ask(client, "Thanks Jarvis, you can exit visitor mode")
@@ -313,7 +319,7 @@ async def test_settings_start_and_exit_it_without_asking(hub):
 
 async def test_refuses_a_venue_without_the_brains_arm(hub, monkeypatch):
     app, client, script, seen = hub
-    other = Venue("visit-day", ("so101-white",), True, 0.3, visitors=True)
+    other = Venue("visit-day", ("so101-white",), True, visitors=True)
     monkeypatch.setattr(settings_api, "load_venue", lambda name: other)
     script.extend([("tool", START), ("words", "Visitor mode didn't start.")])
     await ask(client, "we have guests!")

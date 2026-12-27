@@ -162,7 +162,7 @@ async def desk(tmp_path, monkeypatch):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
     task = asyncio.create_task(loop.run())
-    venue = Venue("test", ("fake-arm",), True, 1.0, ai_tools={"deg_per_s": 900})
+    venue = Venue("test", ("fake-arm",), True, ai_tools={"deg_per_s": 900})
     on = {"on": True}
     d = ArmDesk(RobotTools(loop, venue, {"ws": None}), enabled=lambda: on["on"])
     d.robot.cameras = lambda: [STAND, WRIST]

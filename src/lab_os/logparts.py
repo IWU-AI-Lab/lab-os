@@ -129,6 +129,7 @@ add_part(
     "lab_os.hub.hub_devices",
     "lab_os.hub.hub_devices_api",
     "lab_os.hub.card_reader",
+    "lab_os.hub.center_lock",
     "lab_os.hub.room",
     "lab_os.hub.screens",
     "lab_os.quest_view",

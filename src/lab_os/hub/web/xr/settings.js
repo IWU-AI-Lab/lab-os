@@ -10,6 +10,8 @@
 // A changed setting has ↺ at its left: it goes back to its default at once (quick jobs 161, 164). × (or B) closes it.
 // Drawn 200 units across, like the details pages (panels.js), whatever the page's size.
 import { prefs, setPref } from "/web/device.js";
+import { CORES } from "/hub/cores/cores.js";
+import { why3d } from "/hub/cores/cores-3d.js";
 import { C, CanvasPlane, FONT, icon, rgba, spaced } from "./draw.js";
 import { wrap } from "./panels.js";
 import { cutRect } from "./way.js";
@@ -33,7 +35,12 @@ const SENS_WORDS = { 1: "Fewest false wakes", 3: "Quiet room", 5: "The default",
 export function deviceFields(status) {
   const p = prefs(), wake = status?.voice?.wake;
   const ways = ["push-to-talk", ...(wake?.available ? ["wake word"] : [])];
+  const core = CORES.find((c) => c.id === p.core) || CORES[0];
   const out = [
+    // the assistant's picture (issue #778): the same setting as on the settings page
+    { key: "core", label: "Core", kind: "choice", choices: CORES.map((c) => c.title), value: core.title,
+      help: "The assistant's picture on the hub, in the 3D System Map and in the headset.", why: why3d(core.id),
+      save: (v) => { const id = CORES.find((c) => c.title === v)?.id; return setPref("core", id === CORES[0].id ? "" : id); } },
     { key: "sound", label: "Sound", kind: "bool", value: p.sound !== false, save: (v) => setPref("sound", v) },
     { key: "voice", label: "Talking to It", kind: "choice", choices: ways, value: ways.includes(p.voice) ? p.voice : "push-to-talk",
       help: wake?.available ? `Push-to-Talk: hold the trigger on the ask line. Wake Word: say "${wake.phrase}".` : "Hold the trigger on the ask line and talk.",
@@ -226,9 +233,9 @@ export class SettingsPage {
         g.font = `600 2.6px ${FONT.ui}`; const nw = g.measureText(f.label).width;
         label("✓ Saved", N + nw + 2, y + 3.2, 2.1, C.primary, "left", 500); // the main colour, as the flat page
       }
-      if (f.help) {
-        g.font = `${FONT.linesW} 1.9px ${FONT.lines}`; g.fillStyle = C.dim; g.textAlign = "left";
-        wrap(g, f.help, cx - N - 3, 3).forEach((l, n) => g.fillText(l, N, y + 6.6 + n * 2.6));
+      if (f.why || f.help) { // why: the setting has no effect now
+        g.font = `${FONT.linesW} 1.9px ${FONT.lines}`; g.fillStyle = f.why ? C.accent : C.dim; g.textAlign = "left";
+        wrap(g, f.why || f.help, cx - N - 3, 3).forEach((l, n) => g.fillText(l, N, y + 6.6 + n * 2.6));
       }
       const cy = y + 1.2, ch = 6;
       if (f.safety && f.locked) {
