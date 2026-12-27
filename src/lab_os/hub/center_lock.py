@@ -281,7 +281,9 @@ class CenterLock:
     def locked(self, key: str) -> bool:
         """Is the Command Center locked for the browser with this key?"""
         kept = self.file.read()
-        if not kept.pin and not kept.broken:
+        if kept.broken:  # nobody knows its PIN or its Lock After: locked, also an open browser
+            return True
+        if not kept.pin:
             return False
         last = self.open.get(key)
         if last is None:
