@@ -137,6 +137,8 @@ async function screenInfo() {
  * h.onIdle(from): back to the start screen, asked from the Command Center (quick job 168);
  * h.onLock(lock, how): the screen lock (issue #782): null, or {mode, id, title}: keep this window on the activity
  * `id`. how: "lock": go there now; else the message that it came with ("open", "close", "start", "idle") does it;
+ * h.onCardWait(on): the Command Center waits for a card, and this device's card reader may open it (issue #785): send
+ * the next card's number with card(number), and only then;
  * h.onOff(): lab-os was shut down (the page is covered; close the microphone).
  * h.kind: "remote" for the Phone Remote (issue #542): the brain lists it with its sound and microphone, but
  * never opens a page on it or starts it. "page": a page that a phone opened by its own address (/web/design/kit.js),
@@ -214,6 +216,7 @@ export function connectDevice(h) {
       else if (m.type === "open") h.onOpen?.(m.module, m.from || "", m.from_window || "");
       else if (m.type === "close") h.onClose?.();
       else if (m.type === "card") h.onCard?.();
+      else if (m.type === "card_wait") h.onCardWait?.(m.on === true);
       else if (m.type === "start") h.onStart?.(m.how === "card" ? "card" : "tap", m.from || "");
       else if (m.type === "may_start") mayStart = m.on !== false;  // the Command Center's key switch (issue #531)
       else if (m.type === "idle") h.onIdle?.(m.from || "");
@@ -226,6 +229,7 @@ export function connectDevice(h) {
     ws.onclose = () => {
       if (up) console.info("device: the brain went away; reconnecting");
       up = false;
+      h.onCardWait?.(false);
       h.onLink?.(false);
       setTimeout(open, retry);
       retry = Math.min(retry * 2, 5000);
@@ -244,6 +248,8 @@ export function connectDevice(h) {
     update: () => send({ type: "state", ...h.state() }),
     /** A person started this window's start screen: the brain starts every other one (quick job 139). */
     started: (how = "tap") => send({ type: "start", how }),
+    /** A card's number, for the Command Center that waits for it (issue #785). The brain refuses it at any other time. */
+    card: (number) => send({ type: "card", number }),
     /** Open a module on another device (window: a monitor the brain asked about). */
     openOn: (module, device, window = "") =>
       postJSON("/api/hub-devices/open", { module, device, window, from: name, from_window: wid })

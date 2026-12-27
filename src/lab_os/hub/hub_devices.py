@@ -320,6 +320,8 @@ class Window:
     screen: dict = field(default_factory=dict)  # label, left, top, width, height (as the page saw)
     since: float = field(default_factory=time.time)
     here: bool = False  # open on the brain's own computer (the card reader there starts it)
+    secure: bool = False  # open at the hub's https address (a card's number comes only so, #785)
+    host: str = ""  # the brain's name or address, as this page reached it
     reported: str | None = None  # what the page itself said it shows, for the activity list
     back_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
     hub_since: float = 0.0  # when it last left its start screen (time.monotonic(); issue #443)
@@ -399,6 +401,8 @@ class HubDevices:
         self.settings = store or DeviceSettings()
         self.locks = locks or ScreenLocks()  # the screen locks (issue #782)
         self.activity = activity  # the Command Center's activity list (quick job 149)
+        # the Command Center's lock (issue #785, `CenterLock`): a card swiped on another computer
+        self.center_lock = None
 
     def _note(self, w: Window, text: str) -> None:
         if self.activity is not None:
@@ -889,7 +893,10 @@ class HubDevices:
         values = self.settings.rename(old, new)
         old, new = clean_name(old), clean_name(new)
         lock = self.locks.locks.pop(old, None)
-        if lock:  # the lock moves along (issue #782)
+        held = self.locks.locks.get(new)
+        if lock and held and held.mode == FULL:  # a new name takes no Fully Locked off (#785)
+            self.locks.keep()
+        elif lock:  # the lock moves along (issue #782)
             lock.key = new
             self.locks.locks[new] = lock
             self.locks.keep()
@@ -1138,7 +1145,8 @@ class HubDevices:
                 w.idle_timer = None
             shown_before = (w.showing, w.sent_from, w.sent_from_window, w.stage)
         else:
-            w = Window(wid, name, ws, address, here=here)
+            w = Window(wid, name, ws, address, here=here, secure=request.secure)
+            w.host = request.url.host or ""
             if request.query.get("kind") in (REMOTE, XR):  # the Phone Remote (issue #542), VR
                 w.kind = w.showing = request.query["kind"]
                 w.remote, w.stage = True, "hub"
@@ -1184,6 +1192,8 @@ class HubDevices:
                 "why_no_name": "" if name or not raw_name else clean_name_error(raw_name),
             },
         )
+        if self.center_lock is not None and self.center_lock.waiting:
+            await self.center_lock.greet(w)
         try:
             async for m in ws:
                 if m.type != WSMsgType.TEXT:
@@ -1211,6 +1221,9 @@ class HubDevices:
                     # a person started this window: every other start screen starts too
                     who = self.shown(w.key) if w.device else w.address or "another device"
                     await self.start(str(msg.get("how", "tap")), sender=who, sender_window=wid)
+                elif isinstance(msg, dict) and msg.get("type") == "card":
+                    if self.center_lock is not None:  # it refuses a page that is not permitted
+                        await self.center_lock.from_page(w, msg.get("number"))
         finally:
             if not w.simulated:
                 self.windows.pop(wid, None)

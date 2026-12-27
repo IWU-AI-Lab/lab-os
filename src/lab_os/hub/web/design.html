@@ -3863,8 +3863,9 @@ $("#ignite").addEventListener("click", () => ignite());
 // key, then Enter. On the start screen a key waits SWIPE.gap ms for the next one: a person's key then starts
 // the hub as before, and a fast run of keys ending with Enter is a swipe. Only a plain number (a student ID,
 // with or without the stripe's ; and ? marks) starts it; anything else (a bank card's data has ^ or =) does
-// nothing. The data is only tested here: never stored, logged or sent. A reader on the brain's own computer
-// needs no focus: the brain reads it and sends "card" (onCard below, quick job 113).
+// nothing. The data is only tested here: never stored, logged or sent. One exception (issue #785): the Command Center
+// waits for a card, and it lets this device's reader open it: the number then goes to the brain, and the hub does
+// not start. A reader on the brain's own computer needs no focus: the brain reads it and sends "card" (onCard below, quick job 113).
 const SWIPE = { gap: 50, min: 4 };
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "AltGraph"]);
 let burst = null;
@@ -3877,9 +3878,10 @@ function startKey(e) {
   if (!burst) burst = { data: "", n: 0, last: t, timer: 0 };
   clearTimeout(burst.timer);
   if (e.key === "Enter") {
-    const swipe = burst.n >= SWIPE.min, ok = swipe && plainNumber(burst.data);
+    const data = burst.data, swipe = burst.n >= SWIPE.min, ok = swipe && plainNumber(data);
     burst = null;
     if (!swipe) ignite();
+    else if (ok && S.cardWait) D?.card(data.replace(/\D/g, ""));
     else if (ok) ignite("card");
     else console.info("hub: a card swipe that isn't a plain number was ignored");
     return;
@@ -4606,8 +4608,10 @@ function openHere(id, sentFrom) {
   setTimeout(go, Math.max(0, (S.closingUntil || 0) - performance.now()));
 }
 let LK = null;  // /web/lock.js, the screen lock's words and its mark (issue #782)
-Promise.all([import("/web/device.js"), import("/web/lock.js")]).then(([m, lock]) => {
+Promise.all([import("/web/device.js"), import("/web/lock.js"), import("/hub/card-keys.js")]).then(([m, lock, cards]) => {
   DM = m; LK = lock;
+  // a card swiped here while the Command Center waits for it (issue #785); the start screen has its own rule (startKey)
+  addEventListener("keydown", cards.swipeKeys({ active: () => S.cardWait && !$("#ignite"), onSwipe: (number) => D?.card(number) }), true);
   D = m.connectDevice({
     state: () => ({
       stage: S.started ? "hub" : "start",  // what this screen really shows: the unlock and the startup count as the hub
@@ -4621,6 +4625,7 @@ Promise.all([import("/web/device.js"), import("/web/lock.js")]).then(([m, lock])
     // a start or Back that this screen can't follow now still tells the brain what the screen shows, so the
     // Command Center's list stays right (issue #498; before, the brain changed the list anyway)
     onCard: () => { if (atStart()) ignite("card", null, false); else D?.update(); },  // the brain read the swipe (quick job 113)
+    onCardWait: (on) => { S.cardWait = on; },
     onStart: (how, from) => { if (atStart()) ignite(how, from); else D?.update(); },  // started on another device (quick job 139)
     onIdle: (from) => { if (S.started) toStart(from || "the Command Center"); else D?.update(); },  // quick job 168
     onDevices: () => { if (DM.shouldRefill($("#open-on .in")) && S.moduleId) fillMenu(); if (S.showing === "system") drawSystem(); },
