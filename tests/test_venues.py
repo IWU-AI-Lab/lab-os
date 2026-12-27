@@ -360,7 +360,7 @@ async def test_a_switch_makes_everything_valid_at_once_and_moves_nothing(lab, ai
     )
     lab.car.set_speed(0.9)
     lab.loop.set_speed(0.8)
-    sent = lab.loop.command_seq
+    where = lab.loop.arm.read_joints()
     assert (await lab.status())["venue"] is None
     code, out = await lab.post("use", id=vid)
     assert code == 200 and out["ok"], out
@@ -383,7 +383,8 @@ async def test_a_switch_makes_everything_valid_at_once_and_moves_nothing(lab, ai
     assert lab.brain.rules == load_rules() and lab.brain.rules.motion_allowed
     assert (lab.car.speed, lab.loop.speed_scale) == (0.4, 0.6) and lab.car.limit == 1.0
     assert ai_modes.mode("fake-arm") == ASK and (await lab.status())["venue"] is None
-    assert lab.loop.command_seq == sent and not lab.car.moving
+    assert lab.loop.last_command is None and lab.loop.arm.read_joints() == where
+    assert not lab.car.moving
 
 
 async def test_a_change_after_the_switch_is_only_for_the_venue(lab):
@@ -575,12 +576,11 @@ async def test_delete(lab):
     await lab.post("save-as", name="Doe Hall Atrium")
     code, out = await lab.post("delete", id=HALL)
     assert code == 409 and out["message"] == "Switch to another venue first."
-    sent = lab.loop.command_seq
     await lab.change("theme:clock", "12h")
     await lab.post("use", id="")
     code, out = await lab.post("delete", id=HALL)
     assert code == 200 and not venue_file().exists() and venues.ids() == ["science-fair"]
-    assert load_theme()["clock"] == "24h" and lab.loop.command_seq == sent
+    assert load_theme()["clock"] == "24h" and lab.loop.last_command is None
     assert (await lab.post("delete", id=HALL))[0] == 409  # gone already
     assert (await lab.post("delete", id=""))[0] == 409
     assert (await lab.post("delete", id="../place"))[0] == 409

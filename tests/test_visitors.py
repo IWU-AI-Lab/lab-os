@@ -78,7 +78,7 @@ def test_a_file_that_cannot_be_read_shows_visitors_nothing_private():
 
 def test_settings_have_a_switch_for_each_card_with_its_words():
     def switches() -> dict:
-        lab = next(s for s in settings.read("lab") if s["id"] == "lab")
+        lab = next(s for s in settings.read() if s["id"] == "lab")
         own = [f for f in lab["fields"] if f["key"].startswith("place:visitor_mode.")]
         assert lab["fields"][: len(own)] == own  # together, first in The Lab
         assert all(f["kind"] == "bool" for f in own)
@@ -91,9 +91,9 @@ def test_settings_have_a_switch_for_each_card_with_its_words():
         'visitor_mode: {cards: {table: {say: "What is on the table?"}, broken: {ask: "Hm?"}}}\n'
     )
     assert switches() == lab | {"What is on the table?": True}
-    settings.write("place:visitor_mode.cards.table.show", False, "lab")
+    settings.write("place:visitor_mode.cards.table.show", False)
     assert switches()["What is on the table?"] is False
-    assert settings.reset("place:visitor_mode.cards.table.show", "lab") is True
+    assert settings.reset("place:visitor_mode.cards.table.show") is True
 
 
 # ---------- the wave on the fake arm ----------

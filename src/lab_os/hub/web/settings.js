@@ -197,7 +197,7 @@ const changedRows = (root = document) => [...root.querySelectorAll("#list .rows 
 function syncResets() {
   for (const r of document.querySelectorAll("#list .rows > .row")) {
     const cell = r.querySelector(".rst"), on = !!r.reset?.changed;
-    r.querySelector(".only").textContent = on && r.reset.onlyIn ? `Only in ${r.reset.onlyIn}` : "";
+    if (r.reset) r.querySelector(".only").textContent = on && r.reset.onlyIn ? `Only in ${r.reset.onlyIn}` : "";
     if (!on) { cell.replaceChildren(); continue; }
     if (cell.firstChild) continue;
     const b = document.createElement("button");

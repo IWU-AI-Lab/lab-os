@@ -90,7 +90,7 @@ async def change_setting(app: web.Application, key: str, value, by: str = "") ->
         return 403, {"ok": False, "message": MASTER_ONLY_A_PERSON}
     if by and key == settings.AI_MODE:  # an AI never changes what an AI may do (issue #777)
         return 403, {"ok": False, "message": CHANGE_MODE}
-    if by and key.split(":")[-1].split(".")[0] in ("venue", "venues"):
+    if by and {"venue", "venues"} & set(key.replace(":", ".").split(".")):
         return 403, {"ok": False, "message": VENUE_ONLY_A_PERSON}
     try:
         await asyncio.to_thread(brain.running_values)  # before the change

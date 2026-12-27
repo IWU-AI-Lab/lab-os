@@ -8,7 +8,7 @@ import shutil
 import pytest
 from robots_of import the_car
 
-from lab_os import REPO_ROOT, camera_feed, config, devices, simulation
+from lab_os import REPO_ROOT, camera_feed, config, devices, settings, simulation, venues
 from lab_os.hub import live_devices_api, room, server
 from lab_os.hub.hub_devices import HUB_DEVICES, HubDevices, NoPage
 from lab_os.hub.live_devices import SeenStore
@@ -17,6 +17,7 @@ from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
+from lab_os.theme import load_theme
 
 WEB = REPO_ROOT / "src" / "lab_os"
 
@@ -269,3 +270,15 @@ def test_the_pages_have_the_fake_microphone_and_speaker():
     assert 'get("sim-window")' in device
     cc = (WEB / "hub" / "web" / "command-center.js").read_text()
     assert 'sub: d.simulated ? "Simulated"' in cc
+
+
+async def test_reset_in_a_venue_that_is_only_in_the_test_mode(sim, aiohttp_client):
+    """Issue #806: Reset deletes that venue's file, so the brain goes back to the normal values."""
+    client = await aiohttp_client(brain(sim))
+    r = await client.post("/api/venues/save-as", json={"name": "Only a Test"})
+    assert (await r.json())["ok"], await r.text()
+    settings.write("theme:clock", "12h")
+    r = await client.post("/api/simulation/reset")
+    assert r.status == 200, await r.text()
+    assert config.venue() == "" and venues.ids() == [] and load_theme()["clock"] == "24h"
+    assert (await (await client.get("/api/status")).json())["venue"] is None

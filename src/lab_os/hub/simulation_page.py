@@ -18,8 +18,9 @@ from pathlib import Path
 
 from aiohttp import web
 
-from lab_os import config, simulation
+from lab_os import config, old_venues, simulation
 from lab_os.devices import load_registry
+from lab_os.hub import venues_api
 from lab_os.hub.hub_devices import HUB_DEVICES
 from lab_os.hub.live_devices import simulated_devices
 from lab_os.robots.fake import FakeArm
@@ -115,14 +116,30 @@ async def api_plug(request: web.Request) -> web.Response:
 
 
 async def api_reset(request: web.Request) -> web.Response:
+    app, in_venue = request.app, bool(config.venue())
+    # the venue in use may be only in the folder that is cleared: it is a switch too (issue #806)
+    if in_venue and (why := venues_api.why_not_now(app)):
+        return web.json_response({"ok": False, "message": why}, status=400)
     try:
         folder = simulation.reset()
-    except simulation.SimulationError as e:
+        old_venues.move()
+        if in_venue:
+            await _back_to_the_start(app)
+    except (simulation.SimulationError, config.ConfigError) as e:
         return web.json_response({"ok": False, "message": str(e)}, status=400)
-    await _changed(request.app)
+    await _changed(app)
     out = _state(simulation.state())
     out["message"] = f"Reset: {folder} is cleared. The test mode starts again from the real config."
     return web.json_response(out)
+
+
+async def _back_to_the_start(app: web.Application) -> None:
+    """The venue that the real config names, else the normal values."""
+    try:
+        await venues_api.switch(app, config.chosen_venue())
+    except config.ConfigError as e:
+        log.warning("simulation: %s The normal values.", e)
+        await venues_api.switch(app, "")
 
 
 def add_routes(app: web.Application, hub_web_dir: Path, refresh: Callable[[], Awaitable]) -> None:

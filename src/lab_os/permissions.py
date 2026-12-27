@@ -408,7 +408,7 @@ class Permissions:
         try:
             while q.allowed is None and not q.why:
                 await asyncio.sleep(TICK_S)
-                if q.allowed is None:
+                if q.allowed is None and not q.why:  # `venue_changed` says why
                     if MARKS.ended(robot):
                         q.why = STOP_ENDED
                     elif time.monotonic() >= until:
