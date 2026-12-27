@@ -40,8 +40,11 @@ after it closes: when the brain restarts, the pages reconnect and the list fills
   after the hub's reset time, as a hub nobody touches does.
 - **Screen locks** (issue #782, `hub/screen_locks.py`): a locked device stays on its activity.
   `may_change` answers "may this device change that device's screen?"; each change here asks it.
-- **The headset in VR or AR** connects with `&kind=xr`, so that it can be locked: it is listed as
-  showing the VR Hub or the window open there. No page opens on it from another device.
+- **The headset in VR or AR** connects with `&kind=xr`: it is listed as showing the VR Hub or the
+  window open there. It sends its own list of the pages that it can show (issue #795), so nobody
+  writes such a list here. A page of that list opens on it from the Command Center or by the
+  assistant, and the headset answers if it did. Not while a person drives a robot with it
+  (`drives`), and "Open on…", the starts and the room's layout leave it out.
 - **Each device's settings** ("This device": level of detail, drawing resolution, sound, full
   screen, the way in to voice) are kept by the brain under the name, in the place's
   `local/hub-devices.yaml`, so every window of the device (and the next browser under that
@@ -91,6 +94,9 @@ PAGE = "page"  # the kind of a page that a phone opened by its own address
 XR = "xr"  # the kind (and the view id) of the hub in VR or AR
 START, HUB, CHAT = "start", "hub", "chat"  # what a hub window shows with no page (issue #782)
 HOLD_S = 3.0  # a locked window that shows something else this long is sent back
+ANSWER_S = 5.0  # a headset has this long to answer if the page opened
+HEADSET_WORDS = ("headset", "the headset")  # a person's words for the headset that is connected
+MAX_XR_PAGES = 64  # the most pages that a headset's list may have
 
 # the hub's Cores (issue #755): the assistant's picture; the first one is the default
 CORES = tuple(
@@ -330,6 +336,12 @@ class Window:
     # the Phone Remote (issue #542), or a page a phone opened by its address: nothing opens on it
     remote: bool = False
     kind: str = HUB  # hub, remote, page or xr (`remote` is true for all but the hub)
+    agent: str = ""  # its browser (User-Agent), as each connection of that device says it
+    # a headset (issue #795): the pages it can show in VR or AR (id → title; None: an old page that
+    # sent no list), is it in VR or AR now, and the changes that wait for its answer
+    pages: dict[str, str] | None = None
+    in_xr: bool = False
+    answers: dict[str, asyncio.Future] = field(default_factory=dict, repr=False)
     simulated: bool = False  # a screen of the Simulation page (issue #564): kept by the brain
     tab: bool = False  # a simulated screen's tab is open: its page has the window now
     idle_timer: asyncio.TimerHandle | None = field(default=None, repr=False)
@@ -339,6 +351,16 @@ class Window:
     def view(self) -> str:
         """What it shows, for a screen lock: a page's or a window's id, "hub" or "start"."""
         return self.showing or (START if self.stage == "start" else HUB)
+
+    @property
+    def shows_pages(self) -> bool:
+        """Can a page open on it: a hub, or a headset that sent its list (issue #795)?"""
+        return not self.remote or self.pages is not None
+
+    @property
+    def at_hub(self) -> bool:
+        """No page is open on it."""
+        return not self.showing or (self.kind == XR and self.showing == XR)
 
     def set_stage(self, stage: str) -> None:
         if stage == "hub" and self.stage != "hub":
@@ -390,6 +412,7 @@ class HubDevices:
         idle_after_s: Callable[[], float] | None = None,
         page_ids: Callable[[], dict[str, str]] | None = None,
         locks: ScreenLocks | None = None,
+        drives: Callable[[Window], list[str]] | None = None,
     ):
         self.windows: dict[str, Window] = {}
         # a simulated screen with no tab: back to its start screen after this (the hub's reset)
@@ -400,6 +423,8 @@ class HubDevices:
         self.page_ids = page_ids or dict  # a page's address → its view id (a phone's own page)
         self.settings = store or DeviceSettings()
         self.locks = locks or ScreenLocks()  # the screen locks (issue #782)
+        # the robots that a person drives from this window's device now (issue #795)
+        self.drives = drives or (lambda w: [])
         self.activity = activity  # the Command Center's activity list (quick job 149)
         # the Command Center's lock (issue #785, `CenterLock`): a card swiped on another computer
         self.center_lock = None
@@ -507,7 +532,9 @@ class HubDevices:
         lock = self.lock_of(w)
         if lock is None:
             return None
-        view = self._activity(w, lock).view
+        return self._lock_to(lock, self._activity(w, lock).view)
+
+    def _lock_to(self, lock: Lock, view: str) -> dict:
         return {"mode": lock.mode, "id": view, "title": self.activity_title(view)}
 
     def _on_its_activity(self, w: Window, lock: Lock) -> bool:
@@ -611,6 +638,27 @@ class HubDevices:
         """The windows of a device that can show a page: not the Phone Remote (issue #542)."""
         return [w for w in self.of(device) if not w.remote]
 
+    def screens_of(self, device: str, besides: str = "") -> list[Window]:
+        """The windows of a device that a named screen means: a headset in VR or AR (issue #795),
+        else its hub windows, else a headset that is not in VR or AR now."""
+        wins = [w for w in self.of(device) if w.shows_pages and w.id != besides]
+        worn = [w for w in wins if w.kind == XR and w.in_xr]
+        return worn or [w for w in wins if not w.remote] or wins
+
+    def headset(self, said: str) -> str:
+        """The device that "the headset" means; "" for other words. DeviceError: there is none, or
+        there are two (the assistant then asks which one)."""
+        words = said.strip().lower()
+        if words not in HEADSET_WORDS or any(w.key == words for w in self.windows.values()):
+            return ""
+        names = sorted({w.key for w in self.windows.values() if w.kind == XR})
+        if not names:
+            raise DeviceError("No headset has the VR hub open.")
+        if len(names) > 1:
+            listed = " and ".join(self.shown(n) for n in names)
+            raise DeviceError(f"{len(names)} headsets are connected: {listed}. Which one?")
+        return names[0]
+
     def labels(self, device: str) -> dict[str, str]:
         """A short name for each window of a device: "" when it has one; else the monitor's own
         label (where the browser told it), else left / right / monitor 2, else window 2."""
@@ -650,7 +698,7 @@ class HubDevices:
         for name, display in self._display_names().items():
             if display.lower() == clean_display(given).lower():
                 return name
-        return clean_name(given)
+        return self.headset(given) or clean_name(given)
 
     def listing(self) -> list[dict]:
         """The devices with the hub open, each with its windows (what they show). A page with no
@@ -701,6 +749,8 @@ class HubDevices:
                             "screen": w.screen,  # its monitor's size (CSS px) and pixel ratio
                             "hidden_panels": w.hidden_panels,  # no room for them there (#556)
                         }
+                        # a headset (issue #795): what it can show (None: an old page)
+                        | ({"pages": w.pages, "in_xr": w.in_xr} if w.kind == XR else {})
                         for w in wins
                     ],
                 }
@@ -710,7 +760,7 @@ class HubDevices:
     def summary(self, asking: str = "") -> str:
         """What each screen shows now, in lines for the assistant's instructions (issue #542: the
         assistant did not know that `rp-09` showed Diagnostics). `asking`: the device that asks."""
-        lines = []
+        lines, headsets = [], 0
         for d in self.listing():
             name = d["name"]
             if d["display_name"]:
@@ -720,14 +770,21 @@ class HubDevices:
             if d["lock"]:  # issue #782: the assistant can say it, and cannot change it
                 mode = screen_locks.MODES[d["lock"]["mode"]]
                 name += f" [{mode}, to {d['lock']['title']}]"
+            headset = next((w for w in self.of(d["name"]) if w.kind == XR), None)
+            headsets += headset is not None
+            can = "no page can be opened on it"
+            if headset and headset.pages is not None:
+                listed = ", ".join(f"{t} ({p})" for p, t in headset.pages.items() if p != HUB)
+                can = f"it can show only the hub and these pages: {listed}"
+                if not headset.in_xr:
+                    can += ". It is not in VR or AR now, so nothing opens on it"
             if d["remote"]:
                 what = " and ".join(
                     "the Phone Remote" if w["showing"]["id"] == REMOTE else w["showing"]["title"]
                     for w in d["windows"]
                 )
-                headset = any(w.kind == XR for w in self.of(d["name"]))
                 kind = "a headset" if headset else "a phone"
-                lines.append(f"- {name}: {what} ({kind}; no page can be opened on it)")
+                lines.append(f"- {name}: {what} ({kind}; {can})")
                 continue
             shows = []
             for w in d["windows"]:
@@ -741,8 +798,11 @@ class HubDevices:
                 if w["showing"] and w["from"]:
                     what += f" (opened from {w['from']})"
                 shows.append(f"{w['label']}: {what}" if w["label"] else what)
-            lines.append(f"- {name}: {'; '.join(shows)}")
+            worn = f" (a headset; {can})" if headset and headset.in_xr else ""
+            lines.append(f"- {name}: {'; '.join(shows)}{worn}")
         out = "\n".join(lines) or "- none"
+        if headsets > 1:
+            out += '\nFor "the headset" with no name, ask which of the headsets.'
         asked = self.shown(asking) if asking else ""
         if asking and asking in {w.key for w in self.windows.values()}:
             out += f"\nThe person asks from {asking}" + (f' ("{asked}")' if asked != asking else "")
@@ -931,10 +991,13 @@ class HubDevices:
                 f"{module!r} isn't a page that opens on a device ({', '.join(titles)})"
             )
         device = self.resolve(device)
-        wins = [w for w in self.of(device) if w.id != sender_window]
-        if wins and all(w.remote for w in wins):
-            raise DeviceError(self._no_pages(wins[0]))
-        wins = [w for w in wins if not w.remote]
+        others = [w for w in self.of(device) if w.id != sender_window]
+        if others and not any(w.shows_pages for w in others):
+            raise DeviceError(self.no_pages(others[0]))
+        if window:
+            wins = [w for w in others if w.shows_pages]
+        else:
+            wins = self.screens_of(device, besides=sender_window)
         if not wins:
             raise DeviceError(
                 f"{self.shown(device)} doesn't have the hub open (only devices with the hub "
@@ -946,7 +1009,9 @@ class HubDevices:
             if target is None:
                 raise DeviceError(f"that window of {device} closed in the meantime")
         else:
-            free = [w for w in wins if not w.showing]
+            if wins[0].kind == XR:  # before the question "replace it?"
+                self._check_headset(wins[0], module)
+            free = [w for w in wins if w.at_hub]
             if len(free) != 1:
                 if free:
                     why = f"{device} has {len(free)} monitors free: which one?"
@@ -961,7 +1026,9 @@ class HubDevices:
                 return {"ok": False, "ask": ask, "message": why, "device": device}
             target = free[0]
         msg = {"type": "open", "module": module, "from": sender, "from_window": sender_window}
-        if not await self._send(target, msg | self._moved_to(target, module)):
+        if target.kind == XR:
+            await self._ask_headset(target, msg, module)
+        elif not await self._send(target, msg | self._moved_to(target, module)):
             raise DeviceError(f"{device} didn't answer: it may have just closed")
         # what it shows now (the page confirms with a state message; set here too, so the list
         # is right at once)
@@ -980,9 +1047,58 @@ class HubDevices:
             "message": f"{titles[module]} is open on {where}.",
         }
 
-    def _no_pages(self, w: Window) -> str:
+    def no_pages(self, w: Window) -> str:
         what = "a headset in the VR hub" if w.kind == XR else "a phone (Phone Remote)"
         return f"{self.shown(w.key)} is {what}: no page opens on it"
+
+    def _check_headset(self, w: Window, view: str) -> None:
+        """May `view` (XR: the VR hub) come on this headset now (issue #795)? DeviceError: why
+        not."""
+        name = self.shown(w.key)
+        if view != XR and view not in w.pages:
+            can = ", ".join(title for page, title in w.pages.items() if page != HUB)
+            title = self.modules().get(view, view)
+            raise DeviceError(f"{title} has no VR version. {name} can show: {can}.")
+        if not w.in_xr:
+            raise DeviceError(
+                f"{name} is not in VR or AR now. Put on the headset and press Enter VR or Enter AR."
+            )
+        if robots := self.drives(w):
+            raise DeviceError(self._driven(name, robots))
+
+    @staticmethod
+    def _driven(name: str, robots: list[str]) -> str:
+        what = " and ".join(robots) or "a robot"
+        return f"Somebody drives {what} with {name}. Try again when they stop."
+
+    async def _ask_headset(self, w: Window, msg: dict, view: str) -> None:
+        """Send a headset a change to `view`, and wait until it says that it did it. Until then,
+        nothing here changes. DeviceError: it did not. The check and the send have no wait between
+        them; a robot that a person takes after it is refused by the headset itself."""
+        self._check_headset(w, view)
+        name, number = self.shown(w.key), secrets.token_urlsafe(6)
+        lock = self.lock_of(w)
+        if lock:
+            msg = msg | {"lock": self._lock_to(lock, view)}
+        answer = w.answers[number] = asyncio.get_running_loop().create_future()
+        try:
+            async with asyncio.timeout(ANSWER_S):
+                sent = await self._send(w, msg | {"number": number})
+                said = await answer if sent else None
+        except TimeoutError:
+            raise DeviceError(f"{name} did not answer. Put on the headset and try again.") from None
+        finally:
+            w.answers.pop(number, None)
+        if said is None:
+            raise DeviceError(f"{name} disconnected before it answered.")
+        if said.get("ok") is not True:
+            if said.get("why") == "drives":
+                raise DeviceError(self._driven(name, self.drives(w)))
+            if said.get("why") == "not_in_xr":
+                w.in_xr = False
+                self._check_headset(w, view)
+            raise DeviceError(f"{name} could not show it.")
+        self._moved_to(w, view)
 
     async def close_on(self, device: str, window: str, asker: Screen | None = None) -> dict:
         """Close the module on a device's window."""
@@ -991,12 +1107,16 @@ class HubDevices:
         target = next((w for w in self.of(device) if w.id == window), None)
         if target is None:
             raise DeviceError(f"that window of {device} isn't open any more")
-        if target.remote:
-            raise DeviceError(self._no_pages(target))
+        if not target.shows_pages:
+            raise DeviceError(self.no_pages(target))
         self._check(asker, target)
-        module = target.showing
-        await self._send(target, {"type": "close"} | self._moved_to(target, HUB))
-        target.showing, target.sent_from, target.sent_from_window = None, "", ""
+        module, hub = target.showing, None
+        if target.kind == XR:
+            await self._ask_headset(target, {"type": "close"}, XR)
+            hub = XR
+        else:
+            await self._send(target, {"type": "close"} | self._moved_to(target, HUB))
+        target.showing, target.sent_from, target.sent_from_window = hub, "", ""
         await self.broadcast()
         return {"ok": True, "device": device, "module": module}
 
@@ -1064,7 +1184,12 @@ class HubDevices:
     # ---------- the page's connection ----------
     def apply_state(self, w: Window, msg: dict) -> None:
         if w.kind == XR:  # the VR hub, or the window open in it (issue #782)
-            msg = {k: v for k, v in msg.items() if k in ("screen", "showing")}
+            if "pages" in msg:
+                w.pages = clean_xr_pages(msg["pages"])
+            if "in_xr" in msg:
+                w.in_xr = msg["in_xr"] is True
+            keep = ("screen", "showing", "from", "from_window")
+            msg = {k: v for k, v in msg.items() if k in keep}
             if "showing" in msg:
                 msg["showing"] = msg["showing"] or XR
         elif w.remote:  # it always shows its one page (issue #542): only its monitor's size changes
@@ -1147,6 +1272,7 @@ class HubDevices:
         else:
             w = Window(wid, name, ws, address, here=here, secure=request.secure)
             w.host = request.url.host or ""
+            w.agent = request.headers.get("User-Agent", "")
             if request.query.get("kind") in (REMOTE, XR):  # the Phone Remote (issue #542), VR
                 w.kind = w.showing = request.query["kind"]
                 w.remote, w.stage = True, "hub"
@@ -1221,10 +1347,17 @@ class HubDevices:
                     # a person started this window: every other start screen starts too
                     who = self.shown(w.key) if w.device else w.address or "another device"
                     await self.start(str(msg.get("how", "tap")), sender=who, sender_window=wid)
+                elif isinstance(msg, dict) and msg.get("type") == "opened":  # a headset's answer
+                    answer = w.answers.get(str(msg.get("number")))
+                    if answer is not None and not answer.done():
+                        answer.set_result(msg)
                 elif isinstance(msg, dict) and msg.get("type") == "card":
                     if self.center_lock is not None:  # it refuses a page that is not permitted
                         await self.center_lock.from_page(w, msg.get("number"))
         finally:
+            for answer in w.answers.values():
+                if not answer.done():
+                    answer.set_result(None)
             if not w.simulated:
                 self.windows.pop(wid, None)
             elif w.ws is ws:  # its tab closed: the brain keeps the screen (issue #564)
@@ -1274,6 +1407,17 @@ def address_key(address: str) -> str:
 def clean_display(text: str) -> str:
     """A display name as typed: one line, single spaces, no control characters."""
     return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
+
+
+def clean_xr_pages(pages) -> dict[str, str] | None:
+    """A headset's own list of pages ([{"id", "title"}, …]) as id → title; None: not a list."""
+    if not isinstance(pages, list):
+        return None
+    out = {}
+    for page in pages[:MAX_XR_PAGES]:
+        if isinstance(page, dict) and page.get("id"):
+            out[str(page["id"])[:40]] = clean_display(page.get("title") or page["id"])[:60]
+    return out
 
 
 def clean_name_error(raw: str) -> str:

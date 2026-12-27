@@ -58,9 +58,10 @@ from lab_os.plugins.raspbot.driver import RaspbotDesk
 from lab_os.plugins.raspbot.programs import ACTIONS, BUSY, RaspbotPrograms, for_bot
 from lab_os.teleop.server import (
     MOTION_ALLOWED,
-    ROBOT_PAGES,
     SPEED_DESK,
+    add_robot_page,
     is_local,
+    remove_robot_page,
     robot_may_drive,
 )
 
@@ -382,7 +383,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
     saves: set[asyncio.Task] = set()
     if not monitor:
         programs.watchers += 1
-    request.app[ROBOT_PAGES][ws] = check_drive
+    add_robot_page(request, ws, check_drive)
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -437,7 +438,7 @@ async def raspbot_ws(request: web.Request) -> web.WebSocketResponse:
             except (ValueError, TypeError, AttributeError, KeyError) as e:
                 log.warning("raspbot page: ignored a bad message: %s", e)
     finally:
-        request.app[ROBOT_PAGES].pop(ws, None)
+        remove_robot_page(request.app, ws)
         status.cancel()
         if not monitor:
             programs.watchers -= 1

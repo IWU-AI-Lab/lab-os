@@ -77,6 +77,14 @@ function savePlace(obj) {
   try { if (p) localStorage.setItem(PLACE_KEY, JSON.stringify(p)); else localStorage.removeItem(PLACE_KEY); } catch { /* private window: this visit only */ }
 }
 
+// the panels beside the core: each one's side, and the name that it and its details page show
+const PANELS = { project: ["left", "Current Project"], spend: ["left", "AI Spend"], commits: ["right", "Commits"], devices: ["right", "Devices"] };
+/** Every page that this headset can show, for the brain (issue #795), also one whose button a person removed. */
+export const xrPages = () => [
+  ["hub", "VR Hub"], ...Object.entries(VR_MODULES).map(([id, [title]]) => [id, title]),
+  ...Object.entries(PANELS).map(([id, [, title]]) => [id, title]), ["settings", "Settings"],
+].map(([id, title]) => ({ id, title }));
+
 /** Put `obj` on the curve at azimuth `az` (degrees, + = right), height y, facing you. */
 export function onCurve(obj, az, y, r = R) {
   obj.position.set(Math.sin(az * DEG) * r, y, -Math.cos(az * DEG) * r);
@@ -99,7 +107,7 @@ export class HubView {
     this.mode = "hub"; // hub | details
     this.t0 = -1e9; // the arrival
     // callouts, each in a pivot at its corner nearest the core (it unfolds from there)
-    this.callouts = { project: new Callout("project", "Current Project", "left"), spend: new Callout("spend", "AI Spend", "left"), commits: new Callout("commits", "Commits", "right"), devices: new Callout("devices", "Devices", "right") };
+    this.callouts = Object.fromEntries(Object.entries(PANELS).map(([id, [side, title]]) => [id, new Callout(id, title, side)]));
     this.cols = { left: [this.callouts.project, this.callouts.spend], right: [this.callouts.commits, this.callouts.devices] };
     for (const [side, list] of Object.entries(this.cols)) {
       const col = new THREE.Group();
@@ -225,8 +233,7 @@ export class HubView {
     const want = this.lock.id === "xr" ? null : this.lock.id;
     if (this.showing === want) return;
     this.lockTried = now;
-    if (want === "settings") { this.closeModule(now); this.closeDetails(now); this.openSettings(now); }
-    else this._goTo(want || "hub", now);
+    this._goTo(want || "hub", now);
   }
   paintLock(now, hits) {
     const l = this.lock, words = l && (now - this.lockSaid < 4000 || hits.some((h) => h.what.kind === "lock"));
@@ -270,14 +277,23 @@ export class HubView {
   showPage(id, now) {
     if (!this.refuse(now)) this._goTo(id, now); // locked (issue #782): the brain refused it already
   }
-  _goTo(id, now) {
+  /** Another device opens a page here, or closes it ("hub"; issue #795). The brain asked the lock already. Throws
+   *  when the page does not open. */
+  async openFor(id, now) {
+    this.closeMenu();
+    this.lockTried = now; // the page can take a moment to load: `keepOnActivity` waits
+    await this._goTo(id, now);
+    if (this.showing !== (id === "hub" ? null : id)) throw new Error(`${id} did not open`);
+  }
+  async _goTo(id, now) {
     const shown = this.mode === "module" ? this.module?.id : this.mode === "details" ? this.page.id : this.mode;
     if (shown === id) return;
     if (this.mode === "module") this.closeModule(now);
     else if (this.mode === "details") this.closeDetails(now);
     else if (this.mode === "settings") this.closeSettings(now);
-    if (this.buttons.some((b) => b.id === id)) this.openModule(id, now);
+    if (VR_MODULES[id]) await this.openModule(id, now);
     else if (this.callouts[id]) this.openDetails(this.callouts[id], now);
+    else if (id === "settings") this.openSettings(now);
   }
   /** What the pointer can land on. */
   targets() {
@@ -411,6 +427,7 @@ export class HubView {
   /** A module opens: the hub steps back, the module's view comes forward, the core docks small. */
   async openModule(id, now) {
     if (this.module) return;
+    const mine = (this.opening = {}); // closed, or another page opened, while its script loads: it does not open
     this.sfx.blip(); this.sfx.open();
     this.mode = "module";
     this.card.show(null);
@@ -426,7 +443,12 @@ export class HubView {
       this.scene.add(scene);
     } else {
       // a robot plug-in's own window (issue #477): its script, loaded the first time
-      view = this.views[id] ||= VR_SCRIPTS[id] ? new (await import(VR_SCRIPTS[id])).VrModule() : id === "cameras" ? new CamerasModule() : new ArmHologram(id);
+      const script = VR_SCRIPTS[id] && (await import(VR_SCRIPTS[id]).catch((e) => {
+        if (this.opening === mine) this.closeModule(now);
+        throw e;
+      }));
+      if (this.opening !== mine) return;
+      view = this.views[id] ||= script ? new script.VrModule() : id === "cameras" ? new CamerasModule() : new ArmHologram(id);
       if (!VR_SCRIPTS[id]) { // a plug-in's window places itself in front of you (the Raspbot's: plugins/raspbot/web/xr/raspbot.js)
         view.group.position.set(0, -0.62, -1.55);
         view.group.rotation.set(0, 0, 0);
@@ -439,9 +461,10 @@ export class HubView {
   }
   closeModule(now) {
     const m = this.module;
+    this.opening = null;
+    if (this.mode === "module") this.mode = "hub";
     if (!m) return;
     this.module = null;
-    this.mode = "hub";
     if (m.scene) this.scene.remove(m.scene);
     this._putTab(null);
     this.grab.reset();
@@ -485,7 +508,8 @@ export class HubView {
       const mesh = this.mode === "details" ? this.page.mesh : this.settings.mesh;
       return { place: this.pagePlace, on: (h) => within(h.obj, mesh) };
     }
-    const v = this.module?.view;
+    if (!this.module) return null; // a plug-in's window that still loads
+    const v = this.module.view;
     if (this.mode === "module" && this.module.id !== "teleop" && v?.group) return { place: v.group, on: (h) => within(h.obj, v.group) };
     // the Arm Control window: only the trigger or a pinch on its grab bar (the grips are the clutch there), and
     // never while the clutch is held, so moving it never moves the arm (issue #611)

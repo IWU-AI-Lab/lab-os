@@ -75,7 +75,8 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
     async def open_on_device(view: str, device: str, window: str | None = None) -> dict:
         """Open a page on a device's screen, like "Open on…" (`view`: an id from hub_screens'
         views, e.g. monitor, teleop, spend, system; `device`: a device name, e.g. newline, or
-        its display name, e.g. "The Newline").
+        its display name, e.g. "The Newline", or "headset" for the headset that is connected).
+        A headset in VR or AR opens only the pages in its own list ("pages" in hub_screens).
         When the device has several free monitors it asks which: then call again with
         `window`."""
         try:

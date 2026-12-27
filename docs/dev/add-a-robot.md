@@ -37,6 +37,7 @@ The web files are in the folder's `web/`. The brain serves them at `/plugins/<na
 4. Add a robot profile in `config/robots/` for the AI tools (`docs/dev/robot-profiles.md`).
 5. Add the pages: a `Page` for each. Put a simple page's HTML in `web/` and give its name in `file`.
 6. Add the 3D model's script in `web/`. It exports `loadModel(model, { style })` and returns an object with `object` (a three.js object). Put the model files in `models/<name>/`.
+   - A page with a VR version: give its `Page` a `vr` (a script in `web/` that exports `VrModule`). The VR hub then has its button, and the headset puts the page in the list that it sends to the brain. So the Command Center and the assistant can open it on the headset with no other change (issue #795). If the window drives the robot, give `VrModule` a `driving` getter: true while a hand drives (example: `plugins/raspbot/web/xr/raspbot.js`).
 7. Add the AI tools in `start`: `parts.server.tool()` adds a tool. Return the robot's tools if a program or an AI task may drive it.
 8. Add `live` and `diagnostics`, so that the Command Center, the System Map and Diagnostics show the robot.
 9. Add a device of the new kind to `config/devices.yaml`.
@@ -140,7 +141,8 @@ The safety layer stays shared (`AGENTS.md`, `SAFETY.md`): STOP for every robot, 
 - A desk from `Desk` refuses each move from a screen that may not drive the robot, and each move of an AI that the AI mode does not permit. It also holds still when a person takes the robot away from the screen that drives it, or makes the robot Read-only during an AI's move. Give the desk `hold(page)` (hold still and free the control); without it, the brain calls `stop`.
 - A tool with `annotations=MOVE` waits for the person's question in Ask, and is refused in Read-only. A tool that moves the robot only sometimes calls `await parts.server.permit(tool, args, robot)` itself.
 - An AI's long move asks `PERMISSIONS.why_ended(robot)` in its loop, and ends with that sentence (example: `plugins/ros2/tools.py`).
-- The page shows `robot_may_drive(request, robot, fake)` (`lab_os.teleop.server`) as its `may_drive`, checks `MOTION_ALLOWED` for each message, and puts a check in `ROBOT_PAGES` for its own parts, such as a recording (example: `plugins/raspbot/page.py`).
+- The page shows `robot_may_drive(request, robot, fake)` (`lab_os.teleop.server`) as its `may_drive`, and checks `MOTION_ALLOWED` for each message.
+- The page calls `add_robot_page(request, ws, check)` when it connects and `remove_robot_page(app, ws)` when it closes (`lab_os.teleop.server`). The brain runs the check when May Drive changes: use it for the page's own parts, such as a recording (example: `plugins/raspbot/page.py`). The brain also knows from this which device drives the robot, and opens no other page on a headset that drives it (issue #795; the robot needs a `Desk`).
 
 The arms drive through the shared teleop loop (`lab_os.teleop`), the shared arm tools (`lab_os.tools.robot`) and the shared kinematics (`lab_os.kinematics`). The shared fake arm (`--arm fake`, `lab_os.robots.simulated.SimulatedArm`) is a software SO-101 whose servos are late and hang low, like real ones (issue #779). Give your arm plug-in's `simulated_arm` and `fake_arms` a `SimulatedArm` too. `lab_os.robots.fake.FakeArm` arrives at once: use it in tests. It is a device of kind `fake` in `devices.yaml`, not a plug-in.
 

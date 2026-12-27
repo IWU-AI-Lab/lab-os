@@ -8,7 +8,7 @@ name (the display names of quick job 132 come later)."""
 import json
 import logging
 
-from lab_os.hub.hub_devices import DeviceError, HubDevices, Window, clean_name
+from lab_os.hub.hub_devices import XR, DeviceError, HubDevices, Window, clean_name
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +30,8 @@ def tool(views: dict[str, str], names: list[str]) -> dict:
                 'Show a page on other screens, the ones the person names ("open the system '
                 'diagram on the Newline"). Pages: '
                 f"{listed}; {HUB} = close what is open there. Screens with the hub open now: "
-                f"{screens}; {BRAIN} = the brain's own computer. With no screen named and no "
+                f"{screens}; {BRAIN} = the brain's own computer; headset = the headset that is "
+                "connected. With no screen named and no "
                 f"open_page tool (a phone's remote), use {BRAIN}."
             ),
             "parameters": {
@@ -57,7 +58,8 @@ class ScreensDesk:
 
     def tools(self, local: bool) -> list[dict]:
         d: HubDevices = self.devices()
-        names = sorted({w.key for w in d.windows.values() if not w.remote})  # issue #542
+        # not a Phone Remote (issue #542); a headset too (issue #795)
+        names = sorted({w.key for w in d.windows.values() if w.shows_pages})
         return [tool(d.modules(), names)]
 
     async def call(self, name: str, local: bool, arguments: str = "{}") -> tuple[str, list[dict]]:
@@ -82,10 +84,13 @@ class ScreensDesk:
             here = [w for w in d.windows.values() if w.here and not w.remote]
             here.sort(key=lambda w: w.since)
             return "the brain's computer", d.pages_of(here[0].key) if here else []
-        name = clean_name(screen)
-        if d.of(name) and not d.pages_of(name):
+        name = d.headset(screen) or clean_name(screen)
+        wins = d.screens_of(name)
+        if d.of(name) and not wins:
+            if any(w.kind == XR for w in d.of(name)):
+                raise DeviceError(d.no_pages(d.of(name)[0]))
             raise DeviceError("it is a Phone Remote: it shows no pages")
-        return name, d.pages_of(name)
+        return name, wins
 
     async def show(self, page: str, screen: str) -> str:
         """Open `page` on one screen (its first free monitor, else its leftmost). A sentence."""
@@ -100,15 +105,16 @@ class ScreensDesk:
                 raise DeviceError(why.rstrip("."))
             if page == HUB:
                 for w in wins:
-                    if w.showing:
+                    if not w.at_hub:
                         await d.close_on(w.key, w.id)
                 return f"Back to the hub on {where}."
             if page not in titles:
                 raise DeviceError(f"{page!r} isn't a page that opens on a screen")
-            target = next((w for w in wins if not w.showing), wins[0])
+            target = next((w for w in wins if w.at_hub), wins[0])
             if target.showing == page:
                 return f"{titles[page]} is already open on {where}."
             r = await d.open_on(page, target.key, window=target.id, sender=SENDER)
             return r.get("message") or f"{titles[page]} is open on {where}."
         except DeviceError as e:
-            return f"Error: not on {screen}: {e}."
+            why = str(e)
+            return f"Error: not on {screen}: {why}{'' if why.endswith(('.', '?')) else '.'}"

@@ -596,6 +596,12 @@ export class TeleopModule {
     const { panel, resume } = this.tele.xrScene;
     return [this.bar.mesh, this.grabBar.mesh, ...(this.opts.mesh.visible ? [this.opts.mesh] : []), ...(resume.visible ? [resume] : []), ...(unsentStops().closable ? [panel.mesh] : [])];
   }
+  /** Does a hand here drive an arm now: its clutch is held (issue #795; with one arm, the left grip moves the 3D arm)? */
+  _drives(hands) {
+    const { feed, leftFeed, moving } = this.tele;
+    if (feed.status?.control !== "you" || moving) return false;
+    return [hands?.right, leftFeed.status && hands?.left].some((h) => (h?.grip ?? 0) > 0.4);
+  }
   /** What STOP on the bar stops: the arm, or both arms. A and X are in the frames that the brain reads (xr.js). */
   stopTargets() { return armNames(this.tele?.feed.status); }
   /** A press on the bar's Options or on an option (`what`: {kind: "tele", op, key?, value?}). */
@@ -633,9 +639,10 @@ export class TeleopModule {
     const r = this.tele?.frame(t, xrFrame, refSpace);
     // the clutch (or any grip) is held: the window does not move (issue #611; hub.js → movable)
     this.clutch = !!this.tele?.feed.status?.clutch || Object.values(r?.hands || {}).some((h) => (h?.grip ?? 0) > 0.4);
+    this.driving = !!this.tele && this._drives(r?.hands);
     return r;
   }
-  close() { this.tele?.end(); this.tele = null; } // session_end: the arm freezes, control is free
+  close() { this.tele?.end(); this.tele = null; this.driving = false; } // session_end: the arm freezes, control is free
 }
 
 export { clamp };

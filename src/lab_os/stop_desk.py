@@ -89,6 +89,11 @@ class StopDesk:
             if plugin.end_programs:
                 self._run(plugin.end_programs(self.app, name, by, True), f"{name}: programs")
 
+    def movers(self) -> dict[str, object]:
+        """Each plug-in robot that moves now → the page or the AI tool that moves it."""
+        desks = ((name, desk) for name, (_, desk) in self._robots.items() if desk)
+        return {name: desk.mover for name, desk in desks if desk.mover is not None}
+
     # ---------- a press ----------
 
     def stop(self, targets: Iterable[str], by: str = "") -> list[str]:
