@@ -10,6 +10,7 @@
 //   displayName()      the name that is easy to read ("Windows desktop 3"), else the device name
 //   renameDevice(to)   add or change this device's name: its settings move along; the hub reloads
 //   prefs()            this device's settings (a copy kept in this browser, filled from the brain)
+//   loadPrefs()        the same, read from the brain first (for a page that does not connect to it)
 //   setPref(k, v)      change one: kept by the brain under the name (in this browser only without one)
 //   connectDevice({…}) the hub page's connection: the device list and "open on…"
 //
@@ -83,6 +84,19 @@ export const prefsKey = (name = deviceName()) => (name ? `lab-os.device.${name}`
 export const isPrefsKey = (k) => k === LEGACY_KEY || !!k?.startsWith("lab-os.device.");
 export function prefs(name) {
   try { return JSON.parse(store.get(prefsKey(name))) || {}; } catch { return {}; }
+}
+
+/** This device's settings from the brain, kept in this browser too. With no name or no answer: this browser's copy. */
+export async function loadPrefs() {
+  const name = deviceName();
+  if (!name) return prefs(name);
+  try {
+    const r = await fetch(`/api/hub-devices/${encodeURIComponent(name)}/settings`, { cache: "no-store", signal: AbortSignal.timeout(3000) });
+    const settings = r.ok ? (await r.json()).settings : null;
+    // an empty answer to a browser with no copy: the hub may still have older settings to move (connectDevice)
+    if (settings && (Object.keys(settings).length || store.get(prefsKey(name)))) store.set(prefsKey(name), JSON.stringify(settings));
+  } catch { /* this browser's copy */ }
+  return prefs(name);
 }
 
 async function postJSON(url, body) {

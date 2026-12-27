@@ -4,6 +4,7 @@
 // of light), the corner brackets closing in, and the core igniting with a lens flare.
 // Each ring is drawn once (Canvas 2D, white) on its own plane and tinted. Each plane turns on its own gimbal
 // (/web/core-gyro.js, the armillary sphere of quick job 160), so the rings cross through the middle in 3D.
+// It is Classic's 3D version (issue #778): in the headset and in the 3D System Map. The interface: cores/cores-3d.js.
 // Sizes are the hub's SVG units (viewBox -132…132); `unit` metres per unit.
 import * as THREE from "three";
 import { theme } from "/web/theme.js";
@@ -74,6 +75,44 @@ const DRAW = {
   thin: { op: 0.45, fn: (g) => circle(g, 58, 1, [1, 4]) },
 };
 
+/** The loudness that a Core shows (`core.loud`): the voice that plays (else made-up syllables), or the microphone. */
+export function hear(core, dt, now) {
+  if (core.state === "speaking") {
+    if (core.voiceLoud != null) core.loud += (core.voiceLoud - core.loud) * Math.min(1, dt * 18);
+    else {
+      if (!core.nextSyl || now > core.nextSyl) { core.loudTarget = Math.random() < 0.15 ? 0 : rand(0.25, 1); core.nextSyl = now + rand(70, 160); }
+      core.loud += ((core.loudTarget || 0) - core.loud) * Math.min(1, dt * 14);
+    }
+  } else if (core.state === "listening" && core.micLevel != null) core.loud += (Math.min(1, core.micLevel * 8) - core.loud) * Math.min(1, dt * 12);
+  else core.loud += (0 - core.loud) * Math.min(1, dt * 6);
+}
+
+/** Corner brackets that close in on the core at the startup (each Core has them, as on the hub). */
+export class Brackets {
+  constructor(unit, color = new THREE.Color(C.primary)) {
+    this.unit = unit; this.color = color; this.at = -1e9;
+    this.group = new THREE.Group();
+    this.mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+    for (let i = 0; i < 4; i++) {
+      const sx = i % 2 ? 1 : -1, sy = i < 2 ? 1 : -1, L = 0.12;
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(sx * (1 - L), sy, 0), new THREE.Vector3(sx, sy, 0), new THREE.Vector3(sx, sy * (1 - L), 0)]);
+      const l = new THREE.Line(geo, this.mat); l.renderOrder = 25; this.group.add(l);
+    }
+    this.group.visible = false;
+  }
+  start(now) { this.at = now; }
+  /** From far out to around the core in 0.55 s, gone after 1.5 s. */
+  step(now) {
+    const rk = (now - this.at) / 1000;
+    this.group.visible = rk >= 0 && rk < 1.9;
+    if (!this.group.visible) return;
+    const size = 101 * this.unit * 1.3, k = arrive(rk / 0.55);
+    this.group.scale.setScalar(size * (1.6 - 0.6 * k));
+    this.mat.color.copy(this.color);
+    this.mat.opacity = rk < 1.5 ? k : Math.max(0, 1 - (rk - 1.5) / 0.4);
+  }
+}
+
 export class Core {
   /** @param {number} unit metres per SVG unit of the hub's orb (0.005 ≈ a 1 m wide core) */
   constructor(unit = 0.005, quality = headsetLook.q) {
@@ -134,18 +173,8 @@ export class Core {
       m.renderOrder = 24; m.visible = false; this.inner.add(m);
       return { m, t0: -1e9, r: 1 };
     });
-    // corner brackets that close in on the core at the startup
-    this.reticle = new THREE.Group();
-    const bm = new THREE.LineBasicMaterial({ color: this.color, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
-    for (let i = 0; i < 4; i++) {
-      const sx = i % 2 ? 1 : -1, sy = i < 2 ? 1 : -1, L = 0.12;
-      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(sx * (1 - L), sy, 0), new THREE.Vector3(sx, sy, 0), new THREE.Vector3(sx, sy * (1 - L), 0)]);
-      const l = new THREE.Line(geo, bm); l.renderOrder = 25; this.reticle.add(l);
-    }
-    this.reticle.visible = false;
-    this.reticleMat = bm;
-    this.reticleAt = -1e9;
-    this.group.add(this.reticle);
+    this.brackets = new Brackets(unit, this.color);
+    this.group.add(this.brackets.group);
     this.setRingsOn(true);
   }
 
@@ -185,7 +214,7 @@ export class Core {
     w.t0 = now; w.r = RING_R[id] * this.unit;
   }
   /** Corner brackets close in on the core, hold, and let go. */
-  lockOn(now) { this.reticleAt = now; }
+  lockOn(now) { this.brackets.start(now); }
   /** The core ignites: it overshoots and settles, with a lens flare. */
   ignite(now) { this.igniteAt = now; this.flareAt = now; }
 
@@ -243,18 +272,10 @@ export class Core {
     }
     // breathing, or the voice's loudness
     let s = 1;
-    if (this.state === "speaking") {
-      if (this.voiceLoud != null) this.loud += (this.voiceLoud - this.loud) * Math.min(1, dt * 18);
-      else {
-        if (!this.nextSyl || now > this.nextSyl) { this.loudTarget = Math.random() < 0.15 ? 0 : rand(0.25, 1); this.nextSyl = now + rand(70, 160); }
-        this.loud += ((this.loudTarget || 0) - this.loud) * Math.min(1, dt * 14);
-      }
-      s = still ? 1 : 1 + this.loud * 0.16;
-    } else if (this.state === "listening" && this.micLevel != null) {
-      this.loud += (Math.min(1, this.micLevel * 8) - this.loud) * Math.min(1, dt * 12);
-      s = still ? 0.9 : 0.9 + this.loud * 0.12;
-    } else {
-      this.loud += (0 - this.loud) * Math.min(1, dt * 6);
+    hear(this, dt, now);
+    if (this.state === "speaking") s = still ? 1 : 1 + this.loud * 0.16;
+    else if (this.state === "listening" && this.micLevel != null) s = still ? 0.9 : 0.9 + this.loud * 0.12;
+    else {
       if (m.breathe && !still) s = 1 + 0.07 * Math.sin((now / 1000) * (TAU / m.breathe));
       if (this.state === "offline") s = 0.88;
     }
@@ -284,14 +305,12 @@ export class Core {
       w.m.scale.setScalar(w.r * (1 + 0.35 * (1 - Math.pow(1 - k, 2))));
       w.m.material.opacity = 0.9 * (1 - k);
     }
-    // the corner brackets: from far out to around the core in 0.55 s, gone after 1.5 s
-    const rk = (now - this.reticleAt) / 1000;
-    this.reticle.visible = rk >= 0 && rk < 1.9;
-    if (this.reticle.visible) {
-      const size = 101 * this.unit * 1.3, k = arrive(rk / 0.55);
-      this.reticle.scale.setScalar(size * (1.6 - 0.6 * k));
-      this.reticleMat.color.copy(this.color);
-      this.reticleMat.opacity = rk < 1.5 ? k : Math.max(0, 1 - (rk - 1.5) / 0.4);
-    }
+    this.brackets.step(now);
   }
+
+  /** The active persona: its own ring set (quick job 159). */
+  persona(id) { this.gyro.setPersona(id); }
+  /** In the map: keep the flat heart visible from any orbit. Minimal shows the whole core flat. */
+  face(camera) { (this.still ? this.group : this.heart.mesh).quaternion.copy(camera.quaternion); }
 }
+export default Core;

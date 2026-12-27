@@ -15,11 +15,12 @@
 // the pointer); double-click a device to focus it. Keys: arrows orbit, Shift + arrows pan, + and - zoom,
 // F focuses the selected device, V or Home resets the view.
 import * as THREE from "three";
-import { Core } from "./xr/core.js";
+import { ChosenCore } from "./cores/cores-3d.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { loadArmModel } from "/static/arm/arm-model.js";
 import { MODELS } from "/plugins.js";
 import { drawRes } from "/web/screen.js";
+import { loadPrefs, prefs } from "/web/device.js";
 import { color, theme } from "/web/theme.js";
 import { currentLook } from "/hub/persona-table.js";
 import { previewAspect, previewIcon, screenTitle } from "/hub/screen-preview.js";
@@ -331,10 +332,23 @@ export function createMap(canvas, labels, onSelect) {
   const { floor: coreFloor, segments, tickRing } = buildCoreFloor();
   const hub = new THREE.Group();
   hub.position.y = 1.12;
-  let orb, orbLook, persona = "";
+  let orb, persona = "";
+  // The Core that this device chose (⚙ → This Device → Core), as an object in 3D
+  const chosen = new ChosenCore(0.009, (core) => {
+    orb = core;
+    // In the map, sort the core with other transparent objects and let solid devices occlude it.
+    orb.group.traverse((part) => {
+      part.renderOrder = 0;
+      if (part.material) part.material.depthTest = true;
+    });
+    orb.persona(persona);
+    orb.setRingsOn(true);
+    hub.add(orb.group);
+    render();
+  });
   fetch("/api/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((status) => {
     persona = status?.persona?.id || "";
-    orb?.gyro.setPersona(persona);
+    orb?.persona(persona);
     render();
   }).catch(() => {});
   const reticle = buildReticle();
@@ -363,7 +377,7 @@ export function createMap(canvas, labels, onSelect) {
   let selected = "", frame = 0, lastDraw = 0, lastTick = 0;
   let seen = new Set(), pulses = [], nextFire = 0, flight = null;
   let spin = 0, lastInput = -Infinity, holding = false, onScreen = true;
-  let lookNow = "", lookRead = -Infinity;
+  let lookNow = "", coreNow = "", lookRead = -Infinity;
   let spots = new Map();               // where each device sits now (id → position)
   const screenPictures = new Map();    // a screen's picture, kept while it shows the same page
   reticle.userData.from = 0;
@@ -374,6 +388,7 @@ export function createMap(canvas, labels, onSelect) {
     const now = performance.now();
     if (now - lookRead > 1000) {
       lookNow = reducedMotion.matches ? "minimal" : currentLook();
+      coreNow = prefs().core;
       lookRead = now;
     }
     return lookNow;
@@ -386,6 +401,14 @@ export function createMap(canvas, labels, onSelect) {
     controls.enableDamping = moving();
     render();
   });
+  // A setting of this device changed (⚙ in another window, or the brain's own copy): show it now, also on
+  // minimal, where nothing else draws.
+  const again = () => {
+    lookRead = -Infinity;
+    render();
+  };
+  addEventListener("storage", again);
+  loadPrefs().then(again);
 
   // One loop: it keeps going while something moves, at most 30 frames per second unless you're dragging.
   function render() {
@@ -406,9 +429,7 @@ export function createMap(canvas, labels, onSelect) {
     lastDraw = time;
     step(time, dt);
     controls.update(dt);
-    // Keep the flat heart visible from any orbit. Minimal shows the whole core flat.
-    if (orbLook === "minimal") orb.group.quaternion.copy(camera.quaternion);
-    else orb.heart.mesh.quaternion.copy(camera.quaternion);
+    orb?.face(camera);
     renderer.render(scene, camera);
     layoutLabels(width, height);
     if (alive() || busy) render();
@@ -420,27 +441,8 @@ export function createMap(canvas, labels, onSelect) {
   function step(time, dt) {
     const still = !moving();
     const quality = look();
-    if (quality !== orbLook) {
-      if (orb) {
-        hub.remove(orb.group);
-        orb.group.traverse(({ geometry, material }) => {
-          geometry?.dispose();
-          material?.map?.dispose();
-          material?.dispose();
-        });
-      }
-      orbLook = quality;
-      orb = new Core(0.009, quality);
-      // In the map, sort the core with other transparent objects and let solid devices occlude it.
-      orb.group.traverse((part) => {
-        part.renderOrder = 0;
-        if (part.material) part.material.depthTest = true;
-      });
-      orb.gyro.setPersona(persona);
-      orb.setRingsOn(true);
-      hub.add(orb.group);
-    }
-    orb.step(still ? 0 : dt, time);
+    chosen.want(coreNow, quality).catch((e) => console.error(`System Map: no Core (${e.message})`));
+    orb?.step(still ? 0 : dt, time);
     // Idle spin: eases out on input, eases back in a few seconds after the last one.
     const want = still || holding || flight || time - lastInput < SPIN_AFTER_MS ? 0 : 1;
     spin += (want - spin) * Math.min(1, dt * (want ? 0.9 : 6));
