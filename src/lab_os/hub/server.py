@@ -1031,12 +1031,15 @@ def _robot_names(app: web.Application, plugin: RobotPlugin, tools) -> list[str]:
     return names or [plugin.name]  # `--fake`: no device, and it must have a STOP too
 
 
-def _port_there(name: str) -> bool:
-    """A plug-in's robot that the brain has no connection to (the green arm, which LeRobot's own
-    programs drive): is its USB port there? One with no port counts as connected."""
-    device = load_registry().devices.get(name)
-    ports = device.ports if device else ()
-    return not ports or any(devices_on_usb.port_exists(p) for p in ports)
+def _port_there(ports: dict[str, tuple[str, ...]]) -> Callable[[str], bool]:
+    """For a plug-in's robot that the brain has no connection to (the green arm, which LeRobot's
+    own programs drive): is its USB port there? One with no port counts as connected."""
+
+    def there(name: str) -> bool:
+        mine = ports.get(name, ())
+        return not mine or any(devices_on_usb.port_exists(p) for p in mine)
+
+    return there
 
 
 def create_brain_app(
@@ -1269,6 +1272,7 @@ def create_brain_app(
     devices = load_registry().devices.values()
     hosts = {d.name: d.host for d in devices if d.host}
     speeds = {d.name: d.speed for d in devices}
+    ports = {d.name: tuple(d.ports) for d in devices}
     for p in plugins:
         for page in p.pages:
             if page.file and p.web is not None:
@@ -1282,7 +1286,7 @@ def create_brain_app(
         if tools is not None:
             app[ROBOT_TOOLS].append(tools)
         names = _robot_names(app, p, tools)
-        there = _port_there
+        there = _port_there(ports)
         if hasattr(tools, "connected"):
             there = lambda _name, t=tools: t.connected  # noqa: E731
         app[STOP_DESK].add_robots(p, names, getattr(tools, "desk", None), hosts, there)
