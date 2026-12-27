@@ -14,6 +14,7 @@ into `simulation/`.
 # HACK: remove after 2027-02-28 (issue #806)
 
 import logging
+import os
 from pathlib import Path
 
 import yaml
@@ -41,7 +42,16 @@ RASPBOT_FILE = "raspbot.yaml"  # the one car's Max Speed, a fraction (issue #665
 
 
 def move() -> None:
-    """Move what is there of the old files. Nothing when there is none."""
+    """Move what is there of the old files, and drop an old name in $LAB_OS_VENUE. Nothing when
+    there is none."""
+    _move_files()
+    given = os.environ.get("LAB_OS_VENUE")
+    if given and _was_old(given):  # .env.example had `LAB_OS_VENUE=lab`, so many a .env has it
+        del os.environ["LAB_OS_VENUE"]
+        log.warning("LAB_OS_VENUE=%s is an old venue: not used. Delete it from .env.", given)
+
+
+def _move_files() -> None:
     place, local, real = config.active_dir(), config.local_dir(), config.real_local_dir()
     sim, old = config.simulating(), _old_venue()
     mine = [p for p in _files(local) if _is_old(p, old)]  # what this start may delete
@@ -127,9 +137,15 @@ def _is_new(vid: str) -> bool:
 def _names_no_file(old: str) -> bool:
     """`venue:` names the old venue, and its file is moved (also by a start that a power loss
     ended)."""
-    if not old or config.chosen_venue() != old or config.layers(config.venue_file(old)):
-        return False
-    return config.is_default() or (config.active_dir() / f"{config.venue_file(old)}.old").is_file()
+    return bool(old) and config.chosen_venue() == old and _was_old(old)
+
+
+def _was_old(vid: str) -> bool:
+    """This name is of an old venue, and its file is moved (the test mode leaves it in place)."""
+    name = config.venue_file(vid)
+    if config.layers(name):
+        return config.simulating() and not _is_new(vid)
+    return (config.is_default() and vid == "lab") or (config.active_dir() / f"{name}.old").is_file()
 
 
 def _files(folder: Path) -> list[Path]:

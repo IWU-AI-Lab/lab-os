@@ -94,6 +94,21 @@ def test_a_venue_line_that_names_the_labs_old_venue_goes():
     assert config.venue() == "" and config.chosen_venue() == ""
 
 
+def test_an_old_name_in_the_env_does_not_stop_the_start(monkeypatch, caplog):
+    """.env.example had `LAB_OS_VENUE=lab`."""
+    monkeypatch.setenv("LAB_OS_VENUE", "lab")
+    start()
+    assert config.venue() == "" and "Delete it from .env" in caplog.text
+    vid = venues.save_as("Lab Annex")
+    venues.choose(vid)
+    monkeypatch.setenv("LAB_OS_VENUE", "lab")
+    start()
+    assert config.venue() == vid  # the venue in use last, as with no such line
+    monkeypatch.setenv("LAB_OS_VENUE", "nowhere")
+    with pytest.raises(SystemExit, match="no venue 'nowhere'"):
+        start()
+
+
 def test_a_new_venue_is_never_taken_for_an_old_one():
     vid = venues.save_as("Lab Annex")
     venues.choose(vid)
