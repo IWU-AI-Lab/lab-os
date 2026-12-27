@@ -1,6 +1,6 @@
 # The review of every page (before the UI and UX overhaul)
 
-For the builder. **Start when the nine jobs are done** (#675, #776 to #779, #781, #782, #784, #785): they change many of these pages. The planning session then checks this list again and adds the new parts. Until then, write each thing that annoys you under "Notes until the review".
+For the builder. **Start when the ten jobs are done** (#675, #776 to #779, #781, #782, #784, #785, #795): they change many of these pages. The planning session then checks this list again and adds the new parts. Until then, write each thing that annoys you under "Notes until the review".
 
 ## Before you start
 You need no robot and no lab. On the Mac, run this, then open `http://localhost:8080`:
