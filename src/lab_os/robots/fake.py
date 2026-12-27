@@ -1,4 +1,6 @@
-"""A software-only arm: same interface as a real one; records every command, moves nothing."""
+"""A software-only arm: same interface as a real one; records every command, moves nothing. It
+arrives at once: for the tests. The brain drives `lab_os.robots.simulated.SimulatedArm`, whose
+servos move like real ones (issue #779)."""
 
 import math
 from dataclasses import dataclass, field

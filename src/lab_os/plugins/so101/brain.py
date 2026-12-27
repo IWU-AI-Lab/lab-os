@@ -74,6 +74,6 @@ def make_arm(name: str, _device):
 
 def simulated_arm(name: str):
     """The test mode: a software SO-101 with the arm's name (no port, no calibration file)."""
-    from lab_os.robots.fake import FakeArm
+    from lab_os.robots.simulated import SimulatedArm
 
-    return FakeArm(name=name)
+    return SimulatedArm(name=name)

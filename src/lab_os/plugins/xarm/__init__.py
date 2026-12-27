@@ -18,11 +18,11 @@ async def _stop(app) -> None:
 def _fake(name: str = "fake-xarm1"):
     """A software xArm: the same model, limits and IK as the real one."""
     from lab_os.plugins.xarm.driver import XArm
-    from lab_os.robots.fake import FakeArm
+    from lab_os.robots.simulated import SimulatedArm
 
     x = XArm()
     home = dict.fromkeys(x.joint_names, 0.0) | {"elbow_flex": 70.0, "wrist_flex": 30.0}
-    return FakeArm(name=name, model=x.model, limits=x.limits, joints=home | {"gripper": 30.0})
+    return SimulatedArm(name=name, model=x.model, limits=x.limits, joints=home | {"gripper": 30.0})
 
 
 def _make_arm(name: str, _device):

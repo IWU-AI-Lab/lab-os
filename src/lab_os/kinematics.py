@@ -232,6 +232,42 @@ def _task(kin: Kinematics, joints: dict[str, float]) -> list[float]:
     return [x, y, z, math.radians(angle) * ANGLE_WEIGHT_M]
 
 
+def _exact_task(kin: UrdfKinematics, joints: dict[str, float]) -> tuple[list, list] | None:
+    """`_task`, and how it changes with each of IK_JOINTS (per radian), from one look at the frames
+    instead of five (issue #779). None for kinematics without a URDF chain."""
+    chain = getattr(kin, "chain", None)
+    if chain is None:
+        return None
+    frames = kin.frames(joints)
+    (tx, ty, tz), (px, py, pz) = frames["tip"][0], frames[kin.pivot][0]
+    pan = math.radians(joints.get("shoulder_pan", 0.0))
+    c, s = math.cos(pan), math.sin(pan)
+    wx, wy, wz = tx - px, ty - py, tz - pz
+    forward = wx * c - wy * s
+    size = forward * forward + wz * wz
+    angle = math.degrees(math.atan2(forward, wz))
+    angle += 360.0 if angle < -90.0 else 0.0  # as in UrdfKinematics.fk
+    axes = {j.name: j.axis for j in chain}
+    cols = []
+    for name in IK_JOINTS:
+        (jx, jy, jz), rot = frames[name]
+        ax, ay, az = _mv(rot, axes[name])
+        dx, dy, dz = tx - jx, ty - jy, tz - jz
+        turn = 0.0
+        if name != "shoulder_pan":  # the pan turns the arm's plane with the gripper
+            df = (ay * wz - az * wy) * c - (az * wx - ax * wz) * s
+            turn = (df * wz - forward * (ax * wy - ay * wx)) / size if size else 0.0
+        cols.append(
+            [
+                ay * dz - az * dy,
+                az * dx - ax * dz,
+                ax * dy - ay * dx,
+                turn * ANGLE_WEIGHT_M,
+            ]
+        )
+    return [tx, ty, tz, math.radians(angle) * ANGLE_WEIGHT_M], cols
+
+
 def _solve4(a: list[list[float]], b: list[float]) -> list[float]:
     """Solve a small linear system (Gaussian elimination with partial pivoting)."""
     n = len(b)
@@ -254,26 +290,30 @@ def solve_ik(
     bounds: dict[str, JointLimit] | None = None,
     iterations: int = 40,
     damping: float = 0.01,
+    exact: bool = False,
 ) -> dict[str, float]:
     """Joints near `seed` that bring the gripper to `target` with `tool_angle` (degrees).
 
     Damped least squares from the seed, so the answer stays on the seed's branch (no elbow flips)
     and unreachable targets end as close as the joints allow instead of failing. Each step is
     clamped to `bounds`. Joints other than IK_JOINTS are copied from the seed.
+    `exact`: faster, with the exact slopes (`_exact_task`) where the arm has them, and near enough
+    at 0.1 mm: a simulated arm's moves (issue #779). A real arm's moves keep the measured slopes.
     """
     q = dict(seed)
     want = [*target, math.radians(tool_angle) * ANGLE_WEIGHT_M]
     eps = 1e-3  # degrees, for the numeric Jacobian
     for _ in range(iterations):
-        now = _task(kin, q)
+        slopes = _exact_task(kin, q) if exact else None
+        now = slopes[0] if slopes else _task(kin, q)
         err = [w - n for w, n in zip(want, now, strict=True)]
         size = math.sqrt(sum(e * e for e in err))
-        if size < 1e-5:
+        if size < (1e-4 if exact else 1e-5):
             break
         if size > MAX_ERR_M:
             err = [e * MAX_ERR_M / size for e in err]
-        cols = []
-        for j in IK_JOINTS:
+        cols = slopes[1] if slopes else []
+        for j in () if slopes else IK_JOINTS:
             dq = dict(q)
             dq[j] += eps
             cols.append(

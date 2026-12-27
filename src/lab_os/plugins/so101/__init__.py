@@ -4,7 +4,7 @@ Its parts: the driver (driver.py: LeRobot's Feetech bus, the `so101` extra), the
 our own arms (setup.py: never for a borrowed one, AGENTS.md), the Training page for the green set
 (training.py, lelab.py, web/training.html), its setup checks (checks.py), its 3D model
 (web/model.js, from models/so101/) and the hooks below (brain.py). The shared fake arm
-(`lab_os.robots.fake.FakeArm`, `--arm fake`) is a software SO-101.
+(`lab_os.robots.simulated.SimulatedArm`, `--arm fake`) is a software SO-101.
 """
 
 from pathlib import Path

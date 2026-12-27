@@ -6,6 +6,11 @@ Earlier lab reports use the step numbers from the checklist in use that day. Sin
 
 ---
 
+### 2026-12-26 — Ruckig slows down past a lower speed limit, and cannot follow a moving point well (issue #779)
+**What:** for the motion executor, in small scripts on a Mac. (1) With `max_velocity` lowered from 30 to 10°/s during a move, Ruckig 0.19.4 brakes as hard as it can, passes 10°/s, and went backward at 5°/s before it went on. (2) With a target that moves along a line, each joint had its own lag: the gripper was up to 2.5 cm off the line. (3) With a new plan at each step, it sometimes found no plan ("error in step 1") close to the target.
+**Fix:** `teleop/executor.py` gives Ruckig only two simple tasks: a brake to rest, and the way along one smooth curve. A new target or a new speed limit adds the two. The gripper stays within 0.1 cm of the line.
+**Also:** the same Python work takes 5 times as long on a Mac when the processor rested 0.3 s before it. Measure a plan's time between pauses, not in a loop.
+
 ### 2026-12-26 — A Quest on a USB cable counts as the brain's own computer (issue #782)
 **What:** found by reading the code, not seen in the lab. Over `adb reverse`, the Quest opens the hub at `localhost`, so its address is `127.0.0.1`. The brain's own computer has no screen lock, so the Command Center cannot lock the Quest while it uses the cable's address.
 **Also:** the hub in VR and AR (`/xr`) was not a device in the Command Center before. It now connects to `/ws/hub-device` with `kind=xr`, so it is listed and can be locked.
