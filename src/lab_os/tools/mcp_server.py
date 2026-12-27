@@ -227,6 +227,7 @@ class LabServer(MCPServer):
 
     async def _handle_list_tools(self, ctx, params):
         """An MCP client's tools: each one that moves a robot also takes the goal."""
+        # HACK: the MCP library has no public hook for this (docs/plan/current-focus.md → Hacks)
         out = await super()._handle_list_tools(ctx, params)
         for tool in out.tools:
             if _moves(tool):
