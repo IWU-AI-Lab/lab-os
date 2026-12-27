@@ -139,6 +139,8 @@ At the start, the brain chooses the arms itself: with both SO-101s plugged in, t
 uv run lab-os serve --left-arm fake        # two software arms: fake-arm (right hand), fake-left (left hand)
 uv run --extra so101 lab-os serve --arm so101-white --left-arm so101-green --speed 0.3   # the lab's arms
 ```
+With `--arm fake` or `--fake <plug-in>`, no real arm opens, and the lists do not have the real arms.
+
 **Warning:** nothing in lab-os keeps two arms apart. They can hit each other.
 
 - **Each grip** is the clutch of its hand's arm. **Each trigger** is that arm's gripper.

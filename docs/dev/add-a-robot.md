@@ -50,7 +50,7 @@ The web files are in the folder's `web/`. The brain serves them at `/plugins/<na
 8. Add the AI tools in `start`: `parts.server.tool()` adds a tool. Make one set of tools. Give each tool an argument `robot`, and find the robot with `which_robot` (`lab_os.plugins.base`): it takes the task's robot or the only one, and never picks one of several. Return a list with the tools of each robot, if a program or an AI task may drive them.
 9. Add `live` and `diagnostics`, so that the Command Center, the System Map and Diagnostics show the robot.
 10. Add a device of the new kind to `config/devices.yaml`.
-11. Start the brain with the fake robot: `uv run lab-os serve --fake <name>`.
+11. Start the brain with the fake robot: `uv run lab-os serve --fake <name>`. No real arm opens in that brain, except one that `--arm` names.
 12. Give the plug-in its tag in the terminal log and its line in the startup summary. Call `logparts.add_part(...)` in its driver with the package's name (`lab_os.plugins.<name>`) and a `summary` (`docs/dev/dev-setup.md` → "The terminal log"). An arm plug-in has the `ARM` tag and the summary's Arms line instead (`src/lab_os/logparts.py`). The test `test_each_plug_in_has_its_log_tag_and_summary_line` in `tests/test_plugins.py` fails when a plug-in has no tag or no summary line.
 13. Add a test like `tests/test_plugins.py` → the sample plug-in.
 

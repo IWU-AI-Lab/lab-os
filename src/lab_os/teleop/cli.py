@@ -507,8 +507,9 @@ def add_arm_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--quiet", action="store_true", help="don't print the live status line")
     parser.add_argument(
         "--arm",
-        help="which arm to drive: fake (software SO-101), fake-xarm1 (software xArm), or a real "
-        "arm's name from devices.yaml (an SO-101 needs `uv sync --extra so101` and a calibration). "
+        help="which arm to drive: fake (software SO-101) or fake-xarm1 (software xArm), and then "
+        "no real arm opens; or a real arm's name from devices.yaml (an SO-101 needs `uv sync "
+        "--extra so101` and a calibration). "
         "Default: lab-os serve drives the arms plugged in (not the borrowed green set), else "
         "the fake arm; lab-os-teleop the fake arm. Arm Control's Right Hand list changes it",
     )

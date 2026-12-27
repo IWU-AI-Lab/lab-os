@@ -230,7 +230,7 @@ def main(argv: list[str] | None = None) -> None:
         metavar="PLUGIN",
         help="turn this robot plug-in on with its fake robot, for development (repeatable: "
         f"{', '.join(sorted(robot_plugins.discover()))}; docs/dev/add-a-robot.md). An arm's fake "
-        "is driven when --arm names no arm",
+        "is driven when --arm names no arm. No real arm opens, except one that --arm names",
     )
     g = sub.add_parser(
         "green",
@@ -482,6 +482,9 @@ def main(argv: list[str] | None = None) -> None:
     fakes = [p for p in plugins if p.name in args.fake]
     if args.arm is None:  # --fake xarm: its software arm, when --arm names none
         args.arm = next((p.fake_arm for p in fakes if p.fake_arm), None)
+        if fakes and args.arm is None and not args.simulate:
+            args.arm = "fake"  # --fake raspbot: no real arm either
+    asked_for_fake = bool(fakes) or (args.arm or "").startswith("fake")
     # no --arm: the arms plugged in (quick job 61). Stops with a message if the venue or a named
     # arm doesn't fit this place.
     arms = make_arms(args)
@@ -503,8 +506,9 @@ def main(argv: list[str] | None = None) -> None:
         local_control_only=local_control_only,
         recorder=Recorder(args.record) if args.record else None,
         drive_from=drive_from,
-        # every other arm that is connected, now or later (quick job 73, issue #784)
-        find_arm=ArmFinder(),
+        # every other arm that is connected, now or later (quick job 73, issue #784). Not when a
+        # person asked for a fake robot (--arm fake, --fake): then no real arm opens
+        find_arm=None if asked_for_fake and not args.simulate else ArmFinder(),
         # the Quest's browser reaches it by USB (quick job 73); the test mode opens no device
         adb_reverse=None if args.simulate else AdbReverse(args.port),
         downloads=downloads.needed,  # the missing files come in the background (issue #771)

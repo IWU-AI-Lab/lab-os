@@ -41,7 +41,7 @@ A STOP never closes LeLab. LeLab does not know about Resume: it can move the arm
 **Test both stops**, the physical one and Stop All, at the start of every session and every demo.
 
 ## Which arm moves
-Since issue #784. Every arm that is connected and in `config/devices.yaml` is open and holds still, except a borrowed arm (`so101-green`): it opens at the start beside another arm, or when a person chooses it.
+Since issue #784. Every arm that is connected and in `config/devices.yaml` is open and holds still, except a borrowed arm (`so101-green`): it opens at the start beside another arm, or when a person chooses it. A brain that starts with `--arm fake` or `--fake <plug-in>` opens no real arm, at the start or later.
 - **A person** moves only the arms in Arm Control's **Right Hand** and **Left Hand** lists. Only a screen that may drive those arms can change the lists, and only while nobody drives. After a change, nothing moves until a new press or grip. An arm that is not chosen any more holds where it is.
 - **An AI** can move each connected arm that its AI mode permits, also one that is in no hand. It must name the arm.
 - **One at a time:** while a person drives an arm, no AI moves an arm. Two AI requests do not move two arms at the same time.

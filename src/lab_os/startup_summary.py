@@ -96,7 +96,7 @@ def arms_line(open_arms) -> Line:
 
     text = ", ".join(say(a, "left, " if i else "") for i, a in enumerate(arms))
     if all(a.name.startswith("fake") for a in arms) and not config.simulating():
-        return Line("warn", "Arms", f"{text}. No arm is plugged in.")
+        return Line("warn", "Arms", f"{text}. No real arm is open.")
     return Line("ok", "Arms", text)
 
 

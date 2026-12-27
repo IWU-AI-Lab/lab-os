@@ -504,6 +504,55 @@ async def test_an_arm_that_the_venue_does_not_list_is_not_active(monkeypatch):
     assert finder.to_open == [] and "active_devices" in finder.waiting[XARM]
 
 
+@pytest.mark.parametrize(
+    ("options", "arm", "finds"),
+    [
+        (["--arm", "fake"], "fake-arm", False),
+        (["--arm", "fake-xarm1"], "fake-xarm1", False),
+        (["--fake", "xarm"], "fake-xarm1", False),
+        (["--fake", "so101"], "fake-arm", False),
+        (["--fake", "raspbot"], "fake-arm", False),
+        ([], WHITE, True),
+        (["--arm", WHITE], WHITE, True),
+    ],
+)
+def test_no_real_arm_opens_when_a_fake_one_was_asked_for(monkeypatch, options, arm, finds):
+    from lab_os import cli
+
+    finder = Finder(monkeypatch, [WHITE, GREEN, XARM])
+    monkeypatch.setattr("asyncio.run", lambda coro: coro.close())
+    seen, real = {}, cli.create_brain_app
+
+    def spy(arms, venue, **kw):
+        seen.update(kw, names=arms.names(), stand_in=arms.stand_in)
+        return real(arms, venue, **kw)
+
+    monkeypatch.setattr(cli, "create_brain_app", spy)
+    cli.main(["serve", "--quiet", "--mcp-port", "0", *options])
+    assert seen["names"][0] == arm and (seen["find_arm"] is not None) == finds
+    if not finds:
+        assert finder.opened == [] and seen["names"] == [arm] and not seen["stand_in"]
+
+
+async def test_a_brain_with_a_fake_arm_offers_no_real_one(aiohttp_client, monkeypatch):
+    """--arm fake: the green arm does not open for a choice or an AI task either."""
+    finder = Finder(monkeypatch, [WHITE, GREEN, XARM])
+    app = make_app(venue=load_venue("lab"), find_arm=None)
+    client = await aiohttp_client(app)
+    page = await client.ws_connect("/ws")
+    for name in (WHITE, GREEN):
+        assert "is not connected" in await answer(page, name)
+    assert [c["name"] for c in app[srv.ARMS].choices()] == ["fake-arm"]
+    assert GREEN not in [r["name"] for r in app[AI_TASK].status()["robots"]]
+    assert finder.opened == []
+
+
+def test_a_brain_that_chose_the_software_arm_takes_the_first_real_one(monkeypatch):
+    Finder(monkeypatch, [])
+    chosen, asked = teleop_cli.make_arms(args(arm=None)), teleop_cli.make_arms(args(arm="fake"))
+    assert chosen.stand_in == "fake-arm" and asked.stand_in == ""
+
+
 def test_the_xarm_is_found_by_its_usb(monkeypatch):
     device = devices.load_registry().devices[XARM]
     assert not devices.arm_plugged_in(device)
