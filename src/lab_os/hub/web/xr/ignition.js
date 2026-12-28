@@ -6,6 +6,7 @@
 // ring of light. Units: metres; `unit` metres per unit of the hub's ignition SVG (viewBox ±70).
 import * as THREE from "three";
 import { C, GLOW, CanvasPlane, FONT, TAU, clamp, glowText, icon, spaced } from "./draw.js";
+import { wrap } from "./panels.js";
 
 export const UNLOCK_MS = 1350;
 const bez = (x1, y1, x2, y2) => (t) => { // CSS cubic-bezier, solved for x
@@ -56,7 +57,7 @@ export class Ignition {
     this.words = new CanvasPlane(2.0, 0.56, 1200);
     this.words.mesh.position.y = -0.72;
     this.group.add(this.words.mesh);
-    this.foot = new CanvasPlane(1.6, 0.09, 1200);
+    this.foot = new CanvasPlane(3.2, 0.09, 1200); // room for a venue's name of 60 letters (issue #815)
     this.foot.mesh.position.y = -1.25;
     this.group.add(this.foot.mesh);
     this.place = "";
@@ -85,9 +86,10 @@ export class Ignition {
     this.foot.paint((g, w, h) => {
       g.textBaseline = "middle"; g.textAlign = "right";
       g.font = `${FONT.linesW} ${h * 0.42}px ${FONT.lines}`; g.fillStyle = C.dim;
-      g.fillText(this.place, w / 2 - h * 0.4, h / 2);
+      const place = wrap(g, this.place, w / 2 - h * 1.1, 1)[0] || "";
+      g.fillText(place, w / 2 - h * 0.4, h / 2);
       // the pin before the place's name, as the flat start screen (quick job 154)
-      if (this.place) icon(g, "i-pin", w / 2 - h * 0.4 - g.measureText(this.place).width - h * 0.4, h / 2, h * 0.45, C.primary, 1.4);
+      if (place) icon(g, "i-pin", w / 2 - h * 0.4 - g.measureText(place).width - h * 0.4, h / 2, h * 0.45, C.primary, 1.4);
       g.textAlign = "left"; g.font = `${h * 0.45}px ${FONT.digits}`; g.fillStyle = C.primary;
       g.fillText(clock, w / 2 + h * 0.4, h / 2);
     }, `${this.place}|${clock}`);

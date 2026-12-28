@@ -33,7 +33,8 @@ import { Ask } from "./ask.js";
 import { CamerasModule } from "./cameras.js";
 import { ArmHologram, ModuleButton, ModuleTab, PowerMenu, TeleopModule, VR_MODULES, VR_SCRIPTS } from "./modules.js";
 import { Grab, GrabBar, within } from "./grab.js";
-import { Callout, DetailsPage, DeviceCard, REM_M, devicesFrom } from "./panels.js";
+import { Callout, DetailsPage, DeviceCard, REM_M, devicesFrom, wrap } from "./panels.js";
+import { ReloadNote } from "./reload-note.js";
 import { SettingsPage } from "./settings.js";
 
 /** The AI's strip words, as the flat hub's aiText(). */
@@ -50,6 +51,8 @@ const AZ_COL = 46;
 const AZ_BUTTONS = 24;
 const DEG = Math.PI / 180;
 const CALLOUT_GAP = 1.9 * REM_M;
+// the Status Strip's width, and its left end that stays empty while Stop All's words are there (issue #815)
+const STRIP_W = 2.45, STRIP_STOP = 0.7;
 // The whole hub ~15 % larger (quick job 60): easier to read and to point at. Scaled about your head and
 // moved back toward you so the core stays at its distance: the panels grow and spread a little wider.
 export const HUB_SCALE = 1.15;
@@ -129,12 +132,12 @@ export class HubView {
     const brandHolder = new THREE.Group(); onCurve(brandHolder, -AZ_COL, 0.9); brandHolder.add(this.brand.mesh);
     this.brand.mesh.position.x = -edge + 0.7;
     this.group.add(brandHolder);
-    this.strip = new CanvasPlane(1.75, 0.12, 1100);
+    this.strip = new CanvasPlane(STRIP_W, 0.12, 1100);
     this.gear = new CanvasPlane(0.11, 0.11, 1100); // ⚙ Settings, like the screens' (quick job 60)
     this.gear.mesh.userData.hit = { hit: () => ({ kind: "settings" }) };
     const stripHolder = new THREE.Group(); onCurve(stripHolder, AZ_COL, 0.9); stripHolder.add(this.strip.mesh, this.gear.mesh);
     this.gear.mesh.position.x = edge - 0.055;
-    this.strip.mesh.position.x = edge - 0.13 - 1.75 / 2;
+    this.strip.mesh.position.x = edge - 0.13 - STRIP_W / 2;
     this.group.add(stripHolder);
     // the typed log, bottom left
     this.log = new CanvasPlane(1.9, 0.28, 1000);
@@ -164,6 +167,12 @@ export class HubView {
     onCurve(this.all, 0, 0.9);
     this.all.add(this.allLine, this.allResume);
     this.group.add(this.all);
+    // the message with Reload at the top of the Core (issue #815): below Stop All's words and its Resume
+    this.reloadText = ""; // what it says now, "" for nothing (xr-hub.js)
+    this.reload = new ReloadNote();
+    onCurve(this.reload.group, 0, 0.49, R - 0.36);
+    this.reload.group.scale.setScalar(0.85); // nearer than the panels, at their size to the eye
+    this.group.add(this.reload.group);
     // the question of an AI (issue #777), in front of every page: Allow or Don't Allow
     this.question = new QuestionWindow();
     this.question.group.position.set(0, -0.15, -1.15);
@@ -197,6 +206,7 @@ export class HubView {
     this.hovered = [];
     // module buttons: the ones with a VR version, in the theme's order (/api/hub)
     this.buttons = [];
+    this.nextModules = null; // another venue's buttons, until the open window closes (issue #815)
     this.tab = new ModuleTab();
     this.tab.mesh.visible = false;
     this.tab.mesh.position.copy(TAB_ON_STAGE.pos); // the stage adds it (it stays when the hub hides)
@@ -246,8 +256,14 @@ export class HubView {
     }, `${l.title}|${!!words}`);
   }
 
+  /** Another venue's buttons (issue #815): now, or when the open window closes. */
+  changeModules(ids) {
+    this.nextModules = ids;
+    if (this.mode === "hub") this.setModules(ids);
+  }
   /** The module buttons, from the hub's list (Training has no VR version). */
   setModules(ids) {
+    this.nextModules = null;
     for (const b of this.buttons) this.group.remove(b.mesh);
     const ids2 = (ids || []).filter((id) => VR_MODULES[id]);
     this.buttons = ids2.map((id) => new ModuleButton(id));
@@ -304,8 +320,12 @@ export class HubView {
     // Arm Control has its own Back and Exit beside its status box (quick job 102), and Raspbot Control on its
     // window bar (issue #458), so no tab
     if (this.mode === "module") return [...(this._hasTab() ? [this.tab.mesh] : []), ...(this.module?.view.targets?.() || [])];
-    return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.gear.mesh, this.card.mesh, this.ask.mesh, this.hubBar.mesh, ...(this.allResume.visible ? [this.allResume] : [])];
+    return [...Object.values(this.callouts).map((c) => c.mesh), ...this.buttons.map((b) => b.mesh), this.gear.mesh, this.card.mesh, this.ask.mesh, this.hubBar.mesh, ...(this.allResume.visible ? [this.allResume] : []), ...(this._canReload() ? [this.reload.button.mesh] : [])];
   }
+  /** The message with Reload is there: the hub is in front, with no window open and no Screen Lock (issue #815). */
+  _saysReload() { return !!this.reloadText && this.mode === "hub" && !this.lock; }
+  /** ... and no question of an AI is in front of it. */
+  _canReload() { return this._saysReload() && this.reload.group.visible && !this.question.group.visible; }
 
   /** The startup is over: everything flies to its place and the panels unfold out from the core. */
   arrive(now, instant = false) {
@@ -357,7 +377,7 @@ export class HubView {
   }
   closeMenu() { this.menu.mesh.visible = false; this.menu.hover = null; }
   /** What a press on `hit` does here. Returns "power" when the hub should go back to the start,
-   *  "exit" when it should leave VR or AR (⏻'s menu). */
+   *  "exit" when it should leave VR or AR (⏻'s menu), "reload" when the page should load again. */
   press(hit, now) {
     if (this.menu.mesh.visible) { // the menu is open: an item, or a press beside it closes it
       this.closeMenu(); this.sfx.blip();
@@ -370,6 +390,7 @@ export class HubView {
     const w = hit.what;
     if (w.kind === "answer") { hit.obj.userData.press(); this.sfx.blip(); return null; }
     if (["back", "settings", "module", "open"].includes(w.kind) && this.refuse(now)) return null;
+    if (w.kind === "reload") return this._canReload() ? "reload" : null;
     if (w.kind === "lock") { this.lockSaid = now; return null; }
     if (w.kind === "power") { this.sfx.blip(); this.openMenu(hit.obj); return null; }
     if (w.kind === "settings") { this.openSettings(now); return null; }
@@ -564,6 +585,7 @@ export class HubView {
 
   step(dt, now, hits) {
     if (!this.group.visible) return;
+    if (this.nextModules && this.mode === "hub") this.setModules(this.nextModules); // the window closed
     const f = this.facts, t = now - this.t0;
     // data into the callouts
     this.callouts.project.data = f.project;
@@ -634,6 +656,8 @@ export class HubView {
     this.hubBar.hover = this.mode === "hub" && hits.some((h) => h.obj === this.hubBar.mesh);
     this.allResume.userData.hover = hits.some((h) => h.obj === this.allResume);
     this.allResume.userData.show();
+    const reloadIn = clamp((t - 900) / 300, 0, 1) * this._dim;
+    this.reload.show(this._saysReload() && reloadIn > 0 ? this.reloadText : "", reloadIn, hits.some((h) => h.obj === this.reload.button.mesh));
     this.hubBar.paint(); this.hubBar.p.opacity = this.ask.line.opacity;
     if (this._dim < 1) this.ask.reply.opacity = Math.min(this.ask.reply.opacity, this._dim);
     this.card.p.opacity = this.card.dev ? this._dim : 0;
@@ -676,11 +700,13 @@ export class HubView {
   paintStrip(now) {
     const st = this.facts.status, ai = st?.ai, clock = this.clock?.() || "";
     const items = [];
+    if (st?.venue) items.push(["i-pin", st.venue, true]); // the venue in use (issue #815)
     if (st?.persona?.display_name) items.push(["i-user", st.persona.display_name, true]);
     if (st) items.push(["i-globe", st.internet === true ? "Online" : st.internet === false ? "Offline" : "Checking", st.internet === true]);
     if (ai) items.push(["i-chip", aiText(ai), !!ai.connected && !ai.paused]);
     const wake = this.ask.wakeOn; // listening for the wake word: a small dot, separate from the core
-    const key = JSON.stringify([items, clock, wake, wake && Math.floor(now / 250)]);
+    const from = this.allLine.visible ? STRIP_STOP / STRIP_W : 0;
+    const key = JSON.stringify([items, clock, from, wake, wake && Math.floor(now / 250)]);
     this.strip.paint((g, w, h) => {
       g.textBaseline = "middle";
       // right to left: the clock, then the facts
@@ -693,7 +719,9 @@ export class HubView {
         x -= h * 0.6;
       }
       g.font = `${FONT.linesW} ${h * 0.4}px ${FONT.lines}`;
-      for (const [ico, text, ok] of items.reverse()) {
+      for (const [ico, words, ok] of items.reverse()) {
+        // only the venue's name can be too long for what is left: it ends with "…"
+        const text = ico === "i-pin" ? wrap(g, words, Math.max(0, x - w * from - h * 0.55), 1)[0] : words;
         const tw = g.measureText(text).width;
         g.fillStyle = ok ? C.text : C.offline; g.textAlign = "right"; g.fillText(text, x, h / 2);
         icon(g, ico, x - tw - h * 0.3, h / 2, h * 0.36, ok ? C.primary : C.offline, 1.6);

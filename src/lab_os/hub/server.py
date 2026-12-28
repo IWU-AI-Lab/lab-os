@@ -607,6 +607,7 @@ async def api_status(request: web.Request) -> web.Response:
     arms, loop = app[ARMS], app[ARMS].right
     return web.json_response(
         {
+            "start_id": brain.start_id,  # new at each start of the brain (issue #815)
             "venue": venues.name_in_use() or None,  # None: the normal values (issue #806)
             "visitors": _visitors(brain),  # visitor mode: the cards (quick job 35)
             "persona": brain.persona().public(),
