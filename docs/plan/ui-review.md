@@ -1,6 +1,6 @@
 # The review of every page (before the UI and UX overhaul)
 
-For the builder. **Start when the ten jobs are done** (#675, #776 to #779, #781, #782, #784, #785, #795): they change many of these pages. The planning session then checks this list again and adds the new parts. Until then, write each thing that annoys you under "Notes until the review".
+For the builder. **You can start (2026-12-27):** every job before the review is done, and each page opens without an error in the test mode. This list is a help: review the pages in your own way if you prefer.
 
 ## Before you start
 You need no robot and no lab. On the Mac, run this, then open `http://localhost:8080`:
@@ -64,6 +64,9 @@ For another screen size, open `http://localhost:8080/simulation`. It has the New
 | E2 | Command Center: the menu of a device (robots, screen lock, start) | Too many settings in one place? |
 | E3 | Settings, `/settings` | Which settings did you never change? |
 | E4 | Wake Word, `/wake-word` | Its own page, or a part of ⚙? |
+| E5 | Settings → **Venues**: make a venue, change a setting there, and go back to the lab | Is it clear which venue a change is for? |
+| E6 | Settings → The Lab → **Visitor Mode**: start it, look at the hub, and exit | Does the hub show what a visitor needs? |
+| E7 | Command Center: set a PIN and lock it (optional) | Do you find the lock? |
 
 ## F. Other screens
 | | Do this | Also answer |
