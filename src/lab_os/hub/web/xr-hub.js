@@ -21,6 +21,8 @@
 // enter VR or AR, at a press on the start screen, or for ~3 s at any time), the same card says "lab-os is
 // not reachable" and nothing starts; once the brain answers again, the page reloads by itself. Exit (under the hub on every page, and under the off card) leaves VR or AR, back to the
 // browser.
+// Issue #815: another venue changes the name and the buttons here with no reload. When the page is from an older
+// start of the brain, or the venue has another look, a message with Reload says so (xr/reload.js).
 import * as THREE from "three";
 import { theme } from "/web/theme.js";
 import { Checks, Greeting, Title } from "./xr/boottext.js";
@@ -31,6 +33,7 @@ import { Ignition } from "./xr/ignition.js";
 import { Network } from "./xr/network.js";
 import { VR_SCRIPTS, WayOut } from "./xr/modules.js";
 import { OffCard } from "./xr/off.js";
+import { LoadedPage } from "./xr/reload.js";
 import { Sfx } from "./xr/sfx.js";
 import { HubView, xrPages } from "./xr/hub.js";
 import { Pointer } from "./xr/pointer.js";
@@ -73,6 +76,7 @@ const settle = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3.4);
 // quick job 78: the brain's status is read every 1.5 s; two reads in a row with no answer (~3 s): lab-os
 // counts as off. A press after a longer quiet time (the headset slept, so the reads stopped) asks first.
 const LOST_MS = 3500, LOST_READS = 2;
+const page = new LoadedPage(theme); // what this page loaded, and what changed since (issue #815)
 
 class Show {
   /** @param {boolean} ar  @param {ChosenCore} chosen the Core of this headset (issue #778), already started */
@@ -177,7 +181,7 @@ class Show {
       getJSON("/api/status").then((st) => {
         this.asking = false;
         if (!st) return this.turnOff({ lost: true });
-        this.heard();
+        this.heard(st);
         this.press(clockNow(), hit);
       });
       return;
@@ -198,6 +202,7 @@ class Show {
       const r = this.hub.press(hit, now); // ⏻ opens its menu; the menu says which
       if (r === "power") this.toIgnite(); // back to the start screen: the next start greets
       else if (r === "exit") this.leave(); // leave VR or AR (the menu's Exit)
+      else if (r === "reload") location.reload(); // the message's Reload (issue #815)
     }
   }
   /** From the start screen to the hub at once, with no startup. */
@@ -226,7 +231,12 @@ class Show {
   /** Left VR or AR (this Show is done; entering again makes a new one): its steps stop, its voice closes. */
   dispose() { this.run++; this.skip = true; this.hub.ask.V?.off(); this.chosen.stop(); }
   /** The brain answered a status read. */
-  heard() { this.seenAt = Date.now(); this.misses = 0; }
+  heard(st) { this.seenAt = Date.now(); this.misses = 0; page.heard(st); }
+  /** The start screen's foot: the place's name, and the venue's when one is in use (issue #815). */
+  showPlace() {
+    const venue = this.facts.status?.venue;
+    this.ign.place = this.placeName && venue ? `${this.placeName}, ${venue}` : this.placeName || "";
+  }
   /** No recent answer from the brain (a read failed, or none for a while): ask before a press acts. */
   unsure() { return this.misses > 0 || Date.now() - this.seenAt > LOST_MS; }
   /** lab-os was shut down (or restarts): the hub goes, the microphone closes, the card stays. */
@@ -393,6 +403,7 @@ class Show {
     if (this.exit.mesh.visible) this.exit.paint();
     this.pointer.setTargets(P === "hub" ? [...this.hub.targets(), this.exit.mesh].concat(this.hub.lock ? this.hub.lockLine.mesh : []) : []);
     this.hub.lock = screenLock;
+    this.hub.reloadText = page.message;
     if (P === "hub") this.hub.keepOnActivity(now);
     this.hub.paintLock(now, this.pointer.all());
     tellShowing(P === "hub" ? this.hub.showing : null, !this.screen);
@@ -502,16 +513,35 @@ async function getJSON(url, ms = 6000) {
 }
 async function loadFacts(show) {
   const [hub, hello, st, arm] = await Promise.all([getJSON("/api/hub"), getJSON("/api/greeting"), getJSON("/api/status"), getJSON("/api/arm")]);
-  if (hub?.title) { show.facts.title = hub.title; show.title.text = hub.title; }
+  takeHub(show, hub);
+  if (hello?.text) show.facts.greeting = hello.text;
+  show.facts.status = st; show.facts.arm = arm;
+  if (st) show.heard(st);
+  if (st?.time_ms) show.facts.offset = st.time_ms - Date.now();
+  show.showPlace();
+  if (st) await followVenue(show, st); // it changed before you entered VR
+}
+/** The place's name and the buttons, from /api/hub. */
+function takeHub(show, hub) {
+  if (hub?.title) { show.facts.title = show.hub.facts.title = hub.title; show.title.text = hub.title; }
+  show.placeName = hub?.title || "";
   // a robot plug-in's VR window is a button in VR and AR only (the Raspbot's, quick job 107; issue #477): the screen
   // hub has its page in All Pages
   const own = (hub?.modules || []).map((m) => m.id);
-  show.hub.setModules([...own, ...Object.keys(VR_SCRIPTS).filter((id) => !own.includes(id))]);
-  if (hello?.text) show.facts.greeting = hello.text;
-  show.facts.status = st; show.facts.arm = arm;
-  if (st) show.heard();
-  if (st?.time_ms) show.facts.offset = st.time_ms - Date.now();
-  show.ign.place = hub?.title || "";  // the start screen's foot: the place's name
+  show.hub.changeModules([...own, ...Object.keys(VR_SCRIPTS).filter((id) => !own.includes(id))]);
+}
+/** Another venue (issue #815): its buttons, and whether its look is the one that this page loaded. A read that
+ *  fails is done again at the next status. */
+let following = false;
+async function followVenue(show, st) {
+  if (following || !page.otherVenue(st)) return;
+  following = true;
+  const [hub, look] = await Promise.all([getJSON("/api/hub"), getJSON("/theme.json")]);
+  following = false;
+  if (!hub || !look) return;
+  page.tookVenue(st, look);
+  takeHub(show, hub);
+  show.showPlace();
 }
 async function pollPanels(show) {
   const [project, spend, commits, devices] = await Promise.all([getJSON("/api/project"), getJSON("/api/spend"), getJSON("/api/commits?days=30"), getJSON("/api/live-devices")]);
@@ -526,13 +556,15 @@ async function poll(show) {
   if (show.phase === "hub") show.hub.ask.pollChat(clockNow());
   const [st, arm] = await Promise.all([getJSON("/api/status"), getJSON("/api/arm")]);
   if (show.off) return;
-  if (st) show.heard();
+  if (st) show.heard(st);
   else if (++show.misses >= LOST_READS) return show.turnOff({ lost: true }); // shut down, and this page missed the message
   if (st) show.facts.status = st; else if (show.facts.status) show.facts.status = { ...show.facts.status, assistant: { state: "offline" } };
   if (arm) show.facts.arm = arm;
   show.hub.facts.status = show.facts.status;
+  show.showPlace();
   if (show.facts.status?.persona?.id) show.core.persona(show.facts.status.persona.id); // its own ring set (quick job 159)
   show.hub.ask.setStatus(show.facts.status);
+  if (st) await followVenue(show, st);
 }
 
 /* ---------- pointing in the headset: each controller's (or hand's) ray, B = back ---------- */
@@ -741,6 +773,7 @@ async function init() {
 // asked here, on the page, once (the browser remembers). Only where voice works at the brain.
 async function micButton() {
   const st = await getJSON("/api/status");
+  if (st) page.heard(st); // also when nobody is in VR yet: the brain and the venue of this page (issue #815)
   if (!st?.voice?.available || !window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return;
   const state = await navigator.permissions?.query({ name: "microphone" }).then((p) => p.state).catch(() => "prompt");
   if (state === "granted") return;

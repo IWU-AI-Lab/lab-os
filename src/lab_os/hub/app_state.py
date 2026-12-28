@@ -1,6 +1,7 @@
 """The brain app's shared state: the Brain and the app keys that the hub's parts read."""
 
 import asyncio
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,6 +46,8 @@ class Brain:
     restart_needed: dict = field(default_factory=dict)
     # what the brain runs with: each setting's value when first seen (key → value)
     running: dict | None = None
+    # new at each start: a page sees that another brain answers than when it loaded (issue #815)
+    start_id: str = field(default_factory=lambda: secrets.token_hex(8))
 
     @property
     def hides_settings(self) -> bool:

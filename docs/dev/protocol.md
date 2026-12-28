@@ -250,6 +250,7 @@ Served by `lab-os serve` (`src/lab_os/hub/server.py`; the endpoints of each part
 Polled every 3 s by the hub.
 ```json
 {
+  "start_id": "9f1c2ab04d7e6358",
   "venue": null,
   "visitors": null,
   "persona": {"id": "lab-assistant", "display_name": "Lab Assistant",
@@ -273,7 +274,8 @@ Polled every 3 s by the hub.
 ```
 - `assistant.device` (quick job 58): the screen that has the conversation while the state is `listening`, `thinking` or `speaking` (`""` otherwise, or when that screen has no name). The pages show those three states only when it is their own name; another screen's turn shows as `idle`.
 - `visitors`: `null`, or in visitor mode (quick job 35) `{"cards": [{"say": "Ask me to wave", "ask": "Please wave hello to us"}, {"say": "Open the VR hub", "line": "Put on the headset, then say it"}], "hides_ai_spend": true}`: the "try this" cards that are switched on (`ask`: what tapping the card asks; without it the card is only read), and if the AI spend is hidden now.
-- `venue`: the name of the venue in use, null for the normal values (issue #806). When it changes, the hub reads its buttons, panels and colors again.
+- `start_id`: a random text, new at each start of the brain (issue #815). The hub in VR and AR remembers the first one that it reads after the page loaded. When another one comes, it shows a message with **Reload**: the page can be older than the brain.
+- `venue`: the name of the venue in use, null for the normal values (issue #806). When it changes, the hub reads its buttons, panels and colors again. The hub in VR and AR (it reads the status every 1.5 s) reads its buttons again, and compares the look in `/theme.json` with the one that it loaded (issue #815).
 - `persona`: the chosen persona (`--persona`, `$LAB_OS_PERSONA`, or `place.yaml` with the venue in use; `docs/dev/personas.md`), re-read every time; the designed hub draws `picture`.
 - `internet`: `true` / `false`, or `null` until the first background check (every 30 s) has finished.
 - `ai`: the chat's AI setup (`docs/dev/chat.md`; `setup` is `null` when none is usable), `connected` (`null` until the first check, then `true`/`false`), `paused` (a full sentence when the chat can't answer: no key, budget used up), `problem` (the last failure, a sentence), `busy` (a turn is running).
