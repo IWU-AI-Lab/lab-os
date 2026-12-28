@@ -48,7 +48,7 @@ def _out(status_and_answer) -> dict:
 
 
 def add_system_tools(server: LabServer, app: web.Application) -> None:
-    from lab_os import settings
+    from lab_os import settings, venues
     from lab_os.hub import (  # the buttons' own functions
         hub_devices_api,
         quest_view_api,
@@ -105,16 +105,21 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
     @server.tool(annotations=READ)
     async def list_settings() -> dict:
         """Every setting of ⚙ (not "This device"): its key, label, kind, choices and value now,
-        and what waits for a restart."""
+        what waits for a restart, and the venue in use: the values and your changes are only for
+        it (null: the normal values). Only a person switches or changes a venue."""
         brain = app[hub.BRAIN]
-        sections = await asyncio.to_thread(settings.read, brain.venue.name)
+        sections = await asyncio.to_thread(settings.read)
         fields = [
             {k: f[k] for k in ("key", "label", "kind", "choices", "min", "max", "unit", "value")}
             | {"group": s["title"], "applies": f["applies"]}
             for s in sections
             for f in s["fields"]
         ]
-        return {"settings": fields, "restart_needed": list(brain.restart_needed.values())}
+        return {
+            "venue": venues.name_in_use() or None,
+            "settings": fields,
+            "restart_needed": list(brain.restart_needed.values()),
+        }
 
     @server.tool(annotations=ACT)
     async def change_setting(key: str, value: bool | int | float | str | list[str]) -> dict:
@@ -217,8 +222,8 @@ def add_system_tools(server: LabServer, app: web.Application) -> None:
     @server.tool(annotations=ACT)
     def teleop_mode(mode: str) -> dict:
         """Arm Control's hand → arm mode, like the Arm Control page's choice: "relative" (the
-        hand's moves move the arm) or "one_to_one" (1:1: the arm follows the hand, where the venue
-        allows it). A change drops the clutch: the person grips again to move."""
+        hand's moves move the arm) or "one_to_one" (1:1: the arm follows the hand, where Arm
+        Control 1:1 is on). A change drops the clutch: the person grips again to move."""
         try:
             handle_message(app, {"type": "set_mode", "mode": str(mode)}, changes=asker_drives)
         except ValueError as e:

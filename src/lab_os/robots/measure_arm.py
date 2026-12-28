@@ -7,7 +7,7 @@ each. The command fits two numbers so that the model's jaw tips are where you pu
 - `shoulder_lift`'s offset (degrees added to its reading; so101-white: -4.7). Its error grows with
   the reach, so you need points near the base and far out.
 - `table_z_cm`: the table's height in the arm's own numbers (0 = the bottom of its base).
-With both right, the floor (the venue's `min_z_cm`, from the table) is the same for every arm: the
+With both right, the floor (place.yaml's `min_z_cm`, from the table) is the same for every arm: the
 jaw tips stop 0.2 cm above the table. It then writes them to config/devices.yaml, if you say yes.
 """
 

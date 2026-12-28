@@ -3,12 +3,13 @@
 Two values for each physical robot, both a fraction of its own top speed (the pages say percent):
 - **Speed**: how fast it goes now. Its controller keeps it (`RobotSpeed`; the arms' `TeleopLoop`).
 - **Max Speed**: the highest that its Speed can be, for a person and for an AI. 1.0 until a person
-  changes it. Kept for each venue and robot in the place's `local/speed.yaml`.
+  changes it. Kept for each robot in the place's `local/speed.yaml`, or in the venue in use, when it
+  is different there (issue #806).
 
-One **Master Max Speed** (`master_max_speed` in place.yaml, ⚙ → Robots) limits every robot, in every
-venue. A robot's limit is the lower of the two, never their product. A lower limit takes Speed down
-at once; a higher one never raises Speed. One physical robot with two names (raspbot1-ros is
-raspbot1 through ROS 2) has one Max Speed, as it has one STOP (`MARKS.body`). `LIMITS` keeps the
+One **Master Max Speed** (`master_max_speed` in place.yaml, ⚙ → Robots) limits every robot. A
+robot's limit is the lower of the two, never their product. A lower limit takes Speed down at once;
+a higher one never raises Speed. One physical robot with two names (raspbot1-ros is raspbot1 through
+ROS 2) has one Max Speed, as it has one STOP (`MARKS.body`). `LIMITS` keeps the
 limits for the whole brain, as `lab_os.stops.MARKS` keeps the STOPs. The pages' and AI tools' part:
 `lab_os.speed_desk`.
 """
@@ -18,21 +19,15 @@ import math
 import weakref
 from collections.abc import Callable
 
-import yaml
-
 from lab_os import config
 from lab_os.stops import MARKS
 
 log = logging.getLogger(__name__)
 
-FILE = "speed.yaml"  # in the place's local/
+FILE = "speed.yaml"  # in the place's local/: `max_speed`, a robot's name → percent (else 100)
 MASTER = "master_max_speed"  # in place.yaml, in percent
 LOWEST_LIMIT = 0.01
 START_SPEED = 0.5  # a robot's Speed when the brain starts, if nothing else says it
-HEAD = (
-    "# Each robot's Max Speed in each venue, in percent (issue #776). The brain writes this file\n"
-    "# when a person or an AI changes Max Speed. A robot that is not here has 100.\n"
-)
 
 
 def finite(value) -> float:
@@ -61,13 +56,12 @@ def _from_file(value, where: str) -> float:
 
 
 class SpeedLimits:
-    """Each robot's Max Speed in the venue now, and the Master Max Speed."""
+    """Each robot's Max Speed, and the Master Max Speed, as they are valid now."""
 
     def __init__(self) -> None:
-        self.venue = ""
         self._loaded = False
         self._master = 1.0
-        self._max: dict[str, dict[str, float]] = {}  # venue → robot → its Max Speed
+        self._max: dict[str, float] = {}  # robot → its Max Speed
         self._watchers: list[weakref.WeakMethod] = []
 
     # ---------- the values ----------
@@ -78,9 +72,9 @@ class SpeedLimits:
         return self._master
 
     def own(self, robot: str) -> float:
-        """The robot's own Max Speed in this venue."""
+        """The robot's own Max Speed."""
         self._load_once()
-        return self._max.get(self.venue, {}).get(MARKS.body(robot), 1.0)
+        return self._max.get(MARKS.body(robot), 1.0)
 
     def limit(self, robot: str) -> float:
         """The highest that the robot's Speed can be now."""
@@ -105,13 +99,19 @@ class SpeedLimits:
     # ---------- the changes ----------
 
     def set_max(self, robot: str, value: float) -> float:
-        """The robot's own Max Speed in this venue: valid at once, and kept for the next start."""
+        """The robot's own Max Speed: valid at once, and kept for the next start (in a venue: only
+        there)."""
+        from lab_os import settings
+
         self._load_once()
-        value = as_limit(value)
-        self._max.setdefault(self.venue, {})[MARKS.body(robot)] = value
+        value, robot = as_limit(value), MARKS.body(robot)
+        self._max[robot] = value
         self._tell()
         log.info("%s: Max Speed is %g %%", robot, percent(value))
-        self._save()
+        try:
+            settings.save_value("speed", (config.MAX_SPEED, robot), percent(value), default=100)
+        except (OSError, config.ConfigError) as e:  # valid now; the next start has the old one
+            log.warning("cannot save the Max Speed of %s: %s", robot, e)
         return value
 
     def set_master(self, value: float) -> float:
@@ -122,57 +122,36 @@ class SpeedLimits:
         log.info("Master Max Speed is %g %%", percent(self._master))
         return self._master
 
-    def use_venue(self, venue: str) -> None:
-        """Another venue has its own Max Speeds."""
-        self._load_once()
-        self.venue = venue
-        self._tell()
-
-    def adopt_old(self, robot: str, value: float, venues: list[str]) -> bool:
-        """A Max Speed from before there was one for each venue: the robot's own in each venue where
-        nobody changed it since. False: it is not saved."""
-        self._load_once()
-        for venue in venues:
-            self._max.setdefault(venue, {}).setdefault(MARKS.body(robot), as_limit(value))
-        self._tell()
-        return self._save()
-
     # ---------- the files ----------
 
-    def load(self, venue: str) -> None:
-        """Read the files (the brain's start). ConfigError names a wrong value: a limit that a
-        person set must not go away without a word."""
+    def read(self) -> tuple[float, dict[str, float]]:
+        """The Master Max Speed and each robot's Max Speed in the files. ConfigError names a wrong
+        value: a limit that a person set must not go away without a word."""
         master = config.load_yaml("place.yaml").get(MASTER)
-        kept = config.load_yaml(FILE).get("max_speed") or {}
-        if not isinstance(kept, dict) or not all(isinstance(v or {}, dict) for v in kept.values()):
-            raise config.ConfigError(f"{FILE}: max_speed must have a section for each venue")
-        self._master = 1.0 if master is None else _from_file(master, f"place.yaml: {MASTER}")
-        self._max = {
-            str(name): {
-                str(robot): _from_file(value, f"{FILE}: max_speed.{name}.{robot}")
-                for robot, value in (robots or {}).items()
-            }
-            for name, robots in kept.items()
-        }
-        self.venue, self._loaded = venue, True
+        kept = config.load_yaml(FILE).get(config.MAX_SPEED) or {}
+        if not isinstance(kept, dict):
+            raise config.ConfigError(f"{config.MAX_SPEED} must hold `robot: percent` lines")
+        return (
+            1.0 if master is None else _from_file(master, f"place.yaml: {MASTER}"),
+            {
+                str(robot): _from_file(value, f"{config.MAX_SPEED}.{robot}")
+                for robot, value in kept.items()
+                if value is not None
+            },
+        )
+
+    def use(self, values: tuple[float, dict[str, float]]) -> None:
+        """These limits (of `read`) are valid from now on, all at once."""
+        master, own = values
+        self._master, self._max, self._loaded = master, dict(own), True
         self._tell()
+
+    def load(self) -> None:
+        self.use(self.read())
 
     def _load_once(self) -> None:
         if not self._loaded:
-            self.load(self.venue)
-
-    def _save(self) -> bool:
-        path = config.local_dir() / FILE
-        tmp = path.with_suffix(".tmp")
-        data = {v: {r: percent(m) for r, m in robots.items()} for v, robots in self._max.items()}
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(HEAD + yaml.safe_dump({"max_speed": data}))
-            tmp.replace(path)
-        except OSError as e:  # the new limit is valid; the next start has the old one
-            log.warning("cannot save Max Speed in %s: %s", path, e)
-            return False
-        return True
+            self.load()
 
     # ---------- the controllers ----------
 

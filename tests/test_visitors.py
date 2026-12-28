@@ -13,18 +13,18 @@ from aiohttp import web
 from test_chat import setup_for
 from test_voice import key  # noqa: F401 (a fixture)
 
-from lab_os import config, settings
+from lab_os import config, settings, venues
 from lab_os.ai.assistant import Assistant
 from lab_os.ai.chat import Conversation
 from lab_os.ai.spend import SpendLog
 from lab_os.devices import Device, Registry
 from lab_os.hub import chat_api, settings_api
 from lab_os.hub import server as hub_server
-from lab_os.hub.app_state import TOOLS_PROJECT
 from lab_os.hub.live import LIVE_MODE
 from lab_os.hub.server import TOOLS, create_brain_app, lab_status
 from lab_os.hub.visitors import EXIT, START, WAVE, robots_here, spoken_name
 from lab_os.kinematics import kinematics_for
+from lab_os.motion_rules import MotionRules, load_rules
 from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.robots.fake import FakeArm
@@ -32,7 +32,6 @@ from lab_os.speeds import LIMITS
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.teleop.server import CONTROL, MOTION_ALLOWED
 from lab_os.tools.robot import Refused, RobotTools, load_gestures, load_poses
-from lab_os.venues import Venue, load_venue
 
 FAST = {"deg_per_s": 900}
 
@@ -79,7 +78,7 @@ def test_a_file_that_cannot_be_read_shows_visitors_nothing_private():
 
 def test_settings_have_a_switch_for_each_card_with_its_words():
     def switches() -> dict:
-        lab = next(s for s in settings.read("lab") if s["id"] == "lab")
+        lab = next(s for s in settings.read() if s["id"] == "lab")
         own = [f for f in lab["fields"] if f["key"].startswith("place:visitor_mode.")]
         assert lab["fields"][: len(own)] == own  # together, first in The Lab
         assert all(f["kind"] == "bool" for f in own)
@@ -92,9 +91,9 @@ def test_settings_have_a_switch_for_each_card_with_its_words():
         'visitor_mode: {cards: {table: {say: "What is on the table?"}, broken: {ask: "Hm?"}}}\n'
     )
     assert switches() == lab | {"What is on the table?": True}
-    settings.write("place:visitor_mode.cards.table.show", False, "lab")
+    settings.write("place:visitor_mode.cards.table.show", False)
     assert switches()["What is on the table?"] is False
-    assert settings.reset("place:visitor_mode.cards.table.show", "lab") is True
+    assert settings.reset("place:visitor_mode.cards.table.show") is True
 
 
 # ---------- the wave on the fake arm ----------
@@ -106,7 +105,7 @@ async def rig():
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
     task = asyncio.create_task(loop.run())
-    v = Venue("test", ("fake-arm",), True, ai_tools=FAST)
+    v = MotionRules(("fake-arm",), True, ai_tools=FAST)
     yield RobotTools(loop, v, {"ws": None})
     task.cancel()
 
@@ -158,7 +157,7 @@ async def test_the_wave_keeps_the_safety_rules(rig):
 def test_every_gesture_stays_inside_the_limits_and_above_the_floor():
     arm = FakeArm()
     kin = kinematics_for(arm.model)
-    floor = load_venue("lab").floor_cm
+    floor = load_rules().floor_cm
     poses = load_poses()
     for model, gestures in load_gestures().items():
         for name, g in gestures.items():
@@ -222,7 +221,7 @@ async def hub(aiohttp_server, aiohttp_client, tmp_path, key, monkeypatch):  # no
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    app = create_brain_app(loop, load_venue("lab"), internet=None, chat=chat)
+    app = create_brain_app(loop, load_rules(), internet=None, chat=chat)
     return app, await aiohttp_client(app), script, seen
 
 
@@ -270,7 +269,7 @@ async def test_the_ai_starts_visitor_mode_and_welcomes_them(hub):
     assert answer(events) == "Welcome to the AI Comp Lab!"
     assert app[hub_server.BRAIN].chat.take_say() == "Welcome to the AI Comp Lab!"  # typed: speak it
     st = await (await client.get("/api/status")).json()
-    assert st["venue"] == "lab" and st["visitors"]["cards"][0]["say"] == "Ask me to wave"
+    assert st["venue"] is None and st["visitors"]["cards"][0]["say"] == "Ask me to wave"
     assert not (await (await client.get("/api/spend")).json())["available"]
     s = await (await client.get("/api/settings")).json()
     assert s["sections"] == [] and s["visitor_mode"] == {"on": True, "hides": True, "here": True}
@@ -357,14 +356,14 @@ async def test_nothing_about_a_robot_changes(aiohttp_client):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), one_to_one=False)
     loop.mapper.config.floor_m = 0.031
-    venue = replace(
-        load_venue("lab"),
+    rules = replace(
+        load_rules(),
         motion_allowed=False,
         one_to_one=False,
         ai_tools={"max_joint_change_deg": 7, "max_move_cm": 3, "min_z_cm": 2.5},
     )
     car = RaspbotDesk(FakeRaspbot(name="raspbot1"))
-    app = create_brain_app(loop, venue, internet=None, robots={"raspbot": [car]})
+    app = create_brain_app(loop, rules, internet=None, robots={"raspbot": [car]})
     client = await aiohttp_client(app)
     LIMITS.set_master(0.9)
     LIMITS.set_max("raspbot1", 0.4)
@@ -375,12 +374,12 @@ async def test_nothing_about_a_robot_changes(aiohttp_client):
         brain, tools = app[hub_server.BRAIN], app[TOOLS].right
         st = await get(client, "/api/status")
         return {
-            "venue": (st["venue"], brain.venue, tools.venue, app[TOOLS_PROJECT].venue),
-            "speeds": (LIMITS.venue, LIMITS.master, LIMITS.own("raspbot1"), LIMITS.own(arm.name)),
+            "rules": (st["venue"], brain.rules, tools.rules),
+            "speeds": (LIMITS.master, LIMITS.own("raspbot1"), LIMITS.own(arm.name)),
             "limits": (car.limit, loop.limit, loop.speed_scale),
             "motion": app[MOTION_ALLOWED](),
             "one_to_one": (loop.one_to_one, loop.modes()),
-            "floor": (loop.mapper.config.floor_m, tools.venue.floor_cm),
+            "floor": (loop.mapper.config.floor_m, tools.rules.floor_cm),
             "each move": tools.limits,
             "ai mode": PERMISSIONS.own(arm.name),
             "assistant": (st["persona"], st["voice"]["wake"]),
@@ -396,16 +395,17 @@ async def test_nothing_about_a_robot_changes(aiohttp_client):
 
 
 async def test_any_place_any_venue_and_any_arm(aiohttp_client, tmp_path):
-    """A place with no cards, a venue with another name, and an arm that is not in the venue."""
+    """A place with no cards, in a venue, and an arm that is not one of its arms."""
     config.use(config.new_place(tmp_path / "home"))
+    config.use_venue(venues.save_as("Garage"))
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    app = create_brain_app(loop, Venue("garage", ("so101-white",), True), internet=None)
+    app = create_brain_app(loop, MotionRules(("so101-white",), True), internet=None)
     client = await aiohttp_client(app)
     await start(client)
     st = await get(client, "/api/status")
-    assert st["venue"] == "garage"
+    assert st["venue"] == "Garage"
     assert st["visitors"] == {"cards": [], "hides_ai_spend": True}
     assert "cards_on_screen" not in settings_api._facts(app)  # the welcome names none
 
@@ -415,7 +415,7 @@ async def test_a_restart_ends_it(hub, aiohttp_client):
     await start(client)
     again = await aiohttp_client(
         create_brain_app(
-            TeleopLoop(arm=FakeArm(), inputs=InputState()), load_venue("lab"), internet=None
+            TeleopLoop(arm=FakeArm(), inputs=InputState()), load_rules(), internet=None
         )
     )
     assert (await get(again, "/api/status"))["visitors"] is None
@@ -468,9 +468,8 @@ async def test_hide_ai_spend(hub):
 
 async def test_a_locked_limit_stays_on_in_visitor_mode(hub):
     app, client, *_ = hub
-    (config.local_dir() / "venues").mkdir(exist_ok=True)
-    (config.local_dir() / "venues" / "lab.yaml").write_text("limits_locked: true\n")
+    settings.write_value("place", "limits_locked", True)
     settings.write("place:visitor_mode.hide_settings", False)
     await start(client)
-    resp = await client.post("/api/settings", json={"key": "venue:limits.floor", "value": False})
+    resp = await client.post("/api/settings", json={"key": "place:limits.floor", "value": False})
     assert resp.status == 400 and "limits_locked: true" in (await resp.json())["message"]

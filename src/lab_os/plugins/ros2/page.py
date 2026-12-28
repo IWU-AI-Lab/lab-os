@@ -15,7 +15,7 @@ More than one robot (issue #781): `?robot=<name>` in each address says which one
 
 Who may drive: the same rule as the Raspbot. A page on this computer, or on a screen that may drive
 this robot, drives the real robot; any other page watches. An open page follows a change of
-May drive at once (issue #624). While the venue does not permit motion, no page drives.
+May drive at once (issue #624). While Robots May Move is off, no page drives.
 The fake robot may be driven from anywhere. STOP and Resume come over /ws, as from every page
 (`lab_os.stop_desk`, issue #750).
 """

@@ -298,7 +298,7 @@ def test_the_setting_for_the_number():
     f = settings.find(key)
     assert (f.min, f.max, f.default) == (1, 8, 3)
     assert "cost more" in f.help and config.ai_tasks()["pictures"] == 3
-    settings.write(key, 6, "lab")
+    settings.write(key, 6)
     assert config.ai_tasks()["pictures"] == 6
     for wrong, right in (("0", 1), ("99", 8), ("many", 3), (".inf", 3)):
         (config.local_dir() / "place.yaml").write_text(f"ai_tasks:\n  pictures: {wrong}\n")

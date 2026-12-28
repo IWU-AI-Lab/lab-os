@@ -106,7 +106,7 @@ async function pollCalls() {
       $("#add-cmd").textContent = `claude mcp add --transport http lab-os ${d.mcp}`;
     } else setPill("#c-tools", "Off", "off");
     const moves = movesStatus(d.motion_allowed, d.may_drive);  // issue #695: two facts, two chips
-    setPill("#c-motion", ...moves.venue);
+    setPill("#c-motion", ...moves.robots);
     setPill("#c-screen", ...moves.screen);
     const ctl = { ai: ["The AI, moving", "on"], teleop: ["Arm Control", "warn"], free: ["Free", "off"] }[d.control] || [cap(d.control), "off"];
     setPill("#c-control", ...ctl);

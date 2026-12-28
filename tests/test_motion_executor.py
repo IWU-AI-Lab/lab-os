@@ -13,6 +13,7 @@ import pytest
 
 from lab_os.asker import AI_TOOL, PROGRAM_RUN, Asker
 from lab_os.kinematics import IK_JOINTS, _exact_task, _task, so101_kinematics, solve_ik
+from lab_os.motion_rules import MotionRules
 from lab_os.permissions import PERMISSIONS, READ_ONLY
 from lab_os.plugins.so101.driver import SO101Arm
 from lab_os.robots import simulated
@@ -25,7 +26,6 @@ from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools import robot
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.robot import Refused, RobotTools
-from lab_os.venues import Venue
 
 SPEED = 30.0  # °/s: the lab's AI moves
 
@@ -258,8 +258,8 @@ async def rig(tmp_path):
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=0.5)
     task = asyncio.create_task(loop.run())
-    venue = Venue("test", ("fake-arm",), True, 1.0)
-    tools = RobotTools(loop, venue, {"ws": None}, calls=CallLog(tmp_path / "calls.jsonl"))
+    rules = MotionRules(("fake-arm",), True)
+    tools = RobotTools(loop, rules, {"ws": None}, calls=CallLog(tmp_path / "calls.jsonl"))
     tools.sent = []
     move = arm.move_joints
 

@@ -27,6 +27,7 @@ from lab_os.ai.spend import SpendLog
 from lab_os.devices import Device, Registry
 from lab_os.hub import arm_desk, chat_api
 from lab_os.hub.server import AI_TASK, ARMS, BRAIN, TOOLS, create_brain_app
+from lab_os.motion_rules import MotionRules
 from lab_os.permissions import (
     ALL_ROBOTS,
     ASK,
@@ -42,7 +43,6 @@ from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.so101 import training
 from lab_os.stops import AI, ALL, MARKS
 from lab_os.teleop import server as srv
-from lab_os.venues import Venue
 
 HERE = "127.0.0.1"  # the test client's address: "another screen" once is_local says no
 ARM, CAR = "fake-arm", "fake-raspbot"
@@ -581,7 +581,7 @@ async def assistant(aiohttp_server, aiohttp_client, tmp_path, key):
     arm = make_app()[ARMS].right.arm
     app = create_brain_app(
         srv.TeleopLoop(arm=arm, inputs=make_app()[ARMS].right.inputs),
-        Venue("v", (ARM,), True),
+        MotionRules((ARM,), True),
         chat=chat,
         robots={"raspbot": [RaspbotDesk(FakeRaspbot(distance_mm=1000))]},
     )
@@ -696,13 +696,13 @@ async def test_the_trained_policy_does_not_start_in_read_only(lab, ai_modes, mon
     assert said.startswith("Not started.") and "Read-only" in said
 
 
-async def test_the_venue_wins_over_each_mode(aiohttp_client, ai_modes):
-    app = make_app(venue=Venue("still", (ARM,), False))
+async def test_robots_may_move_wins_over_each_mode(aiohttp_client, ai_modes):
+    app = make_app(rules=MotionRules((ARM,), False))
     await aiohttp_client(app)
     claude = as_client(app[BRAIN].chat.tools.server, "s1")
     for mode in (AUTO, ASK):
         ai_modes.set_mode(ARM, mode)
-        with pytest.raises(Exception, match="motion"):
+        with pytest.raises(Exception, match="Robots May Move is off"):
             await claude("move_joints", **TURN)
         assert not ai_modes.questions
 

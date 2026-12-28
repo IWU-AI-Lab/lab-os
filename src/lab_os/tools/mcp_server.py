@@ -207,6 +207,7 @@ class LabServer(MCPServer):
         self.robot_of: Callable[[str, dict], str] = lambda _tool, _args: ""
         # each plug-in's tool → the plug-in's title and the names of all its robots (issue #781)
         self.plugin_tools: dict[str, tuple[str, list[str]]] = {}
+        self.moving = 0  # the move tools' calls that run now, after a person's yes (issue #806)
         self.clients: dict[str, AiRequest] = {}  # each MCP session → what a person permitted it
 
     def check_stop(self, tool: str, args: dict, robot: str = "") -> None:
@@ -266,7 +267,11 @@ class LabServer(MCPServer):
         with ai_request(self._request(session, context, goal)), MARKS.request():
             if robot:  # a program asks for each robot that it moves
                 await self.permit(name, arguments, robot)
-            return await super().call_tool(name, arguments, context)
+            self.moving += moves
+            try:
+                return await super().call_tool(name, arguments, context)
+            finally:
+                self.moving -= moves
 
 
 def create_mcp_server(
@@ -327,7 +332,7 @@ def create_mcp_server(
     async def arm_status(arm: str | None = None) -> dict:
         """The arm right now: connected?, joint angles (degrees), gripper opening (%), gripper
         position (cm) and tool angle, joint limits, who has control (free / teleop / ai), whether
-        it's held still, whether this venue allows motion, the per-call limits, and the robot's
+        it's held still, whether robots may move, the per-call limits, and the robot's
         profile: "robot", "skills" (the move tools it has; others are refused), "reach_cm"
         and "cameras". `arm`: its lab-os name (not needed when one arm is connected)."""
         return await run("arm_status", arm=arm)
@@ -689,7 +694,7 @@ def add_project_tools(server: MCPServer, project: ProjectTools, calls) -> None:
     @server.tool(annotations=READ)
     def list_devices() -> dict:
         """The place's devices (config): name, kind, off limits, borrowed (another project's:
-        usable, but never set up or recalibrated by lab-os), active in this venue, notes. With
+        usable, but never set up or recalibrated by lab-os), active, notes. With
         the brain running, also what is connected now: `connected` for each device,
         `motor_power` for the arms the brain drives, `other_connected` (devices the config
         doesn't know) and `screens` (the hub open). Use it for "which devices are connected"."""

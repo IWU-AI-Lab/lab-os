@@ -1452,3 +1452,11 @@ The VR Raspbot window moved only when you held the grip. On the Quest, a tracked
 ### 2026-12-27 — Arm Control in a headset has control before anybody drives (issue #795)
 **What:** The headset sends `xr_input` in each frame from the moment Arm Control opens, so the brain gives it control at once. A check "who has control" alone says that a person drives while nobody holds the grip.
 **Fix:** `driven_robots` in `teleop/server.py` counts an arm as driven while a grip or a key is held in the newest input of the page that has control. A plug-in robot's `Desk` has a driver only while a button or a stick is held, so there the driver is enough.
+
+### 2026-12-27 — A question that another part ends lost its reason (issue #806)
+**What:** `Permissions._question` looks at its question every 50 ms and writes `q.why` new each time, also when it was set from outside. A switch of the venue set the reason, the next look replaced it with "", and the AI waited the full 60 seconds.
+**Fix:** the loop looks only while `q.why` is empty. Code that ends a question from outside sets `q.why`, and that is enough.
+
+### 2026-12-27 — A half-moved settings file can be looser than both the old and the new one (issue #806)
+**What:** the old venue model had the place's own file and the changes in `local/` on top of it. When a move deletes the file in `local/` first and the power goes, the next start finds only the place's own file, and its values (for example `motion_allowed: true`) win over the moved `false`.
+**Fix:** put the lower file away first, then the one on top. `tests/test_old_venues.py` stops the move after each write and each delete.

@@ -15,7 +15,7 @@ from headless import launch
 from mcp import Client
 from robots_of import the_car, the_ros2
 from test_ai_task import call, ended, scripted, setup_for, task_app
-from test_hub_server import VENUE, make_app
+from test_hub_server import RULES, make_app
 from test_robot_tools import _free_port
 from test_ros2_plugin import until
 from test_speak_a_goal import brain  # noqa: F401 (a fixture)
@@ -760,7 +760,7 @@ async def test_one_button_stops_both_arms_and_the_keyboard_stops_the_pages_robot
         arm.connect()
         loops.append(TeleopLoop(arm=arm, inputs=inputs))
     on = plugins.active(Registry({}), ["raspbot"])
-    app = create_brain_app(Arms(*loops), VENUE, internet=None, plugins=on)
+    app = create_brain_app(Arms(*loops), RULES, internet=None, plugins=on)
     server = await aiohttp_server(app)
     p, browser = await launch("--enable-unsafe-swiftshader")
     try:

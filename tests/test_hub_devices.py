@@ -341,9 +341,9 @@ def fake_brain(monkeypatch):
     server.server_close()
 
 
-REAL = b'{"venue": "lab", "simulated": false}'
-SIMULATED = b'{"venue": "lab", "simulated": true}'
-OLDER = b'{"venue": "lab"}'  # a version from before the test mode: treated as real
+REAL = b'{"venue": null, "simulated": false}'
+SIMULATED = b'{"venue": null, "simulated": true}'
+OLDER = b'{"venue": null}'  # a version from before the test mode: treated as real
 
 
 @pytest.mark.parametrize(

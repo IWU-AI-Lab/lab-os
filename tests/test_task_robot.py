@@ -7,7 +7,7 @@ import fake_claude
 import pytest
 from test_ai_task import call, ended, scripted, setup_for, started  # noqa: F401 (a fixture)
 from test_claude_code_task import CODE
-from test_hub_server import VENUE
+from test_hub_server import RULES
 from test_two_arms import two_arms
 
 from lab_os import config, plugins
@@ -30,7 +30,7 @@ def lab(started):  # noqa: F811
         right, _ = two_arms()
         # without the fake ROS 2 robot: it turns too, so the Raspbot would not be the only car
         on = [p for p in plugins.active() if p.name != "ros2"]
-        app = create_brain_app(right, VENUE, internet=None, plugins=on, **kw)
+        app = create_brain_app(right, RULES, internet=None, plugins=on, **kw)
         await started(app)
         return app
 

@@ -8,15 +8,16 @@ import shutil
 import pytest
 from robots_of import the_car
 
-from lab_os import REPO_ROOT, camera_feed, config, devices, simulation
+from lab_os import REPO_ROOT, camera_feed, config, devices, settings, simulation, venues
 from lab_os.hub import live_devices_api, room, server
 from lab_os.hub.hub_devices import HUB_DEVICES, HubDevices, NoPage
 from lab_os.hub.live_devices import SeenStore
+from lab_os.motion_rules import load_rules
 from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.arms import Arms
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.venues import load_venue
+from lab_os.theme import load_theme
 
 WEB = REPO_ROOT / "src" / "lab_os"
 
@@ -28,7 +29,6 @@ def lab(tmp_path):
     folder.mkdir()
     for name in ("place.yaml", "devices.yaml", "room.yaml"):
         shutil.copyfile(REPO_ROOT / "config" / name, folder / name)
-    shutil.copytree(REPO_ROOT / "config" / "venues", folder / "venues")
     config.use(folder)
     return folder
 
@@ -47,7 +47,7 @@ def brain(sim_folder):
     arms = Arms(loop, TeleopLoop(arm=green, inputs=InputState()))
     return server.create_brain_app(
         arms,
-        load_venue(),
+        load_rules(),
         internet=None,
         seen_devices=SeenStore(lambda: sim_folder / "seen.yaml"),
         robots={"raspbot": raspbot.from_registry(devices.load_registry())},
@@ -177,7 +177,7 @@ async def test_the_tab_takes_the_screen_over_and_shows_what_it_showed(sim, aioht
 async def test_the_page_is_only_in_the_test_mode(lab, aiohttp_client):
     arm = FakeArm()
     arm.connect()
-    app = server.create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), load_venue())
+    app = server.create_brain_app(TeleopLoop(arm=arm, inputs=InputState()), load_rules())
     client = await aiohttp_client(app)
     assert (await client.get("/simulation")).status == 404
     pages = (await (await client.get("/api/hub")).json())["pages"]
@@ -270,3 +270,15 @@ def test_the_pages_have_the_fake_microphone_and_speaker():
     assert 'get("sim-window")' in device
     cc = (WEB / "hub" / "web" / "command-center.js").read_text()
     assert 'sub: d.simulated ? "Simulated"' in cc
+
+
+async def test_reset_in_a_venue_that_is_only_in_the_test_mode(sim, aiohttp_client):
+    """Issue #806: Reset deletes that venue's file, so the brain goes back to the normal values."""
+    client = await aiohttp_client(brain(sim))
+    r = await client.post("/api/venues/save-as", json={"name": "Only a Test"})
+    assert (await r.json())["ok"], await r.text()
+    settings.write("theme:clock", "12h")
+    r = await client.post("/api/simulation/reset")
+    assert r.status == 200, await r.text()
+    assert config.venue() == "" and venues.ids() == [] and load_theme()["clock"] == "24h"
+    assert (await (await client.get("/api/status")).json())["venue"] is None

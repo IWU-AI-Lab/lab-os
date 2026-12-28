@@ -5,7 +5,7 @@ In a real browser (`headless.py`): the test measures each text as drawn."""
 
 import pytest
 from headless import launch
-from test_hub_server import VENUE
+from test_hub_server import RULES
 from test_xr_start import ARGS, SHOW
 
 from lab_os import plugins as robot_plugins
@@ -67,7 +67,7 @@ def stop_app(names, model="so101", stop_failed=True):
         assert each.stop_failed == stop_failed
     on = robot_plugins.active(Registry(), ["so101", "xarm", "raspbot"])
     robots = {"raspbot": [RaspbotDesk(FakeRaspbot())]}
-    return create_brain_app(arms, VENUE, internet=None, plugins=on, robots=robots)
+    return create_brain_app(arms, RULES, internet=None, plugins=on, robots=robots)
 
 
 async def open_window(browser, port, module, size=(320, 240)):

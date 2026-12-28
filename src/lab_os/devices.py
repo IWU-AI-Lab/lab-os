@@ -253,7 +253,7 @@ def plugged_in_arms(
     registry: Registry, active: list[str] | tuple[str, ...], borrowed: bool = False
 ) -> list[str]:
     """The arms plugged in now that `lab-os serve` may take without being told (quick job 61), in
-    devices.yaml's order: active in the venue, not off limits, and not borrowed (the green set).
+    devices.yaml's order: in `active_devices` (place.yaml), not off limits, and not borrowed.
     `borrowed=True`: only the borrowed ones (the green set as the left arm beside another one, the
     builder 2026-11-21; never alone). Each plug-in says which of its arms are there
     (`RobotPlugin.arm_plugged_in`; default: a serial port). In the test mode: every arm that is not

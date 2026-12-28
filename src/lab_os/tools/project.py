@@ -16,7 +16,8 @@ from pathlib import Path
 
 from lab_os.devices import Registry, load_registry
 from lab_os.hub.project import project_summary
-from lab_os.venues import Venue
+from lab_os.motion_rules import load_rules
+from lab_os.venues import name_in_use
 
 TOP_DOCS = ("README.md", "CHANGELOG.md", "SAFETY.md", "AGENTS.md")
 MAX_CHARS = 12_000  # one doc or section per call (the AI pays per token)
@@ -75,11 +76,9 @@ class ProjectTools:
     def __init__(
         self,
         repo: Path,
-        venue: Venue | None = None,
         registry: Callable[[], Registry] = load_registry,
     ):
         self.repo = repo
-        self.venue = venue
         self._registry = registry
         # the brain's live device list (quick job 109), set by the brain; None elsewhere
         self.live: Callable[[], list[dict]] | None = None
@@ -205,11 +204,12 @@ class ProjectTools:
 
     def list_devices(self) -> dict:
         """The place's device list: name, kind, off limits, borrowed (another project's, drivable
-        with AGENTS.md's rules), active in this venue, notes. In the brain (quick job 109), also
-        what is connected now (the live list, looked at every 2 s): `connected` for each device,
-        `motor_power` for the arms the brain drives, `other_connected` for the USB devices and
-        cameras devices.yaml doesn't know, and `screens` with the hub open."""
-        active = set(self.venue.active_devices) if self.venue else set()
+        with AGENTS.md's rules), active (the brain may open it: `active_devices`), notes. In the
+        brain (quick job 109), also what is connected now (the live list, looked at every 2 s):
+        `connected` for each device, `motor_power` for the arms the brain drives, `other_connected`
+        for the USB devices and cameras devices.yaml doesn't know, and `screens` with the hub
+        open."""
+        active = set(load_rules().active_devices)
         live = self.live() if self.live else None
         now = {d["name"]: d for d in live or () if d["connected"]}
         devices = []
@@ -219,7 +219,7 @@ class ProjectTools:
                 "kind": d.kind,
                 "off_limits": d.off_limits,
                 "borrowed": d.borrowed,
-                "active_in_venue": d.name in active,
+                "active": d.name in active,
                 "notes": " ".join(d.notes.split()),
             }
             if live is not None and d.kind != "fake":
@@ -232,7 +232,7 @@ class ProjectTools:
                     if here.get("problem"):
                         entry["problem"] = here["problem"]
             devices.append(entry)
-        out = {"venue": self.venue.name if self.venue else None, "devices": devices}
+        out = {"venue": name_in_use() or None, "devices": devices}
         if live is not None:
             out["other_connected"] = [
                 {"name": d["name"], "kind": d["kind"], "what": d.get("what", "")}

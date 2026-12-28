@@ -1,5 +1,5 @@
 """The robot tools' rules (lab_os.tools.robot): the numbers every move keeps, the
-refusal, the venue's per-call limits, and the named poses and gestures.
+refusal, the per-call limits, and the named poses and gestures.
 """
 
 import contextvars
@@ -11,8 +11,8 @@ from pathlib import Path
 import yaml
 
 from lab_os import config
+from lab_os.motion_rules import MotionRules
 from lab_os.tools import pose_view as pv
-from lab_os.venues import Venue
 
 log = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class AiLimits:
-    """Per-call limits, from the venue's `ai_tools` section (config/venues/)."""
+    """Per-call limits, from place.yaml's `ai_tools` section."""
 
     max_joint_change_deg: float = 30.0
     max_move_cm: float = 10.0
@@ -78,14 +78,14 @@ class AiLimits:
     deg_per_s: float = 60.0  # the fastest joint's speed at Speed 100 %
 
     @classmethod
-    def from_venue(cls, venue: Venue) -> "AiLimits":
+    def from_rules(cls, rules: MotionRules) -> "AiLimits":
         known = {f.name for f in fields(cls)}
-        for key in set(venue.ai_tools) - known:
-            log.warning("venue %s: unknown ai_tools setting %r (ignored)", venue.name, key)
-        limits = cls(**{k: float(v) for k, v in venue.ai_tools.items() if k in known})
-        if not venue.per_move_limit:  # switched off in the venue (Settings → Robots)
+        for key in set(rules.ai_tools) - known:
+            log.warning("place.yaml: unknown ai_tools setting %r (ignored)", key)
+        limits = cls(**{k: float(v) for k, v in rules.ai_tools.items() if k in known})
+        if not rules.per_move_limit:  # switched off (Settings → Safety Limits and Shut Down)
             limits = replace(limits, max_joint_change_deg=math.inf, max_move_cm=math.inf)
-        if not venue.floor:
+        if not rules.floor:
             limits = replace(limits, min_z_cm=-math.inf)
         return limits
 

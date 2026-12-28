@@ -6,6 +6,8 @@
 // /api/settings (src/lab_os/settings.py) and save at once (POST /api/settings, this computer only). "This
 // Device" is kept by the brain under the device's name (the ?device= in the hub's address; /web/device.js).
 // After a save, the hub around this page (if any) re-reads the theme.
+// While a venue is in use (issue #806), a change is only for it: such a row says "Only in <venue>", and its Reset
+// gives the normal value. Venues (venuesGroup) lists them: GET /api/venues, POST /api/venues/use, save-as, rename, delete.
 import { deviceName, displayName, prefs, renameDevice, setPref } from "/web/device.js";
 import { theme } from "/web/theme.js";
 import { CORES, whyNot } from "/hub/cores/cores.js";
@@ -141,7 +143,7 @@ function row(label, help, ctl, unit = "") {
   r.className = "row";
   // "✓ Saved" beside the name (quick job 163; before, a column of its own at the right)
   // the reset at the left, as wide as the unit at the right (quick job 164)
-  r.innerHTML = `<div class="rst"></div><div class="lbl"><label>${esc(label)}</label><span class="st" aria-live="polite"></span>${help ? `<div class="help">${esc(help)}</div>` : ""}<div class="rs">Applies when the brain restarts</div></div><div class="ctl"></div><div class="unit">${esc(unit)}</div><div class="err" aria-live="polite"></div>`;
+  r.innerHTML = `<div class="rst"></div><div class="lbl"><label>${esc(label)}</label><span class="only"></span><span class="st" aria-live="polite"></span>${help ? `<div class="help">${esc(help)}</div>` : ""}<div class="rs">Applies when the brain restarts</div></div><div class="ctl"></div><div class="unit">${esc(unit)}</div><div class="err" aria-live="polite"></div>`;
   if (ctl) r.querySelector(".ctl").append(ctl);
   return r;
 }
@@ -165,7 +167,8 @@ function fieldRow(f, value, save, disabled, reset = null) {
     r.saving = save(v);  // the persona table waits for it (quick job 151)
     const res = await r.saving;
     said(r, res.ok, res.message);
-    if (res.ok && r.reset) { r.reset.changed = r.reset.prefs ? r.reset.prefs.some(isSet) : true; syncResets(); }
+    // the brain says if the place, or the venue in use, has a value of its own now (issue #806)
+    if (res.ok && r.reset) { r.reset.changed = r.reset.prefs ? r.reset.prefs.some(isSet) : res.changed ?? true; r.reset.onlyIn = res.only_in || ""; syncResets(); }
     return res.ok;
   }, disabled);
   const unit = f.kind === "number" ? ctl.querySelector(".unit") : null;
@@ -189,17 +192,21 @@ function valueWords(f, v) {
 }
 /** This device's setting: changed while the brain keeps a value for it under this device. */
 const devReset = (f, keys = [f.key]) => ({ label: valueWords(f, f.def), prefs: keys, changed: keys.some(isSet) });
+// in a venue (issue #806), a reset of a section or of all takes only that venue's own values
+const venueRows = (rows) => rows.filter((r) => !VENUE || r.reset.onlyIn);
+const sectionRows = (g) => (g.id === "g-device" ? changedRows(g) : venueRows(changedRows(g)));
 const changedRows = (root = document) => [...root.querySelectorAll("#list .rows > .row")].filter((r) => r.reset?.changed);
 /** The ↺ of each changed row, and the section's and the page's reset buttons only where they have work. */
 function syncResets() {
   for (const r of document.querySelectorAll("#list .rows > .row")) {
     const cell = r.querySelector(".rst"), on = !!r.reset?.changed;
+    if (r.reset) r.querySelector(".only").textContent = on && r.reset.onlyIn ? `Only in ${r.reset.onlyIn}` : "";
     if (!on) { cell.replaceChildren(); continue; }
     if (cell.firstChild) continue;
     const b = document.createElement("button");
     b.type = "button"; b.className = "rst-b";
     b.title = "Reset";
-    b.setAttribute("aria-label", `Reset ${r.querySelector(".lbl label").textContent} to the default (${r.reset.label})`);
+    b.setAttribute("aria-label", `Reset ${r.querySelector(".lbl label").textContent} to the ${r.reset.onlyIn ? "normal value" : "default"} (${r.reset.label})`);
     b.innerHTML = ico("i-undo");
     b.addEventListener("click", async () => {
       b.disabled = true;
@@ -210,10 +217,10 @@ function syncResets() {
   }
   for (const g of document.querySelectorAll("#list .group")) {
     const b = g.querySelector(".reset-action");
-    b?.classList.toggle("unavailable", !changedRows(g).length);
+    b?.classList.toggle("unavailable", !sectionRows(g).length);
   }
   const all = $("#reset-all .reset-action");
-  all?.classList.toggle("unavailable", !changedRows().length);
+  all?.classList.toggle("unavailable", !allRows().length);
 }
 /** Settings back to their defaults: this device's (the brain keeps them under its name), then the brain's. */
 async function runResets(list) {
@@ -264,8 +271,8 @@ function group(id, title, note = "", { icon = "i-gear", risky = false } = {}) {
   // the section's reset (quick job 161): only while one of its settings is changed; asks first
   const holder = g.querySelector(".greset"), reset = btn("Reset Section…", "reset-action unavailable");
   holder.append(reset);
-  askFirst(holder, reset, () => `Reset ${plural(changedRows(g).length, "setting")} in ${title} to the default?`, "Reset",
-    () => runResets(changedRows(g).map((r) => r.reset)));
+  askFirst(holder, reset, () => `Reset ${plural(sectionRows(g).length, "setting")} in ${title} to ${VENUE && id !== "device" ? "the normal value" : "the default"}?`, "Reset",
+    () => runResets(sectionRows(g).map((r) => r.reset)));
   const fold = (on) => { g.classList.toggle("folded", on); head.setAttribute("aria-expanded", String(!on)); folded[id] = on; keepFolded(); };
   if (folded[id]) fold(true);
   head.addEventListener("click", () => fold(!g.classList.contains("folded")));
@@ -591,6 +598,90 @@ function roomRow() {
   return r;
 }
 
+/* ---------- the venues (issue #806): real places with only the values that are different there ---------- */
+async function changeVenue(action, body) {
+  try {
+    const res = await fetch(`/api/venues/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const out = res.headers.get("Content-Type")?.includes("json") ? await res.json() : { ok: false, message: await res.text() };
+    if (out.ok) { tellHub(); await start(); }
+    return out;
+  } catch (e) {
+    return { ok: false, message: `Not changed: ${e.message}` };
+  }
+}
+/** A button that asks for a name in its own place: the box, Cancel and the button that saves. */
+function askName(r, ctl, button, before, goLabel, action, body = {}) {
+  const old = [...ctl.children];
+  button.addEventListener("click", () => {
+    const box = Object.assign(document.createElement("input"), { type: "text", maxLength: 60, value: before, placeholder: "Doe Hall Atrium" });
+    box.setAttribute("aria-label", "The Venue's Name");
+    const cancel = btn("Cancel"), go = btn(goLabel);
+    const back = () => { ctl.replaceChildren(...old); said(r, false, ""); };
+    const run = async () => {
+      cancel.disabled = go.disabled = true;
+      const out = await changeVenue(action, { ...body, name: box.value });
+      if (!out.ok) { said(r, false, out.message); cancel.disabled = go.disabled = false; }
+    };
+    ctl.replaceChildren(box, cancel, go);
+    box.focus(); box.select();
+    cancel.addEventListener("click", back);
+    go.addEventListener("click", run);
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); if (e.key === "Escape") { e.stopPropagation(); back(); } });
+  });
+}
+function venueRow(v, writable) {
+  const ctl = document.createElement("div");
+  ctl.className = "pair";
+  const normal = !v.id, r = row(v.name, normal ? "The normal values. A venue has them for each setting that is not different there." : "", ctl);
+  r.classList.add("venue");
+  const say = [v.in_use ? "In use" : "", v.problem].filter(Boolean);
+  r.querySelector(".only").textContent = say[0] || "";
+  if (v.problem) said(r, false, v.problem);
+  const use = btn("Use"), rename = btn("Rename"), del = btn("Delete");
+  if (!v.in_use) ctl.append(use);
+  if (!normal) ctl.append(rename, del);
+  for (const b of [use, rename, del]) b.disabled = !writable;
+  if (v.problem) use.disabled = true;
+  use.addEventListener("click", async () => {
+    use.disabled = true;
+    const out = await changeVenue("use", { id: v.id });
+    if (!out.ok) { said(r, false, out.message); use.disabled = false; }
+  });
+  if (normal) return r;
+  askName(r, ctl, rename, v.name, "Rename", "rename", { id: v.id });
+  if (v.delete_why_not) {  // not active, with the reason as a sentence
+    del.disabled = true;
+    del.title = v.delete_why_not;
+    if (writable) r.append(Object.assign(document.createElement("div"), { className: "why", textContent: `Delete is not active: ${v.delete_why_not}` }));
+  } else {
+    const old = [...ctl.children];
+    del.addEventListener("click", () => {
+      const q = Object.assign(document.createElement("span"), { className: "ask", textContent: `Delete ${v.name}? Its settings are also deleted.` });
+      const cancel = btn("Cancel"), go = btn("Delete", "go");
+      ctl.replaceChildren(q, go, cancel);
+      cancel.addEventListener("click", () => ctl.replaceChildren(...old));
+      go.addEventListener("click", async () => {
+        cancel.disabled = go.disabled = true;
+        const out = await changeVenue("delete", { id: v.id });
+        if (!out.ok) { ctl.replaceChildren(...old); said(r, false, out.message); }
+      });
+    });
+  }
+  return r;
+}
+function venuesGroup(data) {
+  const rows = group("venues", "Venues", data.writable ? "" : data.why_not || "", { icon: "i-pin" });
+  rows.append(...data.venues.map((v) => venueRow(v, data.writable)));
+  const ctl = document.createElement("div"), now = data.venues.find((v) => v.in_use);
+  ctl.className = "pair";
+  const b = btn("Save as…");
+  b.disabled = !data.writable;
+  ctl.append(b);
+  const r = row("New Venue", now?.id ? `It starts with a copy of what is different in ${now.name}, and lab-os goes to it.` : "It starts with the normal values, and lab-os goes to it. Then a change is only for it.", ctl);
+  askName(r, ctl, b, "", "Save", "save-as");
+  rows.append(r);
+}
+
 /* ---------- the persona chooser as a round table (quick job 151): full and maximal looks only ---------- */
 function roundTable(r, readOnly, data) {
   const look = currentLook();
@@ -639,6 +730,7 @@ function roundTable(r, readOnly, data) {
 }
 
 /* ---------- start ---------- */
+let VENUE = "";  // the name of the venue in use, "" for the normal values (issue #806)
 let WAKE_PHRASE = "the wake word";  // the active persona's (quick job 90), for the hints
 async function start() {
   const st = await fetch("/api/status", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
@@ -653,28 +745,30 @@ async function start() {
     $("#mode").className = "pill bad";
   }
   if (data) {
-    $("#mode").textContent = data.writable ? `Saved for this place (venue: ${data.venue})` : data.why_not;
+    VENUE = data.venue || "";
+    $("#mode").textContent = !data.writable ? data.why_not : VENUE ? `Saved only for ${VENUE}` : `Saved for ${data.place}`;
     $("#mode").className = `pill ${data.writable ? "on" : "warn"}`;
   }
   const m = data?.visitor_mode;
   // Keep both lists visible until every row is ready. Replace them in one paint.
-  const [voice, shutdown, personas] = m?.hides ? [] : await Promise.all([
+  const [voice, shutdown, personas, venues] = m?.hides ? [] : await Promise.all([
     voiceRows(st).catch((e) => { console.warn(`settings: no voice rows (${e.message})`); return []; }),
     data?.sections.some((s) => s.risky) ? shutdownRow() : null,
     data?.sections.some((s) => s.fields.some((f) => f.key === "place:persona"))
       ? fetch("/api/personas", { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null) : null,
+    data ? fetch("/api/venues", { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null) : null,
   ]);
   const list = $("#list"), y = list.scrollTop;
   spy.disconnect();
   list.querySelectorAll(":scope > .group").forEach((g) => g.remove());
   $("#nav-main").replaceChildren();
   $("#reset-all").replaceChildren();
-  draw(data, voice, shutdown, personas);
+  draw(data, voice, shutdown, personas, venues);
   applySearch();
   list.scrollTop = y;
 }
 
-function draw(data, voice, shutdown, personas) {
+function draw(data, voice, shutdown, personas, venues) {
   const m = data?.visitor_mode;
   if (m?.hides) {  // visitor mode hides the settings: nothing to change but the way out
     group("lab", "The Lab", "", { icon: "i-pin" }).append(visitorRow(m));
@@ -694,7 +788,7 @@ function draw(data, voice, shutdown, personas) {
   writableHere = !!data.writable;
   showProblems(data.problems);
   const ICON = { assistant: "i-chat", lab: "i-pin", robots: "i-hand", limits: "i-warn" };
-  const offNow = new Map();  // safety limits that are off in the venue file: label → true
+  const offNow = new Map();  // safety limits that are off now: label → true
   const showOff = () => {
     $("#limits-off").hidden = offNow.size === 0;
     $("#limits-off .pill").textContent = [...offNow.keys()].join(", ");
@@ -721,11 +815,11 @@ function draw(data, voice, shutdown, personas) {
           const out = res.headers.get("Content-Type")?.includes("json") ? await res.json() : { ok: false, message: "Not saved: the brain had a problem. Its terminal has the details." };
           if (out.ok) { tellHub(); markOff(value); setRestart(out.restart_needed, out.restart_keys); }
           if (out.ok && m?.on && value && f.key === "place:visitor_mode.hide_settings") start();  // hidden at once
-          return { ok: out.ok, message: out.message };
+          return { ok: out.ok, message: out.message, changed: out.changed, only_in: out.only_in };
         } catch (e) {
           return { ok: false, message: `Not saved: ${e.message}` };
         }
-      }, !data.writable || !!f.locked, { label: valueWords(f, f.default), keys: [f.key], changed: !!f.changed });
+      }, !data.writable || !!f.locked, { label: valueWords(f, f.default), keys: [f.key], changed: !!f.changed, onlyIn: f.only_in });
       markOff(f.value);
       r.dataset.key = f.key;
       // its note "Applies when the brain restarts" has its place kept: the control doesn't move (quick job 82)
@@ -739,16 +833,21 @@ function draw(data, voice, shutdown, personas) {
       if (s.help) note(rows, s.help);
       rows.append(shutdown);
     }
+    if (s.id === "lab" && venues) venuesGroup(venues);
   }
   setRestart(data.restart_needed, data.restart_keys);
   allReset();
 }
-/** "Reset All to Default…" in the sidebar (quick job 161): every changed setting this page can change. */
+/** "Reset All to Default…" in the sidebar (quick job 161): every changed setting this page can change. In a venue
+ * (issue #806): only that venue's own values; not this device's, and not the values of every venue. */
+const allRows = () => venueRows(changedRows());
 function allReset() {
   const holder = $("#reset-all"), b = btn("Reset All to Default…", "reset-action");
   holder.replaceChildren(b);
-  askFirst(holder, b, () => `Reset all ${plural(changedRows().length, "changed setting")} to the default? This device's settings and, on the brain's computer, the lab's.`,
-    "Reset All", () => runResets(changedRows().map((r) => r.reset)));
+  askFirst(holder, b, () => VENUE
+    ? `Reset ${plural(allRows().length, "setting")} of ${VENUE}? The normal values are then valid there. The normal values stay as they are.`
+    : `Reset all ${plural(allRows().length, "changed setting")} to the default? This device's settings and, on the brain's computer, the lab's. Each venue keeps its own values.`,
+    "Reset All", () => runResets(allRows().map((r) => r.reset)));
   syncResets();
 }
 function preview(e) {

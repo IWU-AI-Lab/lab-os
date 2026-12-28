@@ -17,7 +17,7 @@ GREEN = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B41533501-if00"
 
 def args(**kw):
     return argparse.Namespace(
-        **({"arm": None, "left_arm": None, "venue": "lab", "speed": None, "quiet": True} | kw)
+        **({"arm": None, "left_arm": None, "venue": None, "speed": None, "quiet": True} | kw)
     )
 
 
@@ -31,7 +31,7 @@ def plugged(monkeypatch, caplog):
     monkeypatch.setattr(
         teleop_cli,
         "_make_arm",
-        lambda name, venue: real(name, venue) if name.startswith("fake") else FakeArm(name=name),
+        lambda name, rules: real(name, rules) if name.startswith("fake") else FakeArm(name=name),
     )
     return here
 
@@ -48,7 +48,7 @@ def test_which_arms_count(monkeypatch):
             "e": Device("e", "so101", ports=("/dev/serial/by-id/e",)),
         }
     )
-    # leaders, borrowed and off-limits arms are never taken; e isn't active in the venue
+    # leaders, borrowed and off-limits arms are never taken; e isn't in active_devices
     assert plugged_in_arms(reg, ["a", "a-leader", "b", "c", "d"]) == ["a", "d"]
 
 
@@ -103,9 +103,9 @@ def test_an_arm_found_but_busy_starts_the_fake_arm(plugged, monkeypatch, caplog)
 
     real = teleop_cli._make_arm
 
-    def busy(name, venue):
+    def busy(name, rules):
         if name.startswith("fake"):
-            return real(name, venue)
+            return real(name, rules)
         arm = FakeArm(name=name)
 
         def refuse():
@@ -137,16 +137,16 @@ def test_an_arm_plugged_in_later_is_found_with_the_same_rules(plugged, monkeypat
     """Quick job 73: started on the fake arm, the brain's finder takes the white arm once it's
     plugged in, never the green one (borrowed: only when a person chooses it), and says why an
     arm that's plugged in won't open."""
-    from lab_os.venues import load_venue
+    from lab_os.motion_rules import load_rules
 
     a = args()
     loop = teleop_cli.make_arms(a)
     assert a.auto_arm and a.arm == "fake"
     assert loop.stand_in == "fake-arm"
-    finder, venue = teleop_cli.ArmFinder(), load_venue("lab")
+    finder, rules = teleop_cli.ArmFinder(), load_rules()
 
     def look():
-        finder.look(venue, loop.names())
+        finder.look(rules, loop.names())
         return finder.to_open, finder.waiting
 
     assert look() == ([], {})  # nothing plugged in
@@ -156,18 +156,18 @@ def test_an_arm_plugged_in_later_is_found_with_the_same_rules(plugged, monkeypat
     assert look()[0] == ["so101-white"]
     real = teleop_cli._make_arm
 
-    def busy(name, venue):
+    def busy(name, rules):
         raise SystemExit(f"{name}: in use by another program")
 
     monkeypatch.setattr(teleop_cli, "_make_arm", busy)
     with pytest.raises(teleop_cli.ArmNotOpened, match="in use by another program"):
-        finder.open("so101-white", venue, loop.inputs)
+        finder.open("so101-white", rules, loop.inputs)
     monkeypatch.setattr(
         teleop_cli,
         "_make_arm",
         lambda n, v: real(n, v) if n.startswith("fake") else FakeArm(name=n),
     )
-    new = finder.open("so101-white", venue, loop.inputs)
+    new = finder.open("so101-white", rules, loop.inputs)
     assert new.arm.name == "so101-white" and new.inputs is loop.inputs
     assert new.hand == "" and new.frozen  # held, and no hand drives it
 
@@ -195,9 +195,9 @@ def test_an_arm_whose_motors_do_not_answer_starts_the_fake_arm(plugged, monkeypa
         bus = Bus()
         calibration = {"shoulder_pan": object()}
 
-    def no_power(name, venue):
+    def no_power(name, rules):
         if name.startswith("fake"):
-            return real(name, venue)
+            return real(name, rules)
         return so101.SO101Arm(name=name, make_robot=lambda n, p, d: Robot())
 
     monkeypatch.setattr(teleop_cli, "_make_arm", no_power)

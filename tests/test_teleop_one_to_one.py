@@ -189,7 +189,7 @@ def test_an_arm_without_kinematics_offers_relative_only():
     assert loop.status()["modes"] == ["relative"]
 
 
-# ---------- speed: 1:1 keeps up with the hand, up to the venue's cap (2026-11-11) ----------
+# ---------- speed: 1:1 keeps up with the hand, up to the arm's limit (2026-11-11) ----------
 
 
 def ticks_to_reach(m, goal, joints, cap, speed_scale=0.5, limit=400):
@@ -243,7 +243,7 @@ def test_a_wave_is_followed_at_the_hands_speed():
     assert free > 0.98 and free_lag < 0.002
 
 
-def test_the_loop_sends_the_venues_speed_to_the_arm_while_following_1to1():
+def test_the_loop_sends_the_limits_speed_to_the_arm_while_following_1to1():
     loop, arm = make_loop()
     seen = []
     move = arm.move_joints
@@ -258,7 +258,7 @@ def test_the_loop_sends_the_venues_speed_to_the_arm_while_following_1to1():
     assert loop.status()["one_to_one_deg_per_s"] == 180.0
 
 
-def test_a_venue_with_1to1_off_offers_relative_only():
+def test_with_1to1_off_there_is_relative_only():
     loop, _ = make_loop()
     loop.one_to_one = False
     s = loop.status()
@@ -301,7 +301,7 @@ def test_relative_follow_speed_is_the_1to1_speed_times_speed():
     assert loop.relative_cap() == 90.0
     SPEED_LIMITS.set_max(loop.arm.name, 0.5)
     assert loop.relative_cap() == 90.0  # at its limit now: the same speed
-    loop.one_to_one = False  # 1:1 off in the venue: the slower relative speed
+    loop.one_to_one = False  # Arm Control 1:1 off: the slower relative speed
     assert loop.relative_cap() is None
 
 

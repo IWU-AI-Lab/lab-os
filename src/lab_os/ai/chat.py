@@ -308,7 +308,7 @@ class Conversation:
     ):
         """`actions`: more tools for this turn, `.tools(local)` → OpenAI-style tools and
         `await .call(name, local, arguments)` → (the result for the model, events for the page).
-        `persona`: read before every turn, so a venue or persona edit applies without a restart;
+        `persona`: read before every turn, so another persona or venue applies without a restart;
         it then sets the setup (`model`) and the personality instead of the two arguments."""
         self.assistant = assistant
         self._persona = persona

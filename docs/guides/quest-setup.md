@@ -85,7 +85,7 @@ The gripper stays with your hand. On the Arm Control page, select **Hand → arm
 2. Put your right hand in the **green ball** at the 3D gripper and hold **Grip**. The panel says "Reach the gripper: 14 cm" until you are within 8 cm.
 3. Move. The gripper goes where your hand goes. Out of reach or below the table, the arm waits as close as it can. Release to pause.
 
-- **Speed:** the Speed slider does not slow 1:1. Each joint turns as fast as the hand needs, up to 180°/s × the arm's limit. To make it slower, set a lower **Max Speed** on Arm Control: 50 % is 90°/s. To switch 1:1 off in a venue, use ⚙ → Robots → **Arm Control 1:1**, then restart the brain.
+- **Speed:** the Speed slider does not slow 1:1. Each joint turns as fast as the hand needs, up to 180°/s × the arm's limit. To make it slower, set a lower **Max Speed** on Arm Control: 50 % is 90°/s. To switch 1:1 off, use ⚙ → Robots → **Arm Control 1:1**, then restart the brain.
 - **Scale:** nothing scales the hand. If 1:1 feels wrong on the real arm, the cause is the arm (sag, the height offset) or the delay.
 - **The servos' health:** with a real SO-101, the brain logs each servo's temperature, load and voltage every 5 s to `logs/servo-health/<date>_<arm>.jsonl`. A servo at **60 °C** slows 1:1 to the relative speed ("1:1 slowed: servos warm"). The servos switch off at 70 °C.
 - Tilt and roll stay relative. Desktop control and old recordings stay relative. To replay a recording in 1:1, add `--mode one_to_one`.

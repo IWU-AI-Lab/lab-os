@@ -26,6 +26,7 @@ from unittest import mock
 
 from lab_os import config
 from lab_os.kinematics import IK_JOINTS
+from lab_os.motion_rules import load_rules
 from lab_os.robots.simulated import SimulatedArm
 from lab_os.stops import MARKS
 from lab_os.teleop import executor as ex
@@ -33,7 +34,6 @@ from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools import robot
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.robot_rules import LIMIT_MARGIN_DEG, Refused
-from lab_os.venues import load_venue
 
 SPEED = 0.5  # the arms' Speed at the start: 30°/s for an AI move
 SLACK = 1e-6  # rounding
@@ -62,7 +62,7 @@ class Rig:
         if pages:
             self.loop.on_tick = lambda at: [json.dumps(at.status()) for _ in range(pages)]
         calls = CallLog(Path(tempfile.mkdtemp()) / "calls.jsonl")
-        self.tools = robot.RobotTools(self.loop, load_venue("lab"), {"ws": None}, calls=calls)
+        self.tools = robot.RobotTools(self.loop, load_rules(), {"ws": None}, calls=calls)
         self.commands: list[tuple] = []  # (time, joints, goal number, limit, thread)
         move = self.arm.move_joints
 
@@ -336,7 +336,7 @@ async def show(port: int) -> None:
     arm = SimulatedArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=SPEED)
-    app = create_brain_app(loop, load_venue("lab"))
+    app = create_brain_app(loop, load_rules())
 
     async def moves() -> None:
         await asyncio.sleep(2)

@@ -183,9 +183,9 @@ async def test_spoken_the_page_opens_and_the_answer_is_said(
 
 async def brain(aiohttp_server, tmp_path, script):
     from lab_os.hub.server import create_brain_app
+    from lab_os.motion_rules import MotionRules
     from lab_os.robots.fake import FakeArm
     from lab_os.teleop.loop import InputState, TeleopLoop
-    from lab_os.venues import Venue
 
     seen: list = []
     ai = await aiohttp_server(scripted_service(script, seen))
@@ -198,7 +198,7 @@ async def brain(aiohttp_server, tmp_path, script):
     arm.connect()
     app = create_brain_app(
         TeleopLoop(arm=arm, inputs=InputState()),
-        Venue("v", ("fake-arm",), True),
+        MotionRules(("fake-arm",), True),
         chat=conv,
         persona=lambda: Persona(id="p", display_name="P", voice="test", wake_word="hey_jarvis"),
         voices=lambda: {"test": gemini_setup(voice)},

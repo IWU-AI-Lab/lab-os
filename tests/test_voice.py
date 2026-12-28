@@ -391,9 +391,9 @@ async def voice_app(
     **kw,
 ):
     from lab_os.hub.server import create_brain_app
+    from lab_os.motion_rules import MotionRules
     from lab_os.robots.fake import FakeArm
     from lab_os.teleop.loop import InputState, TeleopLoop
-    from lab_os.venues import Venue
 
     ai = await aiohttp_server(fake_service(words=words, delay=ai_delay))
     voice = await aiohttp_server(fake_voice(**kw))
@@ -404,7 +404,7 @@ async def voice_app(
     arm.connect()
     app = create_brain_app(
         TeleopLoop(arm=arm, inputs=InputState()),
-        Venue("v", ("fake-arm",), True),
+        MotionRules(("fake-arm",), True),
         chat=conv,
         persona=persona
         or (lambda: Persona(id="p", display_name="P", voice="test", wake_word="hey_jarvis")),

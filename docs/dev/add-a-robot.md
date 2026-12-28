@@ -110,7 +110,7 @@ A car that is off is "Not connected". It does not slow the brain or the other ca
 Since issue #784. Any number of arms of any model can be connected at the same time.
 
 1. Add its entry to `config/devices.yaml`, with its USB serial number (an SO-101 also with its port in `/dev/serial/by-id/`).
-2. Add its name to `active_devices` in the venue's file (`config/venues/lab.yaml`).
+2. Add its name to `active_devices` in `config/place.yaml`.
 3. Calibrate it. The files are in `calibration/<name>/`.
 4. Plug it in. A brain that runs opens it in a few seconds, with no restart. The arm holds where it is.
 5. Open **Arm Control**, and select the arm in the **Right Hand** or **Left Hand** list.

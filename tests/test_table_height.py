@@ -10,12 +10,12 @@ import pytest
 from lab_os.devices import load_registry, table_z_cm
 from lab_os.hub.server import side_view_cm
 from lab_os.kinematics import SO101_URDF, kinematics_for, on_table, solve_ik
+from lab_os.motion_rules import MotionRules
 from lab_os.robots.fake import SO101_READY, FakeArm
 from lab_os.teleop.cli import teleop_floor_m
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools import pose_view as pv
 from lab_os.tools.robot import Refused, RobotTools
-from lab_os.venues import Venue
 
 PLATE = -1.6
 
@@ -48,8 +48,8 @@ async def rig(table=PLATE, **ai_tools):
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    venue = Venue("test", ("fake-arm",), True, ai_tools={"deg_per_s": 900} | ai_tools)
-    tools = RobotTools(loop, venue, {"ws": None}, poses={}, table_z_cm=table)
+    rules = MotionRules(("fake-arm",), True, ai_tools={"deg_per_s": 900} | ai_tools)
+    tools = RobotTools(loop, rules, {"ws": None}, poses={}, table_z_cm=table)
     return tools, asyncio.create_task(loop.run())
 
 
@@ -97,9 +97,9 @@ async def test_pick_at_grips_from_the_table():
 
 
 def test_teleop_floor_in_the_arms_own_heights():
-    venue = SimpleNamespace(floor_cm=-0.5)
-    assert teleop_floor_m(venue, "so101-white") == pytest.approx(-0.021)
-    assert teleop_floor_m(venue, "fake-arm") == pytest.approx(-0.005)
+    rules = SimpleNamespace(floor_cm=-0.5)
+    assert teleop_floor_m(rules, "so101-white") == pytest.approx(-0.021)
+    assert teleop_floor_m(rules, "fake-arm") == pytest.approx(-0.005)
 
 
 def test_the_side_view_and_pose_view_put_the_arm_on_its_plate():

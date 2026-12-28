@@ -87,6 +87,12 @@ class Desk(RobotSpeed):
         return self.driver
 
     @property
+    def in_use(self) -> bool:
+        """Someone or something moves the robot now, or has it for itself: no switch of the venue
+        (issue #806)."""
+        return self.mover is not None
+
+    @property
     def stops(self) -> int:
         """How many times this robot was stopped so far."""
         return MARKS.count(self.name)

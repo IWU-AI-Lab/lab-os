@@ -12,9 +12,9 @@ from lab_os import quest_view as qv
 from lab_os.devices import Device, Registry, load_registry
 from lab_os.hub import quest_view_api
 from lab_os.hub.server import QUEST_VIEW, QUEST_WIFI, create_brain_app
+from lab_os.motion_rules import load_rules
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
-from lab_os.venues import load_venue
 
 REG = Registry(
     {
@@ -165,7 +165,7 @@ def make_app(view):
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    return create_brain_app(loop, load_venue("lab"), internet=None, quest_view=view)
+    return create_brain_app(loop, load_rules(), internet=None, quest_view=view)
 
 
 async def test_the_hub_starts_and_stops_it(aiohttp_client, scrcpy):

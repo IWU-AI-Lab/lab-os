@@ -1,12 +1,12 @@
 """Issue #624: who may drive, for pages that are open already. A real arm plugged in after the
-start, May drive taken away in the Command Center, and the venue's motion rule on the pages."""
+start, May drive taken away in the Command Center, and Robots May Move on the pages."""
 
 import asyncio
 import dataclasses
 
 import pytest
 from robots_of import the_ros2
-from test_hub_server import VENUE, _app_with_a_new_arm, make_app  # same folder
+from test_hub_server import RULES, _app_with_a_new_arm, make_app  # same folder
 from test_ros2_plugin import brain as ros2_brain
 from test_ros2_plugin import until
 from test_teleop_server import FRAME, next_of
@@ -52,7 +52,7 @@ async def message_with(ws, **want) -> dict:
 
 
 def no_motion(app) -> None:
-    app[BRAIN].venue = dataclasses.replace(app[BRAIN].venue, motion_allowed=False)
+    app[BRAIN].rules = dataclasses.replace(app[BRAIN].rules, motion_allowed=False)
 
 
 # ---------- 1. a real arm plugged in after the start ----------
@@ -205,10 +205,10 @@ async def test_ros2_stop_check_ends_when_its_page_loses_may_drive(ros2):
         assert desk._check.cancelled() and desk.robot.stop_check == ""
 
 
-# ---------- 3. the venue's motion rule ----------
+# ---------- 3. Robots May Move ----------
 
 
-async def test_arm_control_refuses_when_the_venue_permits_no_motion(aiohttp_client):
+async def test_arm_control_refuses_while_robots_may_move_is_off(aiohttp_client):
     app = make_app()
     client = await aiohttp_client(app)
     loop = app[srv.ARMS].right
@@ -225,7 +225,7 @@ async def test_arm_control_refuses_when_the_venue_permits_no_motion(aiohttp_clie
     await ws.close()
 
 
-async def test_raspbot_control_refuses_when_the_venue_permits_no_motion(aiohttp_client):
+async def test_raspbot_control_refuses_while_robots_may_move_is_off(aiohttp_client):
     desk = RaspbotDesk(FakeRaspbot())
     app = make_app(robots={"raspbot": [desk]})
     client = await aiohttp_client(app)
@@ -239,7 +239,7 @@ async def test_raspbot_control_refuses_when_the_venue_permits_no_motion(aiohttp_
         assert desk.driver is None and desk.bot.last == ("stop",) and desk.bot.looked == (0, 0)
 
 
-async def test_ros2_control_refuses_when_the_venue_permits_no_motion(ros2):
+async def test_ros2_control_refuses_while_robots_may_move_is_off(ros2):
     client, desk = ros2
     no_motion(client.app)
     async with client.ws_connect("/ws/ros2") as ws:
@@ -258,7 +258,7 @@ async def test_the_training_pages_programs_refuse_too(aiohttp_client, monkeypatc
         monkeypatch.setattr(module, "check", lambda **kw: (Check([(True, "fine")]), None))
         monkeypatch.setattr(module.RUNNER, "start", lambda plan: started.append(plan) or "started")
     monkeypatch.setattr(training, "is_local", lambda request: True)
-    client = await aiohttp_client(make_app(venue=dataclasses.replace(VENUE, motion_allowed=False)))
+    client = await aiohttp_client(make_app(rules=dataclasses.replace(RULES, motion_allowed=False)))
     for path in ("/api/lerobot-teleop/start", "/api/trained-policy/start"):
         said = (await (await client.post(path)).json())["said"]
         assert said == f"Not started. {NO_MOTION}"

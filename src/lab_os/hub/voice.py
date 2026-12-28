@@ -366,7 +366,6 @@ class VoiceDesk:
     recordings: Callable[[], Path | None] = lambda: None  # where greetings are kept; None = not
     links: set = field(default_factory=set)
     resting: dict = field(default_factory=dict)  # TTS models over their limit → until when
-    venue_wake: Callable[[], bool] = lambda: True  # the venue allows the wake word
     # a typed turn's answer to speak (visitor mode's welcome, quick job 35), taken once; None = none
     say: Callable[[], str | None] = lambda: None
     # each device's settings by device name (`sound: false` = muted, `plays_on`; issue #457)
@@ -453,11 +452,8 @@ class VoiceDesk:
             return why
         if self.wake_word() in ("", "none"):
             return "This assistant has no wake word (the persona's `wake_word: none`)."
-        if not self.venue_wake():
-            return (
-                "The wake word is off in this venue (Settings → Assistant → Wake Word in This "
-                "Venue)."
-            )
+        if not config.wake_word_on():
+            return "The wake word is off (Settings → Assistant → Wake Word)."
         return self.wake_models.why_not(self.wake_word())
 
     def status(self) -> dict:

@@ -2,10 +2,17 @@
 version: 1
 name: "My lab"     # the hub's title and the startup title (the same for every persona)
 # about: "a lab where students build robots"   # what this place is: the welcome for visitors (optional)
-venue: home        # the venue (venues/<name>.yaml) used when --venue / $LAB_OS_VENUE don't say
 persona: lab-assistant   # who the assistant is (lab-os's config/personas/, or your own personas/)
 ai_budget_usd_month: 5   # the hub's chat pauses when this month's AI spend reaches it
 chat_keep_minutes: 30    # a reset or interrupted conversation can be brought back this long (0 = off)
+wake_word: on      # devices that chose the wake word listen for the persona's word: on | off
+# How cautious to be with the robots here. A venue (⚙ → Venues) can have other values.
+active_devices: [fake-arm]   # the arms that the brain may open: add your own arm's name (devices.yaml)
+motion_allowed: true   # Robots May Move: false = Arm Control and the AI tools refuse every move
+one_to_one: false      # Arm Control 1:1 (the arm follows the hand). Its top speed: the arm's robot profile and its Max Speed
+# ai_tools: {max_joint_change_deg: 30, max_move_cm: 10, min_z_cm: 1}   # what an AI tool may do per call
+limits: {per_move: on, floor: on}   # safety limits that can be switched off
+limits_locked: false   # true: they can't be switched off
 # drive_from: [192.168.1.20]   # other devices that may drive every real robot (name or address)
 #                              # only some robots: [{192.168.1.20: [my-arm]}]
 # ai_modes: {default: ask}     # what an AI may do with a robot: auto | ask | read-only

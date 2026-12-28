@@ -101,9 +101,9 @@ async def open_for_task(app: web.Application, name: str) -> str:
 
 async def _open(app: web.Application, name: str) -> TeleopLoop:
     """The arm's loop, which nobody drives yet. The caller has the OPENING lock."""
-    arms, venue = app[ARMS], app[BRAIN].venue
+    arms, rules = app[ARMS], app[BRAIN].rules
     try:
-        loop = await asyncio.to_thread(app[FIND_ARM].open, name, venue, arms.inputs)
+        loop = await asyncio.to_thread(app[FIND_ARM].open, name, rules, arms.inputs)
     except ArmNotOpened as e:
         if arms.waiting.get(name) != str(e):  # once for each reason, not every two seconds
             log.warning("%s is plugged in, but it did not open: %s", name, e)
@@ -120,7 +120,7 @@ async def take_new_arms(app: web.Application) -> bool:
     arms, finder = app[ARMS], app[FIND_ARM]
     if arms.shutting_down:
         return False
-    await asyncio.to_thread(finder.look, app[BRAIN].venue, arms.names())
+    await asyncio.to_thread(finder.look, app[BRAIN].rules, arms.names())
     before = arms.waiting
     # the ones that open now keep the reason of the last try until this one ends
     arms.waiting = dict(finder.waiting) | {

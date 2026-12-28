@@ -10,12 +10,12 @@ import pytest
 from PIL import Image
 from test_table_map import _jpeg, _plain_map
 
+from lab_os.motion_rules import MotionRules
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools import robot as robot_tools
 from lab_os.tools import table_map, tic_tac_toe
 from lab_os.tools.robot import Refused, RobotTools
-from lab_os.venues import Venue
 
 GAME = tic_tac_toe.load()  # the repo's own layout: config/games/tic-tac-toe.yaml
 
@@ -60,8 +60,8 @@ async def make():
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    venue = Venue("test", ("fake-arm",), True, ai_tools={"deg_per_s": 900})
-    return RobotTools(loop, venue, {"ws": None}), asyncio.create_task(loop.run())  # real poses
+    rules = MotionRules(("fake-arm",), True, ai_tools={"deg_per_s": 900})
+    return RobotTools(loop, rules, {"ws": None}), asyncio.create_task(loop.run())  # real poses
 
 
 async def go(tools, x, y, z, angle):
@@ -178,7 +178,7 @@ def snap(tmp_path, monkeypatch):
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState())
-    return RobotTools(loop, Venue("lab", (), True), {"ws": None}, poses={})
+    return RobotTools(loop, MotionRules((), True), {"ws": None}, poses={})
 
 
 async def test_camera_snapshot_with_the_board(snap, monkeypatch, tmp_path):

@@ -37,8 +37,8 @@ The Current Project panel reads this list: each step's **bold title** is what th
 13. **A PIN or a card for the Command Center.** (done 2026-12-26) #785. Lab step SD.73.
 14. **Any number of arms.** (done 2026-12-27) #784. Lab steps AR.30 to AR.32.
 15. **Pages on a headset from the Command Center.** (done 2026-12-27) #795. Lab step VR.45.
-16. **Visitor mode on top of any venue.** #805. "visit-day" and `public` go away. Lab step SD.75.
-17. **Venues save only their differences.** #806, after #805. A rebuild: nothing of the old model stays. Lab step SD.76 before a real robot relies on it.
+16. **Visitor mode on top of any venue.** (done 2026-12-27) #805. "visit-day" and `public` go away. Lab step SD.75.
+17. **Venues save only their differences.** (done 2026-12-27) #806, after #805. A rebuild: nothing of the old model stays. Lab step SD.76 before a real robot relies on it.
 18. **The review of every page, then the overhaul.** `docs/plan/ui-review.md`.
 
 ## After the overhaul
@@ -65,6 +65,7 @@ The overhaul is one step (step 18). These features come after it (the builder, 2
 - The lab desktop's Node.js (2026-11-26): Node v22.12.0 is in the builder's home folder (`~/.local/opt/node-v22.12.0-linux-x64/`, linked as `~/.local/bin/node`), from the nodejs.org download, not from apt. The builder could not type the `sudo` password from the laptop. Without Node, about 70 page-script tests skip on the lab desktop. Replace it with `sudo apt install -y nodejs`, then delete the folder and the link. Stays (issue #590): the install needs the builder's `sudo` password on the lab desktop.
 - The demo room (2026-12-03): a USB microphone on `win-76359` (the Windows desktop with the card reader), only so that its hub can use the wake word. The greeting then ends with "say hey Jarvis"; with no microphone, the greeting has no hint. Its microphone is not for questions: the phone asks (`docs/dev/GOTCHAS.md`, 2026-12-03, the demo's sound). Replace it with a greeting hint that follows the lab's way in, not the starting screen's microphone. Stays (issue #590): the new hint is a new feature, and this job adds none.
 - `config/robots/xarm.yaml` (`empty_close_pct`, issue #734): 5 % is a guess for the xArm's empty close. `pick_at` says `holding` above it. Replace it with the reading of an empty close on the real xArm (lab step AI.14).
+- `src/lab_os/old_venues.py` (issue #806): it moves the saved files of the old venue model at the first start of the brain (the full profiles, a Max Speed for each venue, `local/raspbot.yaml`). Remove it, its call in `teleop/cli.py` (`start_place`) and in `hub/simulation_page.py`, and `tests/test_old_venues.py` after 2027-02-28.
 
 ## Later
 Everything else is in `docs/plan/ideas.md`: "From the vision handoff" first (Atlas, Prometheus, portability, the AI models, Projects), then "On hold" (Milestone 1 "Connected lab", Isaac Teleop). Also: AI-assisted development (`docs/plan/log.md`), and maybe a minimal Python type checker (pyright), new code only at first.

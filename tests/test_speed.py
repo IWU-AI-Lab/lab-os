@@ -16,6 +16,7 @@ from lab_os.devices import Device, Registry
 from lab_os.hub.server import BRAIN, SPEED_DESK, TOOLS
 from lab_os.hub.settings_api import change_setting
 from lab_os.kinematics import so101_kinematics
+from lab_os.motion_rules import MotionRules
 from lab_os.plugins.base import RobotPlugin
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk
 from lab_os.plugins.ros2.driver import FAKE_SETTINGS, Ros2Desk, Ros2Robot
@@ -28,7 +29,6 @@ from lab_os.teleop.messages import parse_joint_frame
 from lab_os.teleop.server import ARMS
 from lab_os.tools.mcp_server import LabServer
 from lab_os.tools.robot import RobotTools
-from lab_os.venues import Venue
 
 DT = 0.02
 
@@ -76,34 +76,31 @@ def test_a_limit_is_a_number_from_1_to_100_percent():
     assert LIMITS.own("r") == 0.01
 
 
-def test_a_restart_keeps_the_values_and_each_venue_has_its_own():
+def test_a_restart_keeps_the_values():
     (config.local_dir() / "place.yaml").write_text("master_max_speed: 90\n")
-    LIMITS.load("lab")
+    LIMITS.load()
     LIMITS.set_max("so101-white", 0.355)
-    LIMITS.use_venue("hall")
-    assert LIMITS.own("so101-white") == 1.0
-    LIMITS.set_max("so101-white", 0.1)
+    assert "so101-white: 35.5" in (config.local_dir() / FILE).read_text()
     LIMITS.__init__()
-    LIMITS.load("lab")
+    LIMITS.load()
     assert LIMITS.own("so101-white") == 0.355 and LIMITS.master == 0.9
-    LIMITS.use_venue("hall")
-    assert LIMITS.own("so101-white") == 0.1
+    assert LIMITS.own("raspbot1") == 1.0  # a robot that is not in the file
 
 
 def test_a_wrong_value_in_the_file_is_named_and_no_limit_goes_away():
-    for bad in ("max_speed: {lab: {r: fast}}", "max_speed: {lab: 3}", "max_speed: 3", "{"):
+    for bad in ("max_speed: {r: fast}", "max_speed: {r: .nan}", "max_speed: 3", "{"):
         (config.local_dir() / FILE).write_text(bad)
         with pytest.raises(config.ConfigError):
-            LIMITS.load("lab")
+            LIMITS.load()
     (config.local_dir() / FILE).unlink()
     (config.local_dir() / "place.yaml").write_text("master_max_speed: slow\n")
     with pytest.raises(config.ConfigError, match="master_max_speed"):
-        LIMITS.load("lab")
+        LIMITS.load()
 
 
 def test_a_limit_that_cannot_be_saved_is_still_valid(monkeypatch, tmp_path):
     (tmp_path / "file").write_text("")
-    LIMITS.load("lab")
+    LIMITS.load()
     monkeypatch.setattr(config, "local_dir", lambda: tmp_path / "file")
     desk = RaspbotDesk(FakeRaspbot())
     assert LIMITS.set_max(desk.name, 0.2) == 0.2 and desk.speed == 0.2
@@ -180,7 +177,7 @@ def test_what_100_percent_means_for_an_arm():
     assert (loop.relative_cap(), loop.one_to_one_cap()) == (90, 180)  # 50 % is 90°/s
     LIMITS.set_max("arm-1", 0.5)
     assert (loop.relative_cap(), loop.one_to_one_cap()) == (90, 90)  # 1:1 follows the limit
-    loop.one_to_one = False  # the venue has 1:1 off
+    loop.one_to_one = False  # Arm Control 1:1 is off
     assert loop.relative_cap() is None and loop.modes() == ["relative"]
 
 
@@ -208,7 +205,7 @@ async def test_an_arm_move_that_becomes_slow_is_not_too_late(monkeypatch):
     """The move's time limit follows the arm's Speed: a lower limit slows the move, no more."""
     loop = arm_loop()
     loop.set_speed(1.0)
-    tools = RobotTools(loop, Venue("test", ("arm-1",), True, ai_tools=FAST), {"ws": None})
+    tools = RobotTools(loop, MotionRules(("arm-1",), True, ai_tools=FAST), {"ws": None})
     motion = Motion(path=[{"shoulder_pan": 1.0}], deg_per_s=10.0)
     monkeypatch.setattr("lab_os.tools.robot.WAIT_STEP_S", 0.01)
     LIMITS.set_max("arm-1", 0.1)  # 1° at 1°/s: 1 s, not 0.1 s
@@ -349,21 +346,7 @@ async def test_one_car_with_two_names_has_one_max_speed(monkeypatch):
     assert app[SPEED_DESK].state("raspbot1")["max_speed"] == 0.2
 
 
-# ---- the venue and the settings ----
-
-
-async def test_another_venue_has_its_own_max_speeds():
-    app = lab_app()
-    LIMITS.use_venue("lab")
-    app[ARMS].right.set_speed(1.0)
-    LIMITS.use_venue("hall")
-    LIMITS.set_max("fake-arm", 0.4)
-    LIMITS.use_venue("lab")
-    app[ARMS].right.set_speed(1.0)
-    LIMITS.use_venue("hall")
-    assert app[ARMS].right.speed_scale == 0.4
-    LIMITS.use_venue("lab")
-    assert app[ARMS].right.limit == 1.0 and app[ARMS].right.speed_scale == 0.4
+# ---- the settings ----
 
 
 async def test_the_master_max_speed_is_valid_at_once_and_kept(aiohttp_client):
@@ -416,8 +399,8 @@ async def test_an_ai_changes_only_a_robot_that_it_may_drive():
         with pytest.raises(Exception, match="This task is for fake-arm"):
             await ai_sets(app, "fake-raspbot", 10)
         assert (await ai_sets(app, "fake-arm", 10))["max_speed_pct"] == 10
-    still = lab_app(venue=Venue("still", ("fake-arm",), False))
-    with pytest.raises(Exception, match="does not permit motion"):
+    still = lab_app(rules=MotionRules(("fake-arm",), False))
+    with pytest.raises(Exception, match="Robots May Move is off"):
         await ai_sets(still, "fake-raspbot", 10)
     assert LIMITS.own("fake-raspbot") == 1.0
 

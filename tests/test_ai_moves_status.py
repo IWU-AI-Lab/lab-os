@@ -1,5 +1,5 @@
-"""AI Control's Moves facts (issue #695): the venue and this screen in two chips, so that a phone
-without May drive never looks as if it may drive. The words run with node (else skipped)."""
+"""AI Control's Moves facts (issue #695): Robots May Move and this screen in two chips, so that a
+phone without May drive never looks as if it may drive. The words run with node (else skipped)."""
 
 import json
 import shutil
@@ -15,7 +15,7 @@ NODE = shutil.which("node")
 
 @pytest.mark.skipif(NODE is None, reason="node isn't installed")
 @pytest.mark.parametrize(
-    ("venue", "screen", "words"),
+    ("robots", "screen", "words"),
     [
         (True, True, [["Permits moves", "on"], ["May drive", "on"]]),
         (True, False, [["Permits moves", "on"], ["View only", "warn"]]),
@@ -23,17 +23,17 @@ NODE = shutil.which("node")
         (False, False, [["No moves", "warn"], ["View only", "warn"]]),
     ],
 )
-def test_the_four_cases(venue, screen, words):
+def test_the_four_cases(robots, screen, words):
     module = (WEB / "moves-status.js").as_uri()
-    call = f"m.movesStatus({json.dumps(venue)}, {json.dumps(screen)})"
+    call = f"m.movesStatus({json.dumps(robots)}, {json.dumps(screen)})"
     script = f"import({json.dumps(module)}).then(m => console.log(JSON.stringify({call})))"
     out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True)
     got = json.loads(out.stdout)
-    assert [got["venue"], got["screen"]] == words
+    assert [got["robots"], got["screen"]] == words
 
 
 def test_the_page_shows_both_chips():
     html = (WEB / "ai.html").read_text()
     js = (WEB / "ai.js").read_text()
-    assert "<b>Venue</b>" in html and "<b>This screen</b>" in html and 'id="c-screen"' in html
+    assert "<b>Robots</b>" in html and "<b>This screen</b>" in html and 'id="c-screen"' in html
     assert "Allowed here" not in js and "movesStatus(d.motion_allowed, d.may_drive)" in js

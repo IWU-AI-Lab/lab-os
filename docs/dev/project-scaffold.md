@@ -14,7 +14,7 @@ What the repo should contain. Solo project → keep everything **short and usefu
 | `SAFETY.md` | Stop procedures, speed/workspace limits, dead-man rule, visitor rules, remote-mode rule, drone rule. Short and printable. |
 | `.gitignore` | Ignore secrets, logs, recordings, datasets, model weights, virtual environments, OS junk. |
 | `.env.example` | Lists every secret/setting the system needs **with fake values**. The real `.env` (API keys, passwords) stays on each machine and is never committed. |
-| `config/` | Settings files, separate from code: persona(s), model router, robot registry (`devices.yaml`), **venue profiles** (`lab`, …). |
+| `config/` | Settings files, separate from code: persona(s), model router, robot registry (`devices.yaml`), the place's settings (`place.yaml`); venues have only their differences. |
 | `calibration/<robot-name>/` | Each arm's calibration files, so they travel with the arm (not stuck on one computer). |
 | Dependency lock | One tool that pins exact versions (e.g. `uv` with a lock file) so the lab desktop, a laptop and a future student all get the same setup. |
 | `scripts/install.sh` | One command that sets everything up on a fresh Linux machine (and is tested on a laptop too). |

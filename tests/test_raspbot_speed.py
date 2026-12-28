@@ -12,10 +12,7 @@ from test_ai_task import call, ended, scripted, setup_for, task_app
 from test_hub_server import SRC, make_app
 from test_robot_tools import _free_port
 
-from lab_os import config
-from lab_os.devices import Device, Registry
 from lab_os.hub.server import BRAIN, ROBOT_TOOLS
-from lab_os.plugins.raspbot import driver as raspbot
 from lab_os.plugins.raspbot import moves
 from lab_os.plugins.raspbot.driver import FakeRaspbot, RaspbotDesk, TcpRaspbot
 from lab_os.speeds import LIMITS
@@ -82,32 +79,6 @@ async def test_max_speed_limits_a_page_and_the_quest_and_the_slider_jumps(aiohtt
         await until(lambda: desk.bot.last == ("drive", 0.3, 0.3, 0.3, 0.3))
         await client.post(url, json={"max_speed": 0.8})
         await status_with(quest, max_speed=0.8, speed=0.3)  # a higher Max Speed moves no slider
-
-
-def test_the_old_max_speed_moves_to_the_car_in_each_venue(monkeypatch):
-    """Before issue #776 it was one value for every venue, in local/raspbot.yaml."""
-    monkeypatch.setattr(raspbot, "venue_names", lambda: ["hall", "lab"])
-    registry = Registry({"r": Device("raspbot1", "raspbot", host="10.0.0.5", speed=0.5)})
-    old = config.local_dir() / raspbot.OLD_MAX_SPEED_FILE
-    LIMITS.load("lab")
-    assert raspbot.from_registry(registry)[0].limit == 1.0  # nobody changed it
-    LIMITS.set_max("raspbot1", 0.8)  # changed in one venue since: that one stays
-    old.write_text("max_speed: 0.35\n")
-    assert raspbot.from_registry(registry)[0].limit == 0.8 and not old.exists()
-    LIMITS.__init__()
-    LIMITS.load("hall")  # the next start
-    (desk,) = raspbot.from_registry(registry)
-    assert desk.limit == 0.35 and desk.speed == 0.35
-
-
-def test_an_old_max_speed_that_cannot_be_read_stops_nothing(caplog):
-    registry = Registry({"r": Device("raspbot1", "raspbot", host="10.0.0.5", speed=0.5)})
-    old = config.local_dir() / raspbot.OLD_MAX_SPEED_FILE
-    for bad in ("max_speed: fast", "max_speed: .nan", "max_speed", "{"):
-        old.write_text(bad)
-        assert raspbot.from_registry(registry)[0].limit == 1.0 and old.exists()
-        assert "no Max Speed to move" in caplog.text
-        caplog.clear()
 
 
 async def test_only_a_screen_that_may_drive_changes_max_speed(aiohttp_client, monkeypatch):

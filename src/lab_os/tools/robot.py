@@ -5,7 +5,7 @@ through the teleop loop (`Motion`), so it takes the same path to the arm as tele
 limits, the arm's Speed and its limit, a capped speed per tick. On top of that the brain clips and
 refuses; it never trusts the numbers it's given:
 
-- **refused** (nothing moves, the message says why): the venue doesn't allow motion; the arm is
+- **refused** (nothing moves, the message says why): Robots May Move is off; the arm is
   disconnected (its USB was unplugged; the brain reconnects when it's back); teleop has control;
   another move is running; lab-os is shutting down (quick job 44); an unknown arm, joint or
   pose; a target below the floor (`min_z_cm`) or out of reach; a path that needs a sudden big
@@ -73,6 +73,7 @@ from collections.abc import Awaitable, Callable
 
 from lab_os.asker import AI_TOOL, ASKER, which_ai
 from lab_os.kinematics import IK_JOINTS, on_table, solve_ik
+from lab_os.motion_rules import MotionRules
 from lab_os.new_arm import NEW_ARM, START_ARM, StartArm, started_on
 from lab_os.object_labels import shared_detector
 from lab_os.permissions import PERMISSIONS
@@ -124,7 +125,6 @@ from lab_os.tools.robot_rules import (
     load_gestures,
     load_poses,
 )
-from lab_os.venues import Venue
 
 log = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ class RobotTools(PickTools, FindTools):
     def __init__(
         self,
         loop: TeleopLoop,
-        venue: Venue,
+        rules: MotionRules,
         control: dict,
         poses: dict | None = None,
         calls: CallLog | None = None,
@@ -150,8 +150,7 @@ class RobotTools(PickTools, FindTools):
         gestures: dict | None = None,
     ):
         self.loop = loop
-        self.venue = venue
-        self.limits = AiLimits.from_venue(venue)
+        self.use_rules(rules)
         self.control = control
         self._poses, self._gestures = poses, gestures
         self._numbers = itertools.count(1)  # the move tools' calls
@@ -180,6 +179,12 @@ class RobotTools(PickTools, FindTools):
     @property
     def connected(self) -> bool:
         return self.loop.arm_connected
+
+    def use_rules(self, rules: MotionRules) -> None:
+        """If the robot may move, and the limits of each call: at the start, and after a switch of
+        the venue (issue #806)."""
+        self.rules = rules
+        self.limits = AiLimits.from_rules(rules)
 
     def use_arm(self, table_z_cm: float | None = None) -> None:
         """Take the loop's arm: its height above the table, kinematics, poses and gestures. At
@@ -371,7 +376,7 @@ class RobotTools(PickTools, FindTools):
                 "control": self.who_has_control(),
                 "held_still": self.loop.frozen and not self.loop.stop_failed,
                 "stop_failed": self.loop.stop_failed,
-                "motion_allowed": self.venue.motion_allowed,
+                "motion_allowed": self.rules.motion_allowed,
                 "speed_scale": self.loop.speed_scale,
                 "per_call": self.limits.per_call(),
             }
@@ -592,14 +597,15 @@ class RobotTools(PickTools, FindTools):
         self._check_now(asked)
 
     def _check_now(self, asked: bool = True) -> None:
-        """What stops any move right now: the shutdown, a STOP, the venue, the USB, who drives."""
+        """What stops any move right now: the shutdown, a STOP, Robots May Move, the USB, who
+        drives."""
         if self.loop.shutting_down:  # quick job 44: from the shutdown on, nothing moves
             raise Refused(f"{self.loop.shutting_down}: nothing moves any more")
         if why := PERMISSIONS.why_not(self.arm.name, ai=True, asked=asked):
             raise Refused(why)
-        if not self.venue.motion_allowed:
+        if not self.rules.motion_allowed:
             raise Refused(
-                f"the venue {self.venue.name!r} doesn't allow motion (motion_allowed: false)"
+                "Robots May Move is off (Settings → Robots; motion_allowed: false): no robot moves"
             )
         if self._disconnected():
             raise Refused(self._disconnected())
@@ -892,7 +898,7 @@ class RobotTools(PickTools, FindTools):
         if self.stopped():
             return "STOP was pressed"
         try:
-            self._check_now()  # one controller at a time, the venue, the USB
+            self._check_now()  # one controller at a time, Robots May Move, the USB
         except Refused as e:
             return str(e)
         if isinstance(self.arm, SimulatedArm):  # it has no load to read: nothing is in the way
@@ -1160,7 +1166,7 @@ class RobotTools(PickTools, FindTools):
         return path, sorted(set(notes))
 
     async def wave(self, arm: str | None = None) -> dict:
-        """The wave (quick job 35): gestures.yaml's fixed poses around `ready`, at the venue's
+        """The wave (quick job 35): gestures.yaml's fixed poses around `ready`, at the arm's
         speed. Each swing starts and ends gently, like a pendulum (issue #455; before, it turned
         back at once at each end). Logged like a tool call. The hub's assistant may start it in
         visitor mode; it never chooses the motion, and it isn't one of the MCP tools."""

@@ -38,7 +38,7 @@ own controller, camera, labels, programs and calibration (`Car`).
 Who may drive: the same rule as the arm (`lab_os.permissions`). A page on this computer, or on a
 screen that may drive this robot (the Command Center; `drive_from` in place.yaml), drives the real
 Raspbot; any other page watches and can press STOP. An open page follows a change of May drive at
-once (issue #624). While the venue does not permit motion, no page moves the car or its camera. The
+once (issue #624). While Robots May Move is off, no page moves the car or its camera. The
 fake Raspbot (`lab-os serve --fake raspbot`, and the tests) may be driven from anywhere. STOP and
 Resume do not come over this socket: every page sends them over /ws (`lab_os.stop_desk`, #750).
 """

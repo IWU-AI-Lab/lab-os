@@ -13,18 +13,18 @@ import pytest
 from mcp import Client
 
 from lab_os.kinematics import kinematics_for
+from lab_os.motion_rules import MotionRules
 from lab_os.robots.fake import FakeArm
 from lab_os.teleop.loop import InputState, Motion, TeleopLoop
 from lab_os.tools.calllog import CallLog
 from lab_os.tools.mcp_server import McpHttp, create_mcp_server
 from lab_os.tools.robot import LIMIT_MARGIN_DEG, AiLimits, Refused, RobotTools, load_poses
-from lab_os.venues import Venue
 
 FAST = {"deg_per_s": 900}  # tests don't wait for real-time motion
 
 
-def venue(motion_allowed=True, **ai_tools):
-    return Venue("test", ("fake-arm",), motion_allowed, ai_tools=FAST | ai_tools)
+def rules(motion_allowed=True, **ai_tools):
+    return MotionRules(("fake-arm",), motion_allowed, ai_tools=FAST | ai_tools)
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ async def rig():
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
     task = asyncio.create_task(loop.run())
     control = {"ws": None}
-    tools = RobotTools(loop, venue(), control)
+    tools = RobotTools(loop, rules(), control)
     yield tools
     task.cancel()
 
@@ -115,7 +115,7 @@ async def sagging_rig(sag):
     arm = SaggingArm(sag)
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    return RobotTools(loop, venue(), {"ws": None}), asyncio.create_task(loop.run())
+    return RobotTools(loop, rules(), {"ws": None}), asyncio.create_task(loop.run())
 
 
 async def test_move_to_on_target_says_arrived_and_how_close(rig):
@@ -302,9 +302,9 @@ async def test_refused_while_another_move_runs(rig):
     rig.loop.stop()
 
 
-async def test_refused_when_the_venue_forbids_motion(rig):
-    rig.venue = venue(motion_allowed=False)
-    await refused(rig, "move_joints", "doesn't allow motion", joints={"shoulder_pan": 5})
+async def test_refused_while_robots_may_move_is_off(rig):
+    rig.use_rules(rules(motion_allowed=False))
+    await refused(rig, "move_joints", "Robots May Move is off", joints={"shoulder_pan": 5})
 
 
 async def test_refused_below_the_floor(rig):
@@ -432,12 +432,12 @@ PAST_SOFT_LIMIT: dict[tuple[str, str, str], float] = {}
 
 
 def test_every_named_pose_is_inside_the_limits_and_above_the_floor():
+    from lab_os.motion_rules import load_rules
     from lab_os.plugins.xarm.driver import XArm
     from lab_os.teleop.mapping import soft_bounds
-    from lab_os.venues import load_venue
 
     arms = {"so101": FakeArm(), "xarm1s": XArm()}
-    floor = load_venue("lab").floor_cm  # from the table; an arm standing on it is the strictest
+    floor = load_rules().floor_cm  # from the table; an arm standing on it is the strictest
     for model, poses in load_poses().items():
         arm = arms[model]
         kin = kinematics_for(model)
@@ -459,8 +459,8 @@ def test_every_named_pose_is_inside_the_limits_and_above_the_floor():
 
 
 def test_unknown_ai_tools_settings_are_ignored_not_fatal(caplog):
-    v = Venue("x", (), True, ai_tools={"max_move_cm": 5, "teleport": True})
-    assert AiLimits.from_venue(v).max_move_cm == 5
+    v = MotionRules((), True, ai_tools={"max_move_cm": 5, "teleport": True})
+    assert AiLimits.from_rules(v).max_move_cm == 5
     assert "teleport" in caplog.text
 
 
@@ -615,15 +615,15 @@ async def test_unplugged_during_a_move(rig):
 
 @pytest.mark.parametrize("table_z_cm", [0.0, -1.6])  # the green arm (on the table), the white one
 async def test_ready_to_home_stays_above_the_floor_all_the_way(table_z_cm):
-    """Quick job 30: the floor (0.8 cm above the table, both venues) never refuses going home,
+    """Quick job 30: the floor (0.8 cm above the table) never refuses going home,
     and nothing on the way dips below it."""
-    from lab_os.venues import load_venue
+    from lab_os.motion_rules import load_rules
 
     arm = FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    lab = load_venue("lab")
-    v = Venue("test", ("fake-arm",), True, ai_tools=FAST | {"min_z_cm": lab.floor_cm})
+    lab = load_rules()
+    v = MotionRules(("fake-arm",), True, ai_tools=FAST | {"min_z_cm": lab.floor_cm})
     tools = RobotTools(loop, v, {"ws": None}, table_z_cm=table_z_cm)
     seen = []
     step = loop.step
@@ -691,7 +691,7 @@ async def hanging_rig(sag, per_cm=0.0, sign=None):
     arm = HangingArm(sag, per_cm, low_sign() if sign is None else sign)
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    return RobotTools(loop, venue(), {"ws": None}), asyncio.create_task(loop.run())
+    return RobotTools(loop, rules(), {"ws": None}), asyncio.create_task(loop.run())
 
 
 def watch_moves(tools) -> list[list[dict]]:

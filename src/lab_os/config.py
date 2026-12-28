@@ -2,15 +2,19 @@
 
 A *place* is where a brain runs: the lab, someone's home. Everything about it lives in one folder:
 
-- **place files**, only ever read from the place's own folder: `place.yaml` (the place's name,
-  its domain, the default venue), `devices.yaml` (what's there, what's off limits), `venues/`;
+- **place files**, only ever read from the place's own folder: `place.yaml` (the place's name, its
+  robot rules, the persona), `devices.yaml` (what's there, what's off limits), `venues/`;
 - **shared files**, read from the place's folder if it has them, else from the repo's `config/`:
   `theme.yaml`, `poses.yaml`, `models.yaml`, `personas/`;
 - its own **`.env`** with the API keys (the repo's `.env` for the repo's `config/`);
 - its **`local/`** folder (not in git): what the place changed itself. The settings page writes only
-  the changed values there (`local/theme.yaml`, `local/place.yaml`, `local/venues/<name>.yaml`), and
+  the changed values there (`local/theme.yaml`, `local/place.yaml`, `local/venues/<id>.yaml`), and
   they are merged over the files above (`load_yaml`). Each device's settings and the table maps are
   there too.
+
+Those files hold the **normal values**. A **venue** (`venues/<id>.yaml`) is a real place with a name
+and only the values that are different there (issue #806). `load_yaml` puts the venue in use on top,
+so no reader knows about venues. Making, renaming and checking them: `lab_os.venues`.
 
 The repo's `config/` is the lab's place and also the shared defaults; the lab's own changes are in
 `config/local/`. The test mode (`lab-os serve --simulate`, issue #563) keeps its own changes in
@@ -21,11 +25,14 @@ starter. Setup: docs/dev/places.md.
 """
 
 import contextlib
+import contextvars
 import copy
 import functools
 import logging
 import os
 import shutil
+import threading
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -53,6 +60,7 @@ def use(path: str | Path | None) -> Path:
     if folder and not folder.is_dir():
         raise ConfigError(f"config folder {folder} doesn't exist (lab-os new-place {path})")
     _active = folder
+    use_venue(None)
     found = load_env(env_file())
     if found:
         log.info("config %s: read %s from %s", active_dir(), ", ".join(found), env_file())
@@ -217,12 +225,130 @@ def broken_yaml(path: Path, e: Exception) -> str:
     )
 
 
-def load_yaml(name: str, folder: Path | None = None, shared: bool = False) -> dict:
-    """Config file `name` with every layer merged (see `layers`): what the brain uses."""
+def normal_yaml(name: str, folder: Path | None = None, shared: bool = False) -> dict:
+    """Config file `name` with every layer merged (see `layers`): the normal values."""
     out: dict = {}
     for path in layers(name, folder, shared):
         out = merge(out, read_yaml(path))
     return out
+
+
+def load_yaml(name: str, folder: Path | None = None, shared: bool = False) -> dict:
+    """Config file `name` as the brain uses it: the normal values, with what is different in the
+    venue in use on top. This is the only place that adds the venue."""
+    out = normal_yaml(name, folder, shared)
+    section = VENUE_SECTIONS.get(name)
+    if section and (vid := venue(folder)):
+        own = read_venue(vid, folder).get(section) or {}
+        out = merge(out, {section: own} if section == MAX_SPEED else own)
+    return out
+
+
+# ---------- the venue in use (issue #806) ----------
+
+MAX_SPEED = "max_speed"
+# a config file → the section of a venue's file with what is different in it
+VENUE_SECTIONS = {
+    "place.yaml": "place",
+    "theme.yaml": "theme",
+    "room.yaml": "room",
+    "speed.yaml": MAX_SPEED,
+}
+# Held while a settings file is read, changed and written, and during a switch of the venue: a
+# value never goes to the wrong venue, and no change gets lost.
+FILES = threading.RLock()
+_venue: str | None = None  # the venue of this run ("": the normal values); None: not chosen yet
+_venue_here: contextvars.ContextVar[str | None] = contextvars.ContextVar("venue", default=None)
+
+
+def chosen_venue(folder: Path | None = None) -> str:
+    """The venue that place.yaml's `venue:` names: a file name in venues/, or "" for none."""
+    return str(normal_yaml("place.yaml", folder).get("venue") or "")
+
+
+def venue(folder: Path | None = None) -> str:
+    """The venue in use: its file's name, or "" for the normal values."""
+    if folder is not None and folder.resolve() != active_dir().resolve():
+        return chosen_venue(folder)
+    if (here := _venue_here.get()) is not None:
+        return here
+    if _venue is not None:
+        return _venue
+    if given := os.environ.get("LAB_OS_VENUE"):
+        from lab_os.venues import find
+
+        return find(given)
+    return chosen_venue()
+
+
+def use_venue(vid: str | None) -> None:
+    """This venue's values are valid from now on ("": the normal ones). It checks nothing:
+    `lab_os.venues.start` and the switch (`lab_os.hub.venues_api`) do. None: not chosen yet."""
+    global _venue
+    _venue = vid
+
+
+@contextlib.contextmanager
+def in_venue(vid: str) -> Iterator[None]:
+    """This block, and no other thread or task, reads the values of this venue."""
+    token = _venue_here.set(vid)
+    try:
+        yield
+    finally:
+        _venue_here.reset(token)
+
+
+def venue_file(vid: str) -> str:
+    return f"venues/{vid}.yaml"
+
+
+def read_venue(vid: str, folder: Path | None = None) -> dict:
+    """A venue's file with every layer merged. A value `null` in a layer above says "not different
+    here". ConfigError: no file, or one that can't be read. The normal values never take its place
+    without a word: they can permit more."""
+    name = venue_file(vid)
+    paths = layers(name, folder)
+    if not paths:
+        raise ConfigError(
+            f"The venue {vid!r} has no file ({shown_path((folder or active_dir()) / name)}). "
+            "Restore it, or change `venue:` in place.yaml."
+        )
+    out: dict = {}
+    for path in paths:
+        out = merge(out, read_yaml(path))
+    for section in VENUE_SECTIONS.values():
+        if out.get(section) is not None and not isinstance(out[section], dict):
+            raise ConfigError(f"{shown_path(paths[-1])}: {section} must be a section.")
+    return _without_null(out)
+
+
+def _without_null(data: dict) -> dict:
+    return {
+        k: _without_null(v) if isinstance(v, dict) else v for k, v in data.items() if v is not None
+    }
+
+
+def save_text(path: Path, text: str) -> None:
+    """Write a file in one step: after a power loss there is the old one or the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp")
+    with tmp.open("w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+
+
+def on_off(value, key: str) -> bool | None:
+    """`on` / `off` (YAML may read them as true/false), or left out → None."""
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text in ("on", "true", "yes"):
+        return True
+    if text in ("off", "false", "no"):
+        return False
+    raise ConfigError(f"{key} must be on or off, not {value!r}")
 
 
 def logs_dir() -> Path:
@@ -281,7 +407,6 @@ class Place:
     """place.yaml: what makes this place this place."""
 
     name: str  # shown as the hub's title and the startup title (the same for every persona)
-    venue: str | None = None  # the venue used when neither --venue nor $LAB_OS_VENUE says
     domain: str | None = None  # the brain's address name; not used yet (the secure address is
     # deferred: docs/archive/guides-2026-11-25/voice.md → "Secure pages")
     ai_budget_usd_month: float | None = None  # the hub's chat pauses when this month's AI spend
@@ -309,7 +434,15 @@ class Place:
 PLACE_FIELDS = {
     "version",
     "name",
-    "venue",
+    "venue",  # read by chosen_venue(): the venue in use, also after a restart (issue #806)
+    # read by lab_os.motion_rules: how cautious to be with the robots
+    "active_devices",
+    "motion_allowed",
+    "one_to_one",
+    "ai_tools",
+    "limits",
+    "limits_locked",
+    "wake_word",  # read by wake_word_on()
     "domain",
     "ai_budget_usd_month",
     "claude_code_usd_month",  # read by claude_code_limit() (issue #711)
@@ -426,6 +559,15 @@ def _is_card(cid, card) -> bool:
     )
 
 
+def wake_word_on() -> bool:
+    """place.yaml's `wake_word` as it is now (⚙ → Assistant → Wake Word): may a device listen for
+    the persona's word? On when left out."""
+    try:
+        return on_off(load_yaml("place.yaml").get("wake_word"), "wake_word") is not False
+    except (ConfigError, OSError):  # a half-edited file: nothing listens
+        return False
+
+
 def lab_hear_in() -> str:
     """place.yaml's `hear_in` as it is now (⚙ → Assistant → Assistant Expects, quick job 453): the
     language every device's speech-to-text expects, unless the device chose its own. "en" when
@@ -453,7 +595,6 @@ def load_place(folder: Path | None = None) -> Place:
     budget = raw.get("ai_budget_usd_month")
     return Place(
         name=str(raw["name"]),
-        venue=raw.get("venue"),
         domain=raw.get("domain"),
         ai_budget_usd_month=float(budget) if budget is not None else None,
         calendar=tuple(c for c in (raw.get("calendar") or []) if isinstance(c, dict)),
@@ -496,8 +637,8 @@ def _secret(path: Path) -> bool:
 
 
 def new_place(folder: str | Path) -> Path:
-    """Write the starter files (place.yaml, devices.yaml with the fake arm, venues/home.yaml,
-    .env.example) into `folder`. Never overwrites: refuses if the folder has a place.yaml."""
+    """Write the starter files (place.yaml, devices.yaml with the fake arm, .env.example) into
+    `folder`. Never overwrites: refuses if the folder has a place.yaml."""
     folder = Path(folder).expanduser().resolve()
     if (folder / "place.yaml").exists():
         raise ConfigError(f"{folder} already has a place.yaml; nothing written")

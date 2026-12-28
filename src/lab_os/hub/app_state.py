@@ -15,20 +15,20 @@ from lab_os.hub.internet import InternetCheck
 from lab_os.hub.live_devices import LiveDevices
 from lab_os.hub.visitors import VisitorDesk
 from lab_os.hub.voice import VoiceDesk
+from lab_os.motion_rules import MotionRules
 from lab_os.personas import Persona
 from lab_os.quest_view import QuestView
 from lab_os.teleop.server import ROBOT_PLUGINS  # noqa: F401 (the shared keys in one place)
 from lab_os.tools.arm_tools import ArmTools
-from lab_os.tools.mcp_server import McpHttp
+from lab_os.tools.mcp_server import LabServer, McpHttp
 from lab_os.tools.program import ProgramSessions
 from lab_os.tools.project import ProjectTools
-from lab_os.venues import Venue
 
 
 @dataclass
 class Brain:
     place: config.Place
-    venue: Venue
+    rules: MotionRules  # for the robots, as they are valid now: a switch of the venue changes them
     internet: InternetCheck | None  # None = don't check (tests)
     assistant: Assistant
     focus_file: Path
@@ -43,8 +43,8 @@ class Brain:
     # settings changed since the start that apply on a restart (key → label), for "Restart Now";
     # a value set back to what the brain runs with leaves it (quick job 45)
     restart_needed: dict = field(default_factory=dict)
-    # what the brain runs with, per venue: each setting's value when first seen (key → value)
-    running: dict = field(default_factory=dict)
+    # what the brain runs with: each setting's value when first seen (key → value)
+    running: dict | None = None
 
     @property
     def hides_settings(self) -> bool:
@@ -56,15 +56,38 @@ class Brain:
         """The hub does not say what the AI costs now."""
         return self.visitor_mode and config.visitor_mode()["hide_ai_spend"]
 
-    def running_values(self, venue: str) -> dict:
-        """The settings as the brain runs with them (read once per venue: at the first look)."""
-        if venue not in self.running:
-            try:
-                sections = settings.read(venue)
-            except Exception:  # a broken file: problems() says which; nothing to compare with
-                sections = []
-            self.running[venue] = {f["key"]: f["value"] for s in sections for f in s["fields"]}
-        return self.running[venue]
+    def running_values(self) -> dict:
+        """The settings as the brain runs with them (read once: at the first look)."""
+        if self.running is None:
+            self.running = self._settings()
+        return self.running
+
+    @staticmethod
+    def _settings() -> dict:
+        try:
+            return {f["key"]: f["value"] for s in settings.read() for f in s["fields"]}
+        except Exception:  # a broken file: problems() says which; nothing to compare with
+            return {}
+
+    def note_restart(self, f: settings.Field, value) -> None:
+        """Keep the list of changes that wait for a restart (Settings' bar) after a change."""
+        if f.applies != "restart":
+            return
+        running = self.running_values()
+        if f.key in running and running[f.key] == value:
+            self.restart_needed.pop(f.key, None)  # what the brain runs with: no restart
+        else:
+            self.restart_needed[f.key] = f.label
+
+    def venue_changed(self) -> None:
+        """A switch of the venue (issue #806). The robots' rules are valid without a restart; any
+        other setting that needs one, and is different here, shows in Settings' bar."""
+        running, now = self.running_values(), self._settings()
+        for f in (f for s in settings.sections() for f in s.fields):
+            if f.applies == "restart" and f.key in now:
+                if f.key.startswith(settings.ROBOT_RULES):
+                    running[f.key] = now[f.key]
+                self.note_restart(f, now[f.key])
 
 
 BRAIN = web.AppKey("brain", Brain)
@@ -81,6 +104,7 @@ QUEST_WIFI = web.AppKey("quest_wifi", object)  # () → [(sentence, ready)] (tes
 HTTPS_PORT = web.AppKey("https_port", int)  # the hub over https too (phones; set by lab-os serve)
 FEEDS = web.AppKey("feeds", camera_feed.CameraFeeds)  # quick job 63: the cameras open for pages
 ADB_REVERSE = web.AppKey("adb_reverse", object)  # quick job 73: an AdbReverse, or None
+LAB_SERVER = web.AppKey("lab_server", LabServer)  # every AI's tool calls come in here
 FIND_ARM = web.AppKey("find_arm", object)  # quick job 73: lab_os.teleop.cli.ArmFinder(), or None
 OPENING = web.AppKey("opening", asyncio.Lock)  # one arm opens at a time (lab_os.hub.new_arms)
 LIVE = web.AppKey("live_devices", LiveDevices)  # quick job 109: the live device list

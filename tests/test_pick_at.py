@@ -7,11 +7,11 @@ import math
 
 import pytest
 
+from lab_os.motion_rules import MotionRules
 from lab_os.robots.fake import FakeArm
 from lab_os.robots.profiles import profile_for
 from lab_os.teleop.loop import InputState, TeleopLoop
 from lab_os.tools.robot import Refused, RobotTools
-from lab_os.venues import Venue
 
 FAST = {"deg_per_s": 900}
 SPOT = (20.0, 0.0)  # a cube 20 cm in front of the base
@@ -36,8 +36,8 @@ async def make(arm=None, **ai_tools):
     arm = arm or FakeArm()
     arm.connect()
     loop = TeleopLoop(arm=arm, inputs=InputState(), speed_scale=1.0)
-    venue = Venue("test", ("fake-arm",), True, ai_tools=FAST | ai_tools)
-    return RobotTools(loop, venue, {"ws": None}, poses={}), asyncio.create_task(loop.run())
+    rules = MotionRules(("fake-arm",), True, ai_tools=FAST | ai_tools)
+    return RobotTools(loop, rules, {"ws": None}, poses={}), asyncio.create_task(loop.run())
 
 
 async def near_the_spot(tools):

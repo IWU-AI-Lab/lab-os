@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 from mcp import Client
-from test_hub_server import VENUE, make_app
+from test_hub_server import RULES, make_app
 
 from lab_os.ai.tools import ChatTools
 from lab_os.hub.server import BRAIN, lab_status
@@ -33,13 +33,13 @@ def test_the_report_has_only_real_facts():
 
 @pytest.mark.documents
 def test_limits_off_and_warm_servos_are_warnings():
-    app = make_app(venue=replace(VENUE, floor=False))
+    app = make_app(rules=replace(RULES, floor=False))
     from lab_os.teleop.server import ARMS
 
     loop = app[ARMS].right
     loop.health = {"elbow_flex": {"temp_c": 63.0, "load_pct": 10.0, "volts": 12.0}}
     w = lab_status(app)["warnings"]
-    assert "safety limit switched off in this venue: floor" in w
+    assert "safety limit switched off: floor" in w
     assert any(x.startswith("servos warm (63") for x in w)
 
 

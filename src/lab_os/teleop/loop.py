@@ -192,7 +192,7 @@ class TeleopLoop:
     # 1:1 mode, and relative mode where 1:1 is available: the arm's top joint speed at 100 % (°/s,
     # its robot profile's `follow_deg_per_s`; 0 = no 1:1 mode)
     follow_deg_per_s: float = 0.0
-    one_to_one: bool = True  # the venue has 1:1 on
+    one_to_one: bool = True  # Arm Control 1:1 (⚙ → Robots)
     # Servo health (drivers with read_health: temperature, load, voltage), read every few seconds
     # and logged, to see what 1:1 does to the motors. Hot servos slow 1:1 down to relative speed.
     health: dict | None = None
@@ -408,18 +408,18 @@ class TeleopLoop:
         if mode not in MODES:
             raise ValueError(f"mode: expected one of {MODES}, got {mode!r}")
         if mode == "one_to_one" and mode not in self.modes():
-            raise ValueError("1:1 isn't available here (the venue has it off, or no kinematics)")
+            raise ValueError("1:1 isn't available here (Arm Control 1:1 is off, or no kinematics)")
         if mode != self.mapper.config.mode:
             self.mapper.config.mode = mode
             self.mapper.reset(require_release=True)
         return self.mapper.config.mode
 
     def _follows_fast(self) -> bool:
-        """The arm's follow speed applies: kinematics, a 1:1 mode, and 1:1 on in the venue."""
+        """The arm's follow speed applies: kinematics, a 1:1 mode, and Arm Control 1:1 on."""
         return self.mapper.kinematics is not None and self.one_to_one and self.follow_deg_per_s > 0
 
     def modes(self) -> list[str]:
-        """1:1 where the venue and kinematics allow it."""
+        """1:1 where Arm Control 1:1 is on and the arm has kinematics."""
         return list(MODES) if self._follows_fast() else ["relative"]
 
     @property
@@ -439,8 +439,8 @@ class TeleopLoop:
 
     def relative_cap(self) -> float | None:
         """The top joint speed for a relative grab: the follow speed × Speed (50 % = 90°/s; before
-        issue #776, the share of the venue's cap). None where 1:1 isn't available (the venue has
-        it off, no kinematics): then `max_deg_per_s` × Speed."""
+        issue #776, the share of a cap). None where 1:1 isn't available (Arm Control 1:1
+        is off, no kinematics): then `max_deg_per_s` × Speed."""
         return self._follow_top() * self.speed_scale if self._follows_fast() else None
 
     def check_health(self, now: float) -> None:
